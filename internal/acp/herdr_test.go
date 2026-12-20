@@ -100,6 +100,21 @@ func TestHerdrMCPHint(t *testing.T) {
 	}
 }
 
+func TestWorkspaceGrantEnvRemovesCredentialsWhenOff(t *testing.T) {
+	grant := &WorkspaceGrant{URL: "http://127.0.0.1:4317/mcp/workspace", Token: "secret"}
+	off := workspaceGrantEnv(grant, "group", "off")
+	if off["WUWEI_MCP_TOKEN"] != "" || off["WUWEI_CONTEXT_URL"] != "" {
+		t.Fatalf("off workspace environment leaked credentials: %#v", off)
+	}
+	if off["WUWEI_WORKSPACE_ID"] != "group" || off["WUWEI_MCP_URL"] != grant.URL {
+		t.Fatalf("off workspace environment dropped vault-guard markers: %#v", off)
+	}
+	env := workspaceGrantEnv(grant, "group", "metadata")
+	if env["WUWEI_MCP_TOKEN"] != "secret" || env["WUWEI_WORKSPACE_ID"] != "group" || env["WUWEI_CONTEXT_URL"] == "" {
+		t.Fatalf("scoped workspace environment = %#v", env)
+	}
+}
+
 var (
 	peerOnce sync.Once
 	peerBin  string

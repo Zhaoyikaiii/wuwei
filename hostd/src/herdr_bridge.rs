@@ -687,6 +687,21 @@ fn run_params(
             .trim_end_matches(".exe")
             .to_owned();
     }
+    if req
+        .capability_rules
+        .get(&req.kind)
+        .is_some_and(|rule| rule.workspace() == pb::WorkspaceAccessMode::Off)
+    {
+        // A grant can arrive alongside capability rules for a remote launch.
+        // Strip the workspace credential and context endpoint here as a final
+        // boundary, while keeping WUWEI_WORKSPACE_ID (which prevents `wuwei mcp`
+        // from opening vault-wide MCP) and WUWEI_MCP_URL (which `launch` uses to
+        // recognize and block renamed vault HTTP MCP entries before removing it
+        // from the child process).
+        for key in ["WUWEI_MCP_TOKEN", "WUWEI_CONTEXT_URL"] {
+            req.env.remove(key);
+        }
+    }
     for (k, v) in [
         ("wuwei_vault", req.vault_root),
         ("wuwei_group", req.group_id),
@@ -1626,6 +1641,41 @@ mod tests {
         assert_eq!(rules["codex"]["tools"]["docs"], json!(["read"]));
         assert_eq!(rules["codex"]["mcp"], "only");
         assert_eq!(rules["codex"]["skills"], "except");
+    }
+
+    #[test]
+    fn off_capability_removes_workspace_environment_from_granted_launch() {
+        let request = pb::SpawnAgentRequest {
+            kind: "codex".into(),
+            command: "my-codex".into(),
+            capability_rules: HashMap::from([(
+                "codex".into(),
+                pb::CapabilityRule {
+                    workspace: pb::WorkspaceAccessMode::Off as i32,
+                    ..Default::default()
+                },
+            )]),
+            workspace_grant: Some(pb::WorkspaceGrant {
+                mcp_url: "http://127.0.0.1:4317/mcp/workspace".into(),
+                mcp_token: "secret".into(),
+                context_url: "http://127.0.0.1:4317/mcp/workspace/context".into(),
+                workspace_id: "group".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let value = run_params(request, Path::new("launcher"), "local", "").unwrap();
+        for key in ["WUWEI_MCP_TOKEN", "WUWEI_CONTEXT_URL"] {
+            assert!(
+                !value["env"].as_object().unwrap().contains_key(key),
+                "{key}"
+            );
+        }
+        assert_eq!(value["env"]["WUWEI_WORKSPACE_ID"], "group");
+        assert_eq!(
+            value["env"]["WUWEI_MCP_URL"],
+            "http://127.0.0.1:4317/mcp/workspace"
+        );
     }
 
     async fn pair() -> (Arc<Rpc>, DuplexStream) {

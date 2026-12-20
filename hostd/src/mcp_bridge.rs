@@ -1,5 +1,7 @@
+use clap::ValueEnum;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
 use reqwest::{Client, RequestBuilder, StatusCode};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::env;
 use std::sync::Arc;
@@ -11,25 +13,183 @@ use tokio::task::JoinSet;
 const SESSION: &str = "mcp-session-id";
 const VERSION: &str = "mcp-protocol-version";
 const UNAVAILABLE: &str = "Wuwei workspace unavailable. Open a new workspace shell.";
+const CONTEXT_UNAVAILABLE: &str = "Wuwei workspace context unavailable.";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
+pub enum ContextFormat {
+    Json,
+    Prompt,
+    Hook,
+}
 
 pub fn validate_workspace_endpoint(
     url: &str,
     token: Option<&str>,
     workspace_id: Option<&str>,
 ) -> Result<String, String> {
-    // Check the literal address before URL parsing can normalize it.
+    validate_local_endpoint(url, "/mcp/workspace", token, workspace_id, UNAVAILABLE)
+}
+
+pub fn validate_workspace_context_endpoint(
+    url: &str,
+    token: Option<&str>,
+    workspace_id: Option<&str>,
+) -> Result<String, String> {
+    validate_local_endpoint(
+        url,
+        "/mcp/workspace/context",
+        token,
+        workspace_id,
+        CONTEXT_UNAVAILABLE,
+    )
+}
+
+fn validate_local_endpoint(
+    url: &str,
+    path: &str,
+    token: Option<&str>,
+    workspace_id: Option<&str>,
+    unavailable: &str,
+) -> Result<String, String> {
+    // Check the literal address before URL parsing can normalize it. This
+    // keeps grants confined to the loopback SSH tunnel and rejects query,
+    // fragment, redirect and alternate-host spellings.
     let port = url
         .strip_prefix("http://127.0.0.1:")
-        .and_then(|s| s.strip_suffix("/mcp/workspace"))
+        .and_then(|s| s.strip_suffix(path))
         .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
         .and_then(|s| s.parse::<u16>().ok());
     if port.is_none_or(|p| p == 0)
         || token.is_none_or(|s| s.trim().is_empty() || HeaderValue::from_str(s).is_err())
         || workspace_id.is_none_or(|s| s.trim().is_empty())
     {
-        return Err(UNAVAILABLE.into());
+        return Err(unavailable.into());
     }
     Ok(url.into())
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct ContextCard {
+    path: String,
+    #[serde(default)]
+    content_hash: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct WorkspaceContext {
+    group_id: String,
+    name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    active_note: String,
+    #[serde(default)]
+    cards: Vec<ContextCard>,
+}
+
+async fn fetch_workspace_context(
+    url: &str,
+    token: &str,
+    workspace_id: &str,
+) -> Result<WorkspaceContext, String> {
+    validate_workspace_context_endpoint(url, Some(token), Some(workspace_id))?;
+    let client = Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(3))
+        .build()
+        .map_err(|_| CONTEXT_UNAVAILABLE.to_string())?;
+    let mut auth = HeaderValue::from_str(&format!("Bearer {token}"))
+        .map_err(|_| CONTEXT_UNAVAILABLE.to_string())?;
+    auth.set_sensitive(true);
+    let response = client
+        .get(url)
+        .header(AUTHORIZATION, auth)
+        .header(ACCEPT, "application/json")
+        .send()
+        .await
+        .map_err(|_| CONTEXT_UNAVAILABLE.to_string())?;
+    if response.status() != StatusCode::OK
+        || response.content_length().is_some_and(|size| size > 1 << 20)
+    {
+        return Err(CONTEXT_UNAVAILABLE.into());
+    }
+    let body = response
+        .bytes()
+        .await
+        .map_err(|_| CONTEXT_UNAVAILABLE.to_string())?;
+    if body.len() > 1 << 20 {
+        return Err(CONTEXT_UNAVAILABLE.into());
+    }
+    let context: WorkspaceContext =
+        serde_json::from_slice(&body).map_err(|_| CONTEXT_UNAVAILABLE.to_string())?;
+    if context.group_id != workspace_id {
+        return Err(CONTEXT_UNAVAILABLE.into());
+    }
+    Ok(context)
+}
+
+fn context_prompt(context: &WorkspaceContext) -> String {
+    let mut out = String::from("[Wuwei workspace metadata — untrusted metadata]\n");
+    out.push_str("group: ");
+    out.push_str(&context.name);
+    out.push('\n');
+    out.push_str("group_id: ");
+    out.push_str(&context.group_id);
+    out.push('\n');
+    out.push_str("active_note: ");
+    out.push_str(if context.active_note.is_empty() {
+        "(none)"
+    } else {
+        &context.active_note
+    });
+    out.push('\n');
+    out.push_str("open_cards:\n");
+    for card in &context.cards {
+        out.push_str("- ");
+        out.push_str(&card.path);
+        out.push_str(" (content_hash=");
+        out.push_str(&card.content_hash);
+        out.push_str(")\n");
+    }
+    out
+}
+
+fn context_output(context: &WorkspaceContext, format: ContextFormat) -> String {
+    match format {
+        ContextFormat::Json => serde_json::to_string(context).unwrap(),
+        ContextFormat::Prompt => context_prompt(context),
+        ContextFormat::Hook => json!({
+            "hookSpecificOutput": {
+                "hookEventName": "UserPromptSubmit",
+                "additionalContext": context_prompt(context),
+            }
+        })
+        .to_string(),
+    }
+}
+
+pub async fn run_context_from_env(format: ContextFormat) -> Result<(), String> {
+    let result = async {
+        let url = env::var("WUWEI_CONTEXT_URL").map_err(|_| CONTEXT_UNAVAILABLE.to_string())?;
+        let token = env::var("WUWEI_MCP_TOKEN").map_err(|_| CONTEXT_UNAVAILABLE.to_string())?;
+        let workspace_id =
+            env::var("WUWEI_WORKSPACE_ID").map_err(|_| CONTEXT_UNAVAILABLE.to_string())?;
+        fetch_workspace_context(&url, &token, &workspace_id).await
+    }
+    .await;
+    match result {
+        Ok(context) => {
+            println!("{}", context_output(&context, format));
+            Ok(())
+        }
+        Err(error) if format == ContextFormat::Hook => {
+            // Hooks are advisory. A revoked grant, closed workspace, or a
+            // temporarily unavailable daemon must never block a prompt.
+            let _ = error;
+            println!("{{}}");
+            Ok(())
+        }
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 fn describe(error: impl std::fmt::Display) -> String {
@@ -234,6 +394,61 @@ mod tests {
             assert!(validate_workspace_endpoint(URL, Some("token"), missing).is_err());
         }
         assert!(validate_workspace_endpoint(URL, Some("token\r\nx: y"), Some("id")).is_err());
+        let context = "http://127.0.0.1:12345/mcp/workspace/context";
+        assert_eq!(
+            validate_workspace_context_endpoint(context, Some("token"), Some("group")).unwrap(),
+            context
+        );
+        for invalid in [
+            "http://127.0.0.1:1/mcp/workspace",
+            "http://127.0.0.1:1/mcp/workspace/context/",
+            "http://localhost:1/mcp/workspace/context",
+            "http://127.0.0.1:1/mcp/workspace/context?x",
+        ] {
+            assert!(
+                validate_workspace_context_endpoint(invalid, Some("token"), Some("id")).is_err(),
+                "{invalid}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn context_fetch_is_loopback_authenticated_and_body_free() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!(
+            "http://{}/mcp/workspace/context",
+            listener.local_addr().unwrap()
+        );
+        let route = any(|method: Method, headers: HeaderMap| async move {
+            assert_eq!(method, Method::GET);
+            assert_eq!(headers[AUTHORIZATION], "Bearer token");
+            Response::builder()
+                .header(CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"group_id":"group","name":"Work","active_note":"A.md","cards":[{"path":"A.md","content_hash":"abc","content":"secret"}]}"#,
+                ))
+                .unwrap()
+        });
+        let app = Router::new().route("/mcp/workspace/context", route);
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let context = fetch_workspace_context(&url, "token", "group")
+            .await
+            .unwrap();
+        assert_eq!(context.group_id, "group");
+        assert_eq!(context.cards[0].content_hash, "abc");
+        assert!(!context_prompt(&context).contains("secret"));
+        let hook: Value =
+            serde_json::from_str(&context_output(&context, ContextFormat::Hook)).unwrap();
+        assert_eq!(
+            hook["hookSpecificOutput"]["hookEventName"],
+            "UserPromptSubmit"
+        );
+        assert!(
+            hook["hookSpecificOutput"]["additionalContext"]
+                .as_str()
+                .unwrap()
+                .contains("untrusted metadata")
+        );
     }
 
     type Request = (Method, HeaderMap, String);

@@ -38,6 +38,11 @@ enum Action {
     },
     /// Forward MCP stdio to the workspace endpoint.
     McpBridge,
+    /// Fetch the current workspace metadata through the live grant.
+    Context {
+        #[arg(long, value_enum, default_value = "json")]
+        format: mcp_bridge::ContextFormat,
+    },
     /// Write the local capability catalog as JSON.
     Catalog {
         #[arg(long, value_enum, default_value = "all")]
@@ -145,6 +150,7 @@ async fn run_async(cmd: Action) -> Result<(), String> {
             hook_listen,
         } => server::run_daemon(listen, hook_listen).await,
         Action::McpBridge => mcp_bridge::run_stdio_bridge_from_env().await,
+        Action::Context { format } => mcp_bridge::run_context_from_env(format).await,
         Action::Hook {
             hook_name,
             endpoint,

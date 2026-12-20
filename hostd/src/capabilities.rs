@@ -75,6 +75,9 @@ impl Paths {
             Err(e) => return Err(io_error(e)),
         };
         let raw = raw.trim_start_matches('\u{feff}');
+        if raw.trim().is_empty() {
+            return Ok(Config::default());
+        }
         // TOML diagnostics can include full lines of credentials.
         let invalid = || format!("Wuwei: invalid configuration in {}.", path.display());
         if agent == "codex" {
@@ -681,6 +684,199 @@ fn write_config(paths: &Paths, temp: &Path, prepared: &Prepared) -> Result<(), S
     fs::write(dest, json!({"mcpServers":prepared.servers}).to_string()).map_err(io_error)
 }
 
+fn context_hook_command() -> Result<String, String> {
+    let executable = env::current_exe().map_err(io_error)?;
+    let executable = executable
+        .to_str()
+        .ok_or("Wuwei: wuwei-hostd path is not UTF-8.")?;
+    #[cfg(windows)]
+    {
+        // Claude invokes Windows command hooks through PowerShell when the
+        // shell is specified below. The call operator keeps paths with spaces
+        // and the executable's own quoting data-only.
+        Ok(format!(
+            "& '{}' context --format hook",
+            executable.replace('\'', "''")
+        ))
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(format!(
+            "'{}' context --format hook",
+            executable.replace('\'', "'\\''")
+        ))
+    }
+}
+
+fn context_hook_settings(command: String) -> Value {
+    let mut hook = json!({
+        "type": "command",
+        "command": command,
+        "timeout": 5,
+    });
+    #[cfg(windows)]
+    {
+        hook["shell"] = "powershell".into();
+    }
+    json!({
+        "hooks": {
+            "UserPromptSubmit": [{
+                "hooks": [hook]
+            }]
+        }
+    })
+}
+
+fn merge_settings(base: &mut Value, generated: &Value) -> bool {
+    let (Some(base), Some(generated)) = (base.as_object_mut(), generated.as_object()) else {
+        return false;
+    };
+    for (key, value) in generated {
+        if key == "hooks" {
+            let Some(generated_hooks) = value.as_object() else {
+                continue;
+            };
+            let Some(base_hooks) = base.entry(key).or_insert_with(|| json!({})).as_object_mut()
+            else {
+                continue;
+            };
+            for (event, entries) in generated_hooks {
+                if let Some(existing) = base_hooks.get_mut(event) {
+                    if let (Some(existing), Some(entries)) =
+                        (existing.as_array_mut(), entries.as_array())
+                    {
+                        existing.extend(entries.iter().cloned());
+                    }
+                } else {
+                    base_hooks.insert(event.clone(), entries.clone());
+                }
+            }
+        } else if key == "permissions" {
+            let Some(generated_permissions) = value.as_object() else {
+                continue;
+            };
+            let Some(base_permissions) =
+                base.entry(key).or_insert_with(|| json!({})).as_object_mut()
+            else {
+                continue;
+            };
+            if let Some(generated_deny) =
+                generated_permissions.get("deny").and_then(Value::as_array)
+            {
+                if let Some(existing) = base_permissions.get_mut("deny") {
+                    if let Some(existing) = existing.as_array_mut() {
+                        for item in generated_deny {
+                            if !existing.contains(item) {
+                                existing.push(item.clone());
+                            }
+                        }
+                    }
+                } else {
+                    base_permissions.insert("deny".into(), json!(generated_deny));
+                }
+            }
+        } else if !base.contains_key(key) {
+            base.insert(key.clone(), value.clone());
+        }
+    }
+    true
+}
+
+fn settings_source(value: &str) -> Option<Value> {
+    let raw = if value.trim_start().starts_with('{') {
+        value.to_owned()
+    } else {
+        fs::read_to_string(value).ok()?
+    };
+    serde_json::from_str::<Value>(&raw)
+        .ok()
+        .filter(Value::is_object)
+}
+
+fn settings_argument(args: &[String]) -> Option<(usize, usize)> {
+    for (index, arg) in args.iter().enumerate() {
+        if arg == "--settings" {
+            if index + 1 < args.len() {
+                return Some((index, index + 1));
+            }
+        } else if arg.starts_with("--settings=") {
+            return Some((index, index));
+        }
+    }
+    None
+}
+
+fn settings_argument_value(args: &[String], index: usize, value_index: usize) -> &str {
+    args[value_index]
+        .strip_prefix("--settings=")
+        .unwrap_or(&args[index + 1])
+}
+
+fn replace_settings_argument(args: &mut [String], index: usize, value_index: usize, value: String) {
+    if index == value_index {
+        args[index] = format!("--settings={value}");
+    } else {
+        args[value_index] = value;
+    }
+}
+
+fn inject_context_hook(
+    plan_args: &mut Vec<String>,
+    user_args: &mut [String],
+    temp_dir: Option<&Path>,
+) -> Result<(), String> {
+    let command = context_hook_command()?;
+    let hook = context_hook_settings(command);
+    let mut generated = json!({});
+    let mut retained = Vec::with_capacity(plan_args.len());
+    let mut index = 0;
+    while index < plan_args.len() {
+        let setting = if plan_args[index] == "--settings" {
+            (index + 1 < plan_args.len()).then(|| (index, index + 1))
+        } else if plan_args[index].starts_with("--settings=") {
+            Some((index, index))
+        } else {
+            None
+        };
+        if let Some((start, value_index)) = setting {
+            let value = settings_argument_value(plan_args, start, value_index);
+            if let Some(value) = settings_source(value) {
+                let _ = merge_settings(&mut generated, &value);
+            }
+            index = value_index + 1;
+            continue;
+        }
+        retained.push(plan_args[index].clone());
+        index += 1;
+    }
+    *plan_args = retained;
+    let _ = merge_settings(&mut generated, &hook);
+
+    if let Some((index, value_index)) = settings_argument(user_args) {
+        let source = settings_argument_value(user_args, index, value_index);
+        if let Some(mut existing) = settings_source(source) {
+            let _ = merge_settings(&mut existing, &generated);
+            if source.trim_start().starts_with('{') {
+                replace_settings_argument(user_args, index, value_index, existing.to_string());
+                return Ok(());
+            }
+            if let Some(temp_dir) = temp_dir {
+                let path = temp_dir.join("settings.json");
+                fs::write(&path, existing.to_string()).map_err(io_error)?;
+                replace_settings_argument(
+                    user_args,
+                    index,
+                    value_index,
+                    path.to_string_lossy().into_owned(),
+                );
+                return Ok(());
+            }
+        }
+    }
+    plan_args.extend(["--settings".into(), generated.to_string()]);
+    Ok(())
+}
+
 fn configure_child(
     command: &mut Command,
     plan: &pb::LaunchPlan,
@@ -771,17 +967,18 @@ pub fn launch_agent(name: &str, target: Option<&str>, args: &[String]) -> Result
         )?;
     }
 
+    let hostd_exe = env::current_exe().map_err(io_error)?;
     let path = search_path(
         &env::var_os("PATH").unwrap_or_default(),
         env_path("WUWEI_CLI_BIN").as_deref(),
-        &env::current_exe().map_err(io_error)?,
+        &hostd_exe,
     )?;
     let mut command = resolve_command(name, target, &path)?;
     let paths = Paths::resolve(None)?;
     let temp = (name != "codex")
         .then(|| temporary_home(name))
         .transpose()?;
-    let prepared = prepare(
+    let mut prepared = prepare(
         &paths,
         name,
         workspace,
@@ -789,7 +986,15 @@ pub fn launch_agent(name: &str, target: Option<&str>, args: &[String]) -> Result
         &url,
         temp.as_ref().map(|t| t.path()),
     )?;
-    configure_child(&mut command, &prepared.plan, args)?;
+    let mut user_args = args.to_vec();
+    if name == "claude" && workspace && rule.workspace() != WorkspaceAccessMode::Off {
+        inject_context_hook(
+            &mut prepared.plan.extra_args,
+            &mut user_args,
+            temp.as_ref().map(|dir| dir.path()),
+        )?;
+    }
+    configure_child(&mut command, &prepared.plan, &user_args)?;
     if let Some(temp) = &temp {
         write_config(&paths, temp.path(), &prepared)?;
     }
@@ -1117,6 +1322,56 @@ path = 'C:\Notes\中文\SKILL.md'
     }
 
     #[test]
+    fn claude_context_hook_merges_settings_without_dropping_user_fields() {
+        let mut plan = vec![
+            "--settings".into(),
+            json!({"permissions":{"deny":["Skill(review)"]}}).to_string(),
+        ];
+        let mut user = vec![
+            "--settings".into(),
+            json!({
+                "permissions":{"deny":["Bash(rm)"]},
+                "hooks":{"SessionStart":[{"hooks":[]}]},
+                "customSetting":true
+            })
+            .to_string(),
+        ];
+        inject_context_hook(&mut plan, &mut user, None).unwrap();
+        assert!(plan.is_empty());
+        let value: Value = serde_json::from_str(&user[1]).unwrap();
+        assert_eq!(value["customSetting"], true);
+        assert_eq!(value["permissions"]["deny"].as_array().unwrap().len(), 2);
+        assert!(value["hooks"]["SessionStart"].is_array());
+        let hook = &value["hooks"]["UserPromptSubmit"][0]["hooks"][0];
+        assert_eq!(hook["type"], "command");
+        assert!(
+            hook["command"]
+                .as_str()
+                .unwrap()
+                .contains("context --format hook")
+        );
+        assert!(!hook.to_string().contains("WUWEI_MCP_TOKEN"));
+    }
+
+    #[test]
+    fn claude_context_hook_keeps_settings_file_out_of_argv() {
+        let source = tempfile::tempdir().unwrap();
+        let settings = source.path().join("user-settings.json");
+        fs::write(&settings, r#"{"customSetting":true}"#).unwrap();
+        let merged = tempfile::tempdir().unwrap();
+        let mut plan = Vec::new();
+        let mut user = vec!["--settings".into(), settings.to_string_lossy().into_owned()];
+        inject_context_hook(&mut plan, &mut user, Some(merged.path())).unwrap();
+        assert!(plan.is_empty());
+        assert_eq!(user[0], "--settings");
+        assert_ne!(user[1], settings.to_string_lossy());
+        assert!(!user[1].contains("customSetting"));
+        let value: Value = serde_json::from_str(&fs::read_to_string(&user[1]).unwrap()).unwrap();
+        assert_eq!(value["customSetting"], true);
+        assert!(value["hooks"]["UserPromptSubmit"].is_array());
+    }
+
+    #[test]
     fn standalone_and_workspace_defaults_differ() {
         let (_temp, paths) = fixture();
         let mut rule = pb::CapabilityRule::default();
@@ -1171,6 +1426,8 @@ path = 'C:\Notes\中文\SKILL.md'
             {
                 assert_eq!(changes.get(OsStr::new(key)), Some(&None));
             }
+            // Keep WUWEI_WORKSPACE_ID so `wuwei mcp` still refuses vault-wide
+            // MCP inside a workspace terminal even when workspace access is off.
             assert!(!changes.contains_key(OsStr::new("WUWEI_WORKSPACE_ID")));
         }
     }

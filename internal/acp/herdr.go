@@ -594,6 +594,25 @@ func (m *Manager) herdrEnv(root string) map[string]string {
 	return env
 }
 
+func workspaceGrantEnv(grant *WorkspaceGrant, groupID, access string) map[string]string {
+	if grant == nil {
+		return map[string]string{}
+	}
+	// Keep WUWEI_WORKSPACE_ID (guards `wuwei mcp` against vault-wide fallback)
+	// and WUWEI_MCP_URL (lets the launcher recognize and block renamed vault
+	// HTTP MCP entries before stripping it from the child), while omitting the
+	// bearer token and context URL when workspace access is off.
+	env := map[string]string{
+		"WUWEI_MCP_URL":      grant.URL,
+		"WUWEI_WORKSPACE_ID": groupID,
+	}
+	if access != "off" {
+		env["WUWEI_MCP_TOKEN"] = grant.Token
+		env["WUWEI_CONTEXT_URL"] = grant.URL + "/context"
+	}
+	return env
+}
+
 func (m *Manager) SpawnHerdr(ctx context.Context, req SpawnHerdrRequest) (HerdrTerminal, error) {
 	req.GroupID = strings.TrimSpace(req.GroupID)
 	if m.opts.Workspace != nil && req.GroupID == "" {
@@ -698,11 +717,7 @@ func (m *Manager) spawnHerdr(ctx context.Context, req SpawnHerdrRequest) (HerdrT
 			}
 		}
 		labels["wuwei_binding"] = rand.Text()
-		env = map[string]string{"WUWEI_MCP_URL": grant.URL, "WUWEI_MCP_TOKEN": grant.Token, "WUWEI_WORKSPACE_ID": req.GroupID, "WUWEI_CONTEXT_URL": grant.URL + "/context"}
-		if access == "off" {
-			delete(env, "WUWEI_MCP_TOKEN")
-			delete(env, "WUWEI_CONTEXT_URL")
-		}
+		env = workspaceGrantEnv(grant, req.GroupID, access)
 		if root != "" {
 			env["WUWEI_VAULT_ROOT"] = root
 		}
