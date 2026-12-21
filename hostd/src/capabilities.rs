@@ -709,15 +709,19 @@ fn context_hook_command() -> Result<String, String> {
 }
 
 fn context_hook_settings(command: String) -> Value {
-    let mut hook = json!({
+    #[cfg(windows)]
+    let hook = json!({
+        "type": "command",
+        "command": command,
+        "timeout": 5,
+        "shell": "powershell",
+    });
+    #[cfg(not(windows))]
+    let hook = json!({
         "type": "command",
         "command": command,
         "timeout": 5,
     });
-    #[cfg(windows)]
-    {
-        hook["shell"] = "powershell".into();
-    }
     json!({
         "hooks": {
             "UserPromptSubmit": [{

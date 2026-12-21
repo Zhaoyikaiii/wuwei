@@ -25,9 +25,26 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           pinned=$(python3 -c 'import tomllib; print(tomllib.load(open("hostd/Cargo.toml", "rb"))["dependencies"]["herdr-core"]["tag"])')
-          release=$(gh api repos/herdrdev/herdr-core/releases/latest)
-          latest=$(jq -er '.tag_name' <<< "$release")
-          url=$(jq -er '.html_url' <<< "$release")
+          if release=$(gh api repos/herdrdev/herdr-core/releases/latest 2>/dev/null); then
+            latest=$(jq -er '.tag_name' <<< "$release")
+            url=$(jq -er '.html_url' <<< "$release")
+          else
+            tags=$(gh api "repos/herdrdev/herdr-core/tags?per_page=100")
+            latest=$(python3 -c '
+          import json, re, sys
+          tags = [t["name"] for t in json.load(sys.stdin)]
+          parsed = []
+          for name in tags:
+              m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", name)
+              if m:
+                  parsed.append((tuple(int(x) for x in m.groups()), name))
+          if not parsed:
+              sys.exit("no semver tags found")
+          parsed.sort()
+          print(parsed[-1][1])
+          ' <<< "$tags")
+            url="https://github.com/herdrdev/herdr-core/releases/tag/$latest"
+          fi
           if [[ "$latest" == "$pinned" ]]; then
             echo "Already tracking $pinned."
             exit 0
