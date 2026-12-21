@@ -7,7 +7,7 @@ import {Icon} from './Icon'
 import type {HerdrTerminal} from './api'
 import {useDesk} from './desk'
 import type {Rect} from './boardGeometry'
-import {findGroupTabAt, findTabHostCardAt, useCardDrag} from './WalkLayer'
+import {findGroupTabAt, findNoteCardAt, useCardDrag} from './WalkLayer'
 import type {CanvasTerminalCard} from './useCanvasTerminals'
 import {groupLabel} from './groupState'
 import type {Group} from './useWalk'
@@ -41,8 +41,8 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
         if (tab) return {el: tab, attr: 'data-drop-target'}
       }
       if (onAttachToTabGroup) {
-        const host = findTabHostCardAt(x, y, cardRef.current)
-        if (host && host.dataset.tabGroup) return {el: host, attr: 'data-tab-drop-target'}
+        const noteCard = findNoteCardAt(x, y, cardRef.current)
+        if (noteCard && noteCard.dataset.tabGroup) return {el: noteCard, attr: 'data-tab-drop-target'}
       }
       return null
     },
@@ -133,7 +133,7 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
         {label: tr('在左侧栏同时打开'), icon: 'expand', run: onOpenPanel},
         ...(onOpenHerdr ? [{label: tr('在 Herdr 中打开'), icon: 'outgoing', run: onOpenHerdr}] : []),
         ...(onAttachToTabGroup && tabHosts.length > 0 ? tabHosts.map((h, i) => ({
-          label: tr('加入标签阅读区「{0}」', h.title),
+          label: tr('并入标签页「{0}」', h.title),
           icon: 'tabs' as const,
           divider: i === 0,
           run: () => onAttachToTabGroup(h.tabGroup),

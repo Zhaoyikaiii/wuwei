@@ -44,12 +44,13 @@ export function focusActiveTerminal(): boolean {
 }
 
 export function focusCanvasTerminalById(id: string): boolean {
-  const xtermInput = document.querySelector<HTMLElement>(`.terminal-card[data-terminal-id="${CSS.escape(id)}"] .herdr-screen .xterm-helper-textarea`)
+  const esc = CSS.escape(id)
+  const xtermInput = document.querySelector<HTMLElement>(`[data-terminal-id="${esc}"] .herdr-screen .xterm-helper-textarea`)
   if (xtermInput) {
     xtermInput.focus()
     return true
   }
-  const card = document.querySelector<HTMLElement>(`.terminal-card[data-terminal-id="${CSS.escape(id)}"]`)
+  const card = document.querySelector<HTMLElement>(`[data-terminal-id="${esc}"]`)
   if (card) {
     if (!card.hasAttribute('tabindex')) card.setAttribute('tabindex', '-1')
     card.focus({preventScroll: true})
@@ -308,6 +309,20 @@ export function HerdrScreen({id, generation, save, autoFocus = true}: {
             return false
           }
         }
+        if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && !ev.altKey && (ev.code === 'ArrowLeft' || ev.code === 'ArrowRight' || ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) {
+          ev.preventDefault()
+          ev.stopPropagation()
+          clearEsc()
+          const termEl = grid.closest<HTMLElement>('[data-terminal-id]')
+          window.dispatchEvent(new CustomEvent('wuwei:move-to-group', {
+            detail: {
+              delta: (ev.code === 'ArrowLeft' || ev.key === 'ArrowLeft') ? -1 : 1,
+              fromTerminalId: termEl?.dataset.terminalId || '',
+              fromSidebar: sidebar,
+            },
+          }))
+          return false
+        }
         if (ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
           const dirMap: Record<string, 'left' | 'right' | 'up' | 'down'> = {
             ArrowLeft: 'left',
@@ -486,6 +501,20 @@ export function HerdrScreen({id, generation, save, autoFocus = true}: {
           const termCard = el.closest<HTMLElement>('.terminal-card')
           window.dispatchEvent(new CustomEvent('wuwei:switch-open-note', {
             detail: {delta: e.shiftKey ? -1 : 1, fromTerminalId: termCard?.dataset.terminalId || '', fromSidebar: !!el.closest('.agent-panel')},
+          }))
+          return
+        }
+        if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          e.preventDefault()
+          e.stopPropagation()
+          const el = e.currentTarget
+          const termEl = el.closest<HTMLElement>('[data-terminal-id]')
+          window.dispatchEvent(new CustomEvent('wuwei:move-to-group', {
+            detail: {
+              delta: (e.code === 'ArrowLeft' || e.key === 'ArrowLeft') ? -1 : 1,
+              fromTerminalId: termEl?.dataset.terminalId || '',
+              fromSidebar: !!el.closest('.agent-panel'),
+            },
           }))
           return
         }

@@ -47,6 +47,7 @@ export interface CanvasTerminalsController {
   activeId: string | null
   place: (term: HerdrTerminal, point?: Point, tabGroup?: string) => Promise<string | null>
   attachToTabGroup: (idOrAddress: string, tabGroup: string) => void
+  rebindTabGroup: (fromGroup: string, toGroup: string) => void
   detachFromTabGroup: (id: string, point?: Point) => void
   move: (id: string, rect: Rect) => void
   activate: (id: string) => void
@@ -316,6 +317,14 @@ export function useCanvasTerminals(
     if (targetId) setActiveByGroup((prev) => ({...prev, [gKey]: targetId}))
   }, [gKey, updateGroup])
 
+  const rebindTabGroup = useCallback((fromGroup: string, toGroup: string) => {
+    if (!fromGroup || !toGroup || fromGroup === toGroup) return
+    updateGroup(gKey, (prev) => {
+      if (!prev.some((c) => c.tabGroup === fromGroup)) return prev
+      return prev.map((c) => (c.tabGroup === fromGroup ? {...c, tabGroup: toGroup} : c))
+    })
+  }, [gKey, updateGroup])
+
   const detachFromTabGroup = useCallback((id: string, point?: Point) => {
     updateGroup(gKey, (prev) => {
       const card = prev.find((c) => c.id === id)
@@ -452,5 +461,5 @@ export function useCanvasTerminals(
   const visible = items.filter((c) => !c.minimized)
   const docked = items.filter((c) => c.minimized)
 
-  return {items, groups: switchingVault ? {} : byGroup, currentGroupId: gKey, visible, docked, activeId, place: placeCard, attachToTabGroup, detachFromTabGroup, move, activate, deactivate, toggleFullscreen, minimize, restore, minimizeAll, restoreAll, remove, removeByAddress, transferToGroup, hasTerminal, isMinimized, hideByAddress}
+  return {items, groups: switchingVault ? {} : byGroup, currentGroupId: gKey, visible, docked, activeId, place: placeCard, attachToTabGroup, rebindTabGroup, detachFromTabGroup, move, activate, deactivate, toggleFullscreen, minimize, restore, minimizeAll, restoreAll, remove, removeByAddress, transferToGroup, hasTerminal, isMinimized, hideByAddress}
 }

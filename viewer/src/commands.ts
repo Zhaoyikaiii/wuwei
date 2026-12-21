@@ -89,6 +89,8 @@ export type CommandId =
   | 'workspace.notes'
   | 'group.prev'
   | 'group.next'
+  | 'group.moveLeft'
+  | 'group.moveRight'
   | 'vault.switch'
   | 'vault.reindex'
   | 'workflow.designer'
@@ -777,6 +779,26 @@ export const COMMAND_DEFS: readonly CommandDefinition[] = [
     icon: 'right',
     keywords: ['group', 'workspace', 'next', 'buffer', 'motion', '下一个工作组', '切换工作组'],
     title: () => tr('切换到下一个工作组'),
+  },
+  {
+    id: 'group.moveLeft',
+    category: 'workspace',
+    defaultShortcut: 'Mod+Shift+ArrowLeft',
+    globalChord: 'Mod+Shift+ArrowLeft',
+    icon: 'left',
+    keywords: ['group', 'workspace', 'move', 'transfer', 'left', 'prev', 'card', 'terminal', '移到左侧工作组', '迁移工作组'],
+    title: () => tr('将当前聚焦卡片移至左侧工作组'),
+    description: () => tr('把当前聚焦的笔记或终端移到左侧相邻工作组并切换过去'),
+  },
+  {
+    id: 'group.moveRight',
+    category: 'workspace',
+    defaultShortcut: 'Mod+Shift+ArrowRight',
+    globalChord: 'Mod+Shift+ArrowRight',
+    icon: 'right',
+    keywords: ['group', 'workspace', 'move', 'transfer', 'right', 'next', 'card', 'terminal', '移到右侧工作组', '迁移工作组'],
+    title: () => tr('将当前聚焦卡片移至右侧工作组'),
+    description: () => tr('把当前聚焦的笔记或终端移到右侧相邻工作组并切换过去'),
   },
   {
     id: 'vault.switch',

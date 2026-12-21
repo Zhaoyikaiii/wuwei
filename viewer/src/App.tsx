@@ -530,6 +530,54 @@ export default function App() {
     }
   }, [walk, canvasTerminals, agents.panelOpen])
 
+  const moveTerminalToGroup = useCallback((address: string, targetGroupId: string, sourceGroupId?: string) => {
+    if (!address || !targetGroupId || targetGroupId === sourceGroupId) return
+    void agents.bindTerminal(address, targetGroupId).then(() => {
+      canvasTerminals.transferToGroup(address, targetGroupId, sourceGroupId)
+      walk.selectGroup(targetGroupId)
+    }).catch(() => {})
+  }, [agents, canvasTerminals, walk])
+
+  const moveFocusedToAdjacentGroup = useCallback((delta: -1 | 1, from?: {fromTerminalId?: string; fromSidebar?: boolean}) => {
+    if (groups.length < 2) return
+    const idx = groups.findIndex(g => g.id === group.id)
+    if (idx < 0) return
+    const target = groups[(idx + delta + groups.length) % groups.length]
+    if (!target || target.id === group.id) return
+
+    const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const fromSidebar = from?.fromSidebar ?? !!activeEl?.closest('.agent-panel')
+    if (fromSidebar) {
+      const panelTerm = agents.cards.find(c => c.id === agents.activeId)?.terminal
+      if (panelTerm) {
+        moveTerminalToGroup(panelTerm, target.id, group.id)
+        return
+      }
+    }
+
+    const fromTermId =
+      from?.fromTerminalId ||
+      activeEl?.closest<HTMLElement>('[data-terminal-id]')?.dataset.terminalId ||
+      (canvasTerminals.activeId && canvasTerminals.items.some(t => !t.minimized && t.id === canvasTerminals.activeId) ? canvasTerminals.activeId : '')
+    if (fromTermId) {
+      const term = canvasTerminals.items.find(t => !t.minimized && t.id === fromTermId)
+      if (term) {
+        moveTerminalToGroup(term.terminal, target.id, group.id)
+        window.requestAnimationFrame(() => focusCanvasTerminalById(term.id))
+        return
+      }
+    }
+
+    const focusedNotePath =
+      activeEl?.closest<HTMLElement>('.walk-card[data-note-path]')?.dataset.notePath ||
+      walk.visible.find(c => c.path === walk.active)?.path ||
+      walk.visible[0]?.path
+    if (focusedNotePath) {
+      walk.transfer([focusedNotePath], target.id, false, group.id)
+      window.requestAnimationFrame(() => focusCanvasFromTerminal(focusedNotePath))
+    }
+  }, [groups, group.id, agents.cards, agents.activeId, canvasTerminals.activeId, canvasTerminals.items, walk, moveTerminalToGroup])
+
   const onSpatialSwitchEvent = useEffectEvent((ev: Event) => {
     const detail = (ev as CustomEvent<{dir: SpatialDirection; fromTerminalId?: string; fromSidebar?: boolean}>).detail
     if (detail?.dir) spatialFocusCanvas(detail.dir, detail)
@@ -550,20 +598,29 @@ export default function App() {
       selectGroup(groups[idx].id)
     }
   })
+  const onMoveToGroupEvent = useEffectEvent((ev: Event) => {
+    const detail = (ev as CustomEvent<{delta?: -1 | 1; fromTerminalId?: string; fromSidebar?: boolean}>).detail
+    if (detail?.delta === -1 || detail?.delta === 1) {
+      moveFocusedToAdjacentGroup(detail.delta, detail)
+    }
+  })
   useEffect(() => {
     const s = (ev: Event) => onSpatialSwitchEvent(ev)
     const o = (ev: Event) => onSwitchOpenNoteEvent(ev)
     const tf = (ev: Event) => onTerminalFullscreenEvent(ev)
     const sg = (ev: Event) => onSwitchGroupEvent(ev)
+    const mg = (ev: Event) => onMoveToGroupEvent(ev)
     window.addEventListener('wuwei:spatial-switch', s)
     window.addEventListener('wuwei:switch-open-note', o)
     window.addEventListener('wuwei:terminal-fullscreen', tf)
     window.addEventListener('wuwei:switch-group', sg)
+    window.addEventListener('wuwei:move-to-group', mg)
     return () => {
       window.removeEventListener('wuwei:spatial-switch', s)
       window.removeEventListener('wuwei:switch-open-note', o)
       window.removeEventListener('wuwei:terminal-fullscreen', tf)
       window.removeEventListener('wuwei:switch-group', sg)
+      window.removeEventListener('wuwei:move-to-group', mg)
     }
   }, [])
 
@@ -700,6 +757,24 @@ export default function App() {
     if (e.key === 'Escape' && sidebar === 'settings' && document.querySelector<HTMLElement>('.settings-sidebar .agent-model-menu')?.offsetHeight) return
     const targetEl = e.target instanceof HTMLElement ? e.target : null
     const inTerminal = !!targetEl?.closest('.herdr-screen[data-control=true],.terminal-card')
+    if (desk.root && !schemaModal && !dialog && inTerminal && matchesCombo(e, 'Mod+Shift+ArrowLeft')) {
+      e.preventDefault()
+      clearPendingSeq()
+      moveFocusedToAdjacentGroup(-1, {
+        fromTerminalId: targetEl?.closest<HTMLElement>('[data-terminal-id]')?.dataset.terminalId || '',
+        fromSidebar: !!targetEl?.closest('.agent-panel'),
+      })
+      return
+    }
+    if (desk.root && !schemaModal && !dialog && inTerminal && matchesCombo(e, 'Mod+Shift+ArrowRight')) {
+      e.preventDefault()
+      clearPendingSeq()
+      moveFocusedToAdjacentGroup(1, {
+        fromTerminalId: targetEl?.closest<HTMLElement>('[data-terminal-id]')?.dataset.terminalId || '',
+        fromSidebar: !!targetEl?.closest('.agent-panel'),
+      })
+      return
+    }
     if (desk.root && !schemaModal && !dialog && inTerminal && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const dirMap: Record<string, SpatialDirection> = {
         ArrowLeft: 'left',
@@ -863,6 +938,18 @@ export default function App() {
       const openCount = walk.items.filter(c => !c.minimized).length + canvasTerminals.visible.length + (agents.panelOpen ? 1 : 0)
       if (openCount >= 2) {
         e.preventDefault(); clearPendingSeq(); cycleOpenNotes(e.shiftKey ? -1 : 1)
+        return
+      }
+    }
+    if (desk.root && !inInput && matchesCombo(e, 'Mod+Shift+ArrowLeft')) {
+      if (groups.length >= 2) {
+        e.preventDefault(); clearPendingSeq(); moveFocusedToAdjacentGroup(-1)
+        return
+      }
+    }
+    if (desk.root && !inInput && matchesCombo(e, 'Mod+Shift+ArrowRight')) {
+      if (groups.length >= 2) {
+        e.preventDefault(); clearPendingSeq(); moveFocusedToAdjacentGroup(1)
         return
       }
     }
@@ -1194,6 +1281,8 @@ export default function App() {
       make('workspace.notes', () => { setMenu(null); setDialog('workspaceNotes') }, {disabled: !desk.root}),
       make('group.prev', () => cycleGroup(-1), {disabled: !desk.root || groups.length < 2}),
       make('group.next', () => cycleGroup(1), {disabled: !desk.root || groups.length < 2}),
+      make('group.moveLeft', () => moveFocusedToAdjacentGroup(-1), {disabled: !desk.root || groups.length < 2}),
+      make('group.moveRight', () => moveFocusedToAdjacentGroup(1), {disabled: !desk.root || groups.length < 2}),
       make('vault.switch', showLibrary),
       make('vault.reindex', () => void submitIndex('reindex'), {disabled: !desk.root || submitting}),
       make('settings.keybindings', () => openSettings('shortcuts')),
@@ -1270,7 +1359,7 @@ export default function App() {
   }, [
     keybindings, desk, workflowSnap, terminals.summary, terminals.running, terminals.pending,
     runTileCommand, walk, canvasTerminals, agents.panelOpen, graph, folder, submitting, theme, toggleThemeMode,
-    groups, group.id, selectGroup, cycleGroup, recent, openWorkflowDesigner, openSettings, setCanvasOption, search,
+    groups, group.id, selectGroup, cycleGroup, moveFocusedToAdjacentGroup, recent, openWorkflowDesigner, openSettings, setCanvasOption, search,
     noteFind, openNoteFind, stepNoteFind, dispatchNoteMotion, breadcrumbPath, copyCurrentPath, revealCurrentPath, locale,
   ])
 
@@ -1334,13 +1423,6 @@ export default function App() {
 
   const showGroup = useCallback((action: GroupAction) => { setMenu(null); setGroupAction(action) }, [])
   const organize = useCallback((path: string) => showGroup({type: 'transfer', path}), [showGroup])
-  const moveTerminalToGroup = useCallback((address: string, targetGroupId: string, sourceGroupId?: string) => {
-    if (!address || !targetGroupId || targetGroupId === sourceGroupId) return
-    void agents.bindTerminal(address, targetGroupId).then(() => {
-      canvasTerminals.transferToGroup(address, targetGroupId, sourceGroupId)
-      walk.selectGroup(targetGroupId)
-    }).catch(() => {})
-  }, [agents, canvasTerminals, walk])
   const board = {walk, cards, links, revision, search, local, create: (point?: {x: number; y: number}) => desk.newNote(folder, {point}), organize, agents, terminals: canvasTerminals, moveTerminalToGroup}
 
   return (

@@ -10,7 +10,7 @@ import {tilingArea} from './boardViewport'
 import {formatCombo, resolveShortcut, toAriaKeyShortcuts, withShortcutHint} from './commands'
 import {useView} from './store'
 import type {Card, Group, Walk} from './useWalk'
-import {canvasLayout, tileCards} from './walkState'
+import {canvasLayout, newTabGroup, tileCards} from './walkState'
 import type {AgentController} from './useAgentCards'
 import type {CanvasTerminalCard, CanvasTerminalsController} from './useCanvasTerminals'
 import {agentApi, type HerdrTerminal} from './api'
@@ -44,10 +44,14 @@ export function findGroupTabAt(clientX: number, clientY: number): HTMLElement | 
   return null
 }
 
-export function findTabHostCardAt(clientX: number, clientY: number, excludeEl?: HTMLElement | null): HTMLElement | null {
+export function sheetTabGroupId(items: Card[], card: Card): string {
+  return card.tabGroup || newTabGroup(items, card.path)
+}
+
+export function findNoteCardAt(clientX: number, clientY: number, excludeEl?: HTMLElement | null): HTMLElement | null {
   for (const el of document.elementsFromPoint(clientX, clientY)) {
-    const card = (el as HTMLElement).closest?.<HTMLElement>('.walk-card[data-tab-host="true"][data-note-path]')
-    if (card && card !== excludeEl && !card.hidden) return card
+    const card = (el as HTMLElement).closest?.<HTMLElement>('.walk-card[data-note-path]')
+    if (card && card !== excludeEl && !card.hidden && !card.closest('[hidden]')) return card
   }
   return null
 }
@@ -132,15 +136,15 @@ export function CardPin({walk, card, title}: {walk: Pick<Walk, 'togglePin'>; car
 }
 
 type SheetProps = Pick<Board, 'links' | 'revision' | 'cards' | 'organize' | 'local' | 'search' | 'moveTerminalToGroup'> & {
-  walk: Walk['commands']; groupId: string; card: Card; tabs: Card[]; canMerge: boolean; active: boolean; onLive: (path: string, rect: Rect | null) => void; onFocusNote?: () => void
+  walk: Walk['commands']; groupId: string; groupItems: Card[]; sheetTabGroup: string; card: Card; tabs: Card[]; canMerge: boolean; active: boolean; onLive: (path: string, rect: Rect | null) => void; onFocusNote?: () => void
   attachedTerminals: CanvasTerminalCard[]; liveTerminals: Map<string, HerdrTerminal>; terminals?: CanvasTerminalsController; agents?: AgentController
 }
 
-type TabStripProps = Pick<SheetProps, 'walk' | 'groupId' | 'cards' | 'search' | 'card' | 'tabs' | 'canMerge' | 'attachedTerminals' | 'liveTerminals' | 'terminals' | 'moveTerminalToGroup'> & {
+type TabStripProps = Pick<SheetProps, 'walk' | 'groupId' | 'groupItems' | 'sheetTabGroup' | 'cards' | 'search' | 'card' | 'tabs' | 'canMerge' | 'attachedTerminals' | 'liveTerminals' | 'terminals' | 'moveTerminalToGroup'> & {
   id: string; sheetRef: RefObject<HTMLElement | null>; activeTerminalId: string | null; onSelectNoteTab: (path: string) => void; onSelectTerminalTab: (id: string) => void
 }
 
-function TabStrip({walk, groupId, cards, search, card, tabs, canMerge, attachedTerminals, liveTerminals, terminals, moveTerminalToGroup, id, sheetRef, activeTerminalId, onSelectNoteTab, onSelectTerminalTab}: TabStripProps) {
+function TabStrip({walk, groupId, groupItems, sheetTabGroup, cards, search, card, tabs, canMerge, attachedTerminals, liveTerminals, terminals, moveTerminalToGroup, id, sheetRef, activeTerminalId, onSelectNoteTab, onSelectTerminalTab}: TabStripProps) {
   const list = useRef<HTMLDivElement>(null)
   const add = card.tabHost ? tr('搜索并打开新标签页') : tr('设为标签阅读区并搜索笔记')
   const tabDrag = useRef<{
@@ -184,11 +188,22 @@ function TabStrip({walk, groupId, cards, search, card, tabs, canMerge, attachedT
     tabDrag.current = {pointerId: e.pointerId, kind, id: itemId, address, title, startX: e.clientX, startY: e.clientY, active: false, ghost: null, hovered: null}
   }
 
+  const rebindRemainingIfSolo = (removingPath: string) => {
+    if (!attachedTerminals.length || !terminals || tabs.length !== 2) return
+    const remaining = tabs.find((t) => t.path !== removingPath)
+    if (!remaining || remaining.tabHost) return
+    const remainingItems = groupItems.filter((c) => c.path !== removingPath).map((c) => (
+      c.path === remaining.path ? {...c, tabGroup: undefined} : c
+    ))
+    const nextGroup = newTabGroup(remainingItems, remaining.path)
+    if (nextGroup !== sheetTabGroup) terminals.rebindTabGroup(sheetTabGroup, nextGroup)
+  }
+
   function findTabTarget(x: number, y: number): CardDropTarget | null {
     const tab = findGroupTabAt(x, y)
     if (tab) return {el: tab, attr: 'data-drop-target'}
-    const host = findTabHostCardAt(x, y, sheetRef.current)
-    if (host) return {el: host, attr: 'data-tab-drop-target'}
+    const noteCard = findNoteCardAt(x, y, sheetRef.current)
+    if (noteCard) return {el: noteCard, attr: 'data-tab-drop-target'}
     return null
   }
 
@@ -224,11 +239,16 @@ function TabStrip({walk, groupId, cards, search, card, tabs, canMerge, attachedT
     if (!active || e.type !== 'pointerup') return
     if (target) {
       if (target.el.dataset.groupId) {
-        if (kind === 'note') walk.transfer([itemId], target.el.dataset.groupId, false, groupId)
-        else if (address && moveTerminalToGroup) moveTerminalToGroup(address, target.el.dataset.groupId, groupId)
+        if (kind === 'note') {
+          rebindRemainingIfSolo(itemId)
+          walk.transfer([itemId], target.el.dataset.groupId, false, groupId)
+        } else if (address && moveTerminalToGroup) {
+          moveTerminalToGroup(address, target.el.dataset.groupId, groupId)
+        }
         return
       }
       if (kind === 'note' && target.el.dataset.notePath) {
+        rebindRemainingIfSolo(itemId)
         walk.mergeNoteIntoTabs(target.el.dataset.notePath, [itemId])
         return
       }
@@ -246,6 +266,7 @@ function TabStrip({walk, groupId, cards, search, card, tabs, canMerge, attachedT
       if (kind === 'terminal') {
         terminals?.detachFromTabGroup(itemId, pt ?? undefined)
       } else if (tabs.length > 1) {
+        rebindRemainingIfSolo(itemId)
         walk.detachTab(itemId, pt ?? undefined)
       }
     }
@@ -260,9 +281,9 @@ function TabStrip({walk, groupId, cards, search, card, tabs, canMerge, attachedT
           const detach = tr('将「{0}」分离为独立卡片', title), close = tr('关闭标签页「{0}」', title)
           return (
             <div className="card-tab" key={path} role="presentation" data-selected={selected}
-              onAuxClick={e => { if (e.button === 1) { e.preventDefault(); walk.close(path) } }}>
+              onAuxClick={e => { if (e.button === 1) { e.preventDefault(); rebindRemainingIfSolo(path); walk.close(path) } }}>
               <button role="tab" id={id + '-tab-' + i} aria-controls={id + '-panel-' + i} aria-selected={selected}
-                tabIndex={selected ? 0 : -1} title={tabs.length > 1 ? tr('{0} · 拖动可移出画布或迁至其他工作组', title) : title}
+                tabIndex={selected ? 0 : -1} title={tr('{0} · 拖动可组合至其他笔记、分离到画布或迁至其他工作组', title)}
                 onClick={() => onSelectNoteTab(path)}
                 onPointerDown={(e) => onTabPointerDown(e, 'note', path, title)}
                 onPointerMove={onTabPointerMove}
@@ -279,9 +300,9 @@ function TabStrip({walk, groupId, cards, search, card, tabs, canMerge, attachedT
                 <i className="note-dot" style={{background: note ? nodeColor(note) : 'var(--muted)'}} /><span>{title}</span>
               </button>
               {tabs.length > 1 && <button className="icon-button" aria-label={detach} title={detach} tabIndex={selected ? 0 : -1}
-                onClick={() => walk.detachTab(path)}><Icon name="detach" /></button>}
+                onClick={() => { rebindRemainingIfSolo(path); walk.detachTab(path) }}><Icon name="detach" /></button>}
               <button className="icon-button close-tab" aria-label={close} title={close} tabIndex={selected ? 0 : -1}
-                onClick={() => walk.close(path)}><Icon name="close" /></button>
+                onClick={() => { rebindRemainingIfSolo(path); walk.close(path) }}><Icon name="close" /></button>
             </div>
           )
         })}
@@ -342,7 +363,7 @@ const TabBody = memo(function TabBody({walk, links, revision, cards, search, act
   )
 })
 
-const Sheet = memo(function Sheet({walk, groupId, links, revision, cards, organize, local, search, card, tabs, canMerge, active, onLive, onFocusNote, attachedTerminals, liveTerminals, terminals, agents, moveTerminalToGroup}: SheetProps) {
+const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, links, revision, cards, organize, local, search, card, tabs, canMerge, active, onLive, onFocusNote, attachedTerminals, liveTerminals, terminals, agents, moveTerminalToGroup}: SheetProps) {
   useLanguage()
   const desk = useDesk()
   const {path} = card, note = cards.get(path)
@@ -367,20 +388,27 @@ const Sheet = memo(function Sheet({walk, groupId, links, revision, cards, organi
     find: (x, y) => {
       const tab = findGroupTabAt(x, y)
       if (tab) return {el: tab, attr: 'data-drop-target'}
-      const host = findTabHostCardAt(x, y, sheetRef.current)
-      if (host) return {el: host, attr: 'data-tab-drop-target'}
+      const noteCard = findNoteCardAt(x, y, sheetRef.current)
+      if (noteCard) return {el: noteCard, attr: 'data-tab-drop-target'}
       return null
     },
     commit: (el) => {
       if (el.dataset.groupId) {
-        walk.transfer(tabPaths, el.dataset.groupId, false, groupId)
+        const targetGroupId = el.dataset.groupId
+        walk.transfer(tabPaths, targetGroupId, false, groupId)
+        if (moveTerminalToGroup) {
+          for (const term of attachedTerminals) moveTerminalToGroup(term.terminal, targetGroupId, groupId)
+        }
         return
       }
       if (el.dataset.notePath) {
+        if (attachedTerminals.length && terminals && el.dataset.tabGroup && el.dataset.tabGroup !== sheetTabGroup) {
+          terminals.rebindTabGroup(sheetTabGroup, el.dataset.tabGroup)
+        }
         walk.mergeNoteIntoTabs(el.dataset.notePath, tabPaths)
       }
     },
-  }), [walk, groupId, tabPaths])
+  }), [walk, groupId, tabPaths, attachedTerminals, moveTerminalToGroup, terminals, sheetTabGroup])
   const frame = useCardDrag(sheetRef, card, noteLimits(card.w, card.h), (next) => walk.change(path, next), (next) => onLive(path, next), drop)
 
   const toggleSize = (el: HTMLElement) => {
@@ -411,12 +439,12 @@ const Sheet = memo(function Sheet({walk, groupId, links, revision, cards, organi
   }
 
   return (
-    <article ref={sheetRef} className="walk-card" data-note-path={path} data-tab-host={tabbed || undefined} data-tab-group={card.tabGroup || undefined}
+    <article ref={sheetRef} className="walk-card" data-note-path={path} data-tab-host={tabbed || undefined} data-tab-group={sheetTabGroup}
       data-tab-drop-target={termDragOver || undefined}
       aria-label={headerTitle} data-active={active || !!activeTerm} data-expanded={!!card.originalSize} hidden={!!card.minimized}
       style={frame.style} onPointerDownCapture={(e) => selectCard(e.target)} onFocusCapture={(e) => selectCard(e.target)}
       onDragOver={(e) => {
-        if (!tabbed || !card.tabGroup || !terminals || !e.dataTransfer.types.includes('application/x-wuwei-terminal')) return
+        if (!terminals || !e.dataTransfer.types.includes('application/x-wuwei-terminal')) return
         e.preventDefault()
         e.dataTransfer.dropEffect = 'move'
         if (!termDragOver) setTermDragOver(true)
@@ -427,10 +455,10 @@ const Sheet = memo(function Sheet({walk, groupId, links, revision, cards, organi
       onDrop={(e) => {
         setTermDragOver(false)
         const address = e.dataTransfer.getData('application/x-wuwei-terminal')
-        if (!address || !tabbed || !card.tabGroup || !terminals) return
+        if (!address || !terminals) return
         e.preventDefault()
         const srcGroup = e.dataTransfer.getData('application/x-wuwei-terminal-group') || undefined
-        const targetTabGroup = card.tabGroup
+        const targetTabGroup = sheetTabGroup
         const live = liveTerminals.get(address)
         if ((!live || (srcGroup && srcGroup !== groupId)) && agents) {
           void agents.bindTerminal(address, groupId).then((bound) => {
@@ -462,7 +490,7 @@ const Sheet = memo(function Sheet({walk, groupId, links, revision, cards, organi
         <button className="icon-button close-card" aria-label={tr('关闭卡片')} title={tr('关闭卡片')} onClick={() => walk.close(path)}><Icon name="close" /></button>
       </div>
       {tabbed && (
-        <TabStrip id={id} sheetRef={sheetRef} groupId={groupId} walk={walk} cards={cards} search={search} card={card} tabs={tabs} canMerge={canMerge}
+        <TabStrip id={id} sheetRef={sheetRef} groupId={groupId} groupItems={groupItems} sheetTabGroup={sheetTabGroup} walk={walk} cards={cards} search={search} card={card} tabs={tabs} canMerge={canMerge}
           attachedTerminals={attachedTerminals} liveTerminals={liveTerminals} terminals={terminals} moveTerminalToGroup={moveTerminalToGroup}
           activeTerminalId={activeTerminalId} onSelectNoteTab={selectNoteTab} onSelectTerminalTab={selectTerminalTab} />
       )}
@@ -473,7 +501,7 @@ const Sheet = memo(function Sheet({walk, groupId, links, revision, cards, organi
         const title = live?.title || live?.name || term.title || term.terminal
         const selected = activeTerminalId === term.id
         return (
-          <div key={term.id} className="card-tab-body card-tab-terminal" hidden={!selected}
+          <div key={term.id} className="card-tab-body card-tab-terminal" data-terminal-id={term.id} hidden={!selected}
             onPointerDownCapture={() => terminals?.activate(term.id)}>
             {term.status === 'ready' && term.generation ? (
               <HerdrScreen key={term.generation} id={term.id} generation={term.generation} live={live} autoFocus={selected}
@@ -505,11 +533,12 @@ const GroupSheets = memo(
     const unpinned = group.walk.items.filter(c => !c.minimized && !c.pinned).length
     const groupTerms = terminals?.groups[group.id] || []
     return <div hidden={!current}>{sheets.map(({key, card, tabs}) => {
-      const attached = card.tabGroup && !card.minimized
-        ? groupTerms.filter((t) => !t.minimized && t.tabGroup === card.tabGroup)
+      const sheetGroup = sheetTabGroupId(group.walk.items, card)
+      const attached = !card.minimized
+        ? groupTerms.filter((t) => !t.minimized && t.tabGroup === sheetGroup)
         : []
       return (
-        <Sheet key={key} groupId={group.id} card={card} tabs={tabs} active={current && walk.active === card.path} onLive={onLive}
+        <Sheet key={key} groupId={group.id} groupItems={group.walk.items} sheetTabGroup={sheetGroup} card={card} tabs={tabs} active={current && walk.active === card.path} onLive={onLive}
           onFocusNote={terminals?.deactivate}
           attachedTerminals={attached} liveTerminals={liveTerminals} terminals={terminals} agents={agents} moveTerminalToGroup={moveTerminalToGroup}
           canMerge={unpinned > tabs.filter(c => !c.pinned).length}
@@ -579,11 +608,14 @@ export const WalkLayer = memo(function WalkLayer({board, plane, overview = false
       {board.terminals && Object.entries(board.terminals.groups).map(([gid, cards]) => {
         const isCurrent = gid === board.terminals!.currentGroupId
         const groupObj = groups.find((g) => g.id === gid)
+        const groupItems = groupObj?.walk.items || []
         const groupSheets = groupObj ? (gid === board.walk.group.id ? board.walk.sheets : canvasLayout(groupObj.walk).sheets) : []
-        const activeTabGroups = new Set(groupSheets.filter((s) => !s.card.minimized && s.card.tabGroup).map((s) => s.card.tabGroup!))
-        const tabHosts = groupSheets
-          .filter((s) => !s.card.minimized && s.card.tabGroup && (s.card.tabHost || s.tabs.length > 1))
-          .map((s) => ({tabGroup: s.card.tabGroup!, title: board.cards.get(s.card.path)?.title || s.card.path}))
+        const visibleSheets = groupSheets.filter((s) => !s.card.minimized)
+        const activeTabGroups = new Set(visibleSheets.map((s) => sheetTabGroupId(groupItems, s.card)))
+        const tabHosts = visibleSheets.map((s) => ({
+          tabGroup: sheetTabGroupId(groupItems, s.card),
+          title: board.cards.get(s.card.path)?.title || s.card.path,
+        }))
         return (
           <div key={gid} hidden={!isCurrent}>
             {cards.filter((card) => !card.tabGroup || !activeTabGroups.has(card.tabGroup)).map((card) => {
@@ -657,7 +689,7 @@ export function computeTerminalTileRects(
 
 export function tileVisibleNotes(plot: Element, walk: Walk, terminals?: CanvasTerminalsController) {
   const area = tilingArea(plot)
-  const hostedTabGroups = new Set(walk.sheets.filter((s) => !s.card.minimized && s.card.tabGroup).map((s) => s.card.tabGroup!))
+  const hostedTabGroups = new Set(walk.sheets.filter((s) => !s.card.minimized).map((s) => sheetTabGroupId(walk.items, s.card)))
   const visTerms = (terminals?.visible || []).filter((t) => !t.tabGroup || !hostedTabGroups.has(t.tabGroup))
   if (visTerms.length > 0 && walk.visible.length > 0 && area.width >= 760) {
     const GAP = 14
