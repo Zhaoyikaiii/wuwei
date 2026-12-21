@@ -58,11 +58,13 @@ function GroupNotes({walk, cards, close}: GroupProps & {close: () => void}) {
   )
 }
 
-export function GroupBar({walk, cards, show, expanded, setExpanded}: GroupProps & {
+export function GroupBar({walk, cards, show, expanded, setExpanded, onDropTerminal}: GroupProps & {
   show: (action: GroupAction) => void; expanded: boolean; setExpanded: (open: boolean) => void
+  onDropTerminal?: (address: string, targetGroupId: string, sourceGroupId?: string) => void
 }) {
   const {groups, group} = walk, list = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null)
   const [overflow, setOverflow] = useState(false)
+  const [dragOverId, setDragOverId] = useState<string | null>(null)
   const settingsHint = tr('右键打开工作组设置')
   const leaderKey = useView(s => s.leaderKey)
   const selectGroup = (id: string) => { setExpanded(false); walk.selectGroup(id) }
@@ -101,8 +103,27 @@ export function GroupBar({walk, cards, show, expanded, setExpanded}: GroupProps 
         {groups.map((item, i) => {
           const current = item.id === group.id, total = item.walk.items.length
           const edit = () => show({type: 'edit', groupId: item.id})
+          const hasTerminalDrag = (types: readonly string[]) => types.includes('application/x-wuwei-terminal')
           return (
-            <div className="group-tab" key={item.id} data-current={current}>
+            <div className="group-tab" key={item.id} data-group-id={item.id} data-current={current}
+              data-drop-target={dragOverId === item.id || undefined}
+              onDragOver={(e) => {
+                if (!onDropTerminal || !hasTerminalDrag(e.dataTransfer.types)) return
+                e.preventDefault()
+                e.dataTransfer.dropEffect = 'move'
+                if (dragOverId !== item.id) setDragOverId(item.id)
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null) && dragOverId === item.id) setDragOverId(null)
+              }}
+              onDrop={(e) => {
+                setDragOverId(null)
+                const address = e.dataTransfer.getData('application/x-wuwei-terminal')
+                if (!address || !onDropTerminal) return
+                e.preventDefault()
+                const sourceGroup = e.dataTransfer.getData('application/x-wuwei-terminal-group') || undefined
+                onDropTerminal(address, item.id, sourceGroup)
+              }}>
               <button className="group-select" ref={current ? trigger : undefined}
                 aria-label={current ? tr('查看「{0}」组内笔记', groupLabel(item)) : tr('切换到工作组「{0}」', groupLabel(item))}
                 aria-current={current} aria-expanded={current ? expanded : undefined} aria-controls={current && expanded ? 'group-notes' : undefined}

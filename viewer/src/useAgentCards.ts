@@ -24,7 +24,7 @@ export interface AgentController {
   openTerminalInPanel: (term: HerdrTerminal) => Promise<void>
   spawnTerminal: (req: SpawnHerdrRequest) => Promise<HerdrTerminal>
   listExternalTerminals: () => Promise<HerdrTerminal[]>
-  bindTerminal: (terminal: string) => Promise<HerdrTerminal>
+  bindTerminal: (terminal: string, targetGroupId?: string) => Promise<HerdrTerminal>
   unbindTerminal: (terminal: string) => Promise<void>
   killTerminal: (terminal: string) => Promise<void>
   clearIdleTerminals: (targets: HerdrTerminal[]) => Promise<{ended: string[]; failures: string[]}>
@@ -241,8 +241,11 @@ export function useAgentCards(root: string, groupId: string, onVaultRefresh: () 
     return (await agentApi.externalHerdr(root, groupId)) || []
   }, [root, groupId])
 
-  const bindTerminal = useCallback(async (terminal: string) => {
-    const term = await agentApi.bindHerdr({terminal, vault_root: root, group_id: groupId})
+  const bindTerminal = useCallback(async (terminal: string, targetGroupId?: string) => {
+    const dest = targetGroupId || groupId
+    const term = await agentApi.bindHerdr({terminal, vault_root: root, group_id: dest})
+    const destScope = `${root}\0${dest}`
+    setCards((prev) => prev.map((c) => (c.terminal === terminal ? {...c, workspaceScope: destScope} : c)))
     await refreshHerdr()
     return term
   }, [root, groupId, refreshHerdr])

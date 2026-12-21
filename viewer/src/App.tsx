@@ -1334,7 +1334,14 @@ export default function App() {
 
   const showGroup = useCallback((action: GroupAction) => { setMenu(null); setGroupAction(action) }, [])
   const organize = useCallback((path: string) => showGroup({type: 'transfer', path}), [showGroup])
-  const board = {walk, cards, links, revision, search, local, create: (point?: {x: number; y: number}) => desk.newNote(folder, {point}), organize, agents, terminals: canvasTerminals}
+  const moveTerminalToGroup = useCallback((address: string, targetGroupId: string, sourceGroupId?: string) => {
+    if (!address || !targetGroupId || targetGroupId === sourceGroupId) return
+    void agents.bindTerminal(address, targetGroupId).then(() => {
+      canvasTerminals.transferToGroup(address, targetGroupId, sourceGroupId)
+      walk.selectGroup(targetGroupId)
+    }).catch(() => {})
+  }, [agents, canvasTerminals, walk])
+  const board = {walk, cards, links, revision, search, local, create: (point?: {x: number; y: number}) => desk.newNote(folder, {point}), organize, agents, terminals: canvasTerminals, moveTerminalToGroup}
 
   return (
     <Desk value={desk}>
@@ -1342,7 +1349,7 @@ export default function App() {
         <div className="layout">
           <main className="workspace">
             <header className="workspace-heading">
-              {!!walk.root && <GroupBar walk={walk} cards={cards} show={showGroup} expanded={menu === 'notes'} setExpanded={(o) => setMenu(o ? 'notes' : null)} />}
+              {!!walk.root && <GroupBar walk={walk} cards={cards} show={showGroup} expanded={menu === 'notes'} setExpanded={(o) => setMenu(o ? 'notes' : null)} onDropTerminal={moveTerminalToGroup} />}
             </header>
             <div className="workspace-body">
               <nav className="canvas-actions" aria-label={tr('画布导航')} onPointerEnter={keepPeek}>

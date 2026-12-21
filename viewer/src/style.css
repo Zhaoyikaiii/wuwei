@@ -222,8 +222,16 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .workspace:has(.global-plot[data-reading=true]) .workspace-heading{background:color-mix(in srgb,var(--graph) 82%,transparent)}
 .group-bar{min-width:0;flex:1;gap:4px;white-space:nowrap;color:var(--muted);font-size:13px}
 .group-tabs{min-width:0;gap:4px;overflow-x:auto;overscroll-behavior:contain;scrollbar-width:none;padding:2px}.group-tabs::-webkit-scrollbar{display:none}
-.group-tab{flex:none;border-radius:var(--r-xs);max-width:180px;height:28px}
+.group-tab{flex:none;border-radius:var(--r-xs);max-width:180px;height:28px;transition:background .12s ease-out,box-shadow .12s ease-out}
 .group-tab[data-current=true]{background:var(--selected);color:var(--ink)}.group-tab:not([data-current=true]):hover{background:var(--hover)}
+.group-tab[data-drop-target=true]{background:var(--selected);color:var(--ink);box-shadow:inset 0 0 0 1px var(--accent)}
+.walk-card[data-tab-drop-target=true]{box-shadow:inset 0 0 0 1.5px var(--accent),var(--elev)}
+.walk-card[data-tab-drop-target=true] .card-tab-strip{background:var(--selected)}
+.tab-drag-ghost{position:fixed;top:0;left:0;z-index:1000;pointer-events:none;max-width:220px;padding:4px 9px;border-radius:var(--r-xs);background:var(--raised);color:var(--ink);border:1px solid var(--line);box-shadow:var(--elev);font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tab-term-icon{flex:none;display:inline-flex;align-items:center;justify-content:center}.tab-term-icon svg{width:13px;height:13px}
+.card-tab-terminal{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
+.card-tab-terminal[hidden]{display:none}
+.herdr-group-badge{flex:none;padding:1px 5px;border-radius:var(--r-xs);background:var(--hover);color:var(--muted);font-size:11px;line-height:1.4;max-width:92px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .group-tab .group-select{min-width:0;gap:6px;padding:0 8px;height:100%;border-radius:inherit}.group-tab .group-select:hover{background:none;color:var(--ink)}
 .group-select i{flex:none;width:7px;height:7px;border-radius:50%}.group-cards small{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
 .group-tab[data-current=true] .group-select{font-weight:500}

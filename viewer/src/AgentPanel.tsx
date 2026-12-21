@@ -105,7 +105,9 @@ export function AgentPanel({board, controller}: {board: Board; controller: Agent
         <button className="icon-button" title={tr('收起终端面板')} aria-label={tr('收起终端面板')} onClick={hide}><Icon name="menu" /></button>
       </header>
       {panelOpen && board.terminals && (
-        <HerdrHub key={controller.herdrScope} controller={controller} canvasTerminals={board.terminals} vaultRoot={board.walk.root} groupName={groupLabel(board.walk.group)} openSettings={() => openSettings('machines')} />
+        <HerdrHub key={controller.herdrScope} controller={controller} canvasTerminals={board.terminals} vaultRoot={board.walk.root}
+          groupId={board.walk.group.id} groupName={groupLabel(board.walk.group)} allGroups={board.walk.groups}
+          onMoveTerminalToGroup={board.moveTerminalToGroup} openSettings={() => openSettings('machines')} />
       )}
       {hubOpen && conversations.length > 0 && (
         <section className="agent-conversations" aria-label={tr('助手会话')}>

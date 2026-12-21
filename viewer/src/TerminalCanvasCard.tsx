@@ -1,5 +1,5 @@
 import {tr} from './i18n.ts'
-import {useRef, useState, type MouseEvent} from 'react'
+import {useMemo, useRef, useState, type MouseEvent} from 'react'
 import {TerminalMenu, type MenuPoint} from './TerminalMenu'
 import {HerdrScreen} from './HerdrScreen'
 import {machineAccent} from './HerdrHub'
@@ -7,15 +7,21 @@ import {Icon} from './Icon'
 import type {HerdrTerminal} from './api'
 import {useDesk} from './desk'
 import type {Rect} from './boardGeometry'
-import {useCardDrag} from './WalkLayer'
+import {findGroupTabAt, findTabHostCardAt, useCardDrag} from './WalkLayer'
 import type {CanvasTerminalCard} from './useCanvasTerminals'
+import {groupLabel} from './groupState'
+import type {Group} from './useWalk'
 
-export function TerminalCanvasCard({card, liveTerm, active, overview, onMove, onActivate, onToggleFullscreen, onMinimize, onRemove, onOpenPanel, onMoveToPanel, onOpenHerdr, onReconnect}: {
+export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroups = [], tabHosts = [], onMove, onMoveToGroup, onAttachToTabGroup, onActivate, onToggleFullscreen, onMinimize, onRemove, onOpenPanel, onMoveToPanel, onOpenHerdr, onReconnect}: {
   card: CanvasTerminalCard
   liveTerm?: HerdrTerminal
   active: boolean
   overview: boolean
+  otherGroups?: Group[]
+  tabHosts?: {tabGroup: string; title: string}[]
   onMove: (rect: Rect) => void
+  onMoveToGroup?: (targetGroupId: string) => void
+  onAttachToTabGroup?: (tabGroup: string) => void
   onActivate: () => void
   onToggleFullscreen: () => void
   onMinimize: () => void
@@ -28,7 +34,29 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, onMove, on
   const desk = useDesk()
   const cardRef = useRef<HTMLElement>(null)
   const [menu, setMenu] = useState<MenuPoint | null>(null)
-  const frame = useCardDrag(cardRef, card, {minW: 360, maxW: Math.max(3200, Math.ceil(card.w)), minH: 240, maxH: Math.max(3200, Math.ceil(card.h))}, onMove)
+  const drop = useMemo(() => (onMoveToGroup || onAttachToTabGroup ? {
+    find: (x: number, y: number) => {
+      if (onMoveToGroup) {
+        const tab = findGroupTabAt(x, y)
+        if (tab) return {el: tab, attr: 'data-drop-target'}
+      }
+      if (onAttachToTabGroup) {
+        const host = findTabHostCardAt(x, y, cardRef.current)
+        if (host && host.dataset.tabGroup) return {el: host, attr: 'data-tab-drop-target'}
+      }
+      return null
+    },
+    commit: (el: HTMLElement) => {
+      if (el.dataset.groupId && onMoveToGroup) {
+        onMoveToGroup(el.dataset.groupId)
+        return
+      }
+      if (el.dataset.tabGroup && onAttachToTabGroup) {
+        onAttachToTabGroup(el.dataset.tabGroup)
+      }
+    },
+  } : undefined), [onMoveToGroup, onAttachToTabGroup])
+  const frame = useCardDrag(cardRef, card, {minW: 360, maxW: Math.max(3200, Math.ceil(card.w)), minH: 240, maxH: Math.max(3200, Math.ceil(card.h))}, onMove, undefined, drop)
   const color = machineAccent(card.machine, !card.machine)
   const status = liveTerm?.status || (card.status === 'ready' ? 'idle' : card.status)
   const title = liveTerm?.title || liveTerm?.name || card.title || card.terminal
@@ -104,6 +132,18 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, onMove, on
         {label: tr('移到左侧栏打开'), icon: 'menu', run: onMoveToPanel},
         {label: tr('在左侧栏同时打开'), icon: 'expand', run: onOpenPanel},
         ...(onOpenHerdr ? [{label: tr('在 Herdr 中打开'), icon: 'outgoing', run: onOpenHerdr}] : []),
+        ...(onAttachToTabGroup && tabHosts.length > 0 ? tabHosts.map((h, i) => ({
+          label: tr('加入标签阅读区「{0}」', h.title),
+          icon: 'tabs' as const,
+          divider: i === 0,
+          run: () => onAttachToTabGroup(h.tabGroup),
+        })) : []),
+        ...(onMoveToGroup && otherGroups.length > 0 ? otherGroups.map((g, i) => ({
+          label: tr('移至工作组「{0}」', groupLabel(g)),
+          icon: 'groups' as const,
+          divider: i === 0,
+          run: () => onMoveToGroup(g.id),
+        })) : []),
         {label: tr('隐藏终端（收到 Dock）'), icon: 'minus', divider: true, run: onMinimize},
         {label: tr('移出画布'), icon: 'close', danger: true, run: onRemove},
       ]} />}

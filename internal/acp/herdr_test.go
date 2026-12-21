@@ -1799,6 +1799,25 @@ func TestHerdrStatusProvidersSpawnAttachAndMachines(t *testing.T) {
 	if afterUnbind := mgr.Herdr(vault, "g1"); len(afterUnbind.Terminals) != 1 {
 		t.Fatalf("expected 1 terminal in g1 after unbind, got %+v", afterUnbind.Terminals)
 	}
+	// Cross-group discovery and migration: g2 sees t5 from g1 and can claim it.
+	extG2, err := mgr.ExternalHerdr(vault, "g2")
+	if err != nil || len(extG2) != 2 {
+		t.Fatalf("expected t5 and workspace/t13 visible from g2, got: %+v %v", extG2, err)
+	}
+	moved, err := mgr.BindHerdr(ctx, BindHerdrRequest{Terminal: "t5", VaultRoot: vault, GroupID: "g2"})
+	if err != nil || moved.GroupID != "g2" {
+		t.Fatalf("cross-group BindHerdr failed: %+v %v", moved, err)
+	}
+	if g1After := mgr.Herdr(vault, "g1"); len(g1After.Terminals) != 0 {
+		t.Fatalf("expected 0 terminals in g1 after move, got %+v", g1After.Terminals)
+	}
+	if g2After := mgr.Herdr(vault, "g2"); len(g2After.Terminals) != 1 || g2After.Terminals[0].Address != "t5" {
+		t.Fatalf("expected t5 in g2 after move, got %+v", g2After.Terminals)
+	}
+	// Restore t5 back to g1 for subsequent checks.
+	if _, err := mgr.BindHerdr(ctx, BindHerdrRequest{Terminal: "t5", VaultRoot: vault, GroupID: "g1"}); err != nil {
+		t.Fatalf("restore BindHerdr failed: %v", err)
+	}
 
 	// Verify spawning on remote machine and machine add/connect/remove.
 	remoteTerm, err := mgr.SpawnHerdr(ctx, SpawnHerdrRequest{VaultRoot: vault, Machine: "workspace", Cwd: "/data/workspace/app"})

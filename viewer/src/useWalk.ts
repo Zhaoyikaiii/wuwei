@@ -80,7 +80,10 @@ export function useWalk(root: string) {
       closeUnpinned: () => walk(closeUnpinned),
       toggleTabHost: (path: string) => walk(p => toggleTabHost(p, path)),
       switchTab: (path: string) => walk(p => switchTab(p, path)),
-      detachTab: (path: string) => walk(p => detachTab(p, path, (items, source) => place(items, source, source.w, source.h))),
+      detachTab: (path: string, point?: Point) => walk(p => detachTab(p, path, (items, source) => (
+        point ? {x: Math.round(point.x - source.w / 2), y: Math.round(point.y - 22), w: source.w, h: source.h} : place(items, source, source.w, source.h)
+      ))),
+      mergeNoteIntoTabs: (targetPath: string, sourcePaths: string[]) => walk(p => mergeIntoTabs(p, targetPath, sourcePaths)),
       mergeUnpinnedIntoTabs: (path: string) => walk(p => mergeIntoTabs(p, path)),
       togglePin: (path: string) => walk((p) => togglePin(p, path)),
       toggleSizeLock: (path: string) => walk((p) => toggleSizeLock(p, path)),

@@ -14,6 +14,7 @@ export interface CanvasTerminalCard {
   y: number
   w: number
   h: number
+  tabGroup?: string
   originalRect?: Rect
   minimized?: boolean
   sessionId?: string
@@ -32,6 +33,7 @@ interface StoredTerminalCard {
   y: number
   w: number
   h: number
+  tabGroup?: string
   originalRect?: Rect
   minimized?: boolean
 }
@@ -43,7 +45,9 @@ export interface CanvasTerminalsController {
   visible: CanvasTerminalCard[]
   docked: CanvasTerminalCard[]
   activeId: string | null
-  place: (term: HerdrTerminal, point?: Point) => Promise<string | null>
+  place: (term: HerdrTerminal, point?: Point, tabGroup?: string) => Promise<string | null>
+  attachToTabGroup: (idOrAddress: string, tabGroup: string) => void
+  detachFromTabGroup: (id: string, point?: Point) => void
   move: (id: string, rect: Rect) => void
   activate: (id: string) => void
   deactivate: () => void
@@ -54,6 +58,7 @@ export interface CanvasTerminalsController {
   restoreAll: () => void
   remove: (id: string) => void
   removeByAddress: (address: string) => void
+  transferToGroup: (address: string, targetGroupId: string, sourceGroupId?: string) => boolean
   hasTerminal: (address: string) => boolean
   isMinimized: (address: string) => boolean
   hideByAddress: (address: string) => void
@@ -84,6 +89,7 @@ function loadStored(root: string, groupId: string): CanvasTerminalCard[] {
         y: Number.isFinite(item.y) ? item.y : 80,
         w: Number.isFinite(item.w) ? Math.max(360, item.w) : 560,
         h: Number.isFinite(item.h) ? Math.max(240, item.h) : 400,
+        tabGroup: typeof item.tabGroup === 'string' && item.tabGroup.trim() ? item.tabGroup : undefined,
         minimized: !!item.minimized,
         status: 'disconnected',
       }))
@@ -105,6 +111,7 @@ function saveStored(root: string, groupId: string, items: CanvasTerminalCard[]) 
       y: c.y,
       w: c.w,
       h: c.h,
+      tabGroup: c.tabGroup || undefined,
       minimized: c.minimized || undefined,
     }))
     storage().setItem(storageKey(root, groupId), JSON.stringify(compact))
@@ -239,22 +246,24 @@ export function useCanvasTerminals(
     }
   }, [herdr, herdrScope, scopeKey, switchingVault, root, gKey, items.length, updateGroup, connectCard])
 
-  const placeCard = useCallback(async (term: HerdrTerminal, point?: Point): Promise<string | null> => {
+  const placeCard = useCallback(async (term: HerdrTerminal, point?: Point, tabGroup?: string): Promise<string | null> => {
     if (!root || currentVault.current !== vault || (term.group_id && term.group_id !== gKey)) return null
     const currentCards = byGroupRef.current[gKey] || []
     const existing = currentCards.find((c) => c.terminal === term.address)
     if (existing) {
+      const needsTabUpdate = tabGroup !== undefined && existing.tabGroup !== tabGroup
       const needsReposition = !!point && (
         existing.minimized ||
         Math.abs((existing.x + existing.w / 2) - point.x) > 360 ||
         Math.abs((existing.y + existing.h / 2) - point.y) > 260
       )
-      if (existing.minimized || needsReposition) {
+      if (existing.minimized || needsReposition || needsTabUpdate) {
         updateGroup(gKey, (prev) => prev.map((c) => (
           c.id === existing.id
             ? {
                 ...c,
                 minimized: false,
+                ...(tabGroup !== undefined ? {tabGroup: tabGroup || undefined} : {}),
                 ...(needsReposition && point ? {x: Math.round(point.x - c.w / 2), y: Math.round(point.y - c.h / 2)} : {}),
               }
             : c
@@ -267,7 +276,7 @@ export function useCanvasTerminals(
       return existing.id
     }
     const w = 580, h = 420
-    const occupied: Rect[] = [...noteRects(), ...currentCards.filter((c) => !c.minimized).map((c) => ({x: c.x, y: c.y, w: c.w, h: c.h}))]
+    const occupied: Rect[] = [...noteRects(), ...currentCards.filter((c) => !c.minimized && !c.tabGroup).map((c) => ({x: c.x, y: c.y, w: c.w, h: c.h}))]
     const rect = point
       ? {x: Math.round(point.x - w / 2), y: Math.round(point.y - h / 2), w, h}
       : occupied.length
@@ -285,6 +294,7 @@ export function useCanvasTerminals(
       y: Math.round(rect.y),
       w: Math.round(rect.w),
       h: Math.round(rect.h),
+      ...(tabGroup ? {tabGroup} : {}),
       status: 'connecting',
     }
     updateGroup(gKey, (prev) => [...prev, card])
@@ -292,6 +302,37 @@ export function useCanvasTerminals(
     await connectCard(gKey, id, term.address)
     return id
   }, [root, vault, gKey, noteRects, viewportCenter, updateGroup, connectCard])
+
+  const attachToTabGroup = useCallback((idOrAddress: string, tabGroup: string) => {
+    if (!tabGroup) return
+    let targetId: string | null = null
+    updateGroup(gKey, (prev) => prev.map((c) => {
+      if (c.id !== idOrAddress && c.terminal !== idOrAddress) return c
+      targetId = c.id
+      const {originalRect, ...rest} = c
+      void originalRect
+      return {...rest, minimized: false, tabGroup}
+    }))
+    if (targetId) setActiveByGroup((prev) => ({...prev, [gKey]: targetId}))
+  }, [gKey, updateGroup])
+
+  const detachFromTabGroup = useCallback((id: string, point?: Point) => {
+    updateGroup(gKey, (prev) => {
+      const card = prev.find((c) => c.id === id)
+      if (!card) return prev
+      const occupied: Rect[] = [...noteRects(), ...prev.filter((c) => c.id !== id && !c.minimized && !c.tabGroup).map((c) => ({x: c.x, y: c.y, w: c.w, h: c.h}))]
+      const rect = point
+        ? {x: Math.round(point.x - card.w / 2), y: Math.round(point.y - 22), w: card.w, h: card.h}
+        : place(occupied, undefined, card.w, card.h)
+      return prev.map((c) => {
+        if (c.id !== id) return c
+        const {tabGroup, ...rest} = c
+        void tabGroup
+        return {...rest, minimized: false, x: Math.round(rect.x), y: Math.round(rect.y)}
+      })
+    })
+    setActiveByGroup((prev) => ({...prev, [gKey]: id}))
+  }, [gKey, noteRects, updateGroup])
 
   const move = useCallback((id: string, rect: Rect) => {
     updateGroup(gKey, (prev) => prev.map((c) => {
@@ -366,6 +407,36 @@ export function useCanvasTerminals(
     for (const v of victims) void agentApi.close(v.id).catch(() => {})
   }, [gKey, updateGroup])
 
+  const transferToGroup = useCallback((address: string, targetGroupId: string, sourceGroupId?: string) => {
+    const src = groupKey(sourceGroupId ?? gKey)
+    const dst = groupKey(targetGroupId)
+    if (!root || dst === src) return false
+    const srcCards = src in byGroupRef.current ? byGroupRef.current[src] || [] : loadStored(root, src)
+    const moving = srcCards.filter((c) => c.terminal === address)
+    if (!moving.length) return false
+    setByGroup((prev) => {
+      const baseFrom = src in prev ? prev[src] || [] : loadStored(root, src)
+      const from = baseFrom.filter((c) => c.terminal !== address)
+      const baseTo = dst in prev ? prev[dst] : loadStored(root, dst)
+      const existing = new Set(baseTo.map((c) => c.terminal))
+      const added = moving.filter((c) => !existing.has(c.terminal)).map((c) => {
+        const {tabGroup, ...rest} = c
+        void tabGroup
+        return {...rest, minimized: false}
+      })
+      const to = [...baseTo, ...added]
+      saveStored(root, src, from)
+      saveStored(root, dst, to)
+      return {...prev, [src]: from, [dst]: to}
+    })
+    setActiveByGroup((prev) => ({
+      ...prev,
+      [src]: moving.some((m) => m.id === prev[src]) ? null : prev[src] ?? null,
+      [dst]: moving[0].id,
+    }))
+    return true
+  }, [root, gKey])
+
   const hideByAddress = useCallback((address: string) => {
     const targets = (byGroupRef.current[gKey] || []).filter((c) => c.terminal === address && !c.minimized)
     if (!targets.length) return
@@ -381,5 +452,5 @@ export function useCanvasTerminals(
   const visible = items.filter((c) => !c.minimized)
   const docked = items.filter((c) => c.minimized)
 
-  return {items, groups: switchingVault ? {} : byGroup, currentGroupId: gKey, visible, docked, activeId, place: placeCard, move, activate, deactivate, toggleFullscreen, minimize, restore, minimizeAll, restoreAll, remove, removeByAddress, hasTerminal, isMinimized, hideByAddress}
+  return {items, groups: switchingVault ? {} : byGroup, currentGroupId: gKey, visible, docked, activeId, place: placeCard, attachToTabGroup, detachFromTabGroup, move, activate, deactivate, toggleFullscreen, minimize, restore, minimizeAll, restoreAll, remove, removeByAddress, transferToGroup, hasTerminal, isMinimized, hideByAddress}
 }

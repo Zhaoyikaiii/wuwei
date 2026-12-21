@@ -118,7 +118,8 @@ export function mergeIntoTabs(state: WalkState, targetPath: string, sourcePaths?
   if (!state.items.some(include)) return state
   const group = target.tabGroup || newTabGroup(state.items, targetPath)
   const items = state.items.map(c => c === target || include(c) ? inStack(c, target, group) : c)
-  return {...visit(state, targetPath), items: dissolveSoloTabs(items), jump: null}
+  const focusPath = sourcePaths?.find(p => items.some(c => c.path === p && c.tabGroup === group)) || targetPath
+  return {...visit(state, focusPath), items: dissolveSoloTabs(items), jump: null}
 }
 
 export function detachTab(state: WalkState, path: string, placeRect: (items: Card[], source: Card) => Rect): WalkState {

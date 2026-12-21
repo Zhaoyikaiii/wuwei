@@ -1,6 +1,6 @@
 import {tr} from './i18n.ts'
 import {useLanguage} from './Language'
-import {memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject} from 'react'
+import {memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject} from 'react'
 import {CardContent, type Connections} from './CardContent'
 import {Icon} from './Icon'
 import {nodeColor, nodeTypeLabel, type GlobalNode} from './globalTypes'
@@ -12,34 +12,109 @@ import {useView} from './store'
 import type {Card, Group, Walk} from './useWalk'
 import {canvasLayout, tileCards} from './walkState'
 import type {AgentController} from './useAgentCards'
-import type {CanvasTerminalsController} from './useCanvasTerminals'
-import {agentApi} from './api'
+import type {CanvasTerminalCard, CanvasTerminalsController} from './useCanvasTerminals'
+import {agentApi, type HerdrTerminal} from './api'
+import {useDesk} from './desk'
 import {machineAccent} from './HerdrHub'
+import {HerdrScreen} from './HerdrScreen'
 import {TerminalCanvasCard} from './TerminalCanvasCard'
 
 export interface Board {
   walk: Walk; cards: Map<string, GlobalNode>; links: Connections; revision: number
   search: () => void; local: (path: string) => void; create: (point?: {x: number; y: number}) => void
   organize: (path: string) => void; agents?: AgentController; terminals?: CanvasTerminalsController
+  moveTerminalToGroup?: (address: string, targetGroupId: string, sourceGroupId?: string) => void
 }
 
-export function useCardDrag(cardRef: RefObject<HTMLElement | null>, rect: Rect, limits: CardLimits, onCommit: (next: Rect) => void, onLive?: (next: Rect | null) => void) {
+export interface CardDropTarget {
+  el: HTMLElement
+  attr: string
+}
+
+export interface CardDropSpec {
+  find: (clientX: number, clientY: number) => CardDropTarget | null
+  commit: (el: HTMLElement) => void
+}
+
+export function findGroupTabAt(clientX: number, clientY: number): HTMLElement | null {
+  for (const el of document.elementsFromPoint(clientX, clientY)) {
+    const tab = (el as HTMLElement).closest?.<HTMLElement>('.group-tab[data-group-id]')
+    if (tab && tab.dataset.current !== 'true') return tab
+  }
+  return null
+}
+
+export function findTabHostCardAt(clientX: number, clientY: number, excludeEl?: HTMLElement | null): HTMLElement | null {
+  for (const el of document.elementsFromPoint(clientX, clientY)) {
+    const card = (el as HTMLElement).closest?.<HTMLElement>('.walk-card[data-tab-host="true"][data-note-path]')
+    if (card && card !== excludeEl && !card.hidden) return card
+  }
+  return null
+}
+
+function boardPointFromClient(clientX: number, clientY: number): {x: number; y: number} | null {
+  const plane = document.querySelector<HTMLElement>('.walk-plane')
+  if (!plane) return null
+  const rect = plane.getBoundingClientRect()
+  const style = getComputedStyle(plane)
+  const matrix = new DOMMatrixReadOnly(style.transform === 'none' ? '' : style.transform)
+  const scale = matrix.a || 1
+  return {
+    x: Math.round((clientX - rect.left) / scale),
+    y: Math.round((clientY - rect.top) / scale),
+  }
+}
+
+export function useCardDrag(
+  cardRef: RefObject<HTMLElement | null>,
+  rect: Rect,
+  limits: CardLimits,
+  onCommit: (next: Rect) => void,
+  onLive?: (next: Rect | null) => void,
+  drop?: CardDropSpec,
+) {
   const drag = useRef<ReturnType<typeof beginCardDrag> | null>(null)
-  useLayoutEffect(() => () => { drag.current?.cancel(); drag.current = null }, [])
+  const resizing = useRef(false)
+  const hovered = useRef<CardDropTarget | null>(null)
+  const clearHover = () => {
+    if (!hovered.current) return
+    hovered.current.el.removeAttribute(hovered.current.attr)
+    hovered.current = null
+  }
+  useLayoutEffect(() => () => { clearHover(); drag.current?.cancel(); drag.current = null }, [])
   function down(e: PointerEvent<HTMLDivElement>, resize = false) {
     if (drag.current || e.button !== 0 || (e.target as HTMLElement).closest('button,select,option,input')) return
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
+    resizing.current = resize
     drag.current = beginCardDrag(cardRef.current!, rect, limits, e, resize, onLive)
   }
   function onPointerMove(e: PointerEvent<HTMLDivElement>) {
-    if (drag.current?.pointerId === e.pointerId) drag.current.move(e)
+    if (drag.current?.pointerId !== e.pointerId) return
+    drag.current.move(e)
+    if (!resizing.current && drop) {
+      const next = drop.find(e.clientX, e.clientY)
+      if (hovered.current?.el !== next?.el || hovered.current?.attr !== next?.attr) {
+        clearHover()
+        if (next) {
+          next.el.setAttribute(next.attr, 'true')
+          hovered.current = next
+        }
+      }
+    }
   }
   function finish(e: PointerEvent<HTMLDivElement>) {
     const d = drag.current
     if (d?.pointerId !== e.pointerId) return
     drag.current = null
+    const target = !resizing.current && drop ? (drop.find(e.clientX, e.clientY) ?? hovered.current) : null
+    clearHover()
     if (e.type !== 'pointerup') return d.cancel()
+    if (target && drop) {
+      d.cancel()
+      drop.commit(target.el)
+      return
+    }
     d.move(e)
     const next = d.finish()
     if (next) onCommit(next)
@@ -56,17 +131,41 @@ export function CardPin({walk, card, title}: {walk: Pick<Walk, 'togglePin'>; car
   return <button className="icon-button card-pin" aria-label={label + ' ' + title} aria-pressed={!!card.pinned} title={card.pinned ? label : tr('固定笔记，批量关闭时保留')} onClick={() => walk.togglePin(card.path)}><Icon name="pin" /></button>
 }
 
-type SheetProps = Pick<Board, 'links' | 'revision' | 'cards' | 'organize' | 'local' | 'search'> & {
-  walk: Walk['commands']; card: Card; tabs: Card[]; canMerge: boolean; active: boolean; onLive: (path: string, rect: Rect | null) => void; onFocusNote?: () => void
+type SheetProps = Pick<Board, 'links' | 'revision' | 'cards' | 'organize' | 'local' | 'search' | 'moveTerminalToGroup'> & {
+  walk: Walk['commands']; groupId: string; card: Card; tabs: Card[]; canMerge: boolean; active: boolean; onLive: (path: string, rect: Rect | null) => void; onFocusNote?: () => void
+  attachedTerminals: CanvasTerminalCard[]; liveTerminals: Map<string, HerdrTerminal>; terminals?: CanvasTerminalsController; agents?: AgentController
 }
 
-type TabStripProps = Pick<SheetProps, 'walk' | 'cards' | 'search' | 'card' | 'tabs' | 'canMerge'> & {id: string}
+type TabStripProps = Pick<SheetProps, 'walk' | 'groupId' | 'cards' | 'search' | 'card' | 'tabs' | 'canMerge' | 'attachedTerminals' | 'liveTerminals' | 'terminals' | 'moveTerminalToGroup'> & {
+  id: string; sheetRef: RefObject<HTMLElement | null>; activeTerminalId: string | null; onSelectNoteTab: (path: string) => void; onSelectTerminalTab: (id: string) => void
+}
 
-function TabStrip({walk, cards, search, card, tabs, canMerge, id}: TabStripProps) {
+function TabStrip({walk, groupId, cards, search, card, tabs, canMerge, attachedTerminals, liveTerminals, terminals, moveTerminalToGroup, id, sheetRef, activeTerminalId, onSelectNoteTab, onSelectTerminalTab}: TabStripProps) {
   const list = useRef<HTMLDivElement>(null)
   const add = card.tabHost ? tr('搜索并打开新标签页') : tr('设为标签阅读区并搜索笔记')
+  const tabDrag = useRef<{
+    pointerId: number
+    kind: 'note' | 'terminal'
+    id: string
+    address?: string
+    title: string
+    startX: number
+    startY: number
+    active: boolean
+    ghost: HTMLDivElement | null
+    hovered: CardDropTarget | null
+  } | null>(null)
+  const clearTabDrag = () => {
+    const d = tabDrag.current
+    if (!d) return
+    if (d.hovered) d.hovered.el.removeAttribute(d.hovered.attr)
+    d.ghost?.remove()
+    tabDrag.current = null
+  }
+  useLayoutEffect(() => () => clearTabDrag(), [])
   useLayoutEffect(() => {
-    const strip = list.current!, selected = strip.querySelector<HTMLElement>('[aria-selected=true]')!.parentElement!
+    const strip = list.current!, selected = strip.querySelector<HTMLElement>('[aria-selected=true]')?.parentElement
+    if (!selected) return
     // Scroll only the strip. Scrolling canvas ancestors would offset the camera.
     const reveal = () => {
       const left = selected.offsetLeft, right = left + selected.offsetWidth
@@ -77,26 +176,105 @@ function TabStrip({walk, cards, search, card, tabs, canMerge, id}: TabStripProps
     const observer = new ResizeObserver(reveal)
     observer.observe(strip)
     return () => observer.disconnect()
-  }, [card.path, tabs.length])
+  }, [card.path, activeTerminalId, tabs.length, attachedTerminals.length])
+
+  function onTabPointerDown(e: PointerEvent<HTMLButtonElement>, kind: 'note' | 'terminal', itemId: string, title: string, address?: string) {
+    if (e.button !== 0 || tabDrag.current) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    tabDrag.current = {pointerId: e.pointerId, kind, id: itemId, address, title, startX: e.clientX, startY: e.clientY, active: false, ghost: null, hovered: null}
+  }
+
+  function findTabTarget(x: number, y: number): CardDropTarget | null {
+    const tab = findGroupTabAt(x, y)
+    if (tab) return {el: tab, attr: 'data-drop-target'}
+    const host = findTabHostCardAt(x, y, sheetRef.current)
+    if (host) return {el: host, attr: 'data-tab-drop-target'}
+    return null
+  }
+
+  function onTabPointerMove(e: PointerEvent<HTMLButtonElement>) {
+    const d = tabDrag.current
+    if (!d || d.pointerId !== e.pointerId) return
+    if (!d.active) {
+      if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 6) return
+      d.active = true
+      const ghost = document.createElement('div')
+      ghost.className = 'tab-drag-ghost'
+      ghost.textContent = d.title
+      document.body.append(ghost)
+      d.ghost = ghost
+    }
+    if (d.ghost) {
+      d.ghost.style.transform = `translate3d(${Math.round(e.clientX + 12)}px,${Math.round(e.clientY + 12)}px,0)`
+    }
+    const next = findTabTarget(e.clientX, e.clientY)
+    if (d.hovered?.el !== next?.el || d.hovered?.attr !== next?.attr) {
+      if (d.hovered) d.hovered.el.removeAttribute(d.hovered.attr)
+      if (next) next.el.setAttribute(next.attr, 'true')
+      d.hovered = next
+    }
+  }
+
+  function onTabPointerEnd(e: PointerEvent<HTMLButtonElement>) {
+    const d = tabDrag.current
+    if (!d || d.pointerId !== e.pointerId) return
+    const {active, kind, id: itemId, address} = d
+    const target = active ? (findTabTarget(e.clientX, e.clientY) ?? d.hovered) : null
+    clearTabDrag()
+    if (!active || e.type !== 'pointerup') return
+    if (target) {
+      if (target.el.dataset.groupId) {
+        if (kind === 'note') walk.transfer([itemId], target.el.dataset.groupId, false, groupId)
+        else if (address && moveTerminalToGroup) moveTerminalToGroup(address, target.el.dataset.groupId, groupId)
+        return
+      }
+      if (kind === 'note' && target.el.dataset.notePath) {
+        walk.mergeNoteIntoTabs(target.el.dataset.notePath, [itemId])
+        return
+      }
+      if (kind === 'terminal' && target.el.dataset.tabGroup) {
+        terminals?.attachToTabGroup(itemId, target.el.dataset.tabGroup)
+        return
+      }
+    }
+    const sourceRect = sheetRef.current?.getBoundingClientRect()
+    const outsideSource = !sourceRect ||
+      e.clientX < sourceRect.left || e.clientX > sourceRect.right ||
+      e.clientY < sourceRect.top || e.clientY > sourceRect.bottom
+    if (outsideSource) {
+      const pt = boardPointFromClient(e.clientX, e.clientY)
+      if (kind === 'terminal') {
+        terminals?.detachFromTabGroup(itemId, pt ?? undefined)
+      } else if (tabs.length > 1) {
+        walk.detachTab(itemId, pt ?? undefined)
+      }
+    }
+  }
 
   return (
     <div className="card-tab-strip">
       <div className="card-tabs" ref={list} role="tablist" aria-label={tr('笔记标签页')}
         onWheel={e => { if (!e.deltaX && !e.ctrlKey && !e.metaKey) e.currentTarget.scrollLeft += e.deltaY }}>
         {tabs.map(({path}, i) => {
-          const note = cards.get(path), title = note?.title || path, selected = path === card.path
+          const note = cards.get(path), title = note?.title || path, selected = !activeTerminalId && path === card.path
           const detach = tr('将「{0}」分离为独立卡片', title), close = tr('关闭标签页「{0}」', title)
           return (
             <div className="card-tab" key={path} role="presentation" data-selected={selected}
               onAuxClick={e => { if (e.button === 1) { e.preventDefault(); walk.close(path) } }}>
               <button role="tab" id={id + '-tab-' + i} aria-controls={id + '-panel-' + i} aria-selected={selected}
-                tabIndex={selected ? 0 : -1} title={title} onClick={() => walk.switchTab(path)}
+                tabIndex={selected ? 0 : -1} title={tabs.length > 1 ? tr('{0} · 拖动可移出画布或迁至其他工作组', title) : title}
+                onClick={() => onSelectNoteTab(path)}
+                onPointerDown={(e) => onTabPointerDown(e, 'note', path, title)}
+                onPointerMove={onTabPointerMove}
+                onPointerUp={onTabPointerEnd}
+                onPointerCancel={onTabPointerEnd}
+                onLostPointerCapture={onTabPointerEnd}
                 onKeyDown={e => {
                   if (e.altKey || e.metaKey || e.ctrlKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
                   e.preventDefault()
                   const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (i + (e.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length
                   document.getElementById(id + '-tab-' + next)?.focus({preventScroll: true})
-                  walk.switchTab(tabs[next].path)
+                  onSelectNoteTab(tabs[next].path)
                 }}>
                 <i className="note-dot" style={{background: note ? nodeColor(note) : 'var(--muted)'}} /><span>{title}</span>
               </button>
@@ -104,6 +282,34 @@ function TabStrip({walk, cards, search, card, tabs, canMerge, id}: TabStripProps
                 onClick={() => walk.detachTab(path)}><Icon name="detach" /></button>}
               <button className="icon-button close-tab" aria-label={close} title={close} tabIndex={selected ? 0 : -1}
                 onClick={() => walk.close(path)}><Icon name="close" /></button>
+            </div>
+          )
+        })}
+        {attachedTerminals.map((term) => {
+          const live = liveTerminals.get(term.terminal)
+          const title = live?.title || live?.name || term.title || term.terminal
+          const selected = activeTerminalId === term.id
+          const color = machineAccent(term.machine, !term.machine)
+          const detach = tr('将终端「{0}」分离为独立卡片', title)
+          const close = tr('移出终端「{0}」（保留后台进程）', title)
+          return (
+            <div className="card-tab card-tab-term" key={term.id} role="presentation" data-selected={selected}
+              onAuxClick={e => { if (e.button === 1) { e.preventDefault(); terminals?.remove(term.id) } }}>
+              <button role="tab" aria-selected={selected} tabIndex={selected ? 0 : -1}
+                title={tr('{0} · 拖动可移出画布或迁至其他工作组', title)}
+                onClick={() => onSelectTerminalTab(term.id)}
+                onPointerDown={(e) => onTabPointerDown(e, 'terminal', term.id, title, term.terminal)}
+                onPointerMove={onTabPointerMove}
+                onPointerUp={onTabPointerEnd}
+                onPointerCancel={onTabPointerEnd}
+                onLostPointerCapture={onTabPointerEnd}>
+                <i className="tab-term-icon" style={{color}}><Icon name="terminal" /></i>
+                <span>{title}</span>
+              </button>
+              <button className="icon-button" aria-label={detach} title={detach} tabIndex={selected ? 0 : -1}
+                onClick={() => terminals?.detachFromTabGroup(term.id)}><Icon name="detach" /></button>
+              <button className="icon-button close-tab" aria-label={close} title={close} tabIndex={selected ? 0 : -1}
+                onClick={() => terminals?.remove(term.id)}><Icon name="close" /></button>
             </div>
           )
         })}
@@ -136,12 +342,46 @@ const TabBody = memo(function TabBody({walk, links, revision, cards, search, act
   )
 })
 
-const Sheet = memo(function Sheet({walk, links, revision, cards, organize, local, search, card, tabs, canMerge, active, onLive, onFocusNote}: SheetProps) {
+const Sheet = memo(function Sheet({walk, groupId, links, revision, cards, organize, local, search, card, tabs, canMerge, active, onLive, onFocusNote, attachedTerminals, liveTerminals, terminals, agents, moveTerminalToGroup}: SheetProps) {
   useLanguage()
+  const desk = useDesk()
   const {path} = card, note = cards.get(path)
   const sheetRef = useRef<HTMLElement>(null)
-  const id = useId(), tabbed = tabs.length > 1 || card.tabHost
-  const frame = useCardDrag(sheetRef, card, noteLimits(card.w, card.h), (next) => walk.change(path, next), (next) => onLive(path, next))
+  const id = useId(), tabbed = tabs.length > 1 || !!card.tabHost || attachedTerminals.length > 0
+  const [activeTerminalId, setActiveTerminalId] = useState<string | null>(null)
+  const [termDragOver, setTermDragOver] = useState(false)
+  const prevTermIds = useRef<string[]>([])
+  useEffect(() => {
+    const ids = attachedTerminals.map((t) => t.id)
+    const added = ids.find((tid) => !prevTermIds.current.includes(tid))
+    prevTermIds.current = ids
+    if (added) {
+      setActiveTerminalId(added)
+      terminals?.activate(added)
+    } else if (activeTerminalId && !ids.includes(activeTerminalId)) {
+      setActiveTerminalId(null)
+    }
+  }, [attachedTerminals, activeTerminalId, terminals])
+  const tabPaths = useMemo(() => tabs.map((t) => t.path), [tabs])
+  const drop = useMemo<CardDropSpec>(() => ({
+    find: (x, y) => {
+      const tab = findGroupTabAt(x, y)
+      if (tab) return {el: tab, attr: 'data-drop-target'}
+      const host = findTabHostCardAt(x, y, sheetRef.current)
+      if (host) return {el: host, attr: 'data-tab-drop-target'}
+      return null
+    },
+    commit: (el) => {
+      if (el.dataset.groupId) {
+        walk.transfer(tabPaths, el.dataset.groupId, false, groupId)
+        return
+      }
+      if (el.dataset.notePath) {
+        walk.mergeNoteIntoTabs(el.dataset.notePath, tabPaths)
+      }
+    },
+  }), [walk, groupId, tabPaths])
+  const frame = useCardDrag(sheetRef, card, noteLimits(card.w, card.h), (next) => walk.change(path, next), (next) => onLive(path, next), drop)
 
   const toggleSize = (el: HTMLElement) => {
     const area = tilingArea(el.closest('.global-plot')!)
@@ -152,18 +392,64 @@ const Sheet = memo(function Sheet({walk, links, revision, cards, organize, local
   const sizeLabel = card.originalSize ? tr('还原大小') : tr('展开阅读')
   const hostLabel = card.tabHost ? tr('取消标签阅读区') : tr('设为标签阅读区')
   const lockLabel = card.lockedSize && tr('已锁定平铺尺寸（{0}×{1}），点击取消锁定', card.w, card.h)
+  const activeTerm = activeTerminalId ? attachedTerminals.find((t) => t.id === activeTerminalId) || null : null
+  const activeTermLive = activeTerm ? liveTerminals.get(activeTerm.terminal) : undefined
+  const headerTitle = activeTerm ? (activeTermLive?.title || activeTermLive?.name || activeTerm.title || activeTerm.terminal) : (note?.title || path)
   const selectCard = (target: EventTarget | null) => {
+    if ((target as Element)?.closest('.card-tab-terminal,.card-tab-term')) return
     onFocusNote?.()
     if (!active && !(target as Element)?.closest('.card-handle button,.card-tab-strip')) walk.activate(path)
   }
+  const selectNoteTab = (nextPath: string) => {
+    setActiveTerminalId(null)
+    onFocusNote?.()
+    walk.switchTab(nextPath)
+  }
+  const selectTerminalTab = (tid: string) => {
+    setActiveTerminalId(tid)
+    terminals?.activate(tid)
+  }
 
   return (
-    <article ref={sheetRef} className="walk-card" data-note-path={path} aria-label={note?.title || path} data-active={active} data-expanded={!!card.originalSize} hidden={!!card.minimized}
-      style={frame.style} onPointerDownCapture={(e) => selectCard(e.target)} onFocusCapture={(e) => selectCard(e.target)}>
+    <article ref={sheetRef} className="walk-card" data-note-path={path} data-tab-host={tabbed || undefined} data-tab-group={card.tabGroup || undefined}
+      data-tab-drop-target={termDragOver || undefined}
+      aria-label={headerTitle} data-active={active || !!activeTerm} data-expanded={!!card.originalSize} hidden={!!card.minimized}
+      style={frame.style} onPointerDownCapture={(e) => selectCard(e.target)} onFocusCapture={(e) => selectCard(e.target)}
+      onDragOver={(e) => {
+        if (!tabbed || !card.tabGroup || !terminals || !e.dataTransfer.types.includes('application/x-wuwei-terminal')) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'move'
+        if (!termDragOver) setTermDragOver(true)
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null) && termDragOver) setTermDragOver(false)
+      }}
+      onDrop={(e) => {
+        setTermDragOver(false)
+        const address = e.dataTransfer.getData('application/x-wuwei-terminal')
+        if (!address || !tabbed || !card.tabGroup || !terminals) return
+        e.preventDefault()
+        const srcGroup = e.dataTransfer.getData('application/x-wuwei-terminal-group') || undefined
+        const targetTabGroup = card.tabGroup
+        const live = liveTerminals.get(address)
+        if ((!live || (srcGroup && srcGroup !== groupId)) && agents) {
+          void agents.bindTerminal(address, groupId).then((bound) => {
+            if (srcGroup && srcGroup !== groupId) terminals.transferToGroup(address, groupId, srcGroup)
+            void terminals.place({...bound, group_id: groupId}, undefined, targetTabGroup)
+          }).catch(() => {})
+          return
+        }
+        if (terminals.hasTerminal(address)) terminals.attachToTabGroup(address, targetTabGroup)
+        else void terminals.place({...(live || {address}), group_id: groupId}, undefined, targetTabGroup)
+      }}>
       <button className="open-sheet" aria-label={tr('放大阅读')} onClick={() => walk.locate(path)} />
       <div className="card-handle" onPointerDown={(e) => frame.down(e)} {...frame.bind} onDoubleClick={(e) => { if (!(e.target as Element).closest('button')) toggleSize(e.currentTarget) }}>
-        <i className="note-dot" style={{background: note ? nodeColor(note) : 'var(--muted)'}} />
-        <h2 title={(note?.node_type ? nodeTypeLabel(note.node_type) + ' · ' : '') + path}>{note?.title || path}</h2>
+        {activeTerm ? (
+          <i className="tab-term-icon" style={{color: machineAccent(activeTerm.machine, !activeTerm.machine)}}><Icon name="terminal" /></i>
+        ) : (
+          <i className="note-dot" style={{background: note ? nodeColor(note) : 'var(--muted)'}} />
+        )}
+        <h2 title={activeTerm ? [headerTitle, activeTerm.terminal, activeTerm.cwd].filter(Boolean).join(' · ') : (note?.node_type ? nodeTypeLabel(note.node_type) + ' · ' : '') + path}>{headerTitle}</h2>
         {lockLabel && <button className="icon-button card-size-lock" aria-pressed="true" aria-label={lockLabel} title={lockLabel}
           onClick={() => walk.toggleSizeLock(path)}><Icon name="lock" /></button>}
         <button className="icon-button tab-host" aria-label={hostLabel} title={hostLabel} aria-pressed={!!card.tabHost}
@@ -175,29 +461,69 @@ const Sheet = memo(function Sheet({walk, links, revision, cards, organize, local
         <button className="icon-button" aria-label={sizeLabel} title={tr('{0} · 双击标题栏', sizeLabel)} onClick={(e) => toggleSize(e.currentTarget)}><Icon name={card.originalSize ? 'shrink' : 'expand'} /></button>
         <button className="icon-button close-card" aria-label={tr('关闭卡片')} title={tr('关闭卡片')} onClick={() => walk.close(path)}><Icon name="close" /></button>
       </div>
-      {tabbed && <TabStrip id={id} walk={walk} cards={cards} search={search} card={card} tabs={tabs} canMerge={canMerge} />}
+      {tabbed && (
+        <TabStrip id={id} sheetRef={sheetRef} groupId={groupId} walk={walk} cards={cards} search={search} card={card} tabs={tabs} canMerge={canMerge}
+          attachedTerminals={attachedTerminals} liveTerminals={liveTerminals} terminals={terminals} moveTerminalToGroup={moveTerminalToGroup}
+          activeTerminalId={activeTerminalId} onSelectNoteTab={selectNoteTab} onSelectTerminalTab={selectTerminalTab} />
+      )}
       {tabs.map((tab, i) => <TabBody key={tab.path} id={tabbed ? id : undefined} index={i} path={tab.path}
-        selected={tab.path === path} active={active && tab.path === path} walk={walk} cards={cards} links={links} revision={revision} search={search} />)}
+        selected={!activeTerminalId && tab.path === path} active={active && !activeTerminalId && tab.path === path} walk={walk} cards={cards} links={links} revision={revision} search={search} />)}
+      {attachedTerminals.map((term) => {
+        const live = liveTerminals.get(term.terminal)
+        const title = live?.title || live?.name || term.title || term.terminal
+        const selected = activeTerminalId === term.id
+        return (
+          <div key={term.id} className="card-tab-body card-tab-terminal" hidden={!selected}
+            onPointerDownCapture={() => terminals?.activate(term.id)}>
+            {term.status === 'ready' && term.generation ? (
+              <HerdrScreen key={term.generation} id={term.id} generation={term.generation} live={live} autoFocus={selected}
+                save={(body) => desk.saveAINote({body, provider: `${term.machine || tr('本机')} · ${title}`})} />
+            ) : (
+              <div className="terminal-placeholder">
+                <span>{term.status === 'connecting' ? tr('正在连接 Herdr 终端…') : term.error || tr('终端已断开')}</span>
+                {term.status !== 'connecting' && (
+                  <button type="button" className="plain-button" onClick={() => void terminals?.place(live || {address: term.terminal, machine: term.machine, title: term.title, program: term.program, cwd: term.cwd}, undefined, term.tabGroup)}>
+                    <Icon name="refresh" />{tr('重新连接')}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )
+      })}
       <div className="card-resize" aria-hidden="true" title={tr('拖动调整大小')} onPointerDown={(e) => frame.down(e, true)} {...frame.bind}><Icon name="resize" /></div>
     </article>
   )
 })
 
 const GroupSheets = memo(
-  function GroupSheets({board, group, onLive}: {board: Board; group: Group; onLive: (id: string, rect: Rect | null) => void}) {
+  function GroupSheets({board, group, liveTerminals, onLive}: {board: Board; group: Group; liveTerminals: Map<string, HerdrTerminal>; onLive: (id: string, rect: Rect | null) => void}) {
     const current = group.id === board.walk.group.id, [visited, setVisited] = useState(current)
     if (!visited) { if (!current) return null; setVisited(true) }
-    const {walk, cards, links, revision, organize, local, search, terminals} = board
+    const {walk, cards, links, revision, organize, local, search, terminals, agents, moveTerminalToGroup} = board
     const sheets = current ? walk.sheets : canvasLayout(group.walk).sheets
     const unpinned = group.walk.items.filter(c => !c.minimized && !c.pinned).length
-    return <div hidden={!current}>{sheets.map(({key, card, tabs}) => (
-      <Sheet key={key} card={card} tabs={tabs} active={current && walk.active === card.path} onLive={onLive}
-        onFocusNote={terminals?.deactivate}
-        canMerge={unpinned > tabs.filter(c => !c.pinned).length}
-        walk={walk.commands} cards={cards} links={links} revision={revision} organize={organize} local={local} search={search} />
-    ))}</div>
+    const groupTerms = terminals?.groups[group.id] || []
+    return <div hidden={!current}>{sheets.map(({key, card, tabs}) => {
+      const attached = card.tabGroup && !card.minimized
+        ? groupTerms.filter((t) => !t.minimized && t.tabGroup === card.tabGroup)
+        : []
+      return (
+        <Sheet key={key} groupId={group.id} card={card} tabs={tabs} active={current && walk.active === card.path} onLive={onLive}
+          onFocusNote={terminals?.deactivate}
+          attachedTerminals={attached} liveTerminals={liveTerminals} terminals={terminals} agents={agents} moveTerminalToGroup={moveTerminalToGroup}
+          canMerge={unpinned > tabs.filter(c => !c.pinned).length}
+          walk={walk.commands} cards={cards} links={links} revision={revision} organize={organize} local={local} search={search} />
+      )
+    })}</div>
   },
-  (prev, next) => prev.board === next.board || (prev.group === next.group && prev.board.walk.group.id !== prev.group.id && next.board.walk.group.id !== next.group.id)
+  (prev, next) => prev.board === next.board || (
+    prev.group === next.group &&
+    prev.liveTerminals === next.liveTerminals &&
+    prev.board.terminals?.groups[prev.group.id] === next.board.terminals?.groups[next.group.id] &&
+    prev.board.walk.group.id !== prev.group.id &&
+    next.board.walk.group.id !== next.group.id
+  )
 )
 
 export const WalkLayer = memo(function WalkLayer({board, plane, overview = false, onCardInteract}: {
@@ -249,12 +575,18 @@ export const WalkLayer = memo(function WalkLayer({board, plane, overview = false
           <path key={key} ref={bind} className="walk-edge" data-active={active === to || active === from} markerStart={both ? 'url(#walk-arrow)' : 'url(#walk-pin)'} markerEnd="url(#walk-arrow)" />
         ))}
       </svg>
-      {groups.map((group) => <GroupSheets key={group.id} board={board} group={group} onLive={onLive} />)}
+      {groups.map((group) => <GroupSheets key={group.id} board={board} group={group} liveTerminals={liveTerminals} onLive={onLive} />)}
       {board.terminals && Object.entries(board.terminals.groups).map(([gid, cards]) => {
         const isCurrent = gid === board.terminals!.currentGroupId
+        const groupObj = groups.find((g) => g.id === gid)
+        const groupSheets = groupObj ? (gid === board.walk.group.id ? board.walk.sheets : canvasLayout(groupObj.walk).sheets) : []
+        const activeTabGroups = new Set(groupSheets.filter((s) => !s.card.minimized && s.card.tabGroup).map((s) => s.card.tabGroup!))
+        const tabHosts = groupSheets
+          .filter((s) => !s.card.minimized && s.card.tabGroup && (s.card.tabHost || s.tabs.length > 1))
+          .map((s) => ({tabGroup: s.card.tabGroup!, title: board.cards.get(s.card.path)?.title || s.card.path}))
         return (
           <div key={gid} hidden={!isCurrent}>
-            {cards.map((card) => {
+            {cards.filter((card) => !card.tabGroup || !activeTabGroups.has(card.tabGroup)).map((card) => {
               const live = liveTerminals.get(card.terminal)
               return (
                 <TerminalCanvasCard
@@ -263,7 +595,11 @@ export const WalkLayer = memo(function WalkLayer({board, plane, overview = false
                   liveTerm={live}
                   active={isCurrent && board.terminals!.activeId === card.id}
                   overview={overview}
+                  otherGroups={groups.filter((g) => g.id !== gid)}
+                  tabHosts={tabHosts}
                   onMove={(rect) => board.terminals!.move(card.id, rect)}
+                  onMoveToGroup={board.moveTerminalToGroup ? (targetGroupId) => board.moveTerminalToGroup!(card.terminal, targetGroupId, gid) : undefined}
+                  onAttachToTabGroup={(tabGroup) => board.terminals!.attachToTabGroup(card.id, tabGroup)}
                   onActivate={() => board.terminals!.activate(card.id)}
                   onToggleFullscreen={() => {
                     const plot = plane.current?.closest('.global-plot')
@@ -321,7 +657,8 @@ export function computeTerminalTileRects(
 
 export function tileVisibleNotes(plot: Element, walk: Walk, terminals?: CanvasTerminalsController) {
   const area = tilingArea(plot)
-  const visTerms = terminals?.visible || []
+  const hostedTabGroups = new Set(walk.sheets.filter((s) => !s.card.minimized && s.card.tabGroup).map((s) => s.card.tabGroup!))
+  const visTerms = (terminals?.visible || []).filter((t) => !t.tabGroup || !hostedTabGroups.has(t.tabGroup))
   if (visTerms.length > 0 && walk.visible.length > 0 && area.width >= 760) {
     const GAP = 14
     const termW = Math.min(540, Math.max(360, Math.round(area.width * 0.34)))

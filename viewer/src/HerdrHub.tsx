@@ -7,6 +7,8 @@ import {TerminalMenu, type MenuPoint, type TerminalAction} from './TerminalMenu'
 import {groupTerminals, terminalLabels, terminalOrder} from './agentLabels'
 import {useExternalTerminals, type AgentController} from './useAgentCards'
 import type {CanvasTerminalsController} from './useCanvasTerminals'
+import {groupLabel} from './groupState'
+import type {Group} from './useWalk'
 
 const MACHINE_COLORS = ['#3b82f6', '#10b981', '#8b5cf6', '#f59e0b', '#ec4899', '#06b6d4']
 
@@ -21,13 +23,14 @@ export function machineLabel(term: Pick<HerdrTerminal, 'machine'>, coreName?: st
   return term.machine || coreName || tr('本机')
 }
 
-function TerminalRow({term, title, status, active, current, disabled, open, actions}: {
+function TerminalRow({term, title, status, active, current, disabled, sourceGroupName, open, actions}: {
   term: HerdrTerminal
   title: string
   status: string
   active: boolean
   current: boolean
   disabled: boolean
+  sourceGroupName?: string
   open: () => void
   actions: TerminalAction[]
 }) {
@@ -36,8 +39,14 @@ function TerminalRow({term, title, status, active, current, disabled, open, acti
   return (
     <>
       <button type="button" className="herdr-term-row" data-return-target={current} disabled={disabled}
+        draggable={!disabled}
+        onDragStart={(e) => {
+          e.dataTransfer.setData('application/x-wuwei-terminal', term.address)
+          if (term.group_id) e.dataTransfer.setData('application/x-wuwei-terminal-group', term.group_id)
+          e.dataTransfer.effectAllowed = 'move'
+        }}
         aria-haspopup="menu" aria-expanded={!!menu} aria-label={tr('打开终端') + ' · ' + title}
-        title={[title, term.program, term.cwd, tr('右键查看更多操作')].filter(Boolean).join('\n')}
+        title={[title, term.program, term.cwd, tr('可拖至工作组标签迁移 · 右键查看更多操作')].filter(Boolean).join('\n')}
         onClick={open}
         onContextMenu={e => {
           e.preventDefault()
@@ -54,6 +63,7 @@ function TerminalRow({term, title, status, active, current, disabled, open, acti
         }}>
         <i className="herdr-status-dot" data-status={status} />
         <strong>{name}</strong>
+        {sourceGroupName && <span className="herdr-group-badge">{sourceGroupName}</span>}
         {active && <Icon name="layers" />}
         {name !== term.address && <code className="herdr-addr">{term.address}</code>}
       </button>
@@ -62,11 +72,14 @@ function TerminalRow({term, title, status, active, current, disabled, open, acti
   )
 }
 
-export function HerdrHub({controller, canvasTerminals, vaultRoot, groupName, openSettings}: {
+export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, groupName, allGroups = [], onMoveTerminalToGroup, openSettings}: {
   controller: AgentController
   canvasTerminals: CanvasTerminalsController
   vaultRoot: string
+  groupId?: string
   groupName?: string
+  allGroups?: Group[]
+  onMoveTerminalToGroup?: (address: string, targetGroupId: string, sourceGroupId?: string) => void
   openSettings?: () => void
 }) {
   const {herdr, hubMachine, setHubMachine} = controller
@@ -74,6 +87,8 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupName, ope
   const boundTerminals = herdr?.terminals || []
   const templates = herdr?.templates || []
   const localMachine = machines.find((m) => m.local)
+  const otherGroups = useMemo(() => allGroups.filter((g) => g.id !== groupId), [allGroups, groupId])
+  const groupNamesById = useMemo(() => new Map(allGroups.map((g) => [g.id, groupLabel(g)])), [allGroups])
 
   const [scope, setScope] = useState<'workspace' | 'external'>('workspace')
   const external = useExternalTerminals(controller, scope === 'external' && controller.hubOpen)
@@ -145,9 +160,10 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupName, ope
     setBusy(true); setError('')
     try {
       const bound = await controller.bindTerminal(term.address)
+      const movedCanvas = !!(term.group_id && groupId && canvasTerminals.transferToGroup(term.address, groupId, term.group_id))
       setScope('workspace')
-      if (placeOnCanvas) await canvasTerminals.place(bound)
-      else await controller.openTerminalInPanel(bound)
+      if (placeOnCanvas && !movedCanvas) await canvasTerminals.place({...bound, group_id: groupId})
+      else if (!placeOnCanvas && !movedCanvas) await controller.openTerminalInPanel(bound)
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -193,25 +209,38 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupName, ope
     const hidden = onCanvas && canvasTerminals.isMinimized(term.address)
     const active = onCanvas && !hidden
     const session = controller.cards.find(card => card.terminal === term.address)
+    const sourceGroupName = scope === 'external' && term.group_id
+      ? (groupNamesById.get(term.group_id) || term.group_id)
+      : undefined
+    const moveActions: TerminalAction[] = onMoveTerminalToGroup && otherGroups.length > 0
+      ? otherGroups.map((g, i) => ({
+          label: tr('移至工作组「{0}」', groupLabel(g)),
+          icon: 'groups' as const,
+          divider: i === 0,
+          run: () => onMoveTerminalToGroup(term.address, g.id, term.group_id || groupId),
+        }))
+      : []
     const actions: TerminalAction[] = scope === 'external' ? [
-      {label: tr('关联'), run: () => void handleBindExternal(term, false)},
-      {label: tr('关联并放画布'), run: () => void handleBindExternal(term, true)},
+      {label: sourceGroupName ? tr('移入当前组') : tr('关联'), run: () => void handleBindExternal(term, false)},
+      {label: sourceGroupName ? tr('移入并放画布') : tr('关联并放画布'), run: () => void handleBindExternal(term, true)},
     ] : [
       {
         label: active ? tr('在画布上隐藏') : hidden ? tr('在画布上恢复') : tr('放到画布'),
         run: () => active ? canvasTerminals.hideByAddress(term.address) : void canvasTerminals.place(term),
       },
-      {label: tr('取消关联'), hint: tr('从当前工作区取消关联（不结束终端进程）'), run: () => void unlink(term)},
+      ...moveActions,
+      {label: tr('取消关联'), hint: tr('从当前工作区取消关联（不结束终端进程）'), divider: moveActions.length > 0, run: () => void unlink(term)},
       {label: tr('结束进程'), danger: true, divider: true, run: () => setConfirmation({kind: 'single', terms: [term]})},
     ]
     if (session) {
       actions.splice(1, 0, {label: tr('断开连接'), hint: tr('断开连接，保留 Herdr 终端'), run: () => controller.close(session.id)})
     }
-    const title = [term.title || term.name || term.program, !term.machine && machineLabel(term, localMachine?.name),
+    const title = [term.title || term.name || term.program, sourceGroupName && tr('所属：{0}', sourceGroupName), !term.machine && machineLabel(term, localMachine?.name),
       term.address, labels[group], active && tr('在画布')].filter(Boolean).join(' · ')
     return (
       <TerminalRow key={term.address + ':' + term.pid} term={term} title={title} status={group} active={active}
-        current={session?.id === controller.activeId} disabled={busy} open={() => void controller.openTerminalInPanel(term)} actions={actions} />
+        current={session?.id === controller.activeId} disabled={busy} sourceGroupName={sourceGroupName}
+        open={() => (scope === 'external' ? void handleBindExternal(term, true) : void controller.openTerminalInPanel(term))} actions={actions} />
     )
   }
 
@@ -241,9 +270,9 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupName, ope
               {tr('当前工作区 ')}<small>{boundTerminals.length}</small>
             </button>
             <button type="button" role="tab" aria-selected={scope === 'external'} className="herdr-scope-tab"
-              title={tr('查看尚未关联到当前工作区的其他 Herdr 会话')}
+              title={tr('查看未关联及其他工作组的 Herdr 会话，点击可认领到当前工作组')}
               onClick={() => setScope('external')}>
-              {tr('未关联')}{scope === 'external' ? <small> {externalList.length}</small> : null}
+              {tr('其他 / 未关联')}{scope === 'external' ? <small> {externalList.length}</small> : null}
             </button>
           </div>
           <div className="herdr-hub-actions">

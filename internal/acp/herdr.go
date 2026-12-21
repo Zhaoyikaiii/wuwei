@@ -518,7 +518,7 @@ func (m *Manager) ExternalHerdr(vaultRoot, groupID string) ([]HerdrTerminal, err
 		if t.Address == "" || (t.State != "" && t.State != "live") {
 			continue
 		}
-		if matchesWorkspace(t, vaultRoot, groupID) || t.Labels["wuwei_group"] != "" || t.Labels["wuwei_binding"] != "" {
+		if matchesWorkspace(t, vaultRoot, groupID) {
 			continue
 		}
 		out = append(out, toHerdrTerminal(t, normVault))
@@ -544,11 +544,11 @@ func (m *Manager) BindHerdr(ctx context.Context, req BindHerdrRequest) (HerdrTer
 		if err != nil {
 			return HerdrTerminal{}, err
 		}
-		if current.Labels["wuwei_binding"] != "" || current.Labels["wuwei_group"] != "" {
-			return HerdrTerminal{}, errors.New("该终端已有工作组，请新建终端")
+		if current.Labels["wuwei_binding"] != "" {
+			m.opts.Workspace.RevokeTerminal(terminal)
 		}
 	}
-	labels := map[string]string{"wuwei_vault": cleanEvalPath(vaultRoot)}
+	labels := map[string]string{"wuwei_vault": cleanEvalPath(vaultRoot), "wuwei_binding": ""}
 	if g := strings.TrimSpace(req.GroupID); g != "" {
 		labels["wuwei_group"] = g
 	}
