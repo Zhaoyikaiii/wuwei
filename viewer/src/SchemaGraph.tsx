@@ -39,6 +39,7 @@ export function SchemaGraph({overview, selection, onSelect}: {
 }) {
   const layout = useMemo(() => buildSchemaGraph(overview), [overview])
   const [hovered, setHovered] = useState<string | null>(null)
+  const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [pan, setPan] = useState({x: 0, y: 0, zoom: 1})
   const stageRef = useRef<HTMLDivElement | null>(null)
@@ -70,8 +71,8 @@ export function SchemaGraph({overview, selection, onSelect}: {
     return () => window.cancelAnimationFrame(id)
   }, [fitView])
 
-  const activeEntity = hovered ?? (selection?.kind === 'entity' ? selection.id : null)
-  const activeEdgeId = selection?.kind === 'edge' ? selection.edge.id : null
+  const activeEntity = hovered ?? (hoveredEdgeId ? null : (selection?.kind === 'entity' ? selection.id : null))
+  const activeEdgeId = hoveredEdgeId ?? (hovered ? null : (selection?.kind === 'edge' ? selection.edge.id : null))
 
   const connectedNodes = useMemo(() => {
     if (!activeEntity && !activeEdgeId) return null
@@ -84,12 +85,15 @@ export function SchemaGraph({overview, selection, onSelect}: {
           set.add(e.to)
         }
       }
-    } else if (selection?.kind === 'edge') {
-      set.add(selection.edge.from)
-      set.add(selection.edge.to)
+    } else if (activeEdgeId) {
+      const targetEdge = layout.edges.find(e => e.id === activeEdgeId)
+      if (targetEdge) {
+        set.add(targetEdge.from)
+        set.add(targetEdge.to)
+      }
     }
     return set
-  }, [activeEntity, activeEdgeId, selection, layout.edges])
+  }, [activeEntity, activeEdgeId, layout.edges])
 
   const connectedEdges = useMemo(() => {
     if (!activeEntity && !activeEdgeId) return null
@@ -198,6 +202,8 @@ export function SchemaGraph({overview, selection, onSelect}: {
                 data-selected={selected}
                 data-highlighted={highlighted}
                 data-dimmed={dimmed}
+                onMouseEnter={() => setHoveredEdgeId(edge.id)}
+                onMouseLeave={() => setHoveredEdgeId(cur => (cur === edge.id ? null : cur))}
                 onClick={() => onSelect({kind: 'edge', edge})}
               >
                 <path className="schema-edge-hit" d={edge.path} />
@@ -226,6 +232,8 @@ export function SchemaGraph({overview, selection, onSelect}: {
               data-highlighted={highlighted}
               data-dimmed={dimmed}
               style={{left: edge.labelX, top: edge.labelY}}
+              onMouseEnter={() => setHoveredEdgeId(edge.id)}
+              onMouseLeave={() => setHoveredEdgeId(cur => (cur === edge.id ? null : cur))}
               onClick={() => onSelect({kind: 'edge', edge})}
             >
               <code>{edge.relation}</code>
