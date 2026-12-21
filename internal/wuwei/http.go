@@ -305,7 +305,8 @@ func (a *application) watchStatus(err error) {
 
 type libraryHost struct {
 	ctx               context.Context
-	data, modelDir    string
+	data, stateDir    string
+	modelDir          string
 	autoVectors       bool
 	switchMu          sync.Mutex
 	mu                sync.RWMutex
@@ -317,6 +318,7 @@ type libraryHost struct {
 	agentConfigSource func() acp.Config
 	mcpPort           int
 	mcpToken          string
+	persistedGrants   workspaceGrantStore
 	watchOnce         sync.Once
 }
 
@@ -499,7 +501,7 @@ func (h *libraryHost) open(root string) (string, error) {
 	}
 	reader, writer := store.Databases()
 	ctx, cancel := context.WithCancel(h.ctx)
-	next := &application{ctx: ctx, cancel: cancel, root: dir, dataDir: h.data, store: store, vectors: semantic.New(reader, writer, h.modelDir), autoVectors: h.autoVectors, graphRevision: store.GraphRevision()}
+	next := &application{ctx: ctx, cancel: cancel, root: dir, dataDir: h.workspaceStateDir(), store: store, vectors: semantic.New(reader, writer, h.modelDir), autoVectors: h.autoVectors, graphRevision: store.GraphRevision()}
 	// Keep each vault's dispatches on its own manager, including dispatches
 	// already in flight when a switch starts.
 	mgr := acp.NewManager(h.agentOptions(next))

@@ -243,6 +243,95 @@ async fn notifications<W: AsyncWrite + Unpin>(
     }
 }
 
+async fn post_with_retry(
+    client: &Client,
+    url: &str,
+    headers: &HeaderMap,
+    body: String,
+    timeout: Duration,
+) -> Result<reqwest::Response, reqwest::Error> {
+    let delays_ms = [200u64, 400, 800, 1500, 2000];
+    let mut attempt = 0;
+    loop {
+        match client
+            .post(url)
+            .headers(headers.clone())
+            .header(ACCEPT, "application/json, text/event-stream")
+            .timeout(timeout)
+            .body(body.clone())
+            .send()
+            .await
+        {
+            Ok(resp) => return Ok(resp),
+            Err(err) if attempt < delays_ms.len() => {
+                let _ = err;
+                tokio::time::sleep(Duration::from_millis(delays_ms[attempt])).await;
+                attempt += 1;
+            }
+            Err(err) => return Err(err),
+        }
+    }
+}
+
+async fn reinitialize_session(
+    client: &Client,
+    url: &str,
+    base_headers: &HeaderMap,
+    init_body: &str,
+    initialized_body: Option<&str>,
+    subscriptions: &[String],
+) -> Option<HeaderMap> {
+    let response = post_with_retry(
+        client,
+        url,
+        base_headers,
+        init_body.to_owned(),
+        Duration::from_secs(15),
+    )
+    .await
+    .ok()?;
+    if !matches!(response.status(), StatusCode::OK | StatusCode::ACCEPTED) {
+        return None;
+    }
+    let mut fresh = base_headers.clone();
+    if let Some(id) = response.headers().get(SESSION).filter(|id| !id.is_empty()) {
+        fresh.insert(SESSION, id.clone());
+    }
+    let body = response.bytes().await.ok()?;
+    let reply: Value = serde_json::from_slice(&body).ok()?;
+    let version = reply
+        .pointer("/result/protocolVersion")
+        .and_then(Value::as_str)?;
+    fresh.insert(VERSION, HeaderValue::from_str(version).ok()?);
+    if let Some(inited) = initialized_body {
+        let _ = client
+            .post(url)
+            .headers(fresh.clone())
+            .header(ACCEPT, "application/json, text/event-stream")
+            .timeout(Duration::from_secs(10))
+            .body(inited.to_owned())
+            .send()
+            .await;
+    }
+    for (idx, uri) in subscriptions.iter().enumerate() {
+        let sub_req = json!({
+            "jsonrpc": "2.0",
+            "id": format!("wuwei-resub-{}", idx + 1),
+            "method": "resources/subscribe",
+            "params": {"uri": uri}
+        });
+        let _ = client
+            .post(url)
+            .headers(fresh.clone())
+            .header(ACCEPT, "application/json, text/event-stream")
+            .timeout(Duration::from_secs(10))
+            .body(sub_req.to_string())
+            .send()
+            .await;
+    }
+    Some(fresh)
+}
+
 pub async fn run_stdio_bridge_with_io<R, W>(
     url: String,
     token: String,
@@ -263,18 +352,26 @@ where
         .map_err(describe)?;
     let mut auth = HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| UNAVAILABLE)?;
     auth.set_sensitive(true);
-    let mut headers = HeaderMap::new();
-    headers.insert(AUTHORIZATION, auth);
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    let mut base_headers = HeaderMap::new();
+    base_headers.insert(AUTHORIZATION, auth);
+    base_headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    let mut headers = base_headers.clone();
     let writer = Arc::new(Mutex::new(writer));
     let mut streams = JoinSet::new();
     let mut lines = reader.lines();
+    let mut init_body: Option<String> = None;
+    let mut initialized_body: Option<String> = None;
+    let mut subscriptions: Vec<String> = Vec::new();
 
     // Keep cleanup outside the fallible loop so it runs on protocol and I/O
     // errors as well as normal EOF.
     let result = async {
         while let Some(line) = lines.next_line().await.map_err(describe)? {
-            let msg: Value = serde_json::from_str(&line).map_err(describe)?;
+            let trimmed = line.trim().to_owned();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let msg: Value = serde_json::from_str(&trimmed).map_err(describe)?;
             let method = msg.get("method").and_then(Value::as_str);
             if method == Some("server/discover") {
                 send(
@@ -287,16 +384,94 @@ where
                 .await?;
                 continue;
             }
+            if method == Some("initialize") {
+                init_body = Some(trimmed.clone());
+            } else if method == Some("notifications/initialized") {
+                initialized_body = Some(trimmed.clone());
+            } else if method == Some("resources/subscribe")
+                && let Some(uri) = msg.pointer("/params/uri").and_then(Value::as_str)
+                && !subscriptions.iter().any(|u| u == uri)
+            {
+                subscriptions.push(uri.to_owned());
+            } else if method == Some("resources/unsubscribe")
+                && let Some(uri) = msg.pointer("/params/uri").and_then(Value::as_str)
+            {
+                subscriptions.retain(|u| u != uri);
+            }
 
-            let response = client
-                .post(&url)
-                .headers(headers.clone())
-                .header(ACCEPT, "application/json, text/event-stream")
-                .timeout(Duration::from_secs(30))
-                .body(line.trim().to_owned())
-                .send()
+            let mut response = match post_with_retry(
+                &client,
+                &url,
+                &headers,
+                trimmed.clone(),
+                Duration::from_secs(30),
+            )
+            .await
+            {
+                Ok(resp) => resp,
+                Err(err) => {
+                    if method == Some("initialize") {
+                        return Err(describe(err));
+                    }
+                    if let Some(id) = msg.get("id") {
+                        send(
+                            &writer,
+                            &json!({
+                                "jsonrpc": "2.0",
+                                "id": id,
+                                "error": {"code": -32000, "message": format!("Wuwei workspace temporarily unavailable: {err}")}
+                            }),
+                        )
+                        .await?;
+                    }
+                    continue;
+                }
+            };
+
+            if response.status() == StatusCode::NOT_FOUND
+                && method != Some("initialize")
+                && let Some(ref init) = init_body
+                && let Some(fresh) = reinitialize_session(
+                    &client,
+                    &url,
+                    &base_headers,
+                    init,
+                    initialized_body.as_deref(),
+                    &subscriptions,
+                )
                 .await
-                .map_err(describe)?;
+            {
+                headers = fresh;
+                streams.shutdown().await;
+                let get = client.get(&url).headers(headers.clone());
+                streams.spawn(notifications(get, writer.clone()));
+                response = match post_with_retry(
+                    &client,
+                    &url,
+                    &headers,
+                    trimmed.clone(),
+                    Duration::from_secs(30),
+                )
+                .await
+                {
+                    Ok(resp) => resp,
+                    Err(err) => {
+                        if let Some(id) = msg.get("id") {
+                            send(
+                                &writer,
+                                &json!({
+                                    "jsonrpc": "2.0",
+                                    "id": id,
+                                    "error": {"code": -32000, "message": format!("Wuwei workspace temporarily unavailable: {err}")}
+                                }),
+                            )
+                            .await?;
+                        }
+                        continue;
+                    }
+                };
+            }
+
             if !matches!(response.status(), StatusCode::OK | StatusCode::ACCEPTED) {
                 return Err(format!(
                     "Wuwei workspace refused MCP connection (HTTP {}).",

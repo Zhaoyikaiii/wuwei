@@ -78,7 +78,9 @@ type WorkspaceStateSnapshot struct {
 	Terminals     []WorkspaceTerminalSnapshot `json:"terminals,omitempty"`
 }
 
-type inspectWorkspaceInput struct{}
+type inspectWorkspaceInput struct {
+	GroupID string `json:"group_id,omitempty" jsonschema:"Optional workspace group ID or name (e.g. from WUWEI_WORKSPACE_ID) to inspect a specific group."`
+}
 
 type manageWorkspaceGroupInput struct {
 	Action        string   `json:"action,omitempty" jsonschema:"Action to perform: open (default), select, close_notes, close_unpinned, rename, or delete."`
@@ -126,8 +128,51 @@ func validGroupName(name string) bool {
 	return name != "" && utf8.RuneCountInString(name) <= 32
 }
 
-func inspectWorkspace(a *application, _ context.Context, _ inspectWorkspaceInput) (WorkspaceStateSnapshot, error) {
-	return ReadWorkspaceState(a.dataDir, a.root)
+func inspectWorkspace(a *application, _ context.Context, req inspectWorkspaceInput) (WorkspaceStateSnapshot, error) {
+	snap, err := ReadWorkspaceState(a.dataDir, a.root)
+	if err != nil {
+		return snap, err
+	}
+	if gid := strings.TrimSpace(req.GroupID); gid != "" {
+		for _, g := range snap.Groups {
+			if g.ID == gid || strings.EqualFold(g.Name, gid) {
+				snap.SelectedGroup = g.Name
+				snap.Groups = []WorkspaceGroupSnapshot{g}
+				break
+			}
+		}
+	}
+	return snap, nil
+}
+
+func workspaceInstructionsSummary(dataDir, root string) string {
+	snap, err := ReadWorkspaceState(dataDir, root)
+	if err != nil || !snap.Available || len(snap.Groups) == 0 {
+		return ""
+	}
+	var current WorkspaceGroupSnapshot
+	found := false
+	for _, g := range snap.Groups {
+		if g.Selected || (snap.SelectedGroup != "" && (g.ID == snap.SelectedGroup || g.Name == snap.SelectedGroup)) {
+			current = g
+			found = true
+			break
+		}
+	}
+	if !found {
+		current = snap.Groups[0]
+	}
+	cards := make([]string, 0, len(current.Cards))
+	for _, c := range current.Cards {
+		cards = append(cards, c.Path)
+	}
+	meta, _ := json.Marshal(struct {
+		GroupID    string   `json:"group_id"`
+		Group      string   `json:"group"`
+		ActiveNote string   `json:"active_note,omitempty"`
+		Cards      []string `json:"cards"`
+	}{current.ID, current.Name, current.ActiveNote, cards})
+	return "Current Wuwei workspace (call inspect_workspace — optionally with group_id=$WUWEI_WORKSPACE_ID — to refresh): " + string(meta)
 }
 
 func manageWorkspaceGroup(a *application, ctx context.Context, req manageWorkspaceGroupInput) (WorkspaceGroupAction, error) {

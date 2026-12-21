@@ -74,7 +74,8 @@ func Run(args []string) error {
 	if mcpMode {
 		flags.StringVar(&root, "root", "", "Markdown directory to expose via MCP (required)")
 		flags.IntVar(&port, "port", 0, "Serve Streamable HTTP MCP on 127.0.0.1:<port>/mcp instead of stdio")
-		flags.StringVar(&token, "token", "", "Optional Bearer token for HTTP MCP (defaults to WUWEI_MCP_TOKEN)")
+		flags.StringVar(&token, "token", "", "Optional Bearer token for HTTP MCP (defaults to WUWEI_MCP_TOKEN or desktop mcp_token)")
+		flags.StringVar(&libraries.stateDir, "desktop-dir", "", "Shared desktop state directory for workspace grants, desktop-state.json, and mcp_token")
 	} else {
 		flags.Usage = func() {
 			fmt.Fprintln(flags.Output(), "Usage: wuwei [server flags] | wuwei <mcp|schema|new|lint|doctor|version> [flags]")
@@ -116,6 +117,9 @@ func Run(args []string) error {
 			return err
 		}
 		libraries.data = filepath.Join(cache, "Wuwei", "indexes")
+		if mcpMode && libraries.stateDir == "" {
+			libraries.stateDir = filepath.Join(cache, "Wuwei", "desktop")
+		}
 	}
 	ctx, cancel := commandContext()
 	defer cancel()
@@ -133,13 +137,20 @@ func Run(args []string) error {
 			return err
 		}
 		token = cmp.Or(strings.TrimSpace(token), strings.TrimSpace(os.Getenv("WUWEI_MCP_TOKEN")))
+		if token == "" && libraries.stateDir != "" {
+			token = loadOrCreateMCPToken(libraries.stateDir)
+		}
+		libraries.watchWorkspaceStateDir(ctx)
 		listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 		if err != nil {
 			return err
 		}
 		defer listener.Close()
+		mux := http.NewServeMux()
+		mux.Handle("/mcp", dynamicMCPHandler(libraries.activeApp, token))
+		libraries.workspaceRoutes(mux)
 		log.Printf("Wuwei MCP  http://%s/mcp", listener.Addr())
-		return serveHTTP(ctx, cancel, listener, mcpHTTPHandler(libraries.current, token), 0)
+		return serveHTTP(ctx, cancel, listener, mux, 0)
 	}
 	trustedOrigin, err := viewerOrigin(viewer)
 	if err != nil {
@@ -240,13 +251,46 @@ func mcpHTTPHandler(a *application, token string) http.Handler {
 	return mux
 }
 
-func StartDynamicMCP(ctx context.Context, l *Library) (*acp.MCPInfo, error) {
+func defaultMCPPort() int {
 	port := 4318
 	if raw := strings.TrimSpace(os.Getenv("WUWEI_MCP_PORT")); raw != "" {
 		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 65535 {
 			port = n
 		}
 	}
+	return port
+}
+
+func (h *libraryHost) detectPersistentDaemonPort(root string) int {
+	if root == "" {
+		return 0
+	}
+	port := defaultMCPPort()
+	if info := h.mcpInfo(); info != nil && info.Port == port {
+		return 0
+	}
+	wantHash := vaultHash(root)
+	if wantHash == "" {
+		return 0
+	}
+	client := &http.Client{Timeout: 500 * time.Millisecond}
+	req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/mcp/workspace", port), nil)
+	if err != nil {
+		return 0
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return 0
+	}
+	_ = res.Body.Close()
+	if res.Header.Get("X-Wuwei-MCP") == "1" && res.Header.Get("X-Wuwei-Vault-Hash") == wantHash {
+		return port
+	}
+	return 0
+}
+
+func StartDynamicMCP(ctx context.Context, l *Library) (*acp.MCPInfo, error) {
+	port := defaultMCPPort()
 	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err != nil {
 		listener, err = net.Listen("tcp4", "127.0.0.1:0")
@@ -255,7 +299,7 @@ func StartDynamicMCP(ctx context.Context, l *Library) (*acp.MCPInfo, error) {
 		}
 	}
 	actualPort := listener.Addr().(*net.TCPAddr).Port
-	token := loadOrCreateMCPToken(l.host.data)
+	token := loadOrCreateMCPToken(l.host.workspaceStateDir())
 	l.host.setMCPInfo(actualPort, token)
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", dynamicMCPHandler(l.host.activeApp, token))
@@ -554,6 +598,9 @@ func newDynamicMCPServer(resolve func() (*application, error), initialRoot strin
 	var initialDone <-chan struct{}
 	if a, err := resolve(); err == nil && a != nil && a.root == initialRoot {
 		initialDone = a.ctx.Done()
+		if ws := workspaceInstructionsSummary(a.dataDir, a.root); ws != "" {
+			inst += "\n\n" + ws
+		}
 	}
 	resolveWrite := func() (*application, error) {
 		a, err := resolve()

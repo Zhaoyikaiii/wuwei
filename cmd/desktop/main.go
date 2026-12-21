@@ -631,6 +631,7 @@ func run() error {
 		log.Printf("Wuwei: 无法启动内置 HTTP MCP: %v", mcpErr)
 	}
 	d.agent = newAgent(d, mcpInfo)
+	go d.agent.manager.StartHostd(appCtx, d.config.Root)
 	wuwei.SetAgentConfigSource(d.library, d.agent.Config)
 	mygo.Bind(d.library, d, d.agent)
 	app.OnQuit(func() { cancelApp(); d.agent.CloseAll(); wuwei.CloseLibrary(d.library) })

@@ -124,7 +124,9 @@ func TestShellWorkspaceMCP(t *testing.T) {
 	w.mu.Lock()
 	w.freshUntil = time.Now().Add(-time.Second)
 	w.mu.Unlock()
-	get(endpoint+"/context", ga.Token, 503)
+	// Persisted desktop-state.json keeps existing workspace grants usable even
+	// when the desktop UI heartbeat expires or the GUI is closed.
+	get(endpoint+"/context", ga.Token, 200)
 	if _, err := h.IssueWorkspace(root, a.ID, ""); err == nil {
 		t.Fatal("expired snapshot allowed spawn")
 	}
@@ -278,5 +280,104 @@ func TestShellRejectsGlobalStdio(t *testing.T) {
 	t.Setenv("WUWEI_WORKSPACE_ID", "a")
 	if err := Run([]string{"mcp", "-root", t.TempDir()}); err == nil || !strings.Contains(err.Error(), "WUWEI_MCP_URL") {
 		t.Fatalf("unexpected result %v", err)
+	}
+}
+
+func TestWorkspaceGrantSurvivesDesktopRestartAndHeadlessDaemon(t *testing.T) {
+	desktop := testLibrary(t, map[string]string{"A.md": "# Alpha\n", "B.md": "# Secret Beta\n"}, "", false)
+	desktop.setMCPInfo(4317, "admin")
+	root := desktop.current.root
+	stateDir := desktop.workspaceStateDir()
+	a := WorkspaceGroupSnapshot{ID: "a", Name: "Alpha", ActiveNote: "A.md", Selected: true, Cards: []WorkspaceCardSnapshot{{Path: "A.md"}}}
+	b := WorkspaceGroupSnapshot{ID: "b", Name: "Bravo", ActiveNote: "B.md", Cards: []WorkspaceCardSnapshot{{Path: "B.md"}}}
+	if err := desktop.syncWorkspace(WorkspaceStateSnapshot{Root: root, Available: true, Groups: []WorkspaceGroupSnapshot{a, b}}); err != nil {
+		t.Fatal(err)
+	}
+	grant, err := desktop.IssueWorkspace(root, "a", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !grant.Activate("t-remote", func(context.Context) ([]acp.HerdrTerminal, error) {
+		return []acp.HerdrTerminal{{Address: "t-remote", GroupID: "a"}}, nil
+	}) {
+		t.Fatal("activation failed")
+	}
+
+	// Simulate desktop GUI shutting down while a separate headless daemon
+	// (with its own SQLite cache directory and shared desktop stateDir) serves
+	// the persisted workspace grant.
+	desktop.close()
+
+	daemon := &libraryHost{ctx: t.Context(), data: t.TempDir(), stateDir: stateDir}
+	t.Cleanup(daemon.close)
+	if _, err := daemon.open(root); err != nil {
+		t.Fatal(err)
+	}
+	waitForIndex(t, daemon.current)
+	mux := http.NewServeMux()
+	daemon.workspaceRoutes(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	// Unauthenticated probe exposes opaque vault hash headers for fixed-tunnel detection.
+	probeRes, err := srv.Client().Get(srv.URL + "/mcp/workspace")
+	if err != nil {
+		t.Fatal(err)
+	}
+	probeRes.Body.Close()
+	if probeRes.StatusCode != http.StatusUnauthorized ||
+		probeRes.Header.Get("X-Wuwei-MCP") != "1" ||
+		probeRes.Header.Get("X-Wuwei-Vault-Hash") != vaultHash(root) {
+		t.Fatalf("unexpected probe response: status=%d headers=%v", probeRes.StatusCode, probeRes.Header)
+	}
+
+	// Persisted grant works on /mcp/workspace/context and /mcp/workspace.
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/mcp/workspace/context", nil)
+	req.Header.Set("Authorization", "Bearer "+grant.Token)
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("context HTTP %d want 200", res.StatusCode)
+	}
+	var view workspaceView
+	if err := json.NewDecoder(res.Body).Decode(&view); err != nil || view.GroupID != "a" || len(view.Cards) != 1 || view.Cards[0].Path != "A.md" {
+		t.Fatalf("unexpected persisted context: %+v %v", view, err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	cli := mcp.NewClient(&mcp.Implementation{Name: "headless-test", Version: "1"}, nil)
+	session, err := cli.Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint:   srv.URL + "/mcp/workspace",
+		HTTPClient: &http.Client{Transport: bearerRoundTripper{token: grant.Token, base: srv.Client().Transport}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+
+	okRes, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "read_note", Arguments: noteInput{Path: "A.md"}})
+	if err != nil || okRes.IsError {
+		t.Fatalf("read A.md failed: %v %+v", err, okRes)
+	}
+	denyRes, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "read_note", Arguments: noteInput{Path: "B.md"}})
+	if err == nil && !denyRes.IsError {
+		t.Fatal("read B.md unexpectedly allowed on persisted grant")
+	}
+
+	// Revoking the terminal removes the persisted grant on disk and blocks access.
+	daemon.RevokeTerminal("t-remote")
+	req2, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/mcp/workspace/context", nil)
+	req2.Header.Set("Authorization", "Bearer "+grant.Token)
+	res2, err := srv.Client().Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res2.Body.Close()
+	if res2.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("revoked persisted grant returned %d want 401", res2.StatusCode)
 	}
 }

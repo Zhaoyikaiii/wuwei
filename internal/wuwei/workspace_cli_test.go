@@ -129,4 +129,12 @@ func TestWorkspaceCLIBridge(t *testing.T) {
 	}
 	check("A.md", true)
 	check("B.md", false)
+
+	// Simulate upstream restart (new StreamableHTTPHandler with fresh session map)
+	// and verify the bridge transparently re-initializes on HTTP 404.
+	h.current.workspace.mu.Lock()
+	g := h.current.workspace.grants[grant.Token]
+	g.handler = mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server { return g.server(r.Context()) }, &mcp.StreamableHTTPOptions{SessionTimeout: 2 * time.Hour, JSONResponse: true})
+	h.current.workspace.mu.Unlock()
+	check("B.md", false)
 }

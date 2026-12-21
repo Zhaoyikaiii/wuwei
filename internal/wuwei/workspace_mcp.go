@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -34,7 +35,9 @@ type workspaceState struct {
 
 type shellGrant struct {
 	app                  *application
+	host                 *libraryHost
 	group, token, access string
+	persisted            bool
 	ctx                  context.Context
 	cancel               context.CancelFunc
 	ready                chan struct{}
@@ -95,16 +98,23 @@ func (h *libraryHost) syncWorkspace(snap WorkspaceStateSnapshot) error {
 			g.revokeLocked()
 		}
 	}
+	h.prunePersistedGrantsForRoot(snap.Root, groups)
+	h.syncPersistedGrantsLocked()
 	w.signalLocked()
-	return SaveWorkspaceState(h.data, snap)
+	return SaveWorkspaceState(h.workspaceStateDir(), snap)
 }
 
 func (g *shellGrant) revokeLocked() {
 	delete(g.app.workspace.grants, g.token)
 	g.cancel()
+	if g.host != nil {
+		g.host.deletePersistedGrant(g.token)
+	}
 }
 
 func (h *libraryHost) RevokeTerminal(address string) {
+	h.deletePersistedGrantsByAddress(address)
+	h.syncPersistedGrantsLocked()
 	a, err := h.activeApp()
 	if err != nil {
 		return
@@ -183,15 +193,34 @@ func (h *libraryHost) IssueWorkspace(root, group, access string) (*acp.Workspace
 		return nil, errWorkspace
 	}
 	ctx, cancel := context.WithCancel(a.ctx)
-	g := &shellGrant{app: a, access: access, group: group, token: rand.Text(), ctx: ctx, cancel: cancel, ready: make(chan struct{})}
+	g := &shellGrant{app: a, host: h, access: access, group: group, token: rand.Text(), ctx: ctx, cancel: cancel, ready: make(chan struct{})}
 	// Separate transport per grant so a session ID can never select a different scope.
 	g.handler = mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server { return g.server(r.Context()) }, &mcp.StreamableHTTPOptions{SessionTimeout: 2 * time.Hour, JSONResponse: true})
 	if w.grants == nil {
 		w.grants = make(map[string]*shellGrant)
 	}
 	w.grants[g.token] = g
-	return &acp.WorkspaceGrant{URL: info.URL + "/workspace", Token: g.token,
-		RemoteURL: func(ctx context.Context, target string) (string, error) { return h.workspaceTunnel(ctx, g, target) },
+	record := persistedWorkspaceGrant{
+		Token:     g.token,
+		Root:      a.root,
+		Group:     group,
+		Access:    access,
+		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+	h.savePersistedGrant(record)
+	endpointURL := info.URL + "/workspace"
+	daemonPort := h.detectPersistentDaemonPort(a.root)
+	if daemonPort > 0 {
+		endpointURL = fmt.Sprintf("http://127.0.0.1:%d/mcp/workspace", daemonPort)
+	}
+	remoteFixedPort := daemonPort
+	if remoteFixedPort == 0 && info.Port == defaultMCPPort() {
+		remoteFixedPort = info.Port
+	}
+	return &acp.WorkspaceGrant{URL: endpointURL, Token: g.token,
+		RemoteURL: func(ctx context.Context, target string) (string, error) {
+			return h.workspaceTunnel(ctx, g, target, remoteFixedPort)
+		},
 		Activate: func(addr string, verify func(context.Context) ([]acp.HerdrTerminal, error)) bool {
 			w.mu.Lock()
 			defer w.mu.Unlock()
@@ -204,6 +233,8 @@ func (h *libraryHost) IssueWorkspace(root, group, access string) (*acp.Workspace
 				}
 			}
 			g.address, g.verify = addr, verify
+			record.Address = addr
+			h.savePersistedGrant(record)
 			close(g.ready)
 			w.signalLocked()
 			return true
@@ -219,12 +250,18 @@ func (h *libraryHost) workspaceRoutes(mux *http.ServeMux) {
 
 func (h *libraryHost) serveWorkspace(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Wuwei-MCP", "1")
 	var g *shellGrant
-	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
-		if a, err := h.activeApp(); err == nil {
-			a.workspace.mu.Lock()
-			g = a.workspace.grants[token]
-			a.workspace.mu.Unlock()
+	a, appErr := h.activeApp()
+	if appErr == nil && a != nil {
+		w.Header().Set("X-Wuwei-Vault-Hash", vaultHash(a.root))
+	}
+	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && appErr == nil && a != nil {
+		a.workspace.mu.Lock()
+		g = a.workspace.grants[token]
+		a.workspace.mu.Unlock()
+		if g == nil {
+			g = h.lookupPersistedGrant(a, token)
 		}
 	}
 	if g != nil && g.access != "off" {
@@ -296,25 +333,53 @@ func (g *shellGrant) read(ctx context.Context, path string) (workspaceView, work
 	}
 	changed := w.changed
 	w.mu.Unlock()
-	terminals, err := g.verify(ctx)
-	if err != nil {
-		return empty, note, nil, errWorkspace
+	var terminals []acp.HerdrTerminal
+	if g.verify != nil {
+		var err error
+		terminals, err = g.verify(ctx)
+		if err != nil {
+			return empty, note, nil, errWorkspace
+		}
 	}
 	if warn, err := a.awaitSnapshot(ctx); err != nil || warn != "" {
 		return empty, note, nil, errWorkspaceIndex
 	}
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	group, ok := w.groups[g.group]
-	if !ok || g.ctx.Err() != nil || time.Now().After(w.freshUntil) {
+	liveFresh := ok && time.Now().Before(w.freshUntil)
+	w.mu.Unlock()
+	if g.ctx.Err() != nil {
 		return empty, note, nil, errWorkspace
 	}
-	view := workspaceView{GroupID: g.group, Name: group.Name, Terminal: g.address, Terminals: []WorkspaceTerminalSnapshot{}, Cards: make([]workspaceCard, len(group.Cards))}
-	for _, t := range terminals {
-		if t.GroupID != g.group {
-			continue
+	var snapTerminals []WorkspaceTerminalSnapshot
+	if !liveFresh {
+		// Fall back to the persisted desktop workspace snapshot so terminals
+		// keep working while the desktop GUI is closed or restarting.
+		stateDir := a.dataDir
+		if g.host != nil {
+			stateDir = g.host.workspaceStateDir()
 		}
-		view.Terminals = append(view.Terminals, WorkspaceTerminalSnapshot{Address: t.Address, Machine: t.Machine, Title: t.Title, Program: t.Program, Status: t.Status})
+		snap, err := ReadWorkspaceState(stateDir, a.root)
+		if err != nil {
+			return empty, note, nil, errWorkspace
+		}
+		idx := slices.IndexFunc(snap.Groups, func(item WorkspaceGroupSnapshot) bool { return item.ID == g.group })
+		if idx < 0 {
+			return empty, note, nil, errWorkspace
+		}
+		group = snap.Groups[idx]
+		snapTerminals = snap.Terminals
+	}
+	view := workspaceView{GroupID: g.group, Name: group.Name, Terminal: g.address, Terminals: []WorkspaceTerminalSnapshot{}, Cards: make([]workspaceCard, len(group.Cards))}
+	if g.verify != nil {
+		for _, t := range terminals {
+			if t.GroupID != g.group {
+				continue
+			}
+			view.Terminals = append(view.Terminals, WorkspaceTerminalSnapshot{Address: t.Address, Machine: t.Machine, Title: t.Title, Program: t.Program, Status: t.Status})
+		}
+	} else if len(snapTerminals) > 0 {
+		view.Terminals = append(view.Terminals, snapTerminals...)
 	}
 	slices.SortFunc(view.Terminals, func(a, b WorkspaceTerminalSnapshot) int { return strings.Compare(a.Address, b.Address) })
 	paths := make([]string, len(group.Cards))

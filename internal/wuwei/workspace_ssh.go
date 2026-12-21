@@ -17,8 +17,10 @@ import (
 )
 
 // Forward just this capability, never the desktop's admin MCP or web API.
-// Use an OS-assigned remote port so concurrent vaults cannot share a route.
-func (h *libraryHost) workspaceTunnel(ctx context.Context, g *shellGrant, target string) (string, error) {
+// Prefer an existing persistent Wuwei MCP tunnel on the remote host when
+// available so workspace terminals survive desktop GUI restarts; otherwise
+// fall back to an OS-assigned ephemeral remote port.
+func (h *libraryHost) workspaceTunnel(ctx context.Context, g *shellGrant, target string, persistentPort int) (string, error) {
 	if !sshWorkspaceTarget.MatchString(target) {
 		return "", errors.New("无效的 Herdr SSH 目标")
 	}
@@ -31,6 +33,9 @@ func (h *libraryHost) workspaceTunnel(ctx context.Context, g *shellGrant, target
 		return "", errors.New("无法解析 Herdr 的 SSH 目标")
 	}
 	options := workspaceSSHOptions(string(cfg))
+	if persistentPort > 0 && probeRemotePersistentMCP(ctx, target, options, persistentPort, vaultHash(g.app.root)) {
+		return fmt.Sprintf("http://127.0.0.1:%d/mcp/workspace", persistentPort), nil
+	}
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return "", err
@@ -85,6 +90,50 @@ func (h *libraryHost) workspaceTunnel(ctx context.Context, g *shellGrant, target
 		stop()
 	}
 	return "", errors.New("工作组 MCP 无法建立 SSH 转发，请检查已信任的 SSH 主机、非交互登录和端口转发权限")
+}
+
+// probeRemotePersistentMCP checks whether the remote host already has a live
+// reverse tunnel on 127.0.0.1:<port> pointing at the Wuwei MCP daemon for the
+// exact same vault, without sending any credentials on the command line.
+func probeRemotePersistentMCP(ctx context.Context, target string, options []string, port int, wantHash string) bool {
+	if port <= 0 || wantHash == "" {
+		return false
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	// Use curl or python3 on the remote host to read only the unauthenticated
+	// response headers from /mcp/workspace (401 with X-Wuwei-MCP + Vault-Hash).
+	remoteCmd := fmt.Sprintf(
+		`if command -v curl >/dev/null 2>&1; then curl -sS -m 2 -D - -o /dev/null http://127.0.0.1:%d/mcp/workspace 2>/dev/null; else python3 -c "import http.client; c=http.client.HTTPConnection('127.0.0.1',%d,timeout=2); c.request('GET','/mcp/workspace'); r=c.getresponse(); print('\n'.join(f'{k}: {v}' for k,v in r.getheaders()))" 2>/dev/null; fi`,
+		port, port,
+	)
+	args := []string{"-T", "-S", "none", "-o", "BatchMode=yes",
+		"-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no",
+		"-o", "ConnectTimeout=3",
+	}
+	args = append(args, options...)
+	args = append(args, "--", target, remoteCmd)
+	cmd := exec.CommandContext(probeCtx, "ssh", args...)
+	hideWorkspaceSSH(cmd)
+	out, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	var hasMCP, hasHash bool
+	for _, line := range strings.Split(string(out), "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(line), ":")
+		if !ok {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "x-wuwei-mcp":
+			hasMCP = v == "1"
+		case "x-wuwei-vault-hash":
+			hasHash = v == wantHash
+		}
+	}
+	return hasMCP && hasHash
 }
 
 // OpenSSH applies every configured RemoteForward to a new connection, even

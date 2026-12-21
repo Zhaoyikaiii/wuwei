@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 HERE = Path(__file__).resolve().parent
 URL = os.environ.get("WUWEI_MCP_URL", "")
@@ -29,58 +30,181 @@ def endpoint():
 def rpc_bridge():
     """Forward stdio JSON-RPC to one authenticated local Streamable HTTP session."""
     port = endpoint()
-    headers = {"Authorization": "Bearer " + os.environ["WUWEI_MCP_TOKEN"],
-               "Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    base_headers = {"Authorization": "Bearer " + os.environ["WUWEI_MCP_TOKEN"],
+                    "Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    headers = dict(base_headers)
     lock = threading.Lock()
+    state_lock = threading.Lock()
+    stop_event = threading.Event()
+    init_payload = None
+    initialized_payload = None
+    subscriptions = {}
+    sse_started = False
 
     def send(msg):
         with lock:
             print(json.dumps(msg, separators=(",", ":")), flush=True)
 
-    def notifications():
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=None)
+    def post_once(payload, req_headers, timeout=30):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
         try:
-            conn.request("GET", "/mcp/workspace", headers={**headers, "Accept": "text/event-stream"})
+            conn.request("POST", "/mcp/workspace", payload, req_headers)
             res = conn.getresponse()
-            if res.status == 200:
-                for line in res:
-                    if line.startswith(b"data:") and line[5:].strip():
-                        send(json.loads(line[5:]))
-        except (OSError, ValueError, http.client.HTTPException):
-            pass
+            body = res.read()
+            return res.status, res.getheader("Mcp-Session-Id"), body
         finally:
             conn.close()
 
+    def post_with_retry(payload, req_headers, timeout=30):
+        delays = (0.2, 0.4, 0.8, 1.5, 2.0)
+        last_err = None
+        for attempt in range(len(delays) + 1):
+            try:
+                return post_once(payload, req_headers, timeout=timeout)
+            except (OSError, http.client.HTTPException) as err:
+                last_err = err
+                if attempt == len(delays):
+                    raise
+                time.sleep(delays[attempt])
+        raise last_err
+
+    def reinitialize():
+        if init_payload is None:
+            return False
+        fresh = dict(base_headers)
+        try:
+            status, sid, body = post_with_retry(init_payload, fresh, timeout=15)
+        except (OSError, http.client.HTTPException):
+            return False
+        if status not in (200, 202) or not body:
+            return False
+        try:
+            proto = json.loads(body)["result"]["protocolVersion"]
+        except (ValueError, KeyError, TypeError):
+            return False
+        if sid:
+            fresh["Mcp-Session-Id"] = sid
+        fresh["MCP-Protocol-Version"] = proto
+        if initialized_payload is not None:
+            with contextlib.suppress(OSError, http.client.HTTPException):
+                post_once(initialized_payload, fresh, timeout=10)
+        for idx, uri in enumerate(list(subscriptions.values()), start=1):
+            sub_req = json.dumps({
+                "jsonrpc": "2.0",
+                "id": f"wuwei-resub-{idx}",
+                "method": "resources/subscribe",
+                "params": {"uri": uri},
+            }, separators=(",", ":")).encode("utf-8")
+            with contextlib.suppress(OSError, http.client.HTTPException):
+                post_once(sub_req, fresh, timeout=10)
+        with state_lock:
+            headers.clear()
+            headers.update(fresh)
+        return True
+
+    def notifications():
+        while not stop_event.is_set():
+            with state_lock:
+                req_headers = {**headers, "Accept": "text/event-stream"}
+            if not req_headers.get("Mcp-Session-Id"):
+                stop_event.wait(0.5)
+                continue
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=None)
+            try:
+                conn.request("GET", "/mcp/workspace", headers=req_headers)
+                res = conn.getresponse()
+                if res.status == 200:
+                    for line in res:
+                        if stop_event.is_set():
+                            break
+                        if line.startswith(b"data:") and line[5:].strip():
+                            send(json.loads(line[5:]))
+                elif res.status in (401, 403):
+                    return
+                elif res.status == 404:
+                    reinitialize()
+            except (OSError, ValueError, http.client.HTTPException):
+                pass
+            finally:
+                conn.close()
+            if not stop_event.is_set():
+                stop_event.wait(1.0)
+
     try:
         for line in sys.stdin.buffer:
-            msg = json.loads(line)
+            raw = line.strip()
+            if not raw:
+                continue
+            msg = json.loads(raw)
+            method = msg.get("method")
             # This bridge uses the stateful MCP handshake and a dedicated
             # notification stream. Negotiate that mode with newer clients.
-            if msg.get("method") == "server/discover":
+            if method == "server/discover":
                 send({"jsonrpc": "2.0", "id": msg["id"],
                       "error": {"code": -32601, "message": "Use initialize"}})
                 continue
-            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+            if method == "initialize":
+                init_payload = raw
+            elif method == "notifications/initialized":
+                initialized_payload = raw
+            elif method == "resources/subscribe":
+                uri = (msg.get("params") or {}).get("uri")
+                if uri:
+                    subscriptions[uri] = uri
+            elif method == "resources/unsubscribe":
+                uri = (msg.get("params") or {}).get("uri")
+                subscriptions.pop(uri, None)
+
+            with state_lock:
+                req_headers = dict(headers)
             try:
-                conn.request("POST", "/mcp/workspace", line.strip(), headers)
-                res = conn.getresponse()
-                if res.status not in (200, 202):
-                    sys.exit("Wuwei workspace refused MCP connection (HTTP %s)." % res.status)
-                body = res.read()
-                if msg.get("method") == "initialize":
-                    headers["Mcp-Session-Id"] = res.getheader("Mcp-Session-Id")
-                    headers["MCP-Protocol-Version"] = json.loads(body)["result"]["protocolVersion"]
-                if body:
-                    send(json.loads(body))
-                if msg.get("method") == "notifications/initialized":
-                    threading.Thread(target=notifications, daemon=True).start()
-            finally:
-                conn.close()
+                status, sid, body = post_with_retry(raw, req_headers)
+            except (OSError, http.client.HTTPException) as err:
+                if method == "initialize":
+                    sys.exit("Wuwei workspace unavailable: %s" % err)
+                if "id" in msg:
+                    send({"jsonrpc": "2.0", "id": msg["id"],
+                          "error": {"code": -32000, "message": f"Wuwei workspace temporarily unavailable: {err}"}})
+                continue
+
+            if status == 404 and method != "initialize" and reinitialize():
+                with state_lock:
+                    req_headers = dict(headers)
+                try:
+                    status, sid, body = post_with_retry(raw, req_headers)
+                except (OSError, http.client.HTTPException) as err:
+                    if "id" in msg:
+                        send({"jsonrpc": "2.0", "id": msg["id"],
+                              "error": {"code": -32000, "message": f"Wuwei workspace temporarily unavailable: {err}"}})
+                    continue
+
+            if status not in (200, 202):
+                if status in (401, 403) or method == "initialize":
+                    sys.exit("Wuwei workspace refused MCP connection (HTTP %s)." % status)
+                if "id" in msg:
+                    send({"jsonrpc": "2.0", "id": msg["id"],
+                          "error": {"code": -32000, "message": f"Wuwei workspace MCP error (HTTP {status})."}})
+                continue
+
+            if method == "initialize":
+                with state_lock:
+                    if sid:
+                        headers["Mcp-Session-Id"] = sid
+                    if body:
+                        headers["MCP-Protocol-Version"] = json.loads(body)["result"]["protocolVersion"]
+            if body:
+                send(json.loads(body))
+            if method == "notifications/initialized" and not sse_started:
+                sse_started = True
+                threading.Thread(target=notifications, daemon=True).start()
     finally:
-        if headers.get("Mcp-Session-Id"):
+        stop_event.set()
+        with state_lock:
+            cleanup_headers = dict(headers)
+        if cleanup_headers.get("Mcp-Session-Id"):
             with contextlib.suppress(OSError, http.client.HTTPException):
                 conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
-                conn.request("DELETE", "/mcp/workspace", headers=headers)
+                conn.request("DELETE", "/mcp/workspace", headers=cleanup_headers)
                 conn.close()
 
 

@@ -81,8 +81,15 @@ proto:
 build-hostd:
     cargo build --manifest-path hostd/Cargo.toml --bin wuwei-hostd
 
+[windows]
+build-hostd-release:
+    powershell.exe -NoProfile -Command "$zig = if ($env:ZIG) { $env:ZIG } elseif (Test-Path \"$env:LOCALAPPDATA\\wuwei-tools\\zig-x86_64-windows-0.16.0\\zig.exe\") { \"$env:LOCALAPPDATA\\wuwei-tools\\zig-x86_64-windows-0.16.0\\zig.exe\" } else { 'zig' }; $env:ZIG = $zig; cargo build --release --manifest-path hostd/Cargo.toml --bin wuwei-hostd; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; New-Item -ItemType Directory -Force bin | Out-Null; Copy-Item -Force hostd/target/release/wuwei-hostd.exe bin/wuwei-hostd.exe"
+
+[unix]
 build-hostd-release:
     cargo build --release --manifest-path hostd/Cargo.toml --bin wuwei-hostd
+    mkdir -p bin
+    cp hostd/target/release/wuwei-hostd bin/wuwei-hostd
 
 [windows]
 build-hostd-linux:
@@ -104,6 +111,7 @@ desktop:
 [windows]
 desktop:
     mygo build -skip-installer
+    powershell.exe -NoProfile -Command "if (Test-Path bin/wuwei-hostd.exe) { Copy-Item -Force bin/wuwei-hostd.exe build/windows-{{goarch}}/wuwei-hostd.exe }; if (Test-Path bin/hostd-dist) { New-Item -ItemType Directory -Force build/windows-{{goarch}}/hostd-dist | Out-Null; Copy-Item -Force bin/hostd-dist/* build/windows-{{goarch}}/hostd-dist/ }"
 
 [linux]
 desktop:

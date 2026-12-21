@@ -144,6 +144,69 @@ fn ssh() -> Command {
     cmd
 }
 
+async fn isolated_ssh_options(dest: &str) -> Vec<String> {
+    let mut lookup = Command::new("ssh");
+    lookup
+        .args(["-G", "--", dest])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    lookup.creation_flags(0x08000000);
+    let Ok(Ok(out)) = timeout(Duration::from_secs(5), lookup.output()).await else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    parse_isolated_ssh_options(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn parse_isolated_ssh_options(config: &str) -> Vec<String> {
+    let mut opts = vec!["-F".to_owned(), "none".to_owned()];
+    let mut isolate = false;
+    for line in config.lines() {
+        let Some((key, value)) = line.trim().split_once(' ') else {
+            continue;
+        };
+        let value = value.trim();
+        if value.is_empty() {
+            continue;
+        }
+        match key {
+            "remoteforward" | "localforward" | "dynamicforward" => isolate = true,
+            "hostname"
+            | "user"
+            | "port"
+            | "identityfile"
+            | "identitiesonly"
+            | "identityagent"
+            | "certificatefile"
+            | "userknownhostsfile"
+            | "globalknownhostsfile"
+            | "hostkeyalias"
+            | "proxyjump"
+            | "addressfamily"
+            | "hostkeyalgorithms"
+            | "pubkeyacceptedalgorithms"
+            | "kexalgorithms"
+            | "ciphers"
+            | "macs"
+            | "checkhostip"
+            | "verifyhostkeydns"
+            | "preferredauthentications"
+            | "bindaddress"
+            | "bindinterface"
+            | "revokedhostkeys"
+            | "securitykeyprovider" => {
+                opts.push("-o".to_owned());
+                opts.push(format!("{key}={value}"));
+            }
+            _ => {}
+        }
+    }
+    if isolate { opts } else { Vec::new() }
+}
+
 fn ssh_destination(target: &str) -> Result<String, String> {
     validate_ssh_target(target)?;
     // Herdr also accepts [user@]host:port on machine.add.
@@ -218,7 +281,14 @@ fn remote_command(target: &str, via: bool, line: &str) -> Result<Command, String
         via_command(target, line)?
     } else {
         let mut ssh = ssh();
-        ssh.args(["-T", &ssh_destination(target)?, "--", line]);
+        ssh.args([
+            "-o",
+            "ClearAllForwardings=yes",
+            "-T",
+            &ssh_destination(target)?,
+            "--",
+            line,
+        ]);
         ssh
     };
     #[cfg(windows)]
@@ -400,10 +470,13 @@ async fn start_tunnel(target: &str, port: u16) -> Result<(Child, String), String
         .await
         .map_err(|e| e.to_string())?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
+    let dest = ssh_destination(target)?;
+    let extra_opts = isolated_ssh_options(&dest).await;
     let mut cmd = ssh();
-    cmd.args(["-o", "ExitOnForwardFailure=yes", "-N", "-L"])
+    cmd.args(&extra_opts)
+        .args(["-o", "ExitOnForwardFailure=yes", "-N", "-L"])
         .arg(format!("{addr}:127.0.0.1:{port}"))
-        .arg(ssh_destination(target)?)
+        .arg(dest)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .kill_on_drop(true);
@@ -717,7 +790,12 @@ impl RemoteManager {
         Some(peer.client.clone())
     }
 
-    pub fn reconcile_machines(&self, machines: Vec<pb::MachineInfo>, bus: EventBus) {
+    pub fn reconcile_machines(
+        &self,
+        machines: Vec<pb::MachineInfo>,
+        bus: EventBus,
+        launcher_exe: Option<PathBuf>,
+    ) {
         let mut state = self.0.lock().unwrap();
         for machine in machines {
             let name = machine.name.clone();
@@ -739,7 +817,22 @@ impl RemoteManager {
             let manager = Arc::downgrade(&self.0);
             let bus = bus.clone();
             let alias = name.clone();
+            let launcher = launcher_exe.clone();
             let task = tokio::spawn(async move {
+                if let Some(exe) = launcher {
+                    match provision_remote(&machine.target, machine.via, &exe).await {
+                        Ok(outcome) => {
+                            if let Some(warning) = outcome.warning {
+                                eprintln!(
+                                    "wuwei-hostd: remote provisioning for {alias}: {warning}"
+                                );
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("wuwei-hostd: remote provisioning for {alias}: {e}");
+                        }
+                    }
+                }
                 match RemotePeer::open(machine, None).await {
                     Ok((peer, events)) => {
                         if let Some(inner) = manager.upgrade() {
@@ -1068,13 +1161,35 @@ mod tests {
             ..Default::default()
         };
         let bus = EventBus::new();
-        manager.reconcile_machines(vec![machine.clone()], bus.clone());
+        manager.reconcile_machines(vec![machine.clone()], bus.clone(), None);
         let first = manager.0.lock().unwrap().attempts["devbox"].started;
         tokio::task::yield_now().await;
-        manager.reconcile_machines(vec![machine], bus);
+        manager.reconcile_machines(vec![machine], bus, None);
         assert_eq!(first, manager.0.lock().unwrap().attempts["devbox"].started);
         manager.disconnect("devbox");
         assert!(manager.0.lock().unwrap().attempts.is_empty());
         assert!(manager.list_connected_names().is_empty());
+    }
+
+    #[test]
+    fn isolated_ssh_options_drops_unrelated_forwards() {
+        let base = "hostname example.internal\nport 36000\nuser root\nidentityfile ~/.ssh/id\n";
+        assert!(parse_isolated_ssh_options(base).is_empty());
+        let with_rf = format!("{base}remoteforward 127.0.0.1:13425 127.0.0.1:3425\n");
+        assert_eq!(
+            parse_isolated_ssh_options(&with_rf),
+            vec![
+                "-F",
+                "none",
+                "-o",
+                "hostname=example.internal",
+                "-o",
+                "port=36000",
+                "-o",
+                "user=root",
+                "-o",
+                "identityfile=~/.ssh/id",
+            ]
+        );
     }
 }

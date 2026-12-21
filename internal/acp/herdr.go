@@ -687,7 +687,17 @@ func (m *Manager) spawnHerdr(ctx context.Context, req SpawnHerdrRequest) (HerdrT
 	activated := false
 	var grant *WorkspaceGrant
 	var env map[string]string
-	if req.GroupID != "" && m.opts.Workspace != nil {
+	if req.GroupID != "" && rules == "" {
+		// Lightweight non-intrusive mode: pass workspace identity without
+		// hijacking PATH/HOME or wrapping CLIs, so agents use their native
+		// MCP configuration (e.g. persistent wuwei MCP) unrestricted.
+		env = map[string]string{
+			"WUWEI_WORKSPACE_ID": req.GroupID,
+		}
+		if root != "" {
+			env["WUWEI_VAULT_ROOT"] = root
+		}
+	} else if req.GroupID != "" && m.opts.Workspace != nil {
 		grant, err = m.opts.Workspace.IssueWorkspace(req.VaultRoot, req.GroupID, access)
 		if err != nil {
 			return HerdrTerminal{}, err

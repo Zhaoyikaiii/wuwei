@@ -205,6 +205,21 @@ func (m *Manager) HostClient(ctx context.Context) (*hostclient.Client, error) {
 	return client, err
 }
 
+// StartHostd ensures the local wuwei-hostd daemon is running and triggers
+// remote machine provisioning and SSH federation in the background.
+func (m *Manager) StartHostd(ctx context.Context, vaultRoot string) {
+	if os.Getenv("WUWEI_HOSTD_DISABLE") == "1" {
+		return
+	}
+	dialCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	c, err := m.HostClient(dialCtx)
+	if err != nil {
+		return
+	}
+	_, _ = c.ListAgents(dialCtx, &hostv1.ListAgentsRequest{VaultRoot: vaultRoot})
+}
+
 func (m *Manager) PreviewLaunchPlan(ctx context.Context, agent, root, group, workflow, node string) (*hostv1.LaunchPlan, error) {
 	cfg := m.config()
 	if err := cfg.ValidateCapabilities(); err != nil {

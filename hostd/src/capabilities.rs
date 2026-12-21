@@ -574,28 +574,39 @@ pub fn preview_launch_plan(
     .plan)
 }
 
-fn search_path(path: &OsStr, shim: Option<&Path>, exe: &Path) -> Result<OsString, String> {
-    let excluded: Vec<_> = shim
-        .into_iter()
-        .chain(exe.parent())
-        .filter_map(|p| p.canonicalize().ok())
-        .collect();
+fn search_path(path: &OsStr, shim: Option<&Path>) -> Result<OsString, String> {
+    let excluded: Option<PathBuf> = shim.and_then(|p| p.canonicalize().ok());
     let dirs: Vec<_> = env::split_paths(path)
         .filter(|dir| {
-            !dir.as_os_str().is_empty() && dir.canonicalize().is_ok_and(|d| !excluded.contains(&d))
+            !dir.as_os_str().is_empty()
+                && excluded
+                    .as_ref()
+                    .is_none_or(|ex| dir.canonicalize().ok().as_ref() != Some(ex))
         })
         .collect();
     env::join_paths(dirs).map_err(|e| format!("Wuwei: invalid PATH: {e}"))
 }
 
-fn resolve_command(name: &str, target: Option<&str>, path: &OsStr) -> Result<Command, String> {
+fn resolve_command(
+    name: &str,
+    target: Option<&str>,
+    path: &OsStr,
+    hostd_exe: &Path,
+) -> Result<Command, String> {
     let cwd = env::current_dir().map_err(io_error)?;
     let target = target.filter(|s| !s.is_empty()).unwrap_or(name);
-    let find = |program: &str| {
+    let self_canonical = hostd_exe.canonicalize().ok();
+    let find = |program: &str| -> Option<PathBuf> {
         if path.is_empty() && Path::new(program).components().count() == 1 {
             return None;
         }
-        which::which_in(program, Some(path), &cwd).ok()
+        which::which_in_all(program, Some(path), &cwd)
+            .ok()?
+            .find(|candidate| {
+                self_canonical
+                    .as_ref()
+                    .is_none_or(|me| candidate.canonicalize().ok().as_ref() != Some(me))
+            })
     };
     let binary = find(target);
     #[cfg(windows)]
@@ -975,9 +986,8 @@ pub fn launch_agent(name: &str, target: Option<&str>, args: &[String]) -> Result
     let path = search_path(
         &env::var_os("PATH").unwrap_or_default(),
         env_path("WUWEI_CLI_BIN").as_deref(),
-        &hostd_exe,
     )?;
-    let mut command = resolve_command(name, target, &path)?;
+    let mut command = resolve_command(name, target, &path, &hostd_exe)?;
     let paths = Paths::resolve(None)?;
     let temp = (name != "codex")
         .then(|| temporary_home(name))
@@ -1504,19 +1514,25 @@ path = 'C:\Notes\中文\SKILL.md'
     }
 
     #[test]
-    fn search_skips_shim_and_launcher_directories() {
+    fn search_skips_shim_directory_and_self_binary() {
         let temp = tempfile::tempdir().unwrap();
         let shim = temp.path().join("shim");
-        let launcher = temp.path().join("launcher");
+        let local_bin = temp.path().join("local_bin");
         let bin = temp.path().join("bin");
-        for p in [&shim, &launcher, &bin] {
+        for p in [&shim, &local_bin, &bin] {
             fs::create_dir(p).unwrap();
         }
-        let raw =
-            env::join_paths([shim.clone(), launcher.clone(), PathBuf::new(), bin.clone()]).unwrap();
-        let clean = search_path(&raw, Some(&shim), &launcher.join("wuwei-hostd")).unwrap();
-        assert_eq!(env::split_paths(&clean).collect::<Vec<_>>(), [bin]);
-        assert!(resolve_command("missing", None, OsStr::new("")).is_err());
+        let raw = env::join_paths([shim.clone(), local_bin.clone(), PathBuf::new(), bin.clone()])
+            .unwrap();
+        let clean = search_path(&raw, Some(&shim)).unwrap();
+        // Sibling CLIs in ~/.local/bin alongside wuwei-hostd must remain discoverable.
+        assert_eq!(
+            env::split_paths(&clean).collect::<Vec<_>>(),
+            [local_bin.clone(), bin]
+        );
+        let hostd = local_bin.join("wuwei-hostd");
+        write(&hostd, "");
+        assert!(resolve_command("missing", None, OsStr::new(""), &hostd).is_err());
     }
 
     #[cfg(windows)]
@@ -1524,24 +1540,25 @@ path = 'C:\Notes\中文\SKILL.md'
     fn windows_npm_shims_require_a_recognized_script() {
         let bin = tempfile::tempdir().unwrap();
         let path = bin.path();
+        let hostd = path.join("wuwei-hostd.exe");
         write(path.join("node.exe"), "");
         for (agent, script) in [
             ("codex", "@openai/codex/bin/codex.js"),
             ("claude", "@anthropic-ai/claude-code/cli.js"),
         ] {
             write(path.join(format!("{agent}.cmd")), "");
-            assert!(resolve_command(agent, None, path.as_os_str()).is_err());
+            assert!(resolve_command(agent, None, path.as_os_str(), &hostd).is_err());
             let script = path.join("node_modules").join(script);
             write(&script, "");
             for ext in ["cmd", "bat", "ps1"] {
                 let target = format!("{agent}.{ext}");
                 write(path.join(&target), "");
-                let cmd = resolve_command(agent, Some(&target), path.as_os_str()).unwrap();
+                let cmd = resolve_command(agent, Some(&target), path.as_os_str(), &hostd).unwrap();
                 assert_eq!(cmd.get_program(), path.join("node.exe"));
                 assert_eq!(cmd.get_args().next().unwrap(), script);
             }
         }
         write(path.join("agy.cmd"), "");
-        assert!(resolve_command("agy", None, path.as_os_str()).is_err());
+        assert!(resolve_command("agy", None, path.as_os_str(), &hostd).is_err());
     }
 }

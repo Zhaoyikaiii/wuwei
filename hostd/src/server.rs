@@ -136,8 +136,11 @@ impl HostServiceImpl {
             Err(e) => return Err(backend_error(e)),
         };
         if req.machine != "local" {
-            self.remote
-                .reconcile_machines(machines.clone(), self.bus.clone());
+            self.remote.reconcile_machines(
+                machines.clone(),
+                self.bus.clone(),
+                Some(self.launcher_exe.clone()),
+            );
         }
         if scan {
             let local = self.local();
