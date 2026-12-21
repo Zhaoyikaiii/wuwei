@@ -133,7 +133,7 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
         {label: tr('在左侧栏同时打开'), icon: 'expand', run: onOpenPanel},
         ...(onOpenHerdr ? [{label: tr('在 Herdr 中打开'), icon: 'outgoing', run: onOpenHerdr}] : []),
         ...(onAttachToTabGroup && tabHosts.length > 0 ? tabHosts.map((h, i) => ({
-          label: tr('并入标签页「{0}」', h.title),
+          label: tr('加入标签区「{0}」', h.title),
           icon: 'tabs' as const,
           divider: i === 0,
           run: () => onAttachToTabGroup(h.tabGroup),

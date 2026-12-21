@@ -51,7 +51,7 @@ function readingArea() {
 const popOut = (state, path) => detachTab(state, path, (items, source) => place(items, source, source.w, source.h))
 const frame = ({x, y, w, h, lockedSize, originalSize}) => ({x, y, w, h, lockedSize, originalSize})
 
-test('only one stack receives new tabs, and disabling a solo host leaves a plain card', () => {
+test('multiple stacks can be tab areas independently, and disabling a solo host leaves a plain card', () => {
   const start = readingArea(), group = start.items[1].tabGroup
   assert.ok(group)
   assert.equal(start.items[1].tabHost, true)
@@ -61,12 +61,14 @@ test('only one stack receives new tabs, and disabling a solo host leaves a plain
   assert.equal(toggleTabHost(solo, 'missing'), solo)
   const stacked = open(start, 'B'), disabled = toggleTabHost(stacked, 'B')
   assert.ok(disabled.items.slice(1).every(c => c.tabGroup === group && !c.tabHost))
-  const moved = toggleTabHost(stacked, 'Index')
-  assert.deepEqual(moved.items.filter(c => c.tabHost).map(c => c.path), ['Index'])
-  assert.deepEqual(toggleTabHost(moved, 'B').items, stacked.items)
+  const both = toggleTabHost(stacked, 'Index')
+  assert.deepEqual(both.items.filter(c => c.tabHost).map(c => c.path), ['Index', 'A', 'B'])
+  assert.equal(open(both, 'FromIndex', 'Index').items.at(-1).tabGroup, both.items[0].tabGroup)
+  assert.equal(open(activate(both, 'B'), 'FromSidebar').items.at(-1).tabGroup, group)
+  assert.deepEqual(toggleTabHost(both, 'Index').items, stacked.items)
   const reused = toggleTabHost(popOut(stacked, 'A'), 'A')
   assert.notEqual(reused.items[1].tabGroup, group)
-  assert.equal(reused.items[2].tabGroup, undefined)
+  assert.equal(reused.items[2].tabGroup, group)
 })
 
 test('links, reverse links and sidebar opens inherit the host frame without inheriting its pin', () => {
@@ -196,7 +198,7 @@ test('moving, resizing, expanding, unlocking and tiling a stack update every tab
   assert.equal(tiled.hops, start.hops)
 })
 
-test('tabbed layouts survive reload, rename and transfer without introducing a second host', () => {
+test('tabbed layouts survive reload, rename and transfer with multiple hosts preserved', () => {
   const state = minimize(toggleSize(open(readingArea(), 'B'), 'A', 650, 420), 'B')
   assert.deepEqual(restoreLayout('vault', JSON.parse(saveWalk(state))).items, state.items)
   const groups = restoreGroups('vault', null, saveWalk(state))
@@ -207,11 +209,11 @@ test('tabbed layouts survive reload, rename and transfer without introducing a s
   const copy = transfer(second, ['dir/A', 'B'], 'two', true, 'default')
   const [x, a, b] = current(copy).walk.items
   assert.equal(x.tabHost, true)
-  assert.ok(!a.tabHost && !b.tabHost && a.tabGroup && a.tabGroup === b.tabGroup)
+  assert.ok(a.tabHost && b.tabHost && a.tabGroup && a.tabGroup === b.tabGroup && a.tabGroup !== x.tabGroup)
   assert.equal(saveGroups(restoreGroups('vault', saveGroups(copy))), saveGroups(copy))
   const legacy = board()
   assert.deepEqual(restoreLayout('vault', legacy).items, legacy.items)
-  for (const bad of [{tabGroup: 1}, {tabGroup: ' '}, {tabHost: true}, {tabHost: 'yes'}, {tabGroup: 'other', tabHost: true}]) {
+  for (const bad of [{tabGroup: 1}, {tabGroup: ' '}, {tabHost: true}, {tabHost: 'yes'}]) {
     assert.equal(restoreLayout('vault', {...state, items: [{...state.items[0], ...bad}, ...state.items.slice(1)]}), null)
   }
 })

@@ -95,13 +95,12 @@ function mergeCards(source: WalkState, target: WalkState, cards: Card[], paths: 
   const box = bounds(additions), slot = place(target.items, undefined, box.w, box.h)
   const reveal = new Set(target.items.filter(c => paths.has(c.path) && c.tabGroup).map(c => c.tabGroup))
   const items = target.items.map(c => paths.has(c.path) || reveal.has(c.tabGroup) ? show(c) : c)
-  const groups = new Map<string, string>(), hasHost = target.items.some(c => c.tabHost)
+  const groups = new Map<string, string>()
   for (const c of additions) {
     const added = {...show(c), x: c.x + (slot.x - box.x), y: c.y + (slot.y - box.y)}
     if (c.tabGroup) {
       if (!groups.has(c.tabGroup)) groups.set(c.tabGroup, newTabGroup(items, c.path))
       added.tabGroup = groups.get(c.tabGroup)
-      if (hasHost) delete added.tabHost
     }
     items.push(added)
   }

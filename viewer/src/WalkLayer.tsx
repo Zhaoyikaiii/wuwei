@@ -56,6 +56,14 @@ export function findNoteCardAt(clientX: number, clientY: number, excludeEl?: HTM
   return null
 }
 
+export function findCombinableCardAt(clientX: number, clientY: number, excludeEl?: HTMLElement | null): HTMLElement | null {
+  for (const el of document.elementsFromPoint(clientX, clientY)) {
+    const card = (el as HTMLElement).closest?.<HTMLElement>('.walk-card[data-note-path],.walk-card.terminal-card[data-terminal-id]')
+    if (card && card !== excludeEl && !card.hidden && !card.closest('[hidden]')) return card
+  }
+  return null
+}
+
 function boardPointFromClient(clientX: number, clientY: number): {x: number; y: number} | null {
   const plane = document.querySelector<HTMLElement>('.walk-plane')
   if (!plane) return null
@@ -146,7 +154,7 @@ type TabStripProps = Pick<SheetProps, 'walk' | 'groupId' | 'groupItems' | 'sheet
 
 function TabStrip({walk, groupId, groupItems, sheetTabGroup, cards, search, card, tabs, canMerge, attachedTerminals, liveTerminals, terminals, moveTerminalToGroup, id, sheetRef, activeTerminalId, onSelectNoteTab, onSelectTerminalTab}: TabStripProps) {
   const list = useRef<HTMLDivElement>(null)
-  const add = card.tabHost ? tr('搜索并打开新标签页') : tr('设为标签阅读区并搜索笔记')
+  const add = card.tabHost ? tr('搜索并打开新标签页') : tr('设为标签区并搜索笔记')
   const tabDrag = useRef<{
     pointerId: number
     kind: 'note' | 'terminal'
@@ -199,11 +207,11 @@ function TabStrip({walk, groupId, groupItems, sheetTabGroup, cards, search, card
     if (nextGroup !== sheetTabGroup) terminals.rebindTabGroup(sheetTabGroup, nextGroup)
   }
 
-  function findTabTarget(x: number, y: number): CardDropTarget | null {
+  function findTabTarget(x: number, y: number, kind: 'note' | 'terminal'): CardDropTarget | null {
     const tab = findGroupTabAt(x, y)
     if (tab) return {el: tab, attr: 'data-drop-target'}
-    const noteCard = findNoteCardAt(x, y, sheetRef.current)
-    if (noteCard) return {el: noteCard, attr: 'data-tab-drop-target'}
+    const targetCard = kind === 'note' ? findCombinableCardAt(x, y, sheetRef.current) : findNoteCardAt(x, y, sheetRef.current)
+    if (targetCard) return {el: targetCard, attr: 'data-tab-drop-target'}
     return null
   }
 
@@ -222,7 +230,7 @@ function TabStrip({walk, groupId, groupItems, sheetTabGroup, cards, search, card
     if (d.ghost) {
       d.ghost.style.transform = `translate3d(${Math.round(e.clientX + 12)}px,${Math.round(e.clientY + 12)}px,0)`
     }
-    const next = findTabTarget(e.clientX, e.clientY)
+    const next = findTabTarget(e.clientX, e.clientY, d.kind)
     if (d.hovered?.el !== next?.el || d.hovered?.attr !== next?.attr) {
       if (d.hovered) d.hovered.el.removeAttribute(d.hovered.attr)
       if (next) next.el.setAttribute(next.attr, 'true')
@@ -234,7 +242,7 @@ function TabStrip({walk, groupId, groupItems, sheetTabGroup, cards, search, card
     const d = tabDrag.current
     if (!d || d.pointerId !== e.pointerId) return
     const {active, kind, id: itemId, address} = d
-    const target = active ? (findTabTarget(e.clientX, e.clientY) ?? d.hovered) : null
+    const target = active ? (findTabTarget(e.clientX, e.clientY, kind) ?? d.hovered) : null
     clearTabDrag()
     if (!active || e.type !== 'pointerup') return
     if (target) {
@@ -250,6 +258,21 @@ function TabStrip({walk, groupId, groupItems, sheetTabGroup, cards, search, card
       if (kind === 'note' && target.el.dataset.notePath) {
         rebindRemainingIfSolo(itemId)
         walk.mergeNoteIntoTabs(target.el.dataset.notePath, [itemId])
+        return
+      }
+      if (kind === 'note' && target.el.dataset.terminalId && terminals) {
+        const term = terminals.items.find((t) => t.id === target.el.dataset.terminalId)
+        if (term) {
+          if (tabs.length > 1) {
+            rebindRemainingIfSolo(itemId)
+            const detachedGroup = newTabGroup(groupItems, itemId)
+            walk.detachTab(itemId, {x: term.x + Math.round(card.w / 2), y: term.y + 22})
+            terminals.attachToTabGroup(term.id, detachedGroup)
+          } else {
+            walk.change(card.path, {x: term.x, y: term.y, w: Math.max(card.w, term.w), h: Math.max(card.h, term.h)})
+            terminals.attachToTabGroup(term.id, sheetTabGroup)
+          }
+        }
         return
       }
       if (kind === 'terminal' && target.el.dataset.tabGroup) {
@@ -388,8 +411,8 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
     find: (x, y) => {
       const tab = findGroupTabAt(x, y)
       if (tab) return {el: tab, attr: 'data-drop-target'}
-      const noteCard = findNoteCardAt(x, y, sheetRef.current)
-      if (noteCard) return {el: noteCard, attr: 'data-tab-drop-target'}
+      const targetCard = findCombinableCardAt(x, y, sheetRef.current)
+      if (targetCard) return {el: targetCard, attr: 'data-tab-drop-target'}
       return null
     },
     commit: (el) => {
@@ -406,9 +429,17 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
           terminals.rebindTabGroup(sheetTabGroup, el.dataset.tabGroup)
         }
         walk.mergeNoteIntoTabs(el.dataset.notePath, tabPaths)
+        return
+      }
+      if (el.dataset.terminalId && terminals) {
+        const term = terminals.items.find((t) => t.id === el.dataset.terminalId)
+        if (term) {
+          walk.change(card.path, {x: term.x, y: term.y, w: Math.max(card.w, term.w), h: Math.max(card.h, term.h)})
+          terminals.attachToTabGroup(term.id, sheetTabGroup)
+        }
       }
     },
-  }), [walk, groupId, tabPaths, attachedTerminals, moveTerminalToGroup, terminals, sheetTabGroup])
+  }), [walk, groupId, tabPaths, attachedTerminals, moveTerminalToGroup, terminals, sheetTabGroup, card.path, card.w, card.h])
   const frame = useCardDrag(sheetRef, card, noteLimits(card.w, card.h), (next) => walk.change(path, next), (next) => onLive(path, next), drop)
 
   const toggleSize = (el: HTMLElement) => {
@@ -418,7 +449,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
   const [visited, setVisited] = useState(!card.minimized)
   if (!visited) { if (card.minimized) return null; setVisited(true) }
   const sizeLabel = card.originalSize ? tr('还原大小') : tr('展开阅读')
-  const hostLabel = card.tabHost ? tr('取消标签阅读区') : tr('设为标签阅读区')
+  const hostLabel = card.tabHost ? tr('取消标签区') : tr('设为标签区')
   const lockLabel = card.lockedSize && tr('已锁定平铺尺寸（{0}×{1}），点击取消锁定', card.w, card.h)
   const activeTerm = activeTerminalId ? attachedTerminals.find((t) => t.id === activeTerminalId) || null : null
   const activeTermLive = activeTerm ? liveTerminals.get(activeTerm.terminal) : undefined

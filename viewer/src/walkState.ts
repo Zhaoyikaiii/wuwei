@@ -102,8 +102,8 @@ export function toggleTabHost(state: WalkState, path: string): WalkState {
   if (!card) return state
   const group = card.tabGroup || newTabGroup(state.items, path)
   const items = state.items.map(c => {
-    if (!card.tabHost && sameStack(c, card)) return {...c, tabGroup: group, tabHost: true}
-    if (!c.tabHost) return c
+    if (!sameStack(c, card)) return c
+    if (!card.tabHost) return {...c, tabGroup: group, tabHost: true}
     const {tabHost, ...rest} = c
     return rest
   })
@@ -178,7 +178,6 @@ export function restoreLayout(root: string, {items, hops, history, index}: WalkS
     !Number.isInteger(index) || index < 0 || index >= history.length
   ) return null
   const hosts = new Set(items.filter(c => c.tabHost).map(c => c.tabGroup))
-  if (hosts.size > 1) return null
   const stacks = new Map<string, Card>()
   items = items.map(c => {
     if (!c.tabGroup) return c
@@ -206,13 +205,22 @@ export function show(card: Card): Card {
 }
 const reveal = (items: Card[], card: Card) => (card.minimized ? items.map(c => sameStack(c, card) ? show(c) : c) : items)
 
+function findTargetHost(state: WalkState, items: Card[], source?: Card): Card | undefined {
+  if (source && source.tabHost && !source.minimized) return source
+  const hosts = new Map(items.filter(c => c.tabHost && !c.minimized).map(c => [c.path, c]))
+  if (!hosts.size) return undefined
+  for (let i = state.index; i >= 0; i--) if (hosts.has(state.history[i])) return hosts.get(state.history[i])
+  for (let i = state.index + 1; i < state.history.length; i++) if (hosts.has(state.history[i])) return hosts.get(state.history[i])
+  return hosts.values().next().value
+}
+
 export function openCard(state: WalkState, path: string, from: string | undefined, create: (items: Card[], source?: Card) => Rect, reverse = false, atPoint = false): WalkState {
   if (!path) return state
   const source = from ? state.items.find((c) => c.path === from) : undefined, card = state.items.find((c) => c.path === path)
   let items = state.items
   if (card) items = reveal(items, card)
   else {
-    const host = !atPoint && from !== path && items.find(c => c.tabHost && !c.minimized)
+    const host = !atPoint && from !== path ? findTargetHost(state, items, source) : undefined
     const next = host && host.tabGroup ? inStack({path}, host, host.tabGroup) : {...create(items, source), path}
     items = [...items, next]
   }
