@@ -2,11 +2,10 @@ import {useLanguage} from './Language'
 import {tr} from './i18n.ts'
 import {useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode} from 'react'
 import {useMutation} from '@tanstack/react-query'
-import {errorText, native, post, readStorage, saveSharedView, type SearchItem, type Status} from './api'
+import {errorText, native, post, readStorage, saveSharedView, viewPaths, type SearchItem, type Status} from './api'
 import {categoryLabel, filterCommands, formatCombo, type CommandItem} from './commands'
-import {fuzzyFindNotesByName} from './cardSpatial'
 import {useView} from './store'
-import {quickOpen} from './quickOpen'
+import {buildFileViewTabs, initialFileViewIndex, quickOpen, selectFileViewMatches, stepFileViewIndex} from './quickOpen'
 import {format, nodeColor, nodeTypeLabel, type GlobalNode} from './globalTypes'
 import {Icon} from './Icon'
 import {useDesk} from './desk'
@@ -234,18 +233,21 @@ export interface WorkflowBanner {
 export type PaletteMode = 'search' | 'commands' | 'files'
 
 export function Search({
-  initialTag, initialView = null, initialExpanded = false, initialMode = 'search', initialTextMode, activeNote = '',
+  initialTag, initialView = null, initialQuickView = '', initialExpanded = false, initialMode = 'search', initialTextMode, activeNote = '',
   openPaths, vectors, nodes, commands = [], workflowBanner, close, choose, openIndex, nodeTypes, revision,
 }: {
-  initialTag: string; initialView?: SchemaView | null; initialExpanded?: boolean; initialMode?: PaletteMode; initialTextMode?: TextMode
+  initialTag: string; initialView?: SchemaView | null; initialQuickView?: string; initialExpanded?: boolean; initialMode?: PaletteMode; initialTextMode?: TextMode
   activeNote?: string; openPaths?: ReadonlySet<string>; vectors?: Status['vectors']; nodes: GlobalNode[]; commands?: CommandItem[]; workflowBanner?: WorkflowBanner
   close: () => void; choose: (p: string) => void; openIndex: () => void; nodeTypes: string[]; revision: number
 }) {
-  const input = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null), listId = useId(), desk = useDesk()
+  const input = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null), fileViewBarRef = useRef<HTMLDivElement>(null), listId = useId(), desk = useDesk()
   const leaderKey = useView(s => s.leaderKey)
   const storageKey = 'wuwei.filters.' + desk.root, legacyStorageKey = 'leaf.filters.' + desk.root
   const [paletteMode, setPaletteMode] = useState<PaletteMode>(initialMode)
   const [activeSchemaView, setActiveSchemaView] = useState(initialView?.name || '')
+  const fileViewTabs = useMemo(() => buildFileViewTabs(desk.info.views), [desk.info.views])
+  const [fileViewIdx, setFileViewIdx] = useState(() => initialFileViewIndex(desk.info.views, initialQuickView))
+  const [fileViewCache, setFileViewCache] = useState<{scope: string; entries: Record<string, string[]>; errors: Record<string, string>}>({scope: '', entries: {}, errors: {}})
   const [state, setState] = useState<QueryBuilderState>(() => {
     const base = initialView ? stateFromSchemaView(initialView, activeNote) : emptyQueryState(initialTag, 'entity', activeNote)
     return initialTextMode ? {...base, textMode: initialTextMode} : base
@@ -279,13 +281,60 @@ export function Search({
   const effectiveState = useMemo(() => ({...state, preset: activePreset}), [state, activePreset]), propertyKeys = useMemo(() => allPropertyKeys(desk.schema), [desk.schema])
   const commandOnly = paletteMode === 'commands' || q.trimStart().startsWith('>')
   const fileOnly = !commandOnly && paletteMode === 'files'
+  const safeFileViewIdx = fileViewTabs.length ? Math.min(fileViewIdx, fileViewTabs.length - 1) : 0
+  const currentFileTab = fileViewTabs[safeFileViewIdx] ?? {kind: 'all' as const}
+  const activeFileView = currentFileTab.kind === 'view' ? currentFileTab.view : null
+  const fileViewScope = `${desk.root}\0${revision}\0${activeNote}`
+  const scopedFileViewEntries = fileViewCache.scope === fileViewScope ? fileViewCache.entries : undefined
+  const scopedFileViewErrors = fileViewCache.scope === fileViewScope ? fileViewCache.errors : undefined
+  const currentFileViewPaths = activeFileView ? scopedFileViewEntries?.[activeFileView.name] : undefined
+  const fileViewError = fileOnly && activeFileView ? (scopedFileViewErrors?.[activeFileView.name] || '') : ''
+  const fileViewLoading = fileOnly && !!activeFileView && currentFileViewPaths === undefined && !fileViewError
+
+  useEffect(() => {
+    if (!fileOnly || !activeFileView || currentFileViewPaths !== undefined) return
+    const viewName = activeFileView.name
+    const ctl = new AbortController()
+    viewPaths(desk.root, {name: viewName, active_note: activeNote, recent_days: 0}, ctl.signal)
+      .then((paths) => {
+        if (ctl.signal.aborted) return
+        setFileViewCache((prev) => {
+          const base = prev.scope === fileViewScope ? prev : {scope: fileViewScope, entries: {}, errors: {}}
+          const nextErrors = {...base.errors}
+          delete nextErrors[viewName]
+          return {scope: fileViewScope, entries: {...base.entries, [viewName]: paths}, errors: nextErrors}
+        })
+      })
+      .catch((e) => {
+        if (ctl.signal.aborted) return
+        const msg = errorText(e)
+        setFileViewCache((prev) => {
+          const base = prev.scope === fileViewScope ? prev : {scope: fileViewScope, entries: {}, errors: {}}
+          return {scope: fileViewScope, entries: base.entries, errors: {...base.errors, [viewName]: msg}}
+        })
+      })
+    return () => ctl.abort()
+  }, [fileOnly, activeFileView, currentFileViewPaths, desk.root, activeNote, fileViewScope])
+
+  useEffect(() => {
+    if (!fileOnly || fileViewTabs.length <= 1) return
+    fileViewBarRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({block: 'nearest', inline: 'nearest'})
+  }, [fileOnly, safeFileViewIdx, fileViewTabs.length])
+
   const enabledCommands = useMemo(() => commands.filter(c => !c.disabled), [commands])
   const available = !!(vectors?.enabled && vectors.indexed > 0), partial = available && vectors && vectors.indexed < vectors.total && (textMode === 'hybrid' || textMode === 'semantic')
   const needsIndex = !commandOnly && !fileOnly && textMode === 'semantic' && !available, fallback = textMode === 'hybrid' && !available, tooLong = Array.from(term).length > 1000
   const ready = !commandOnly && !fileOnly && isQueryReady(effectiveState, rootAnchor) && !composing && (!needsIndex || !term) && !tooLong
   const hasAdvanced = kind === 'entity' && hasEntityFilters({...effectiveState, nodeType: ''})
   const shortcuts = useMemo(() => (!commandOnly && !fileOnly && kind === 'entity' && ready && !hasAdvanced && !!term && (textMode === 'keyword' || textMode === 'hybrid') ? quickOpen(nodes, term, filter) : []), [commandOnly, fileOnly, kind, ready, hasAdvanced, term, textMode, nodes, filter])
-  const namedMatches = useMemo(() => (fileOnly ? fuzzyFindNotesByName(nodes, q, openPaths) : []), [fileOnly, nodes, q, openPaths])
+  const namedMatches = useMemo(() => {
+    if (!fileOnly) return []
+    if (activeFileView) {
+      if (!currentFileViewPaths) return []
+      return selectFileViewMatches(nodes, nodeByPath, currentFileViewPaths, q, openPaths)
+    }
+    return selectFileViewMatches(nodes, nodeByPath, undefined, q, openPaths)
+  }, [fileOnly, activeFileView, currentFileViewPaths, nodes, nodeByPath, q, openPaths])
   const matchedCommands = useMemo(() => {
     if (!enabledCommands.length || fileOnly) return []
     if (commandOnly) return filterCommands(enabledCommands, q)
@@ -298,7 +347,7 @@ export function Search({
   const requestBody = useMemo(() => buildQueryRequest(effectiveState, desk.schema, rootAnchor), [effectiveState, desk.schema, rootAnchor])
   const viewToSave = useMemo(() => ({...sharedView(name, requestBody), description: existing?.description}), [name, requestBody, existing?.description])
   const {response} = useQueryResults(requestBody, ready, revision, 130, fallback)
-  useEffect(() => setActive(0), [requestBody, ready, commandOnly, fileOnly, q])
+  useEffect(() => setActive(0), [requestBody, ready, commandOnly, fileOnly, q, safeFileViewIdx])
 
   const scopeCounts = ready && response && !response.error && (kind === 'relation' || folder.trim()) ? response.entity_counts || {} : undefined
   const propertyCounts = ready && response && !response.error && (kind === 'relation' || folder.trim() || filter) ? response.property_counts || {} : undefined
@@ -320,7 +369,15 @@ export function Search({
   ), [fileOnly, namedMatches, matchedCommands, noteItems, shortcuts.length])
   const textModes = searchModes()
   const currentTextMode = textModes.find((m) => m.id === textMode)!
-  const hint = commandOnly ? tr('模糊搜索快捷命令（界面、工作区、工作流…）') : fileOnly ? tr('按笔记名称或路径模糊查找…') : kind === 'relation' ? tr('可选：在关联结果中继续按关键词过滤') : useRegex ? tr('输入正则表达式') : tr('搜索笔记或输入命令（> 仅搜命令）')
+  const hint = commandOnly
+    ? tr('模糊搜索快捷命令（界面、工作区、工作流…）')
+    : fileOnly
+      ? (activeFileView ? tr('在「{0}」中按名称或路径筛选…', activeFileView.name) : tr('按笔记名称或路径模糊查找…'))
+      : kind === 'relation'
+        ? tr('可选：在关联结果中继续按关键词过滤')
+        : useRegex
+          ? tr('输入正则表达式')
+          : tr('搜索笔记或输入命令（> 仅搜命令）')
   const help = kind === 'relation' ? tr('先选择起点笔记和关系（例如：从某项目出发 → 所有下级 → 目标实体 task + status ≠ done）。') : useRegex ? tr('使用 Go 正则表达式逐行匹配原文。') : fallback ? tr('向量索引尚未就绪，当前使用全文搜索。') : currentTextMode.help
 
   const runEntry = (entry: PaletteEntry) => {
@@ -337,6 +394,10 @@ export function Search({
     if (composing || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
     const mod = e.ctrlKey || e.metaKey
     if (e.key === 'Escape') { e.preventDefault(); close() }
+    else if (e.key === 'Tab' && !mod && !e.altKey && fileOnly && fileViewTabs.length > 1) {
+      e.preventDefault()
+      setFileViewIdx((idx) => stepFileViewIndex(idx, fileViewTabs.length, e.shiftKey))
+    }
     else if (e.key === 'Enter' && entries[active]) { e.preventDefault(); runEntry(entries[active]) }
     else if (entries.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || (mod && (e.key === 'j' || e.key === 'k' || e.key === 'n' || e.key === 'p')))) {
       e.preventDefault()
@@ -403,6 +464,29 @@ export function Search({
           </>
         )}
       </div>
+      {fileOnly && fileViewTabs.length > 1 && (
+        <div ref={fileViewBarRef} className="quick-views-bar search-quick-views" role="group" aria-label={tr('快捷视图')}>
+          {fileViewTabs.map((tab, i) => {
+            const isAll = tab.kind === 'all'
+            const label = isAll ? tr('全部笔记') : tab.view.name
+            const title = isAll ? tr('全部笔记') : (tab.view.description || tab.view.name)
+            return (
+              <button
+                type="button"
+                key={isAll ? '__all__' : tab.view.name}
+                className="quick-view-chip"
+                aria-pressed={safeFileViewIdx === i}
+                title={title}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => { setFileViewIdx(i); input.current?.focus() }}
+              >
+                <Icon name={isAll ? 'file' : 'funnel'} />
+                <span>{label}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
       {!commandOnly && !fileOnly && (
         <QuickViewChips views={desk.info.views} activeView={activeSchemaView} className="search-quick-views"
           onSelect={(v) => { const h = stateFromSchemaView(v, activeNote); setActiveSchemaView(v.name); setName(v.name); setState(h); if (h.kind === 'entity') setExpanded(true) }} />
@@ -472,10 +556,12 @@ export function Search({
         {needsIndex && term ? <div className="search-message">{tr('语义搜索需要向量索引。')}<button className="text-button" onClick={openIndex}>{tr('查看索引')}</button></div>
           : composing ? <p className="search-message">{tr('等待输入完成…')}</p>
           : tooLong ? <p className="search-message" role="alert">{tr('搜索内容最多可输入 1,000 个字符。')}</p>
+          : fileViewLoading ? <p className="search-message" role="status">{tr('正在读取视图…')}</p>
+          : fileViewError ? <p className="search-message" role="alert">{fileViewError}</p>
           : !commandOnly && !fileOnly && !ready && !entries.length ? <p className="search-message">{help}</p>
           : !commandOnly && !fileOnly && ready && !response && !entries.length ? <p className="search-message" role="status">{tr('正在搜索…')}</p>
           : !commandOnly && !fileOnly && response?.error ? <p className="search-message" role="alert" title={response.error}>{response.error.includes('invalid grep expression:') ? tr('正则表达式无效。请检查括号、转义字符和重复次数。') : response.error}</p>
-          : !entries.length ? <p className="search-message" role="status">{commandOnly ? tr('没有找到匹配的快捷命令。') : tr('没有找到匹配的笔记。')}</p>
+          : !entries.length ? <p className="search-message" role="status">{commandOnly ? tr('没有找到匹配的快捷命令。') : fileOnly && activeFileView && !q.trim() ? tr('当前快捷视图下暂无笔记。') : tr('没有找到匹配的笔记。')}</p>
           : (
             <div ref={list} id={listId} className="search-results" role="listbox" aria-label={commandOnly ? tr('快捷命令') : tr('搜索结果')}>
               {entries.map((entry, i) => {
@@ -539,13 +625,20 @@ export function Search({
           {commandOnly
             ? tr('共 {0} 条命令', entries.length)
             : fileOnly
-              ? tr('匹配 {0} / {1} 篇笔记', entries.length, format(nodes.length))
+              ? activeFileView
+                ? (fileViewLoading
+                  ? tr('正在读取视图…')
+                  : q.trim()
+                    ? tr('{0} · 匹配 {1} / {2} 篇笔记', activeFileView.name, format(entries.length), format(currentFileViewPaths?.length ?? 0))
+                    : tr('{0} · 共 {1} 篇笔记', activeFileView.name, format(currentFileViewPaths?.length ?? 0)))
+                : tr('匹配 {0} / {1} 篇笔记', entries.length, format(nodes.length))
               : entries.length
                 ? (response || !ready ? tr('显示 {0} 条结果', entries.length) : tr('正在搜索正文…'))
                 : ''}
           {!commandOnly && !fileOnly && fallback && term ? tr(' 仅全文匹配') : ''}
         </span>
         {!commandOnly && partial && <button className="coverage" onClick={openIndex} title={tr('语义检索仅覆盖已生成向量的文本块，点击查看索引')}>{tr('向量覆盖 {0}%', Math.min(99, Math.round((100 * vectors.indexed) / vectors.total)))}</button>}
+        {fileOnly && fileViewTabs.length > 1 && <span><kbd>Tab</kbd>{tr(' 切换视图')}</span>}
         <span><kbd>↑</kbd><kbd>↓</kbd>{tr(' 选择')}</span><span><kbd>↩</kbd>{entries[active]?.type === 'command' ? tr(' 执行') : tr(' 打开')}</span><span><kbd>esc</kbd>{tr(' 关闭')}</span>
       </div>
     </Modal>

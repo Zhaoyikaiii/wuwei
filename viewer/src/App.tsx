@@ -1673,7 +1673,7 @@ export default function App() {
         )}
         {dialog === 'search' && (
           <Search key={searchView ? 'view:' + searchView.name : `tag:${searchTag}:${searchExpand}:${searchMode}:${searchTextMode || ''}`}
-            initialTag={searchTag} initialView={searchView} initialExpanded={searchExpand} initialMode={searchMode} initialTextMode={searchTextMode}
+            initialTag={searchTag} initialView={searchView} initialQuickView={sidebarView?.name || ''} initialExpanded={searchExpand} initialMode={searchMode} initialTextMode={searchTextMode}
             activeNote={walk.active || center || ''} openPaths={new Set(walk.items.filter(c => !c.minimized).map(c => c.path))}
             commands={searchCommands} workflowBanner={workflowBanner}
             close={() => { setDialog(null); setSearchView(null); setSearchExpand(false); setSearchMode('search'); setSearchTextMode(undefined) }}

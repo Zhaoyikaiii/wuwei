@@ -2061,6 +2061,11 @@ export const english = {
   "在系统文件管理器（Finder / Explorer）中定位当前笔记或目录": "Locate the current note or folder in Finder / File Explorer",
   "+复制路径 (Yank)": "+Yank / Copy path",
   "全屏展示": "Fullscreen",
+  "在「{0}」中按名称或路径筛选…": "Filter by name or path in “{0}”…",
+  "当前快捷视图下暂无笔记。": "No notes in this quick view.",
+  " 切换视图": " switch view",
+  "{0} · 匹配 {1} / {2} 篇笔记": "{0} · {1} / {2} notes",
+  "{0} · 共 {1} 篇笔记": "{0} · {1} notes",
 } as const
 
 export type Message = keyof typeof english
@@ -2097,4 +2102,5 @@ export const singular: Partial<Record<Message, readonly [number, string]>> = {
   "替换 {0} 篇笔记": [0,"Replace in {0} note"],
   "已替换 {0} 篇笔记": [0,"Updated {0} note"],
   "{0} · {1} 处": [1,"{0} · {1} match"],
+  "{0} · 共 {1} 篇笔记": [1,"{0} · {1} note"],
 }

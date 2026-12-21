@@ -40,6 +40,21 @@ Click **Set as tab reading area** in the header of any note card. For example, l
 - **Gather other unpinned cards** brings the group's other visible, unpinned note cards into the tab bar. Pinned and minimized cards stay where they are.
 - **Unset tab reading area** stops routing new notes to that card. Existing tabs stay together.
 
+### Keyboard Navigation and Neovim Motions
+
+Wuwei provides a customizable Neovim-style keybinding system with a live **which-key** HUD and an interactive tutorial (`g ?`). Open **Settings → Keybindings** (`SPC u k`) to customize any binding or change the leader key (default: `Space` / `SPC`).
+
+- **Find and jump.** Press `SPC SPC` to browse the active quick view (use `Tab` / `Shift+Tab` to switch views or all notes, `↑`/`↓` to select, `Enter` to open, or type to fuzzy-filter by name), `SPC /` for vault-wide full-text grep, `SPC f f` (or `⌘K` / `Ctrl+K`) for search and commands, `g r` for the current note's relation tree, `g v` for the quick view tree, `SPC w l` for the workspace note list, and `g SPC` to follow the focused link or node.
+- **Read and edit.** Scroll with `j`/`k`, jump with `gg`/`G` and `[[`/`]]`, search within the active note using `/` / `?` (`n` / `N` for matches), and press `i` to toggle source editing.
+- **Cards, Dock, and workspace groups.** Move spatially across note cards and canvas terminals with `Shift+Arrow` (or `h`/`l` between adjacent cards/tabs), cycle open notes and terminals with `Ctrl+Tab` or `Alt+Tab`, tile visible cards and canvas terminals with `SPC f m`, toggle fullscreen with `Ctrl+Enter` (`⌘Enter`), resize with `Ctrl++`/`Ctrl+-`, minimize/restore via the Dock with `Ctrl+↓`/`Ctrl+↑` (`g m` focuses the Dock), close with `Ctrl+W` (`SPC b d`), and switch workspace groups with `Alt+1`–`9`.
+- **Paths and schema map.** Use bottom-left breadcrumbs or `SPC y p` (copy absolute path), `SPC y r` (copy relative path), and `SPC f o` (reveal in Finder / Explorer). Press `SPC s m` to open the non-modal visual Schema ER diagram and rule inspector—even vaults without `schema.yaml` display an inferred folder graph.
+
+### Terminals, Git, and Agent Tools
+
+- **Workspace and canvas terminals.** Press `Ctrl+/` to toggle the current vault and workspace terminal, `SPC g t` to open a shell, or `SPC t c` to place the terminal onto the infinite canvas so it tiles alongside notes with `SPC f m`. Press `Ctrl+\` to switch focus between the canvas and sidebar/terminal, `Shift+Arrow` to escape terminal focus in any direction, `Ctrl+Enter` for fullscreen, and `Ctrl++`/`Ctrl+-` to zoom terminal font size.
+- **Built-in Git workflow.** Inspect working-tree changes in a split Bezier diff view with `SPC g d` (respecting `.gitignore`), review and commit with `SPC g c`, pull and reindex with `SPC g p`, and push with `SPC g P`.
+- **Agent launcher and quota.** Press `g a` to focus or launch the workspace AI agent, and `SPC g u` to check remaining quota and reset windows across installed AI clients (Antigravity, Codex, Claude, Gemini). When workspace access is enabled, `wuwei-hostd` injects a workspace context hook for Claude Code and strips workspace credentials automatically when access is turned off.
+
 ### Advanced Workbench Mode
 
 The default interface focuses on reading, writing, search and MCP. In **Settings → Appearance**, enable **Advanced workbench mode** to show [Workflows and the Workflow Designer](#entity-workflows), Herdr terminals, **Machines & terminals** for remote machines and [Skill settings](#settings--skill).
