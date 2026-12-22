@@ -342,6 +342,7 @@ export interface MCPInfo {
 
 export interface MCPInstallResult {
   client: string;
+  machine?: string;
   config_path: string;
   backup_path?: string;
 }
@@ -498,6 +499,12 @@ export interface QueryItem {
   path: string;
   title: string;
   snippet: string;
+  heading_path?: string[];
+  section_start?: number;
+  section_end?: number;
+  total_lines?: number;
+  match_count?: number;
+  matches?: SectionMatch[];
   depth: number;
   status?: string;
   ancestors?: Ancestor[];
@@ -522,6 +529,7 @@ export interface QueryRequest {
 export interface QueryResult {
   mode: string;
   items: QueryItem[];
+  fallback?: string;
   entity_counts?: Record<string, number>;
   property_counts?: Record<string, number>;
   parent_groups?: Record<string, ParentGroup>;
@@ -702,6 +710,15 @@ export interface ScopeSpec {
   include_hierarchies?: string[];
   exclude_hierarchies?: string[];
   is_hierarchy?: boolean;
+}
+
+export interface SectionMatch {
+  heading_path?: string[];
+  line: number;
+  section_start?: number;
+  section_end?: number;
+  count?: number;
+  snippet?: string;
 }
 
 export interface SessionInfo {
@@ -1077,6 +1094,7 @@ export const Desktop = {
   gitPull: bind<[], GitActionResult>("Desktop.GitPull", () => []),
   gitPush: bind<[], GitActionResult>("Desktop.GitPush", () => []),
   gitStatus: bind<[], GitStatus>("Desktop.GitStatus", () => []),
+  installHTTPMCP: bind<[string, string, string], MCPInstallResult>("Desktop.InstallHTTPMCP", (clientID: string, machine: string, target: string) => [clientID, machine, target]),
   installMCP: bind<[string, string], MCPInstallResult>("Desktop.InstallMCP", (clientID: string, cli: string) => [clientID, cli]),
   /**
    * Language returns the preference, which can differ from the displayed locale

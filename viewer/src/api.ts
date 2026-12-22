@@ -5,7 +5,7 @@ import {
   Agent, Desktop, Library, events,
   type AddMachineRequest, type AgentUsageSnapshot, type BindHerdrRequest, type CanvasNoteRequest, type CapabilityCatalog, type Config, type CreateRequest, type EditRequest, type EditResult, type WorkflowPauseRequest, type WorkflowReviewRequest,
   type Event, type GitActionResult, type GitDiffFile, type GitDiffResult, type GitFileStatus, type GitStatus, type HerdrFrame, type HerdrMachine, type HerdrStatus, type HerdrTemplate, type HerdrTerminal, type HerdrWatchRequest,
-  type IndexEvent, type KillIdleHerdrRequest, type LintIssue, type LintRequest, type MCPInfo, type MCPStatusSnapshot, type MCPTunnelStatus, type NoteSchemaExplanation,
+  type IndexEvent, type KillIdleHerdrRequest, type LintIssue, type LintRequest, type MCPInfo, type MCPInstallResult, type MCPStatusSnapshot, type MCPTunnelStatus, type NoteSchemaExplanation,
   type ModelChoice, type PromptRequest, type ProviderInfo, type ProviderUsage, type QueryRequest, type SaveResult,
   type SchemaOverview, type SessionInfo, type SpawnHerdrRequest, type StartRequest, type UsageBucket, type ViewRequest, type ViewRule, type Workspace,
   type WorkspaceTerminalSnapshot, type WorkflowView, type WorkflowPlan, type WorkflowRunRequest, type WorkflowSave, type WorkflowSimulation,
@@ -16,7 +16,7 @@ declare const WUWEI_API_ORIGIN: string
 export const native = isMyGo()
 
 export type AgentRuntime = 'herdr' | (string & {})
-export type {AddMachineRequest, AgentUsageSnapshot, BindHerdrRequest, GitActionResult, GitDiffFile, GitDiffResult, GitFileStatus, GitStatus, HerdrMachine, HerdrTemplate, HerdrTerminal, MCPInfo, MCPStatusSnapshot, MCPTunnelStatus, ProviderUsage, SpawnHerdrRequest, UsageBucket, WorkspaceTerminalSnapshot}
+export type {AddMachineRequest, AgentUsageSnapshot, BindHerdrRequest, GitActionResult, GitDiffFile, GitDiffResult, GitFileStatus, GitStatus, HerdrMachine, HerdrTemplate, HerdrTerminal, MCPInfo, MCPInstallResult, MCPStatusSnapshot, MCPTunnelStatus, ProviderUsage, SpawnHerdrRequest, UsageBucket, WorkspaceTerminalSnapshot}
 export type HerdrInfo = HerdrStatus
 export type AgentProvider = Omit<ProviderInfo, 'runtime'> & {runtime?: AgentRuntime}
 export type AgentStartRequest = Omit<StartRequest, 'terminal'> & {terminal?: string}
@@ -160,6 +160,9 @@ export const agentApi = {
   reconnectMCPTunnel: (name = '') =>
     native ? Desktop.reconnectMCPTunnel(name)
       : webPost<MCPStatusSnapshot>('mcp/tunnels/reconnect', {name}),
+  installHTTPMCP: (client: string, machine = '', target = '') =>
+    native ? Desktop.installHTTPMCP(client, machine, target)
+      : webPost<MCPInstallResult>('mcp/install', {client, machine, target}),
   start: async (req: AgentStartRequest) => {
     if (req.group_id) await workspaceSync
     return native ? (Agent.start(req as StartRequest) as Promise<AgentSessionInfo>) : webPost<AgentSessionInfo>('agent/start', req)

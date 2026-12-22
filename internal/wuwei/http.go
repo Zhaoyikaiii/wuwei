@@ -850,6 +850,22 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, h.mcpTunnelSnapshot())
 	})
+	mux.HandleFunc("POST /api/mcp/install", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Client  string `json:"client"`
+			Machine string `json:"machine"`
+			Target  string `json:"target"`
+		}
+		if !agentBody.decode(w, r, &req) {
+			return
+		}
+		res, err := h.installHTTPMCP(r.Context(), req.Client, req.Machine, req.Target)
+		if err != nil {
+			apiError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
 	mux.HandleFunc("POST /api/workspace/state", func(w http.ResponseWriter, r *http.Request) {
 		var snap WorkspaceStateSnapshot
 		if !agentBody.decode(w, r, &snap) {

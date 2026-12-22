@@ -167,14 +167,17 @@ test('settings expose all workspace tabs including shortcuts, machines, MCP, and
   assert.match(shortcutsHtml, /查看工作流实时状态/)
 })
 
-test('MCP setup offers direct registration on desktop and keeps copy actions on web', async () => {
+test('MCP setup shows live connection status and one-click agent connect without manual copy clutter', async () => {
   for (const desktop of [true, false]) {
     const render = await vaultRenderer(desktop)
     const html = render('zh-CN', undefined, 'mcp')
-    assert.ok(html.includes('Claude Desktop'))
-    assert.equal(html.includes('>一键写入配置</button>'), desktop)
-    assert.match(html, /复制一键命令/)
-    assert.match(html, /复制 JSON 配置/)
+    assert.ok(html.includes('Antigravity'))
+    assert.ok(html.includes('Codex'))
+    assert.ok(html.includes('Claude Code'))
+    assert.ok(html.includes('Cursor'))
+    assert.match(html, /一键接入/)
+    assert.ok(!html.includes('复制 HTTP 配置'))
+    assert.ok(!html.includes('复制一键命令'))
   }
 })
 

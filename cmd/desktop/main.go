@@ -360,6 +360,10 @@ func (d *Desktop) InstallMCP(clientID, cli string) (wuwei.MCPInstallResult, erro
 	return wuwei.InstallMCPClient(clientID, cli, prefs.Root, prefs.Model)
 }
 
+func (d *Desktop) InstallHTTPMCP(ctx context.Context, clientID, machine, target string) (wuwei.MCPInstallResult, error) {
+	return wuwei.InstallHTTPMCP(ctx, d.library, clientID, machine, target)
+}
+
 func (d *Desktop) ChooseFolder(ctx context.Context) (string, error) {
 	if !d.opening.TryLock() {
 		return "", nil

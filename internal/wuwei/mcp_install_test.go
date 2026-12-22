@@ -192,3 +192,92 @@ func TestInstallMCPClientValidation(t *testing.T) {
 		t.Fatalf("unexpected files: %v, %v", files, err)
 	}
 }
+
+func TestInstallHTTPMCPClients(t *testing.T) {
+	const endpoint, token = "http://127.0.0.1:4318/mcp", "secret-tok"
+	for _, tc := range []struct {
+		client string
+		rel    string
+		check  func(t *testing.T, raw string)
+	}{
+		{
+			client: "agy",
+			rel:    ".gemini/config/mcp_config.json",
+			check: func(t *testing.T, raw string) {
+				var cfg map[string]any
+				if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+					t.Fatal(err)
+				}
+				want := map[string]any{"mcpServers": map[string]any{"wuwei": map[string]any{
+					"serverUrl": endpoint,
+					"headers":   map[string]any{"Authorization": "Bearer " + token},
+				}}}
+				if !reflect.DeepEqual(cfg, want) {
+					t.Fatalf("agy config = %s", raw)
+				}
+			},
+		},
+		{
+			client: "claude-code",
+			rel:    ".claude.json",
+			check: func(t *testing.T, raw string) {
+				var cfg map[string]any
+				if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+					t.Fatal(err)
+				}
+				want := map[string]any{"mcpServers": map[string]any{"wuwei": map[string]any{
+					"type":    "http",
+					"url":     endpoint,
+					"headers": map[string]any{"Authorization": "Bearer " + token},
+				}}}
+				if !reflect.DeepEqual(cfg, want) {
+					t.Fatalf("claude-code config = %s", raw)
+				}
+			},
+		},
+		{
+			client: "cursor",
+			rel:    ".cursor/mcp.json",
+			check: func(t *testing.T, raw string) {
+				var cfg map[string]any
+				if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+					t.Fatal(err)
+				}
+				want := map[string]any{"mcpServers": map[string]any{"wuwei": map[string]any{
+					"url":     endpoint,
+					"headers": map[string]any{"Authorization": "Bearer " + token},
+				}}}
+				if !reflect.DeepEqual(cfg, want) {
+					t.Fatalf("cursor config = %s", raw)
+				}
+			},
+		},
+		{
+			client: "codex",
+			rel:    ".codex/config.toml",
+			check: func(t *testing.T, raw string) {
+				var cfg map[string]any
+				if err := toml.Unmarshal([]byte(raw), &cfg); err != nil {
+					t.Fatal(err)
+				}
+				want := map[string]any{"mcp_servers": map[string]any{"wuwei": map[string]any{
+					"url":          endpoint,
+					"http_headers": map[string]any{"Authorization": "Bearer " + token},
+				}}}
+				if !reflect.DeepEqual(cfg, want) {
+					t.Fatalf("codex config = %s", raw)
+				}
+			},
+		},
+	} {
+		t.Run(tc.client, func(t *testing.T) {
+			base := t.TempDir()
+			got, err := testMCPDirs(base, "windows").installHTTP(tc.client, endpoint, token)
+			path := filepath.Join(base, tc.rel)
+			if err != nil || got.ConfigPath != path {
+				t.Fatalf("installHTTP = %+v, %v", got, err)
+			}
+			tc.check(t, readMCPFile(t, path))
+		})
+	}
+}
