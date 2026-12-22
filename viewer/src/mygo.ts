@@ -346,6 +346,38 @@ export interface MCPInstallResult {
   backup_path?: string;
 }
 
+/**
+ * MCPStatusSnapshot aggregates local HTTP MCP availability and all managed
+ * remote MCP reverse tunnels for live UI display.
+ */
+export interface MCPStatusSnapshot {
+  available: boolean;
+  url?: string;
+  port?: number;
+  token?: string;
+  vault_root?: string;
+  tunnels: MCPTunnelStatus[];
+}
+
+/**
+ * MCPTunnelStatus describes a single managed remote SSH reverse tunnel exposing
+ * Wuwei's local HTTP MCP endpoint on a remote host's loopback interface.
+ */
+export interface MCPTunnelStatus {
+  name: string;
+  target: string;
+  enabled: boolean;
+  local_port: number;
+  remote_port: number;
+  /** "connected" | "connecting" | "reconnecting" | "disabled" | "error" */
+  state: string;
+  external?: boolean;
+  error?: string;
+  connected_at?: string;
+  last_checked_at?: string;
+  attempts?: number;
+}
+
 export interface ModelChoice {
   id: string;
   name: string;
@@ -1052,11 +1084,14 @@ export const Desktop = {
    */
   language: bind<[], string>("Desktop.Language", () => []),
   mcpCommand: bind<[], string>("Desktop.MCPCommand", () => []),
+  mcpTunnels: bind<[], MCPStatusSnapshot>("Desktop.MCPTunnels", () => []),
   openRecent: bind<[string], string>("Desktop.OpenRecent", (root: string) => [root]),
   preferences: bind<[], Settings>("Desktop.Preferences", () => []),
+  reconnectMCPTunnel: bind<[string], MCPStatusSnapshot>("Desktop.ReconnectMCPTunnel", (name: string) => [name]),
   removeRecent: bind<[string], string>("Desktop.RemoveRecent", (root: string) => [root]),
   revealPath: bind<[string], void>("Desktop.RevealPath", (relPath: string) => [relPath]),
   setLanguage: bind<[string], void>("Desktop.SetLanguage", (preference: string) => [preference]),
+  setMCPTunnel: bind<[string, string, boolean, number], MCPStatusSnapshot>("Desktop.SetMCPTunnel", (name: string, target: string, enabled: boolean, remotePort: number) => [name, target, enabled, remotePort]),
   /** The viewer owns the saved preference. Match native controls and menus to it. */
   setTheme: bind<[string], void>("Desktop.SetTheme", (preference: string) => [preference]),
   syncWorkspaceState: bind<[WorkspaceStateSnapshot], void>("Desktop.SyncWorkspaceState", (snap: WorkspaceStateSnapshot) => [snap]),
@@ -1102,5 +1137,6 @@ export const events = {
   wuweiCommand: event<string>("wuwei:command"),
   wuweiAgent: event<Event>("wuwei:agent"),
   wuweiHerdr: event<boolean>("wuwei:herdr"),
+  wuweiMcpTunnel: event<MCPStatusSnapshot>("wuwei:mcp-tunnel"),
   wuweiWorkspace: event<WorkspaceGroupAction>("wuwei:workspace"),
 } as const;

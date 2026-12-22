@@ -43,6 +43,7 @@ import {HelpModal, IndexModal, SettingsPanel, VaultControls, WorkspaceDialogs} f
 import {AgentPanel} from './AgentPanel'
 import {useAgentCards} from './useAgentCards'
 import {useCanvasTerminals} from './useCanvasTerminals'
+import {useMCPTunnels} from './useMCPTunnels'
 import {Desktop} from './mygo'
 import type {SchemaView} from './vault'
 
@@ -225,6 +226,7 @@ export default function App() {
   const clearPeekTimer = useCallback(() => { window.clearTimeout(peekTimer.current); peekTimer.current = undefined }, [])
   useEffect(() => clearPeekTimer, [clearPeekTimer])
   const agents = useAgentCards(walk.root, group.id, checkStatus)
+  const mcpTunnels = useMCPTunnels(walk.root)
   const terminals = terminalActivity(agents.herdr, agents.cards)
   const visibleRef = useRef(walk.visible); visibleRef.current = walk.visible
   const canvasTerminals = useCanvasTerminals(walk.root, group.id, agents.herdr, agents.herdrScope, () => visibleRef.current, () => walk.viewportCenter.current)
@@ -1488,7 +1490,7 @@ export default function App() {
                   )}
                   {effectiveSidebar === 'settings' && (
                     <SettingsPanel key={'settings-' + desk.root} tab={settingsTab} setTab={setSettingsTab}
-                      groups={groups} agents={agents} provider={defaultAgent.isPending ? defaultAgent.variables : agents.config.default_provider ?? ''}
+                      groups={groups} agents={agents} mcpTunnels={mcpTunnels} provider={defaultAgent.isPending ? defaultAgent.variables : agents.config.default_provider ?? ''}
                       setProvider={defaultAgent.mutate}
                       vault={{...indexProps, ...vaultControls, error: vaultError,
                         openSchema: () => openSchema(), openHelp: () => setDialog('help')}}
@@ -1667,6 +1669,19 @@ export default function App() {
                   {breadcrumbCopied && <span className="breadcrumb-copied">{tr('已复制')}</span>}
                 </nav>
                 <div className="statusbar-right">
+                  {mcpTunnels.snapshot && (
+                    <button
+                      type="button"
+                      className="statusbar-btn statusbar-mcp"
+                      data-tone={mcpTunnels.summary.tone}
+                      aria-pressed={sidebar === 'settings' && settingsTab === 'mcp'}
+                      title={mcpTunnels.summary.tooltip}
+                      onClick={() => openSettings('mcp')}
+                    >
+                      <i className="mcp-dot" data-tone={mcpTunnels.summary.tone} aria-hidden="true" />
+                      <span>{mcpTunnels.summary.label}</span>
+                    </button>
+                  )}
                   {gitBar?.is_repo && gitBar.branch && (
                     <button
                       type="button"

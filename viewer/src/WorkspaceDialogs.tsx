@@ -20,6 +20,7 @@ import type {AgentController} from './useAgentCards'
 import {writingChange, writingLimits, type Preferences} from './writingPreferences'
 import {AgentModelPicker} from './AgentModelPicker'
 import {agentApi, copyText, errorText, native, openFolder, readStorage, type HerdrInfo, type Status} from './api'
+import {tunnelStateLabel, tunnelTone, type MCPTunnelsController} from './useMCPTunnels'
 import {format, type GlobalData} from './globalTypes'
 import {markdownPath} from './vault'
 import {Field} from './Properties'
@@ -65,6 +66,7 @@ type SettingsProps = {
   tab: SettingsTab
   setTab: (tab: SettingsTab) => void
   agents: Pick<AgentController, 'providers' | 'configError' | 'configLoaded' | 'reloadConfig' | 'refreshHerdr'>
+  mcpTunnels?: MCPTunnelsController
   provider: string
   setProvider: (provider: string) => void
   appearance: ReactNode
@@ -285,8 +287,8 @@ function WritingInput({field, label}: {field: keyof Preferences; label: string})
   </label>
 }
 
-function McpSetup({defaultCli, model, herdrInfo, setMessage}: {
-  defaultCli: string; model: string; herdrInfo: HerdrInfo | null; setMessage: (message: string) => void
+function McpSetup({defaultCli, model, herdrInfo, mcpTunnels, setMessage}: {
+  defaultCli: string; model: string; herdrInfo: HerdrInfo | null; mcpTunnels?: MCPTunnelsController; setMessage: (message: string) => void
 }) {
   const {root, setIssue} = useDesk()
   const [client, setClient] = useState<McpPreset>(mcpClients[0])
@@ -359,25 +361,77 @@ function McpSetup({defaultCli, model, herdrInfo, setMessage}: {
         {tr(step).split('`').map((part, i) => i % 2 ? <code key={i}>{part}</code> : part)}
       </li>)}
     </ol>
+    {(mcp?.url || mcpTunnels?.snapshot) && (
+      <div className="mcp-tunnels-panel">
+        <div className="mcp-tunnels-head">
+          <div className="mcp-tunnels-title">
+            <i className="mcp-dot" data-tone={mcpTunnels?.snapshot ? (mcpTunnels.snapshot.available ? 'ok' : 'error') : (mcp?.url ? 'ok' : 'off')} aria-hidden="true" />
+            <strong>{tr('HTTP MCP 与远端隧道')}</strong>
+            {mcp?.url && <code>{mcp.url}</code>}
+          </div>
+          <div className="mcp-tunnels-actions">
+            {mcp?.url && (
+              <button type="button" className="plain-button" onClick={() => {
+                const cfg: Record<string, unknown> = {url: mcp.url}
+                if (mcp.token) cfg.headers = {Authorization: 'Bearer ' + mcp.token}
+                void copy(JSON.stringify({wuwei: cfg}, null, 2), tr('已复制动态 HTTP MCP 配置'))
+              }}>{tr('复制 HTTP 配置')}</button>
+            )}
+            {mcpTunnels && (
+              <button type="button" className="icon-button" title={tr('刷新 MCP 隧道状态')} aria-label={tr('刷新 MCP 隧道状态')}
+                onClick={() => void mcpTunnels.refresh()}><Icon name="refresh" /></button>
+            )}
+          </div>
+        </div>
+        {mcpTunnels?.error && <p className="inline-error" role="alert">{mcpTunnels.error}</p>}
+        {mcpTunnels?.snapshot?.tunnels?.length ? (
+          <div className="mcp-tunnel-list" role="list" aria-label={tr('远端 MCP 隧道')}>
+            {mcpTunnels.snapshot.tunnels.map((t) => {
+              const tone = tunnelTone(t)
+              const busy = mcpTunnels.busyName === t.name || mcpTunnels.busyName === '__all__'
+              return (
+                <div className="mcp-tunnel-row" key={t.name} role="listitem">
+                  <div className="mcp-tunnel-info">
+                    <div className="mcp-tunnel-line">
+                      <i className="mcp-dot" data-tone={tone} aria-hidden="true" />
+                      <strong>{t.name}</strong>
+                      <code>{`127.0.0.1:${t.remote_port || mcp?.port || 4318}`}</code>
+                      <span className="mcp-tunnel-state" data-tone={tone}>{tunnelStateLabel(t)}</span>
+                    </div>
+                    {t.enabled && t.error && (
+                      <small className="mcp-tunnel-error" title={t.error}>{t.error}</small>
+                    )}
+                  </div>
+                  <div className="mcp-tunnel-ops">
+                    {t.enabled && (
+                      <button type="button" className="plain-button" disabled={busy} onClick={() => {
+                        void mcpTunnels.reconnect(t.name).then(() => setMessage(tr('正在重连 {0} 的 MCP 隧道…', t.name))).catch((e) => setMessage(errorText(e)))
+                      }}>{tr('重连')}</button>
+                    )}
+                    <button type="button" className="plain-button" disabled={busy} onClick={() => {
+                      void mcpTunnels.setEnabled(t.name, t.target, !t.enabled, t.remote_port)
+                        .then(() => setMessage(!t.enabled ? tr('已开启 {0} 的 MCP 隧道', t.name) : tr('已停用 {0} 的 MCP 隧道', t.name)))
+                        .catch((e) => setMessage(errorText(e)))
+                    }}>{t.enabled ? tr('停用') : tr('开启')}</button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <p className="mcp-tunnel-empty">{tr('接入远端 SSH 机器后，Wuwei 会自动通过内置 Go 隧道暴露 127.0.0.1:{0}，无需额外脚本。', mcp?.port || 4318)}</p>
+        )}
+      </div>
+    )}
     <details className="mcp-advanced">
-      <summary>{mcp?.url ? tr('高级选项（可执行路径与 HTTP MCP）') : tr('高级选项（可执行路径）')}</summary>
+      <summary>{tr('高级选项（可执行路径与手动命令）')}</summary>
       <label>{tr('Wuwei 可执行文件')}
         <input value={customCli ?? defaultCli} disabled={install.isPending} onChange={e => changeCli(e.target.value)} onBlur={() => { if (!cli) setCustomCli(null) }} />
       </label>
-      {mcp?.url && (
+      {mcp?.url && !!mcp.port && !!herdrInfo?.machines?.some(m => !m.local) && (
         <div className="herdr-mcp-box" title={tr('此配置可读取整个知识库。工作组终端请使用环境变量中的专用地址和令牌。')}>
-          <div className="herdr-mcp-head">
-            <strong>{tr('全库 HTTP MCP')}</strong>
-            <code>{mcp.url}</code>
-            <p>{tr('动态 HTTP MCP 会随知识库切换自动更新。')}</p>
-          </div>
           <div className="herdr-mcp-actions">
-            <button type="button" className="plain-button" onClick={() => {
-              const cfg: Record<string, unknown> = {url: mcp.url}
-              if (mcp.token) cfg.headers = {Authorization: 'Bearer ' + mcp.token}
-              void copy(JSON.stringify({wuwei: cfg}, null, 2), tr('已复制动态 HTTP MCP 配置'))
-            }}>{tr('复制 HTTP MCP 配置')}</button>
-            {!!mcp.port && herdrInfo?.machines?.filter(m => !m.local).map(m => {
+            {herdrInfo?.machines?.filter(m => !m.local).map(m => {
               const cmd = `ssh -N -R ${mcp.port}:127.0.0.1:${mcp.port} ${m.target || m.name}`
               return <button type="button" key={m.name} className="plain-button" title={cmd}
                 onClick={() => copy(cmd, tr('已复制 {0} 的 SSH 反向隧道命令', m.name))}>{tr('复制 {0} 反向隧道', m.name)}</button>
@@ -389,7 +443,7 @@ function McpSetup({defaultCli, model, herdrInfo, setMessage}: {
   </>
 }
 
-export function SettingsPanel({groups, tab, setTab, agents, provider, setProvider, appearance, vault}: SettingsProps) {
+export function SettingsPanel({groups, tab, setTab, agents, mcpTunnels, provider, setProvider, appearance, vault}: SettingsProps) {
   const desk = useDesk()
   const tabs = settingsTabs()
   const modelHint = tr('模型按知识库和智能体保存。留空使用智能体默认模型，已连接的终端保持原配置。')
@@ -407,7 +461,7 @@ export function SettingsPanel({groups, tab, setTab, agents, provider, setProvide
   const refreshHerdrSettings = async () => {
     const hd = await agentApi.herdr(desk.root || '')
     setHerdrInfo(hd); setHerdrError('')
-    await Promise.all([reloadConfig(), agents.refreshHerdr()])
+    await Promise.all([reloadConfig(), agents.refreshHerdr(), mcpTunnels?.refresh()])
   }
 
   useEffect(() => {
@@ -492,14 +546,30 @@ export function SettingsPanel({groups, tab, setTab, agents, provider, setProvide
                 {herdrInfo?.available && (
                   <div className="settings-machines">
                     <div className="settings-machine-list">
-                      {(herdrInfo.machines || []).map((m) => (
+                      {(herdrInfo.machines || []).map((m) => {
+                        const tunnel = !m.local ? mcpTunnels?.snapshot?.tunnels?.find((t) => t.name === m.name) : undefined
+                        const tTone = tunnel ? tunnelTone(tunnel) : undefined
+                        return (
                         <div className="settings-machine-row" key={m.local ? '__local__' : m.name}>
                           <div className="settings-machine-info">
                             <strong>{m.local ? tr('本机 · {0}', m.name) : m.name}</strong>
                             <small>{[m.host && m.host !== m.name ? m.host : '', m.target, m.state || 'connected', m.version && 'hc ' + m.version].filter(Boolean).join(' · ')}</small>
+                            {tunnel && (
+                              <small className="settings-machine-mcp" data-tone={tTone} title={tunnel.error || undefined}>
+                                <i className="mcp-dot" data-tone={tTone} aria-hidden="true" />
+                                <span>{`MCP :${tunnel.remote_port || 4318} · ${tunnelStateLabel(tunnel)}${tunnel.enabled && tunnel.error ? ' · ' + tunnel.error : ''}`}</span>
+                              </small>
+                            )}
                           </div>
                           {!m.local && (
                             <div className="settings-machine-ops">
+                              {tunnel && tunnel.enabled && tunnel.state !== 'connected' && mcpTunnels && (
+                                <button type="button" className="plain-button" disabled={mBusy || mcpTunnels.busyName === m.name} onClick={async () => {
+                                  setMessage('')
+                                  try { await mcpTunnels.reconnect(m.name); setMessage(tr('正在重连 {0} 的 MCP 隧道…', m.name)) }
+                                  catch (e) { setMessage(errorText(e)) }
+                                }}>{tr('重连 MCP')}</button>
+                              )}
                               <button type="button" className="plain-button" disabled={mBusy} onClick={async () => {
                                 setMBusy(true); setMessage('')
                                 try { await agentApi.connectHerdrMachine(m.name); await refreshHerdrSettings(); setMessage(tr('已重新连接 {0}', m.name)) }
@@ -515,7 +585,7 @@ export function SettingsPanel({groups, tab, setTab, agents, provider, setProvide
                             </div>
                           )}
                         </div>
-                      ))}
+                      )})}
                     </div>
                     <div className="settings-grid two">
                       <label>{tr('SSH 目标')}<input title={tr('如 workspace 或 user@10.0.0.7')} value={mTarget} onChange={(e) => setMTarget(e.target.value)} /></label>
@@ -551,7 +621,7 @@ export function SettingsPanel({groups, tab, setTab, agents, provider, setProvide
               <section className="settings-section mcp-setup">
                 <h3>{tr('MCP 接入')}</h3>
                 {desk.root ? (
-                  <McpSetup defaultCli={defaultCli} model={model} herdrInfo={herdrInfo} setMessage={setMessage} />
+                  <McpSetup defaultCli={defaultCli} model={model} herdrInfo={herdrInfo} mcpTunnels={mcpTunnels} setMessage={setMessage} />
                 ) : (
                   <button type="button" className="text-button" title={tr('请先打开一个知识库，随后即可在此复制动态 HTTP MCP 或各客户端 stdio 接入配置。')}
                     onClick={() => setTab('vault')}>{tr('知识库')}<Icon name="right" /></button>

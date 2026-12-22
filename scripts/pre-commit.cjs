@@ -87,8 +87,9 @@ function check() {
       for (const file of goStaged) {
         formatStagedFile(dir, file, 'gofmt', [], false, 'just fmt')
       }
-      execFileSync('go', ['vet', './...'], {cwd: dir, stdio: 'inherit'})
-      execFileSync('go', ['test', './...'], {cwd: dir, stdio: 'inherit'})
+      const goTestEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
+      execFileSync('go', ['vet', './...'], {cwd: dir, env: goTestEnv, stdio: 'inherit'})
+      execFileSync('go', ['test', './...'], {cwd: dir, env: goTestEnv, stdio: 'inherit'})
     }
 
     // 2. Protobuf lint

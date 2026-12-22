@@ -318,6 +318,9 @@ type libraryHost struct {
 	agentConfigSource func() acp.Config
 	mcpPort           int
 	mcpToken          string
+	mcpTunnelsActive  bool
+	mcpTunnels        *mcpTunnelManager
+	mcpTunnelObs      []func(MCPStatusSnapshot)
 	persistedGrants   workspaceGrantStore
 	watchOnce         sync.Once
 }
@@ -815,6 +818,38 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	mux.HandleFunc("GET /api/mcp", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, h.mcpInfoFor(h.activeRoot()))
 	})
+	mux.HandleFunc("GET /api/mcp/tunnels", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, h.mcpTunnelSnapshot())
+	})
+	mux.HandleFunc("POST /api/mcp/tunnels/set", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Name       string `json:"name"`
+			Target     string `json:"target"`
+			Enabled    bool   `json:"enabled"`
+			RemotePort int    `json:"remote_port"`
+		}
+		if !agentBody.decode(w, r, &req) {
+			return
+		}
+		if err := h.ensureMCPTunnels().SetTunnel(req.Name, req.Target, req.Enabled, req.RemotePort); err != nil {
+			apiError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, h.mcpTunnelSnapshot())
+	})
+	mux.HandleFunc("POST /api/mcp/tunnels/reconnect", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Name string `json:"name"`
+		}
+		if !agentBody.decode(w, r, &req) {
+			return
+		}
+		if err := h.ensureMCPTunnels().Reconnect(req.Name); err != nil {
+			apiError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, h.mcpTunnelSnapshot())
+	})
 	mux.HandleFunc("POST /api/workspace/state", func(w http.ResponseWriter, r *http.Request) {
 		var snap WorkspaceStateSnapshot
 		if !agentBody.decode(w, r, &snap) {
@@ -913,7 +948,11 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	mux.HandleFunc("GET /api/agent/herdr", func(w http.ResponseWriter, r *http.Request) {
 		root := cmp.Or(strings.TrimSpace(r.URL.Query().Get("root")), h.activeRoot())
 		groupID := strings.TrimSpace(r.URL.Query().Get("group"))
-		writeJSON(w, http.StatusOK, h.ensureAgent().Herdr(root, groupID))
+		st := h.ensureAgent().Herdr(root, groupID)
+		if len(st.Machines) > 0 {
+			h.syncMCPMachinesIfActive(st.Machines)
+		}
+		writeJSON(w, http.StatusOK, st)
 	})
 	mux.HandleFunc("GET /api/agent/herdr/external", func(w http.ResponseWriter, r *http.Request) {
 		root := cmp.Or(strings.TrimSpace(r.URL.Query().Get("root")), h.activeRoot())
@@ -954,7 +993,11 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 		return m.KillIdleHerdr(ctx, req)
 	}))
 	mux.HandleFunc("POST /api/agent/herdr/machine/add", agentPost(h, http.StatusCreated, func(ctx context.Context, m *acp.Manager, req acp.AddMachineRequest) (any, error) {
-		return m.AddHerdrMachine(ctx, req)
+		added, err := m.AddHerdrMachine(ctx, req)
+		if err == nil {
+			h.syncMCPMachinesIfActive([]acp.HerdrMachine{added})
+		}
+		return added, err
 	}))
 	mux.HandleFunc("POST /api/agent/herdr/machine/connect", agentPost(h, http.StatusOK, func(ctx context.Context, m *acp.Manager, req struct {
 		Name string `json:"name"`
@@ -964,7 +1007,11 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	mux.HandleFunc("POST /api/agent/herdr/machine/remove", agentPost(h, http.StatusOK, func(ctx context.Context, m *acp.Manager, req struct {
 		Name string `json:"name"`
 	}) (any, error) {
-		return okMap, m.RemoveHerdrMachine(ctx, req.Name)
+		err := m.RemoveHerdrMachine(ctx, req.Name)
+		if err == nil {
+			h.removeMCPTunnelIfActive(req.Name)
+		}
+		return okMap, err
 	}))
 	mux.HandleFunc("POST /api/agent/herdr/focus", agentPost(h, http.StatusOK, func(_ context.Context, m *acp.Manager, req struct{ Terminal, Mode string }) (any, error) {
 		return okMap, m.FocusHerdr(req.Terminal, req.Mode)
@@ -1499,8 +1546,17 @@ func NewLibrary(ctx context.Context, data, model string) *Library {
 func OpenFolder(l *Library, root string) (string, error) { return l.host.open(root) }
 
 // CloseFolder releases the active vault while keeping the library available for another OpenFolder.
-func CloseFolder(l *Library)  { l.host.close() }
-func CloseLibrary(l *Library) { l.cancel(); l.host.close() }
+func CloseFolder(l *Library) { l.host.close() }
+func CloseLibrary(l *Library) {
+	l.cancel()
+	l.host.agentMu.Lock()
+	tm := l.host.mcpTunnels
+	l.host.agentMu.Unlock()
+	if tm != nil {
+		tm.Close()
+	}
+	l.host.close()
+}
 
 // SetAgentConfigSource lets the desktop supply its live preferences without
 // exposing a configuration callback on the Library RPC bridge.

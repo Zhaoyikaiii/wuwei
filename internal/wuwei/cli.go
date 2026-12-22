@@ -66,7 +66,7 @@ func Run(args []string) error {
 	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	var port int
-	var root, viewer, token string
+	var root, viewer, token, tunnels string
 	libraries := &libraryHost{}
 	flags.StringVar(&libraries.data, "data", "", "Index cache directory (default: per-user cache)")
 	flags.StringVar(&libraries.modelDir, "model", "", "Optional local BGE model directory")
@@ -76,6 +76,7 @@ func Run(args []string) error {
 		flags.IntVar(&port, "port", 0, "Serve Streamable HTTP MCP on 127.0.0.1:<port>/mcp instead of stdio")
 		flags.StringVar(&token, "token", "", "Optional Bearer token for HTTP MCP (defaults to WUWEI_MCP_TOKEN or desktop mcp_token)")
 		flags.StringVar(&libraries.stateDir, "desktop-dir", "", "Shared desktop state directory for workspace grants, desktop-state.json, and mcp_token")
+		flags.StringVar(&tunnels, "tunnel", "", "Optional comma-separated SSH host targets to expose this HTTP MCP endpoint on via managed reverse tunnels")
 	} else {
 		flags.Usage = func() {
 			fmt.Fprintln(flags.Output(), "Usage: wuwei [server flags] | wuwei <mcp|schema|new|lint|doctor|version> [flags]")
@@ -146,6 +147,19 @@ func Run(args []string) error {
 			return err
 		}
 		defer listener.Close()
+		actualPort := listener.Addr().(*net.TCPAddr).Port
+		libraries.setMCPInfo(actualPort, token)
+		tm := libraries.enableMCPTunnels()
+		for _, rawTarget := range strings.Split(tunnels, ",") {
+			target := strings.TrimSpace(rawTarget)
+			if target == "" {
+				continue
+			}
+			if err := tm.SetTunnel(target, target, true, actualPort); err != nil {
+				log.Printf("Wuwei MCP tunnel %q: %v", target, err)
+			}
+		}
+		defer tm.Close()
 		mux := http.NewServeMux()
 		mux.Handle("/mcp", dynamicMCPHandler(libraries.activeApp, token))
 		libraries.workspaceRoutes(mux)
@@ -170,7 +184,10 @@ func Run(args []string) error {
 		}
 	}
 	log.Printf("Wuwei  http://%s", listener.Addr())
-	return serveHTTP(ctx, cancel, listener, libraries.handler(strconv.Itoa(port), trustedOrigin), 90*time.Second)
+	handler := libraries.handler(strconv.Itoa(port), trustedOrigin)
+	tm := libraries.enableMCPTunnels()
+	defer tm.Close()
+	return serveHTTP(ctx, cancel, listener, handler, 90*time.Second)
 }
 func serveHTTP(ctx context.Context, cancel context.CancelFunc, listener net.Listener, handler http.Handler, idleTimeout time.Duration) error {
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: idleTimeout}
@@ -301,6 +318,7 @@ func StartDynamicMCP(ctx context.Context, l *Library) (*acp.MCPInfo, error) {
 	actualPort := listener.Addr().(*net.TCPAddr).Port
 	token := loadOrCreateMCPToken(l.host.workspaceStateDir())
 	l.host.setMCPInfo(actualPort, token)
+	l.host.enableMCPTunnels()
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", dynamicMCPHandler(l.host.activeApp, token))
 	l.host.workspaceRoutes(mux)

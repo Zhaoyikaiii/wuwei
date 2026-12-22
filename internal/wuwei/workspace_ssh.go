@@ -93,10 +93,11 @@ func (h *libraryHost) workspaceTunnel(ctx context.Context, g *shellGrant, target
 }
 
 // probeRemotePersistentMCP checks whether the remote host already has a live
-// reverse tunnel on 127.0.0.1:<port> pointing at the Wuwei MCP daemon for the
-// exact same vault, without sending any credentials on the command line.
+// reverse tunnel on 127.0.0.1:<port> pointing at a Wuwei MCP server (and when
+// wantHash is non-empty, matching the exact same vault), without sending any
+// credentials on the command line.
 func probeRemotePersistentMCP(ctx context.Context, target string, options []string, port int, wantHash string) bool {
-	if port <= 0 || wantHash == "" {
+	if port <= 0 {
 		return false
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
@@ -130,10 +131,13 @@ func probeRemotePersistentMCP(ctx context.Context, target string, options []stri
 		case "x-wuwei-mcp":
 			hasMCP = v == "1"
 		case "x-wuwei-vault-hash":
-			hasHash = v == wantHash
+			hasHash = wantHash != "" && v == wantHash
 		}
 	}
-	return hasMCP && hasHash
+	if !hasMCP {
+		return false
+	}
+	return wantHash == "" || hasHash
 }
 
 // OpenSSH applies every configured RemoteForward to a new connection, even
@@ -151,7 +155,7 @@ func workspaceSSHOptions(config string) []string {
 		switch key {
 		case "remoteforward", "localforward", "dynamicforward":
 			isolate = true
-		case "hostname", "user", "port", "identityfile", "identitiesonly", "identityagent", "certificatefile", "userknownhostsfile", "globalknownhostsfile", "hostkeyalias", "proxyjump", "addressfamily", "hostkeyalgorithms", "pubkeyacceptedalgorithms", "kexalgorithms", "ciphers", "macs", "checkhostip", "verifyhostkeydns", "preferredauthentications", "bindaddress", "bindinterface", "revokedhostkeys", "securitykeyprovider":
+		case "hostname", "user", "port", "identityfile", "identitiesonly", "identityagent", "certificatefile", "userknownhostsfile", "globalknownhostsfile", "hostkeyalias", "proxyjump", "proxycommand", "addressfamily", "hostkeyalgorithms", "pubkeyacceptedalgorithms", "kexalgorithms", "ciphers", "macs", "checkhostip", "verifyhostkeydns", "preferredauthentications", "bindaddress", "bindinterface", "revokedhostkeys", "securitykeyprovider":
 			opts = append(opts, "-o", key+"="+value)
 		}
 	}

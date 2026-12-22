@@ -5,7 +5,7 @@ import {
   Agent, Desktop, Library, events,
   type AddMachineRequest, type AgentUsageSnapshot, type BindHerdrRequest, type CanvasNoteRequest, type CapabilityCatalog, type Config, type CreateRequest, type EditRequest, type EditResult, type WorkflowPauseRequest, type WorkflowReviewRequest,
   type Event, type GitActionResult, type GitDiffFile, type GitDiffResult, type GitFileStatus, type GitStatus, type HerdrFrame, type HerdrMachine, type HerdrStatus, type HerdrTemplate, type HerdrTerminal, type HerdrWatchRequest,
-  type IndexEvent, type KillIdleHerdrRequest, type LintIssue, type LintRequest, type MCPInfo, type NoteSchemaExplanation,
+  type IndexEvent, type KillIdleHerdrRequest, type LintIssue, type LintRequest, type MCPInfo, type MCPStatusSnapshot, type MCPTunnelStatus, type NoteSchemaExplanation,
   type ModelChoice, type PromptRequest, type ProviderInfo, type ProviderUsage, type QueryRequest, type SaveResult,
   type SchemaOverview, type SessionInfo, type SpawnHerdrRequest, type StartRequest, type UsageBucket, type ViewRequest, type ViewRule, type Workspace,
   type WorkspaceTerminalSnapshot, type WorkflowView, type WorkflowPlan, type WorkflowRunRequest, type WorkflowSave, type WorkflowSimulation,
@@ -16,7 +16,7 @@ declare const WUWEI_API_ORIGIN: string
 export const native = isMyGo()
 
 export type AgentRuntime = 'herdr' | (string & {})
-export type {AddMachineRequest, AgentUsageSnapshot, BindHerdrRequest, GitActionResult, GitDiffFile, GitDiffResult, GitFileStatus, GitStatus, HerdrMachine, HerdrTemplate, HerdrTerminal, MCPInfo, ProviderUsage, SpawnHerdrRequest, UsageBucket, WorkspaceTerminalSnapshot}
+export type {AddMachineRequest, AgentUsageSnapshot, BindHerdrRequest, GitActionResult, GitDiffFile, GitDiffResult, GitFileStatus, GitStatus, HerdrMachine, HerdrTemplate, HerdrTerminal, MCPInfo, MCPStatusSnapshot, MCPTunnelStatus, ProviderUsage, SpawnHerdrRequest, UsageBucket, WorkspaceTerminalSnapshot}
 export type HerdrInfo = HerdrStatus
 export type AgentProvider = Omit<ProviderInfo, 'runtime'> & {runtime?: AgentRuntime}
 export type AgentStartRequest = Omit<StartRequest, 'terminal'> & {terminal?: string}
@@ -153,6 +153,13 @@ export const agentApi = {
     await (native ? Agent.saveConfig(cfg) : webPost<void>('agent/config', cfg))
   },
   mcpInfo: () => (native ? Agent.mcpInfo() : request<MCPInfo | null>('/api/mcp')),
+  mcpTunnels: () => (native ? Desktop.mcpTunnels() : request<MCPStatusSnapshot>('/api/mcp/tunnels')),
+  setMCPTunnel: (name: string, target: string, enabled: boolean, remotePort = 0) =>
+    native ? Desktop.setMCPTunnel(name, target, enabled, remotePort)
+      : webPost<MCPStatusSnapshot>('mcp/tunnels/set', {name, target, enabled, remote_port: remotePort}),
+  reconnectMCPTunnel: (name = '') =>
+    native ? Desktop.reconnectMCPTunnel(name)
+      : webPost<MCPStatusSnapshot>('mcp/tunnels/reconnect', {name}),
   start: async (req: AgentStartRequest) => {
     if (req.group_id) await workspaceSync
     return native ? (Agent.start(req as StartRequest) as Promise<AgentSessionInfo>) : webPost<AgentSessionInfo>('agent/start', req)
@@ -210,6 +217,7 @@ let sharedES: EventSource | null = null
 const agentSubs = new Set<(ev: AgentStreamEvent) => void>()
 const indexSubs = new Set<(ev: IndexEvent) => void>()
 const herdrSubs = new Set<() => void>()
+const mcpTunnelSubs = new Set<(snap: MCPStatusSnapshot) => void>()
 const workspaceSubs = new Set<(ev: WorkspaceGroupEvent) => void>()
 
 function ensureWebSSE() {
@@ -222,6 +230,7 @@ function ensureWebSSE() {
   es.addEventListener('index', onIndex)
   es.addEventListener('index_error', onIndex)
   es.addEventListener('herdr', () => { herdrSubs.forEach((fn) => fn()) })
+  es.addEventListener('mcp_tunnel', (e) => { try { const d = JSON.parse((e as MessageEvent).data); mcpTunnelSubs.forEach((fn) => fn(d)) } catch {} })
   es.addEventListener('workspace', (e) => { try { const d = JSON.parse((e as MessageEvent).data); workspaceSubs.forEach((fn) => fn(d)) } catch {} })
   es.onmessage = (e) => {
     try { const d = JSON.parse(e.data); if (d?.card_id) agentSubs.forEach((fn) => fn(d)); else if (d?.root !== undefined) indexSubs.forEach((fn) => fn(d)) } catch {}
@@ -235,7 +244,7 @@ export function reconnectEvents() {
   ensureWebSSE()
 }
 const releaseWebSSE = () => {
-  if (!agentSubs.size && !indexSubs.size && !herdrSubs.size && !workspaceSubs.size && sharedES) {
+  if (!agentSubs.size && !indexSubs.size && !herdrSubs.size && !mcpTunnelSubs.size && !workspaceSubs.size && sharedES) {
     sharedES.close(); sharedES = null
   }
 }
@@ -298,6 +307,10 @@ export function onAgentEvent(fn: (ev: AgentStreamEvent) => void) {
 export function onHerdrEvent(fn: () => void) {
   if (native) return events.wuweiHerdr.on(() => fn())
   herdrSubs.add(fn); ensureWebSSE(); return () => { herdrSubs.delete(fn); releaseWebSSE() }
+}
+export function onMCPTunnelEvent(fn: (snap: MCPStatusSnapshot) => void) {
+  if (native) return events.wuweiMcpTunnel.on(fn)
+  mcpTunnelSubs.add(fn); ensureWebSSE(); return () => { mcpTunnelSubs.delete(fn); releaseWebSSE() }
 }
 export function onIndexEvent(fn: (ev: IndexEvent) => void) {
   if (native) return events.wuweiIndex.on(fn)

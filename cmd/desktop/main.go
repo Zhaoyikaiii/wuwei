@@ -27,6 +27,7 @@ var (
 	commands         = mygo.NewEvent[string]("wuwei:command")
 	agentEvents      = mygo.NewEvent[acp.Event]("wuwei:agent")
 	herdrEvents      = mygo.NewEvent[bool]("wuwei:herdr")
+	mcpTunnelEvents  = mygo.NewEvent[wuwei.MCPStatusSnapshot]("wuwei:mcp-tunnel")
 	workspaceActions = mygo.NewEvent[wuwei.WorkspaceGroupAction]("wuwei:workspace")
 )
 
@@ -107,7 +108,11 @@ func (a *Agent) SaveConfig(cfg acp.Config) error {
 	return a.desktop.saveACPConfig(acp.CleanConfig(cfg))
 }
 func (a *Agent) Herdr(vaultRoot, groupID string) acp.HerdrStatus {
-	return a.manager.Herdr(cmp.Or(strings.TrimSpace(vaultRoot), a.desktop.Preferences().Root), groupID)
+	st := a.manager.Herdr(cmp.Or(strings.TrimSpace(vaultRoot), a.desktop.Preferences().Root), groupID)
+	if len(st.Machines) > 0 {
+		wuwei.SyncMCPMachines(a.desktop.library, st.Machines)
+	}
+	return st
 }
 func (a *Agent) ExternalHerdr(vaultRoot, groupID string) ([]acp.HerdrTerminal, error) {
 	return a.manager.ExternalHerdr(cmp.Or(strings.TrimSpace(vaultRoot), a.desktop.Preferences().Root), groupID)
@@ -142,13 +147,21 @@ func (a *Agent) KillIdleHerdr(ctx context.Context, req acp.KillIdleHerdrRequest)
 	return a.manager.KillIdleHerdr(ctx, req)
 }
 func (a *Agent) AddHerdrMachine(ctx context.Context, req acp.AddMachineRequest) (acp.HerdrMachine, error) {
-	return a.manager.AddHerdrMachine(ctx, req)
+	added, err := a.manager.AddHerdrMachine(ctx, req)
+	if err == nil {
+		wuwei.SyncMCPMachines(a.desktop.library, []acp.HerdrMachine{added})
+	}
+	return added, err
 }
 func (a *Agent) ConnectHerdrMachine(ctx context.Context, name string) (acp.HerdrMachine, error) {
 	return a.manager.ConnectHerdrMachine(ctx, name)
 }
 func (a *Agent) RemoveHerdrMachine(ctx context.Context, name string) error {
-	return a.manager.RemoveHerdrMachine(ctx, name)
+	err := a.manager.RemoveHerdrMachine(ctx, name)
+	if err == nil {
+		wuwei.RemoveMCPTunnel(a.desktop.library, name)
+	}
+	return err
 }
 func (a *Agent) WatchHerdr(ctx context.Context, req acp.HerdrWatchRequest) (acp.HerdrFrame, error) {
 	return a.manager.WatchHerdr(ctx, req)
@@ -192,6 +205,18 @@ type Desktop struct {
 
 func (d *Desktop) SyncWorkspaceState(snap wuwei.WorkspaceStateSnapshot) error {
 	return wuwei.SyncWorkspaceState(d.library, snap)
+}
+
+func (d *Desktop) MCPTunnels() wuwei.MCPStatusSnapshot {
+	return wuwei.MCPTunnels(d.library)
+}
+
+func (d *Desktop) SetMCPTunnel(name, target string, enabled bool, remotePort int) (wuwei.MCPStatusSnapshot, error) {
+	return wuwei.SetMCPTunnel(d.library, name, target, enabled, remotePort)
+}
+
+func (d *Desktop) ReconnectMCPTunnel(name string) (wuwei.MCPStatusSnapshot, error) {
+	return wuwei.ReconnectMCPTunnel(d.library, name)
 }
 
 func (d *Desktop) GitStatus(ctx context.Context) wuwei.GitStatus {
@@ -631,7 +656,23 @@ func run() error {
 		log.Printf("Wuwei: 无法启动内置 HTTP MCP: %v", mcpErr)
 	}
 	d.agent = newAgent(d, mcpInfo)
-	go d.agent.manager.StartHostd(appCtx, d.config.Root)
+	wuwei.ObserveMCPTunnels(d.library, func(snap wuwei.MCPStatusSnapshot) {
+		d.uiMu.Lock()
+		w := d.window
+		d.uiMu.Unlock()
+		if w != nil {
+			_ = mcpTunnelEvents.Emit(w, snap)
+		}
+	})
+	go func() {
+		d.agent.manager.StartHostd(appCtx, d.config.Root)
+		if appCtx.Err() == nil {
+			st := d.agent.manager.Herdr(d.Preferences().Root, "")
+			if len(st.Machines) > 0 {
+				wuwei.SyncMCPMachines(d.library, st.Machines)
+			}
+		}
+	}()
 	wuwei.SetAgentConfigSource(d.library, d.agent.Config)
 	mygo.Bind(d.library, d, d.agent)
 	app.OnQuit(func() { cancelApp(); d.agent.CloseAll(); wuwei.CloseLibrary(d.library) })
