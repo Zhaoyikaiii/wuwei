@@ -344,7 +344,7 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .walk-card[data-dragging=true]{will-change:transform}
 .walk-card[data-active=true]{z-index:1;box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 55%,var(--line)),var(--shadow)}
 .global-plot:is([data-space=true],[data-mode=hand]) .walk-card{pointer-events:none}
-.open-sheet{display:none}.global-plot[data-overview=true] .open-sheet{display:block;position:absolute;inset:0;z-index:2;cursor:zoom-in}
+.open-sheet{display:none}.global-plot[data-overview=true] .open-sheet{display:block;position:absolute;inset:0;z-index:15;cursor:zoom-in}
 .card-handle{display:flex;align-items:center;flex:none;gap:0;height:40px;padding:0 8px 0 12px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--sidebar) 55%,var(--paper));cursor:grab;touch-action:none}
 .global-plot:has(.note-outline) .walk-card[data-expanded=true][data-active=true] .card-handle{padding-right:52px}
 .card-handle:active{cursor:grabbing}.card-handle h2{flex:1;min-width:0;padding:0 5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13.5px;font-weight:600}
@@ -370,10 +370,19 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .card-tab:not(:hover,:focus-within,[data-selected=true]) .icon-button{visibility:hidden}
 .card-tab .close-tab:enabled:hover{color:var(--danger)}
 .card-tab-body{display:flex;flex:1;flex-direction:column;min-height:0}
-.card-resize{position:absolute;right:0;bottom:0;display:grid;place-items:center;width:18px;height:18px;color:var(--faint);cursor:nwse-resize;touch-action:none}
-.card-resize .icon{height:12px;width:12px;stroke-width:2}.card-resize:hover{color:var(--accent)}
+.card-resize{position:absolute;z-index:12;width:13px;height:13px;touch-action:none}
+.card-resize-nw{top:0;left:0;cursor:nwse-resize}
+.card-resize-ne{top:0;right:0;cursor:nesw-resize}
+.card-resize-sw{bottom:0;left:0;cursor:nesw-resize}
+.card-resize-se{right:0;bottom:0;display:grid;place-items:center;width:18px;height:18px;color:var(--faint);cursor:nwse-resize}
+.card-resize-se .icon{height:12px;width:12px;stroke-width:2}.card-resize-se:hover{color:var(--accent)}
+.card-resize:not(.card-resize-se)::after{content:"";position:absolute;width:8px;height:8px;opacity:0;pointer-events:none;transition:opacity 120ms ease-out}
+.card-resize-nw::after{top:0;left:0;border-top:2px solid var(--accent);border-left:2px solid var(--accent);border-top-left-radius:var(--r-md)}
+.card-resize-ne::after{top:0;right:0;border-top:2px solid var(--accent);border-right:2px solid var(--accent);border-top-right-radius:var(--r-md)}
+.card-resize-sw::after{bottom:0;left:0;border-bottom:2px solid var(--accent);border-left:2px solid var(--accent);border-bottom-left-radius:var(--r-md)}
+.card-resize:not(.card-resize-se):is(:hover,:active)::after{opacity:.85}
 .card-resize-guide{
-  position:absolute;top:0;left:0;z-index:2;pointer-events:none;contain:strict;
+  position:absolute;top:0;left:0;z-index:5;pointer-events:none;contain:strict;
   border:1px solid var(--accent);border-radius:var(--r-md);background:color-mix(in srgb,var(--accent) 5%,transparent);
 }
 .card-resize-guide::after{

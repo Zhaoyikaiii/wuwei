@@ -7,7 +7,7 @@ import {Icon} from './Icon'
 import type {HerdrTerminal} from './api'
 import {useDesk} from './desk'
 import type {Rect} from './boardGeometry'
-import {findGroupTabAt, findNoteCardAt, useCardDrag} from './WalkLayer'
+import {CardResizeHandles, findGroupTabAt, findNoteCardAt, useCardDrag} from './WalkLayer'
 import type {CanvasTerminalCard} from './useCanvasTerminals'
 import {groupLabel} from './groupState'
 import type {Group} from './useWalk'
@@ -56,7 +56,7 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
       }
     },
   } : undefined), [onMoveToGroup, onAttachToTabGroup])
-  const frame = useCardDrag(cardRef, card, {minW: 360, maxW: Math.max(3200, Math.ceil(card.w)), minH: 240, maxH: Math.max(3200, Math.ceil(card.h))}, onMove, undefined, drop)
+  const frame = useCardDrag(cardRef, card, {minW: 360, maxW: Infinity, minH: 240, maxH: Infinity}, onMove, undefined, drop)
   const color = machineAccent(card.machine, !card.machine)
   const status = liveTerm?.status || (card.status === 'ready' ? 'idle' : card.status)
   const title = liveTerm?.title || liveTerm?.name || card.title || card.terminal
@@ -124,9 +124,7 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
         </div>
       )}
 
-      <div className="card-resize" aria-hidden="true" title={tr('拖动调整大小')} onPointerDown={(e) => frame.down(e, true)} {...frame.bind}>
-        <Icon name="resize" />
-      </div>
+      <CardResizeHandles frame={frame} />
 
       {menu && <TerminalMenu point={menu} dismiss={setMenu} actions={[
         {label: tr('移到左侧栏打开'), icon: 'menu', run: onMoveToPanel},

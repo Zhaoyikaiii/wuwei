@@ -1,25 +1,39 @@
 import type {Rect} from './boardGeometry.ts'
 
 export interface CardLimits {minW: number; maxW: number; minH: number; maxH: number}
+export type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se'
+export const resizeCorners: readonly ResizeCorner[] = ['nw', 'ne', 'sw', 'se']
 type Pointer = Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerId'>
 
-export function beginCardDrag(el: HTMLElement, rect: Rect, limits: CardLimits, start: Pointer, resize: boolean, onLive?: (next: Rect | null) => void) {
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
+
+export function beginCardDrag(
+  el: HTMLElement,
+  rect: Rect,
+  limits: CardLimits,
+  start: Pointer,
+  resize: boolean | ResizeCorner,
+  onLive?: (next: Rect | null) => void,
+) {
+  const corner: ResizeCorner | null = resize === true ? 'se' : resize || null
   const scale = el.getBoundingClientRect().width / el.offsetWidth
-  const base = {x: Math.round(rect.x), y: Math.round(rect.y), w: rect.w, h: rect.h}
+  const base = {x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.w), h: Math.round(rect.h)}
+  const fromW = corner === 'nw' || corner === 'sw'
+  const fromN = corner === 'nw' || corner === 'ne'
   let current = base, painted = base, frame: number | undefined
   let guide: HTMLDivElement | undefined
 
   function preview() {
     frame = undefined
-    if (resize) {
+    if (corner) {
       // 预览框和卡片共享画布坐标，正文和终端只在松手时重排。
       if (!guide) {
         guide = document.createElement('div')
         guide.className = 'card-resize-guide'
         guide.setAttribute('aria-hidden', 'true')
-        guide.style.transform = `translate3d(${base.x}px,${base.y}px,0)`
         el.parentElement!.append(guide)
       }
+      guide.style.transform = `translate3d(${current.x}px,${current.y}px,0)`
       guide.style.width = current.w + 'px'
       guide.style.height = current.h + 'px'
       guide.dataset.size = `${current.w} × ${current.h}`
@@ -33,9 +47,19 @@ export function beginCardDrag(el: HTMLElement, rect: Rect, limits: CardLimits, s
 
   function move(e: Pointer) {
     const dx = (e.clientX - start.clientX) / scale, dy = (e.clientY - start.clientY) / scale
-    const next = resize
-      ? {...base, w: Math.round(Math.max(limits.minW, Math.min(limits.maxW, base.w + dx))), h: Math.round(Math.max(limits.minH, Math.min(limits.maxH, base.h + dy)))}
-      : {...base, x: Math.round(base.x + dx), y: Math.round(base.y + dy)}
+    let next: Rect
+    if (corner) {
+      const w = Math.round(clamp(base.w + (fromW ? -dx : dx), limits.minW, limits.maxW))
+      const h = Math.round(clamp(base.h + (fromN ? -dy : dy), limits.minH, limits.maxH))
+      next = {
+        x: fromW ? base.x + base.w - w : base.x,
+        y: fromN ? base.y + base.h - h : base.y,
+        w,
+        h,
+      }
+    } else {
+      next = {...base, x: Math.round(base.x + dx), y: Math.round(base.y + dy)}
+    }
     if (next.x === current.x && next.y === current.y && next.w === current.w && next.h === current.h) return
     current = next
     frame ??= requestAnimationFrame(preview)
@@ -52,14 +76,15 @@ export function beginCardDrag(el: HTMLElement, rect: Rect, limits: CardLimits, s
 
   function cancel() {
     cleanup()
-    if (!resize && painted !== base) el.style.transform = `translate(${base.x}px,${base.y}px)`
+    if (!corner && painted !== base) el.style.transform = `translate(${base.x}px,${base.y}px)`
   }
 
   function finish() {
     cleanup()
     if (current === base) return
     // The last input can arrive between the last paint and pointerup.
-    if (resize) {
+    if (corner) {
+      if (current.x !== base.x || current.y !== base.y) el.style.transform = `translate(${current.x}px,${current.y}px)`
       if (current.w !== base.w) el.style.width = current.w + 'px'
       if (current.h !== base.h) el.style.height = current.h + 'px'
     } else el.style.transform = `translate(${current.x}px,${current.y}px)`

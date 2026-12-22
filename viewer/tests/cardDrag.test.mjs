@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {beginCardDrag} from '../src/cardDrag.ts'
+import {beginCardDrag, resizeCorners} from '../src/cardDrag.ts'
 
 const limits = {minW: 200, maxW: 800, minH: 100, maxH: 600}
 const rect = {x: 10, y: -20, w: 400, h: 300}
@@ -89,5 +89,85 @@ test('拖动和缩放每帧只写入最后一次输入，松手不丢失帧间�
     assert.deepEqual(d.finish(), {...rect, w: 460, h: 420}, name)
     assert.deepEqual(writes, [['width', '460px'], ['height', '420px']], name)
     assert.equal(guides.size, 0, name)
+  }
+})
+
+test('四个角都支持拖动调整大小并锚定对角', t => {
+  assert.deepEqual(resizeCorners, ['nw', 'ne', 'sw', 'se'])
+  const pending = new Map()
+  let id = 0
+  globalThis.requestAnimationFrame = fn => { pending.set(id, fn); return id++ }
+  globalThis.cancelAnimationFrame = key => pending.delete(key)
+  const guides = new Set()
+  globalThis.document = {createElement: () => ({dataset: {}, style: {}, setAttribute() {}, remove() { guides.delete(this) }})}
+  t.after(() => { delete globalThis.requestAnimationFrame; delete globalThis.cancelAnimationFrame; delete globalThis.document })
+  function tick() {
+    for (const fn of pending.values()) fn()
+    pending.clear()
+  }
+
+  // 画布缩放 50%，屏幕 1px = 画布 2px。
+  const cases = [
+    {
+      corner: 'nw',
+      // 向左上拖 (dx=-60, dy=-40) -> 宽高增加，右下角锚定 (410, 280)
+      step1: pointer(-30, -20),
+      expected1: {x: -50, y: -60, w: 460, h: 340},
+      // 向右下大幅拖至触及最小尺寸 -> 右下角仍严格保持 (410, 280)
+      step2: pointer(200, 200),
+      expected2: {x: 210, y: 180, w: 200, h: 100},
+      finalStyle: {transform: 'translate(210px,180px)', width: '200px', height: '100px'},
+    },
+    {
+      corner: 'ne',
+      // 向右上拖 (dx=+60, dy=-40) -> 左下角锚定 (x=10, bottom=280)
+      step1: pointer(30, -20),
+      expected1: {x: 10, y: -60, w: 460, h: 340},
+      // 向左下大幅拖至触及最小尺寸 -> 左下角仍保持 (x=10, bottom=280)
+      step2: pointer(-200, 200),
+      expected2: {x: 10, y: 180, w: 200, h: 100},
+      finalStyle: {transform: 'translate(10px,180px)', width: '200px', height: '100px'},
+    },
+    {
+      corner: 'sw',
+      // 向左下拖 (dx=-60, dy=+40) -> 右上角锚定 (right=410, y=-20)
+      step1: pointer(-30, 20),
+      expected1: {x: -50, y: -20, w: 460, h: 340},
+      // 向右上大幅拖至触及最小尺寸 -> 右上角仍保持 (right=410, y=-20)
+      step2: pointer(200, -200),
+      expected2: {x: 210, y: -20, w: 200, h: 100},
+      finalStyle: {transform: 'translate(210px,-20px)', width: '200px', height: '100px'},
+    },
+    {
+      corner: 'se',
+      // 向右下拖 (dx=+60, dy=+40) -> 左上角锚定 (x=10, y=-20)
+      step1: pointer(30, 20),
+      expected1: {x: 10, y: -20, w: 460, h: 340},
+      // 触及最大尺寸
+      step2: pointer(300, 300),
+      expected2: {x: 10, y: -20, w: 800, h: 600},
+      finalStyle: {width: '800px', height: '600px'},
+    },
+  ]
+
+  for (const tc of cases) {
+    const el = {style: {}, dataset: {}, parentElement: {append: g => guides.add(g)}, offsetWidth: 400, getBoundingClientRect: () => ({width: 200})}
+    const live = []
+    const d = beginCardDrag(el, rect, limits, pointer(0, 0), tc.corner, next => live.push(next))
+    d.move(tc.step1)
+    tick()
+    assert.deepEqual(live.at(-1), tc.expected1, tc.corner)
+    const [guide] = guides
+    assert.deepEqual(guide.style, {
+      transform: `translate3d(${tc.expected1.x}px,${tc.expected1.y}px,0)`,
+      width: `${tc.expected1.w}px`,
+      height: `${tc.expected1.h}px`,
+    }, tc.corner)
+    assert.equal(guide.dataset.size, `${tc.expected1.w} × ${tc.expected1.h}`, tc.corner)
+
+    d.move(tc.step2)
+    assert.deepEqual(d.finish(), tc.expected2, tc.corner)
+    assert.deepEqual(el.style, tc.finalStyle, tc.corner)
+    assert.equal(guides.size, 0, tc.corner)
   }
 })

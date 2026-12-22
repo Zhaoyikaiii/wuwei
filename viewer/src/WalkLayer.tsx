@@ -5,7 +5,7 @@ import {CardContent, type Connections} from './CardContent'
 import {Icon} from './Icon'
 import {nodeColor, nodeTypeLabel, type GlobalNode} from './globalTypes'
 import {bounds, connector, noteLimits, type Rect} from './boardGeometry'
-import {beginCardDrag, type CardLimits} from './cardDrag.ts'
+import {beginCardDrag, resizeCorners, type CardLimits, type ResizeCorner} from './cardDrag.ts'
 import {tilingArea} from './boardViewport'
 import {formatCombo, resolveShortcut, toAriaKeyShortcuts, withShortcutHint} from './commands'
 import {useView} from './store'
@@ -94,11 +94,12 @@ export function useCardDrag(
     hovered.current = null
   }
   useLayoutEffect(() => () => { clearHover(); drag.current?.cancel(); drag.current = null }, [])
-  function down(e: PointerEvent<HTMLDivElement>, resize = false) {
-    if (drag.current || e.button !== 0 || (e.target as HTMLElement).closest('button,select,option,input')) return
+  function down(e: PointerEvent<HTMLDivElement>, resize: boolean | ResizeCorner = false) {
+    if (drag.current || e.button !== 0 || (!resize && (e.target as HTMLElement).closest('button,select,option,input'))) return
     e.preventDefault()
+    if (resize) e.stopPropagation()
     e.currentTarget.setPointerCapture(e.pointerId)
-    resizing.current = resize
+    resizing.current = !!resize
     drag.current = beginCardDrag(cardRef.current!, rect, limits, e, resize, onLive)
   }
   function onPointerMove(e: PointerEvent<HTMLDivElement>) {
@@ -136,6 +137,19 @@ export function useCardDrag(
   const dpr = 'originalSize' in rect && rect.originalSize ? window.devicePixelRatio : 0
   const snap = (v: number) => dpr ? -Math.round(-v * dpr) / dpr : Math.round(v)
   return {down, bind: {onPointerMove, onPointerUp: finish, onPointerCancel: finish, onLostPointerCapture: finish}, style: {width: Math.round(w), height: Math.round(h), transform: `translate(${snap(x)}px,${snap(y)}px)`}}
+}
+
+export function CardResizeHandles({frame}: {frame: Pick<ReturnType<typeof useCardDrag>, 'down' | 'bind'>}) {
+  return (
+    <>
+      {resizeCorners.map((corner) => (
+        <div key={corner} className={`card-resize card-resize-${corner}`} data-resize-corner={corner} aria-hidden="true"
+          title={tr('拖动调整大小')} onPointerDown={(e) => frame.down(e, corner)} {...frame.bind}>
+          {corner === 'se' && <Icon name="resize" />}
+        </div>
+      ))}
+    </>
+  )
 }
 
 export function CardPin({walk, card, title}: {walk: Pick<Walk, 'togglePin'>; card: Card; title: string}) {
@@ -550,7 +564,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
           </div>
         )
       })}
-      <div className="card-resize" aria-hidden="true" title={tr('拖动调整大小')} onPointerDown={(e) => frame.down(e, true)} {...frame.bind}><Icon name="resize" /></div>
+      <CardResizeHandles frame={frame} />
     </article>
   )
 })
