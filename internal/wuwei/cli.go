@@ -515,8 +515,17 @@ func runWorkflow(args []string, out io.Writer) error {
 }
 
 type noteInput struct {
-	Path string `json:"path" jsonschema:"Vault-relative Markdown path"`
+	Path     string `json:"path" jsonschema:"Vault-relative Markdown path"`
+	Section  string `json:"section,omitempty" jsonschema:"Optional heading text, slug, or heading path (e.g. 'Parent > Child') to read only that section and its subsections."`
+	Fragment string `json:"fragment,omitempty" jsonschema:"Optional heading fragment (alias of section; accepts #heading or slug)."`
+	FromLine int    `json:"from_line,omitempty" jsonschema:"Optional 1-based inclusive start line for windowed reading."`
+	ToLine   int    `json:"to_line,omitempty" jsonschema:"Optional 1-based inclusive end line for windowed reading."`
 }
+
+func (n noteInput) sliceRequest() index.NoteSliceRequest {
+	return index.NoteSliceRequest{Section: n.Section, Fragment: n.Fragment, FromLine: n.FromLine, ToLine: n.ToLine}
+}
+
 type indexedNote struct {
 	index.Note
 	IndexWarning string `json:"index_warning,omitempty"`
@@ -743,19 +752,19 @@ func newDynamicMCPServer(resolve func() (*application, error), initialRoot strin
 	indexed := toolSet{resolve, srv, read.annotations, (*application).awaitIndex}
 	create := toolSet{resolveWrite, srv, &mcp.ToolAnnotations{DestructiveHint: new(false), IdempotentHint: true, OpenWorldHint: new(false)}, nil}
 	edit := toolSet{resolveWrite, srv, &mcp.ToolAnnotations{DestructiveHint: new(true), IdempotentHint: true, OpenWorldHint: new(false)}, func(a *application, ctx context.Context) error { _, err := a.awaitSnapshot(ctx); return err }}
-	addTool(indexed, "query_vault", "Search by text, vector similarity, graph scope, or a shared view. Call describe_schema with no filters to discover saved view names. Pass view with optional scope, limit and enrich to run one.", query)
+	addTool(indexed, "query_vault", "Search by text, vector similarity, graph scope, or a shared view. Keyword mode supports space-separated multi-term AND queries, double-quoted exact phrases, alias title weighting, and partial-match fallback. Text/grep/semantic hits report line, heading_path, section_start/section_end, total_lines, and multi-section matches for windowed read_note. Call describe_schema with no filters to discover saved view names.", query)
 	addTool(indexed, "pack_context", "Pack ranked notes, hierarchy and link evidence within a Unicode character budget.", packContext)
 	addTool(indexed, "diagnose_vault", "Report link problems, hierarchy cycles, cycles in acyclic relations, isolated notes and references to superseded notes.",
 		func(a *application, ctx context.Context, req index.DiagnoseRequest) (index.Diagnosis, error) {
 			return a.store.DiagnoseVault(ctx, a.root, req)
 		})
-	addTool(read, "read_note", "Read an indexed note and its content_hash for guarded edits. An index_warning marks the last accepted snapshot after lint rejection.",
+	addTool(read, "read_note", "Read an indexed note (or a heading section/fragment or 1-based from_line..to_line window) and its full-note content_hash for guarded edits. For large notes, pass section, fragment, or from_line/to_line from query_vault hits. An index_warning marks the last accepted snapshot after lint rejection.",
 		func(a *application, ctx context.Context, req noteInput) (indexedNote, error) {
 			warn, err := a.awaitSnapshot(ctx)
 			if err != nil {
 				return indexedNote{}, err
 			}
-			n, err := a.store.Note(ctx, req.Path)
+			n, err := a.store.NoteSlice(ctx, req.Path, req.sliceRequest())
 			return indexedNote{Note: n, IndexWarning: warn}, err
 		})
 	addTool(read, "inspect_graph", "Return a bounded subgraph around a note.", func(a *application, ctx context.Context, req graphInput) (index.Graph, error) {

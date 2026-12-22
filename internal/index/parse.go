@@ -76,15 +76,35 @@ type Note struct {
 	Entity      string         `json:"entity"`
 	Content     string         `json:"content"`
 	ContentHash string         `json:"content_hash"`
+	TotalLines  int            `json:"total_lines,omitempty"`
+	FromLine    int            `json:"from_line,omitempty"`
+	ToLine      int            `json:"to_line,omitempty"`
+	Section     string         `json:"section,omitempty"`
+	HeadingPath []string       `json:"heading_path,omitempty"`
+	Truncated   bool           `json:"truncated,omitempty"`
 	Headings    []Heading      `json:"headings"`
 	Links       []Link         `json:"links"`
 }
+type SectionMatch struct {
+	HeadingPath  []string `json:"heading_path,omitempty"`
+	Line         int      `json:"line"`
+	SectionStart int      `json:"section_start,omitempty"`
+	SectionEnd   int      `json:"section_end,omitempty"`
+	Count        int      `json:"count,omitempty"`
+	Snippet      string   `json:"snippet,omitempty"`
+}
 type Hit struct {
-	Score   float64 `json:"score"`
-	Line    int     `json:"line,omitempty"`
-	Path    string  `json:"path"`
-	Title   string  `json:"title"`
-	Snippet string  `json:"snippet"`
+	Score        float64        `json:"score"`
+	Line         int            `json:"line,omitempty"`
+	Path         string         `json:"path"`
+	Title        string         `json:"title"`
+	Snippet      string         `json:"snippet"`
+	HeadingPath  []string       `json:"heading_path,omitempty"`
+	SectionStart int            `json:"section_start,omitempty"`
+	SectionEnd   int            `json:"section_end,omitempty"`
+	TotalLines   int            `json:"total_lines,omitempty"`
+	MatchCount   int            `json:"match_count,omitempty"`
+	Matches      []SectionMatch `json:"matches,omitempty"`
 }
 type chunk struct{ heading, content string }
 type fmPropItem struct {

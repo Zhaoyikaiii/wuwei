@@ -16,6 +16,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"wuwei.local/app/internal/acp"
+	"wuwei.local/app/internal/index"
 )
 
 const workspaceURI = "wuwei://workspace"
@@ -308,11 +309,18 @@ type workspaceView struct {
 	Version    string                      `json:"version"`
 }
 type workspaceNote struct {
-	Path        string `json:"path"`
-	Title       string `json:"title"`
-	Content     string `json:"content"`
-	ContentHash string `json:"content_hash"`
-	Version     string `json:"version"`
+	Path        string          `json:"path"`
+	Title       string          `json:"title"`
+	Content     string          `json:"content"`
+	ContentHash string          `json:"content_hash"`
+	Headings    []index.Heading `json:"headings,omitempty"`
+	TotalLines  int             `json:"total_lines,omitempty"`
+	FromLine    int             `json:"from_line,omitempty"`
+	ToLine      int             `json:"to_line,omitempty"`
+	Section     string          `json:"section,omitempty"`
+	HeadingPath []string        `json:"heading_path,omitempty"`
+	Truncated   bool            `json:"truncated,omitempty"`
+	Version     string          `json:"version"`
 }
 
 // Never forward whole index.Note values (backlinks and resolved targets can
@@ -395,7 +403,7 @@ func (g *shellGrant) read(ctx context.Context, path string) (workspaceView, work
 	}
 	encoded, _ := json.Marshal(paths)
 	db, _ := a.store.Databases()
-	rows, err := db.QueryContext(ctx, `SELECT path,content_hash,CASE WHEN path=? THEN title ELSE '' END,CASE WHEN path=? THEN content ELSE '' END FROM notes WHERE path IN (SELECT value FROM json_each(?))`, path, path, string(encoded))
+	rows, err := db.QueryContext(ctx, `SELECT path,content_hash,CASE WHEN path=? THEN title ELSE '' END,CASE WHEN path=? THEN content ELSE '' END,CASE WHEN path=? THEN headings ELSE '[]' END FROM notes WHERE path IN (SELECT value FROM json_each(?))`, path, path, path, string(encoded))
 	if err != nil {
 		return empty, note, nil, errWorkspaceIndex
 	}
@@ -403,11 +411,15 @@ func (g *shellGrant) read(ctx context.Context, path string) (workspaceView, work
 	hashes := make(map[string]string, len(paths))
 	for rows.Next() {
 		var n workspaceNote
-		if rows.Scan(&n.Path, &n.ContentHash, &n.Title, &n.Content) != nil {
+		var headingsRaw string
+		if rows.Scan(&n.Path, &n.ContentHash, &n.Title, &n.Content, &headingsRaw) != nil {
 			return empty, note, nil, errWorkspaceIndex
 		}
 		hashes[n.Path] = n.ContentHash
 		if n.Path == path {
+			if headingsRaw != "[]" {
+				_ = json.Unmarshal([]byte(headingsRaw), &n.Headings)
+			}
 			note = n
 		}
 	}
@@ -498,12 +510,26 @@ func (g *shellGrant) server(ctx context.Context) *mcp.Server {
 	if g.access == "metadata" {
 		return srv
 	}
-	mcp.AddTool(srv, &mcp.Tool{Name: "read_note", Description: "Read a currently open workspace note by exact path."}, func(ctx context.Context, _ *mcp.CallToolRequest, in noteInput) (*mcp.CallToolResult, workspaceNote, error) {
+	mcp.AddTool(srv, &mcp.Tool{Name: "read_note", Description: "Read a currently open workspace note by exact path, optionally sliced by section, fragment, or 1-based from_line..to_line."}, func(ctx context.Context, _ *mcp.CallToolRequest, in noteInput) (*mcp.CallToolResult, workspaceNote, error) {
 		if in.Path == "" {
 			return nil, workspaceNote{}, errWorkspace
 		}
 		_, note, _, err := g.read(ctx, in.Path)
-		return nil, note, err
+		if err != nil {
+			return nil, workspaceNote{}, err
+		}
+		sl, err := index.SliceContent(note.Content, note.Headings, in.sliceRequest())
+		if err != nil {
+			return nil, workspaceNote{}, err
+		}
+		note.Content = sl.Content
+		note.TotalLines = sl.TotalLines
+		note.FromLine = sl.FromLine
+		note.ToLine = sl.ToLine
+		note.Section = sl.Section
+		note.HeadingPath = sl.HeadingPath
+		note.Truncated = sl.Truncated
+		return nil, note, nil
 	})
 	return srv
 }

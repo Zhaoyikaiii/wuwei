@@ -623,9 +623,9 @@ flowchart TD
 
 ### 排序与关联上下文
 
-返回结构为 `{mode, items}`；在限定图/目录范围时会附带 `entity_counts`，在限定范围或筛选实体时会附带 `property_counts`（统计 `where` 条件应用前的范围内候选分布）。每项包含路径、标题、得分和深度，适用时附摘要或行号。`limit` 默认 25，可取 1–100。同分按路径排序。文本检索的 `q` 接受 1–1,000 个 Unicode 字符。
+返回结构为 `{mode, items}`；多词 `keyword` 全匹配为 0 而降级为部分命中时会附带 `fallback` 说明；在限定图/目录范围时会附带 `entity_counts`，在限定范围或筛选实体时会附带 `property_counts`（统计 `where` 条件应用前的范围内候选分布）。每项包含路径、标题、得分、深度和 `total_lines`，适用时还附带 `snippet`、`line`、`heading_path`、`section_start`/`section_end`、`match_count` 以及跨多章节的 `matches` 列表，可直接配合 `read_note` 做局部窗口读取。`limit` 默认 25，可取 1–100。同分按路径排序。文本检索的 `q` 接受 1–1,000 个 Unicode 字符。
 
-- `keyword` 取全文检索名次的倒数，名次从 1 开始。`hybrid` 对每个命中的排名列表累加 `1 / (60 + rank)`。`semantic` 的基础分是最佳分块的余弦相似度。`grep` 和 `graph_only` 的基础分为 1。
+- `keyword` 支持空格分隔的多词 AND 检索（双引号包裹的短语保持精确连续匹配），将 Frontmatter `aliases` 与标题同等高优加权，并按词项累加 BM25 得分；AND 为 0 时自动降级为高覆盖度部分词项命中；最终得分取名次倒数，名次从 1 开始。`hybrid` 对每个命中的排名列表累加 `1 / (60 + rank)`。`semantic` 的基础分是最佳分块的余弦相似度。`grep` 和 `graph_only` 的基础分为 1。
 - 限定查询范围时，深度系数为 `1 + 1/(1+depth)`。正分乘以该系数，负分除以该系数，零分保持。得分用于同一请求内排序。
 - `enrich.ancestors: true` 按查询的树作用域与边过滤条件补齐最多六层逻辑祖先。`enrich.related` 从各命中笔记继续遍历一到两跳，每项最多补充 50 篇关联笔记。它沿用边过滤字段，也可用 `enrich.relations` 进一步限制关系类型。关联遍历可以超出查询指定的树作用域和候选范围，默认跳过被替代的笔记。`via` 是上一跳笔记，`evidence` 包含声明文件、关系、作用域和原文片段。证据方向为 `out` 时从 `via` 指向关联笔记，为 `in` 时指向 `via`。
 
@@ -651,7 +651,7 @@ flowchart TD
 | `GET /api/neighbors?path=...` | 分页查询一跳邻居。`direction` 可取 `in`、`out` 或 `both`，`total` 为去重后的邻居笔记数。 |
 | `GET /api/ancestors?path=...` | 查询最多六层逻辑祖先，按距离由远及近排列。传入 `scope` 可选一棵树，省略时跨树遍历。 |
 | `GET /api/parent-cycle` | 查找指定树中的环路。`cycle` 首尾路径相同，无环时为空。省略 `path` 时检查整棵树，省略 `scope` 时检查未指定作用域的边。 |
-| `GET /api/note?path=...` | 读取已索引的正文、`content_hash`、标题位置和链接声明。 |
+| `GET /api/note?path=...` | 读取已索引的正文、`content_hash`、标题位置和链接声明。可选传 `section`、`fragment`、`from_line`、`to_line` 仅读取局部章节或行窗口，并保留全文 `content_hash`。 |
 | `GET /api/workflows` | 读取工作流、`yaml` 原文、`content_hash`、配置错误和最近活动。 |
 | `PUT /api/workflows` | 提交包含 `yaml` 或 `workflows` 列表与可选 `max_depth` 的 JSON。可用 `expected_hash` 检测冲突。 |
 | `POST /api/workflows/simulate` | 如 `{"entity":"task","from":"todo","to":"done"}`。可用 `path` 读取实际关系、`properties` 模拟属性、`yaml` 测试未保存的配置。返回本次事件的 `matched` 和 `actions`，不执行命令、不写入、不推演下游提交。 |
@@ -729,7 +729,7 @@ args = ["mcp", "-root", "/path/to/notes"]
 | --- | --- |
 | `describe_schema` | 首次查询或写入前传入 `{}`，获取当前规则、Frontmatter 示例、目录和共享视图。可用 `entity` 或 `relations` 单独查看规则。 |
 | `query_vault` | 使用与 `POST /api/query` 相同的字段查询。可按名称运行视图，示例见[按项目查询共享视图](#按项目查询共享视图)。 |
-| `read_note` | 按路径读取已索引的笔记和 `content_hash`。 |
+| `read_note` | 按路径读取已索引的笔记和全文 `content_hash`。可选传 `section`、`fragment`（标题文本、slug 或 `父标题 > 子标题` 路径）或 1-based `from_line`/`to_line` 按需读取长文档局部窗口（返回 `truncated`、`total_lines`、`from_line`、`to_line`、`heading_path`）。 |
 | `inspect_graph` | 按 `center` 和可选的 `hops`、`limit` 与边过滤字段读取局部图。 |
 | `lint_vault` | 使用 `wuwei lint` 的规则检查磁盘文件或预检内存草稿。 |
 | `scaffold_note` | 按 Schema 校验并创建笔记，生成实体字段和受保护区块。 |

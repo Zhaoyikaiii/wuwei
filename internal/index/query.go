@@ -47,6 +47,7 @@ type QueryRequest struct {
 type QueryResult struct {
 	Mode           string                 `json:"mode"`
 	Items          []QueryItem            `json:"items"`
+	Fallback       string                 `json:"fallback,omitempty"`
 	EntityCounts   map[string]int         `json:"entity_counts,omitempty"`
 	PropertyCounts map[string]int         `json:"property_counts,omitempty"`
 	ParentGroups   map[string]ParentGroup `json:"parent_groups,omitempty"`
@@ -423,7 +424,7 @@ func (s *Store) candidates(ctx context.Context, g *graphSnap, req QueryRequest) 
 		d := &g.docs[id]
 		c.recordParentGroup(g, d, parents)
 		if len(c.items) < req.Limit {
-			item := c.item(g, Hit{Path: d.Path, Title: d.Title, Score: 1})
+			item := c.item(g, Hit{Path: d.Path, Title: d.Title, Score: 1, TotalLines: d.lineCount})
 			item.Status = iff(req.View != "", d.Status, "")
 			if req.Enrich.Ancestors {
 				item.Ancestors = g.ancestors(ctx, d.Path, parents)
@@ -601,7 +602,7 @@ func (s *Store) Query(ctx context.Context, root string, req QueryRequest, vector
 			var pc [64]int
 			var extra map[string]int
 			addPropCounts(g, d, &pc, &extra)
-			return QueryResult{Mode: "graph_only", Items: []QueryItem{{Hit: Hit{Path: d.Path, Title: d.Title, Score: 2}}},
+			return QueryResult{Mode: "graph_only", Items: []QueryItem{{Hit: Hit{Path: d.Path, Title: d.Title, Score: 2, TotalLines: d.lineCount}}},
 				EntityCounts: map[string]int{cmp.Or(d.Entity, "note"): 1}, PropertyCounts: decodePropMask(g, &pc, extra)}, ctx.Err()
 		}
 	}
@@ -625,10 +626,11 @@ func (s *Store) Query(ctx context.Context, root string, req QueryRequest, vector
 	if req.Mode == "graph_only" {
 		result.Items = c.items
 	} else {
-		hits, err := s.retrieve(ctx, g, root, req, &c, vectors)
+		hits, fallback, err := s.retrieve(ctx, g, root, req, &c, vectors)
 		if err != nil {
 			return result, err
 		}
+		result.Fallback = fallback
 		result.Items = mapSlice(hits, func(h Hit) QueryItem { return c.item(g, h) })
 		slices.SortFunc(result.Items, func(a, b QueryItem) int {
 			return cmp.Or(cmp.Compare(b.Score, a.Score), strings.Compare(a.Path, b.Path))
@@ -656,13 +658,13 @@ func (s *Store) Query(ctx context.Context, root string, req QueryRequest, vector
 	}
 	return result, ctx.Err()
 }
-func (s *Store) retrieve(ctx context.Context, g *graphSnap, root string, req QueryRequest, c *candidates, vectors VectorSearcher) ([]Hit, error) {
+func (s *Store) retrieve(ctx context.Context, g *graphSnap, root string, req QueryRequest, c *candidates, vectors VectorSearcher) ([]Hit, string, error) {
 	recall := iff(c.depth != nil || c.hasFolderRange || req.Mode == "hybrid" || req.Mode == "semantic", req.Limit*4, req.Limit)
 	empty := (c.hasDocIDs && len(c.docIDs) == 0) || (c.unfilteredFolder && c.rangeLo >= c.rangeHi) || (c.allowed != nil && len(c.allowed) == 0)
 	if req.Mode == "grep" {
 		m, err := matcher(req.Q, req.Regex)
 		if err != nil || empty {
-			return nil, err
+			return nil, "", err
 		}
 		hits, err := s.grep(ctx, g, root, m, c.ensureAllowed(g), c.excluded, recall)
 		for i, h := range hits {
@@ -671,20 +673,21 @@ func (s *Store) retrieve(ctx context.Context, g *graphSnap, root string, req Que
 				hits[i].Title = g.docs[id].Title
 			}
 		}
-		return hits, err
+		return hits, "", err
 	}
 	var text, sem []Hit
+	var fallback string
 	var err error
 	if !empty && req.Mode != "semantic" {
-		if text, err = s.keywordCandidates(ctx, g, req.Q, recall, c); err != nil {
-			return nil, err
+		if text, fallback, err = s.keywordCandidates(ctx, g, req.Q, recall, c); err != nil {
+			return nil, "", err
 		}
 	}
 	if req.Mode == "keyword" {
 		for i := range text {
 			text[i].Score = 1 / float64(i+1)
 		}
-		return text, nil
+		return text, fallback, nil
 	}
 	allowed := c.ensureAllowed(g)
 	if vectors == nil {
@@ -694,9 +697,14 @@ func (s *Store) retrieve(ctx context.Context, g *graphSnap, root string, req Que
 	}
 	if err != nil {
 		if req.Mode != "hybrid" || (!errors.Is(err, ErrVectorsUnavailable) && !errors.Is(err, ErrVectorsNotReady)) {
-			return nil, err
+			return nil, "", err
 		}
 		sem = nil
+	}
+	for i := range sem {
+		if id, ok := g.pathToID[sem[i].Path]; ok {
+			enrichSemanticHit(&sem[i], &g.docs[id])
+		}
 	}
 	ranked := make(map[string]Hit, len(text)+len(sem))
 	for _, list := range [][]Hit{text, sem} {
@@ -714,7 +722,10 @@ func (s *Store) retrieve(ctx context.Context, g *graphSnap, root string, req Que
 			}
 		}
 	}
-	return slices.Collect(maps.Values(ranked)), nil
+	if len(sem) > 0 {
+		fallback = ""
+	}
+	return slices.Collect(maps.Values(ranked)), fallback, nil
 }
 func (s *Store) keyword(ctx context.Context, query string, limit int, allowedPaths map[string]bool) ([]Hit, error) {
 	needle := strings.TrimSpace(query)
@@ -759,7 +770,7 @@ func (s *Store) keyword(ctx context.Context, query string, limit int, allowedPat
 			return []Hit{}, ctx.Err()
 		}
 	}
-	hits, err := s.keywordCandidates(ctx, g, needle, limit, &c)
+	hits, _, err := s.keywordCandidates(ctx, g, needle, limit, &c)
 	if err == nil && canCache && len(hits) <= 100 {
 		key.needle = strings.Clone(needle)
 		s.kwcache[slot].Store(&kwCacheEntry{rev: g.revision, stamp: g.stamp, key: key, hits: slices.Clone(hits)})
@@ -814,75 +825,129 @@ outer:
 		}
 	}
 }
-func (s *Store) keywordCandidates(ctx context.Context, g *graphSnap, query string, limit int, c *candidates) ([]Hit, error) {
+func titleAliasMatch(d *docNode, term string) (bool, int) {
+	cnt := strings.Count(d.lowerTitle, term)
+	for _, a := range d.lowerAliases {
+		if strings.Contains(a, term) {
+			cnt += strings.Count(a, term)
+		}
+	}
+	return cnt > 0, cnt
+}
+func (s *Store) keywordCandidates(ctx context.Context, g *graphSnap, query string, limit int, c *candidates) ([]Hit, string, error) {
 	needle := strings.TrimSpace(query)
 	if needle == "" || limit <= 0 || len(g.docs) == 0 {
-		return []Hit{}, nil
+		return []Hit{}, "", nil
 	}
 	lowerNeedle, lo, hi := strings.ToLower(needle), uint32(0), uint32(len(g.docs))
 	if c.unfilteredFolder {
 		lo, hi = c.rangeLo, c.rangeHi
 	} else if c.hasDocIDs {
 		if len(c.docIDs) == 0 {
-			return []Hit{}, nil
+			return []Hit{}, "", nil
 		}
 		lo, hi = c.docIDs[0], c.docIDs[len(c.docIDs)-1]+1
 	}
 	if lo >= hi {
-		return []Hit{}, nil
+		return []Hit{}, "", nil
 	}
+	terms := parseQueryTerms(lowerNeedle)
 	var qBuf [32]uint64
-	qTris := appendTrigrams(qBuf[:0], lowerNeedle)
-	useBM25 := len(qTris) > 0
-	if useBM25 {
+	qTris := qBuf[:0]
+	for _, t := range terms {
+		qTris = appendTrigrams(qTris, t)
+	}
+	useTrigrams := len(qTris) > 0
+	if useTrigrams {
 		slices.Sort(qTris)
 		qTris = slices.Compact(qTris)
 	}
+	useBM25 := useTrigrams || len(terms) > 1
 	type scoredDoc struct {
-		id      uint32
-		inTitle bool
-		score   float64
+		id           uint32
+		matchedTerms int
+		inTitle      bool
+		score        float64
 	}
 	better := func(a, b scoredDoc) bool {
-		return iff(a.inTitle != b.inTitle, a.inTitle, iff(a.score != b.score, a.score > b.score, a.id < b.id))
+		if a.matchedTerms != b.matchedTerms {
+			return a.matchedTerms > b.matchedTerms
+		}
+		if a.inTitle != b.inTitle {
+			return a.inTitle
+		}
+		if a.score != b.score {
+			return a.score > b.score
+		}
+		return a.id < b.id
 	}
 	var topBuf [32]scoredDoc
 	top := topBuf[:0]
 	if limit > len(topBuf) {
 		top = make([]scoredDoc, 0, min(limit, 128))
 	}
-	consider := func(id uint32, single bool) bool {
-		d := &g.docs[id]
-		if c.unfilteredFolder && (d.superseded || (c.maxFolderDepth > 0 && int(d.slashCount-c.baseSlashes)+1 > c.maxFolderDepth)) {
-			return true
-		}
-		inTitle := strings.Contains(d.lowerTitle, lowerNeedle)
-		if len(top) == limit && !inTitle && top[limit-1].inTitle {
-			return true
-		}
-		inContent := strings.Contains(d.lowerContent, lowerNeedle)
-		inPath := !inTitle && !inContent && strings.Contains(d.lowerPath, lowerNeedle)
-		if !inTitle && !inContent && !inPath {
-			return true
-		}
-		var score float64
-		if useBM25 {
-			if single {
-				score = 1
-			} else {
-				tf := iff(inContent, strings.Count(d.lowerContent, lowerNeedle), 0) + iff(inTitle, 2*strings.Count(d.lowerTitle, lowerNeedle), 0) + iff(inPath, 1, 0)
-				score = float64(tf) * 2.2 / (float64(tf) + 1.2*(0.25+0.75*float64(d.runeLen)/g.avgRuneLen))
-			}
-		}
-		cand := scoredDoc{id, inTitle, score}
+	keepCand := func(cand scoredDoc) {
 		if len(top) < limit || better(cand, top[limit-1]) {
 			if pos := sort.Search(len(top), func(i int) bool { return better(cand, top[i]) }); pos < limit {
 				top = slices.Insert(top[:min(len(top), limit-1)], pos, cand)
 			}
 		}
+	}
+	bm25Term := func(d *docNode, tf int) float64 {
+		return float64(tf) * 2.2 / (float64(tf) + 1.2*(0.25+0.75*float64(d.runeLen)/g.avgRuneLen))
+	}
+	consider := func(id uint32, single bool) bool {
+		d := &g.docs[id]
+		if c.unfilteredFolder && (d.superseded || (c.maxFolderDepth > 0 && int(d.slashCount-c.baseSlashes)+1 > c.maxFolderDepth)) {
+			return true
+		}
+		if len(terms) == 1 {
+			term := terms[0]
+			inTitle, titleCnt := titleAliasMatch(d, term)
+			if len(top) == limit && !inTitle && top[limit-1].inTitle {
+				return true
+			}
+			inContent := strings.Contains(d.lowerContent, term)
+			inPath := !inTitle && !inContent && strings.Contains(d.lowerPath, term)
+			if !inTitle && !inContent && !inPath {
+				return true
+			}
+			var score float64
+			if useBM25 {
+				if single {
+					score = 1
+				} else {
+					tf := iff(inContent, strings.Count(d.lowerContent, term), 0) + 2*titleCnt + iff(inPath, 1, 0)
+					score = bm25Term(d, tf)
+				}
+			}
+			keepCand(scoredDoc{id, 1, inTitle, score})
+			return true
+		}
+		allInTitle := true
+		var score float64
+		for _, t := range terms {
+			tTitle, titleCnt := titleAliasMatch(d, t)
+			tContent := strings.Contains(d.lowerContent, t)
+			tPath := !tTitle && !tContent && strings.Contains(d.lowerPath, t)
+			if !tTitle && !tContent && !tPath {
+				return true
+			}
+			allInTitle = allInTitle && tTitle
+			if !single {
+				tf := iff(tContent, strings.Count(d.lowerContent, t), 0) + 2*titleCnt + iff(tPath, 1, 0)
+				score += bm25Term(d, tf)
+			}
+		}
+		if single {
+			score = float64(len(terms))
+		} else if ok, _ := titleAliasMatch(d, lowerNeedle); ok || strings.Contains(d.lowerContent, lowerNeedle) {
+			score *= 1.15
+		}
+		keepCand(scoredDoc{id, len(terms), allInTitle, score})
 		return true
 	}
-	if !useBM25 {
+	if !useTrigrams {
 		if c.hasDocIDs {
 			for _, id := range c.docIDs {
 				consider(id, false)
@@ -899,39 +964,124 @@ func (s *Store) keywordCandidates(ctx context.Context, g *graphSnap, query strin
 		if c.hasDocIDs {
 			lists = append(lists, c.docIDs)
 		}
+		andPossible := true
 		for _, t := range qTris {
 			sub := subRange(triMap[t], lo, hi)
 			if len(sub) == 0 {
-				return []Hit{}, ctx.Err()
+				if len(terms) == 1 {
+					return []Hit{}, "", ctx.Err()
+				}
+				andPossible = false
+				break
 			}
 			if c.hasDocIDs || len(sub) < spanLen {
 				lists = append(lists, sub)
 			}
 		}
-		if len(lists) == 0 {
-			for id := lo; id < hi; id++ {
-				consider(id, spanLen == 1)
+		if andPossible {
+			if len(lists) == 0 {
+				for id := lo; id < hi; id++ {
+					consider(id, spanLen == 1)
+				}
+			} else {
+				intersectPostings(lists, consider)
+			}
+		}
+	}
+	var fallback string
+	if len(terms) > 1 && len(top) == 0 {
+		considerOR := func(id uint32) {
+			d := &g.docs[id]
+			if c.unfilteredFolder && (d.superseded || (c.maxFolderDepth > 0 && int(d.slashCount-c.baseSlashes)+1 > c.maxFolderDepth)) {
+				return
+			}
+			matched := 0
+			allMatchedInTitle := true
+			var score float64
+			for _, t := range terms {
+				tTitle, titleCnt := titleAliasMatch(d, t)
+				tContent := strings.Contains(d.lowerContent, t)
+				tPath := !tTitle && !tContent && strings.Contains(d.lowerPath, t)
+				if !tTitle && !tContent && !tPath {
+					continue
+				}
+				matched++
+				allMatchedInTitle = allMatchedInTitle && tTitle
+				tf := iff(tContent, strings.Count(d.lowerContent, t), 0) + 2*titleCnt + iff(tPath, 1, 0)
+				score += bm25Term(d, tf)
+			}
+			if matched > 0 {
+				keepCand(scoredDoc{id, matched, allMatchedInTitle, score})
+			}
+		}
+		allTermsHaveTrigrams := true
+		termTris := make([][]uint64, len(terms))
+		for i, t := range terms {
+			tris := appendTrigrams(nil, t)
+			if len(tris) == 0 {
+				allTermsHaveTrigrams = false
+				break
+			}
+			slices.Sort(tris)
+			termTris[i] = slices.Compact(tris)
+		}
+		if !allTermsHaveTrigrams {
+			if c.hasDocIDs {
+				for _, id := range c.docIDs {
+					considerOR(id)
+				}
+			} else {
+				for id := lo; id < hi; id++ {
+					considerOR(id)
+				}
 			}
 		} else {
-			intersectPostings(lists, consider)
+			triMap, spanLen := g.ensureTrigrams(), int(hi-lo)
+			seen := make(map[uint32]bool, 32)
+			for _, tris := range termTris {
+				var lists [][]uint32
+				if c.hasDocIDs {
+					lists = append(lists, c.docIDs)
+				}
+				okTerm := true
+				for _, tr := range tris {
+					sub := subRange(triMap[tr], lo, hi)
+					if len(sub) == 0 {
+						okTerm = false
+						break
+					}
+					if c.hasDocIDs || len(sub) < spanLen {
+						lists = append(lists, sub)
+					}
+				}
+				if !okTerm {
+					continue
+				}
+				if len(lists) == 0 {
+					for id := lo; id < hi; id++ {
+						if !seen[id] {
+							seen[id] = true
+							considerOR(id)
+						}
+					}
+				} else {
+					intersectPostings(lists, func(id uint32, _ bool) bool {
+						if !seen[id] {
+							seen[id] = true
+							considerOR(id)
+						}
+						return true
+					})
+				}
+			}
+		}
+		if len(top) > 0 {
+			fallback = "No note matched all terms; showing highest-scoring partial term matches."
 		}
 	}
 	return mapSlice(top, func(it scoredDoc) Hit {
-		d := &g.docs[it.id]
-		return Hit{Path: d.Path, Title: d.Title, Snippet: searchSnippetDoc(d, lowerNeedle)}
-	}), ctx.Err()
-}
-func searchSnippetDoc(d *docNode, lowerNeedle string) string {
-	body, folded := d.content[d.bodyStart:], d.lowerContent[d.bodyLowerOff:]
-	at, start := strings.Index(folded, lowerNeedle), 0
-	if at > 0 {
-		start = max(0, utf8.RuneCountInString(folded[:at])-45)
-	}
-	words := strings.Fields(rangePrefix(body[len(rangePrefix(body, start)):], 135))
-	if len(words) == 1 {
-		return strings.Clone(words[0])
-	}
-	return strings.Join(words, " ")
+		return buildKeywordHit(&g.docs[it.id], terms)
+	}), fallback, ctx.Err()
 }
 func (s *Store) addRelated(ctx context.Context, g *graphSnap, items []QueryItem, hops int, filter EdgeFilter, relations []string, includeSuperseded bool) error {
 	if len(items) == 0 {
@@ -996,11 +1146,22 @@ func packQuery(result QueryResult, budget int) PackedContext {
 	if len(result.Items) > 0 && !add("## Matches") {
 		return done(true)
 	}
+	if result.Fallback != "" && !add("> "+result.Fallback) {
+		return done(true)
+	}
 	seen := map[string]bool{}
 	for _, it := range result.Items {
 		if !seen[it.Path] {
 			seen[it.Path] = true
-			if !add("- " + label(it.Path, it.Title) + iff(it.Snippet != "", " — "+strings.Join(strings.Fields(it.Snippet), " "), "")) {
+			loc := ""
+			if len(it.HeadingPath) > 0 {
+				loc = " [" + strings.Join(it.HeadingPath, " > ")
+				if it.SectionStart > 0 && it.SectionEnd >= it.SectionStart {
+					loc += fmt.Sprintf(", L%d-%d", it.SectionStart, it.SectionEnd)
+				}
+				loc += "]"
+			}
+			if !add("- " + label(it.Path, it.Title) + loc + iff(it.Snippet != "", " — "+strings.Join(strings.Fields(it.Snippet), " "), "")) {
 				return done(true)
 			}
 		}

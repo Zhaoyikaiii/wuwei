@@ -504,8 +504,12 @@ func (s *Service) Search(ctx context.Context, q string, limit int, allowedPaths 
 	for rows.Next() {
 		b := best[len(results)]
 		h := Hit{Path: b.path, Score: b.score}
-		if err := rows.Scan(&h.Title, &h.Snippet); err != nil {
+		var heading string
+		if err := rows.Scan(&h.Title, &heading, &h.Snippet); err != nil {
 			return nil, err
+		}
+		if heading != "" {
+			h.HeadingPath = []string{heading}
 		}
 		h.Snippet = strings.Join(strings.Fields(h.Snippet), " ")
 		results = append(results, h)

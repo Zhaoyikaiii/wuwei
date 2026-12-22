@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -100,6 +101,84 @@ func (m textMatcher) findValid(ctx context.Context, content string) (int, string
 		rem = rest
 	}
 	return 0, "", ctx.Err()
+}
+func (m textMatcher) findSectionHit(ctx context.Context, g *graphSnap, p, title, content string) (Hit, bool, error) {
+	if len(m.literal) > 0 && !strings.Contains(content, string(m.literal)) {
+		return Hit{}, false, ctx.Err()
+	}
+	var firstLine int
+	var firstSnip string
+	var headings []Heading
+	var totalLines int
+	var buckets []sectionBucket
+	var bucketBySec map[int]int
+	totalMatches := 0
+	for n, rem := 1, content; len(rem) > 0; n++ {
+		if n&63 == 0 && ctx.Err() != nil {
+			return Hit{}, false, ctx.Err()
+		}
+		row, rest, _ := strings.Cut(rem, "\n")
+		if snip, ok := m.matchRow(strings.TrimSuffix(row, "\r")); ok {
+			if firstLine == 0 {
+				firstLine, firstSnip = n, snip
+				if g != nil {
+					if id, exists := g.pathToID[p]; exists && g.docs[id].content == content {
+						headings = g.docs[id].headings
+						totalLines = g.docs[id].lineCount
+					}
+				}
+				if totalLines == 0 {
+					headings = scanHeadingsQuick(content)
+					totalLines = countLines(content)
+				}
+				bucketBySec = make(map[int]int, 4)
+			}
+			totalMatches++
+			secIdx := -1
+			if len(headings) > 0 {
+				secIdx = sort.Search(len(headings), func(i int) bool { return headings[i].Line > n }) - 1
+			}
+			bi, exists := bucketBySec[secIdx]
+			if !exists {
+				bi = len(buckets)
+				bucketBySec[secIdx] = bi
+				buckets = append(buckets, sectionBucket{secIdx: secIdx, firstLine: n, firstSnippet: snip})
+			}
+			buckets[bi].count++
+		}
+		rem = rest
+	}
+	if firstLine == 0 {
+		return Hit{}, false, ctx.Err()
+	}
+	hp, sStart, sEnd := headingSectionAt(headings, totalLines, firstLine)
+	h := Hit{
+		Path:         p,
+		Title:        title,
+		Snippet:      firstSnip,
+		Line:         firstLine,
+		HeadingPath:  hp,
+		SectionStart: sStart,
+		SectionEnd:   sEnd,
+		TotalLines:   totalLines,
+		MatchCount:   totalMatches,
+	}
+	if len(buckets) > 1 {
+		limit := min(len(buckets), maxSectionMatches)
+		h.Matches = make([]SectionMatch, 0, limit)
+		for _, b := range buckets[:limit] {
+			bhp, bs, be := headingSectionAt(headings, totalLines, b.firstLine)
+			h.Matches = append(h.Matches, SectionMatch{
+				HeadingPath:  bhp,
+				Line:         b.firstLine,
+				SectionStart: bs,
+				SectionEnd:   be,
+				Count:        b.count,
+				Snippet:      b.firstSnippet,
+			})
+		}
+	}
+	return h, true, nil
 }
 func validForGrep(raw []byte) bool {
 	if !utf8.Valid(raw) {
@@ -347,7 +426,7 @@ func (gv *grepVault) refreshAll(ctx context.Context, rules *Schema, rootEntries 
 	}
 	return nil
 }
-func (gv *grepVault) grepEarlyCutoff(ctx context.Context, rules *Schema, rootEntries []fastDirent, m textMatcher, excluded map[string]bool, limit int) ([]Hit, error) {
+func (gv *grepVault) grepEarlyCutoff(ctx context.Context, g *graphSnap, rules *Schema, rootEntries []fastDirent, m textMatcher, excluded map[string]bool, limit int) ([]Hit, error) {
 	if gv.schemaHash != rules.digest {
 		gv.schemaHash, gv.dirs, gv.dirtyIndex = rules.digest, map[string]*grepDir{}, true
 	}
@@ -376,11 +455,11 @@ func (gv *grepVault) grepEarlyCutoff(ctx context.Context, rules *Schema, rootEnt
 					return err
 				}
 				if gf != nil && gf.valid {
-					if line, snip, err := m.findValid(ctx, gf.content); err != nil {
+					if hit, ok, err := m.findSectionHit(ctx, g, gf.path, gf.title, gf.content); err != nil {
 						return err
-					} else if line > 0 {
+					} else if ok {
 						if pos, _ := slices.BinarySearchFunc(best, gf.path, func(h Hit, p string) int { return strings.Compare(h.Path, p) }); pos < limit {
-							best = slices.Insert(best[:min(len(best), limit-1)], pos, Hit{Path: gf.path, Title: gf.title, Snippet: snip, Line: line})
+							best = slices.Insert(best[:min(len(best), limit-1)], pos, hit)
 						}
 					}
 				}
@@ -406,9 +485,9 @@ func (s *Store) grep(ctx context.Context, g *graphSnap, root string, m textMatch
 	}
 	var hits []Hit
 	addHit := func(p, title, content string) (bool, error) {
-		line, snip, err := m.findValid(ctx, content)
-		if err == nil && line > 0 {
-			hits = append(hits, Hit{Path: p, Title: title, Snippet: snip, Line: line})
+		hit, ok, err := m.findSectionHit(ctx, g, p, title, content)
+		if err == nil && ok {
+			hits = append(hits, hit)
 		}
 		return err != nil || len(hits) == limit, err
 	}
@@ -457,7 +536,7 @@ func (s *Store) grep(ctx context.Context, g *graphSnap, root string, m textMatch
 		minLen = min(minLen, len(gv.trigrams[t]))
 	}
 	if len(qTris) == 0 || (!gv.dirtyIndex && len(gv.ordered) >= 256 && minLen >= len(gv.ordered)/4) {
-		return gv.grepEarlyCutoff(ctx, rules, rootEntries, m, excluded, limit)
+		return gv.grepEarlyCutoff(ctx, g, rules, rootEntries, m, excluded, limit)
 	}
 	if err := gv.refreshAll(ctx, rules, rootEntries); err != nil {
 		return nil, err

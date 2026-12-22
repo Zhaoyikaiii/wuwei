@@ -632,9 +632,9 @@ Find the current line declaring a dependency on `Cache` with `{"mode":"grep","q"
 
 ### Ranking and related context
 
-The response is `{mode, items}` plus optional `entity_counts` (for scoped queries) and `property_counts` (for scoped or entity-filtered queries), which count eligible notes in scope before `where` filters are applied. An item includes path, title, score, and depth, plus a snippet or line number where applicable. `limit` defaults to 25 and accepts 1–100. Ties are resolved by path. Text retrieval takes a `q` of 1–1,000 Unicode characters.
+The response is `{mode, items}` plus optional `fallback` (when a multi-term `keyword` query finds no all-term match and falls back to highest-scoring partial matches), `entity_counts` (for scoped queries), and `property_counts` (for scoped or entity-filtered queries), which count eligible notes in scope before `where` filters are applied. An item includes path, title, score, depth, and `total_lines`, plus `snippet`, `line`, `heading_path`, `section_start`/`section_end`, `match_count`, and per-section `matches` where applicable so callers can read only the relevant slice with `read_note`. `limit` defaults to 25 and accepts 1–100. Ties are resolved by path. Text retrieval takes a `q` of 1–1,000 Unicode characters.
 
-- `keyword` uses the reciprocal of the keyword rank, starting at 1. `hybrid` adds `1 / (60 + rank)` for each ranking in which a note appears. `semantic` starts from the best chunk's cosine similarity. `grep` and `graph_only` start at 1.
+- `keyword` splits whitespace-separated queries into multi-term AND terms (preserving double-quoted exact phrases), weights frontmatter `aliases` at title tier alongside the note title, sums per-term BM25 scores, falls back to partial-term coverage when AND returns zero hits, and scores final results by the reciprocal of rank starting at 1. `hybrid` adds `1 / (60 + rank)` for each ranking in which a note appears. `semantic` starts from the best chunk's cosine similarity. `grep` and `graph_only` start at 1.
 - For a scoped query, the depth factor is `1 + 1/(1+depth)`. Positive scores are multiplied by it, negative scores are divided by it, and zero remains zero. Scores compare results within a request.
 - `enrich.ancestors: true` adds up to six levels of logical ancestors, following the query's tree scope and edge filters. `enrich.related` walks one or two hops from each returned note and adds up to 50 related notes per item. It reuses the edge filters, can be narrowed by `enrich.relations`, and can cross the original tree scope and candidate set. It skips superseded notes by default. `via` identifies the previous hop, and `evidence` records the declaring file, relation, scope, and source excerpt. An evidence direction of `out` points from `via` to the related note, and `in` points back to `via`.
 
@@ -660,7 +660,7 @@ URL-encode query parameters such as paths. A request that encounters a SQLite lo
 | `GET /api/neighbors?path=...` | Page through one-hop neighbors. `direction` accepts `in`, `out`, or `both`. `total` counts distinct neighbor notes. |
 | `GET /api/ancestors?path=...` | Read logical ancestors up to six levels away, farthest first. Use `scope` to select a tree. Omitting it traverses across trees. |
 | `GET /api/parent-cycle` | Find a cycle in the selected tree. `cycle` repeats the starting path at the end, or is empty. Omit `path` to check the entire tree. Omit `scope` to check unscoped edges. |
-| `GET /api/note?path=...` | Read the indexed body, `content_hash`, headings and line numbers, and link declarations. |
+| `GET /api/note?path=...` | Read the indexed body, `content_hash`, headings and line numbers, and link declarations. Optional `section`, `fragment`, `from_line`, and `to_line` slice the returned content while preserving the full-note `content_hash`. |
 | `GET /api/workflows` | Read rules, raw `yaml`, `content_hash`, configuration `error` and `recent` activity. |
 | `PUT /api/workflows` | Save JSON containing `yaml` or a `workflows` list with optional `max_depth`. Supply `expected_hash` for conflict detection. |
 | `POST /api/workflows/simulate` | Plan a single event with e.g. `{"entity":"task","from":"todo","to":"done"}`. Supply `path` to use actual relations, `properties` for mock values or `yaml` to try an unsaved configuration. Returns `matched` and `actions` without executing commands, writing notes or simulating downstream commits. |
@@ -738,7 +738,7 @@ Click **Copy test prompt** in **Settings → MCP** and send it in a new client s
 | --- | --- |
 | `describe_schema` | Call with `{}` before the first query or write to see the vault rules, frontmatter examples, folders and shared views. Use `entity` or `relations` to inspect specific rules. |
 | `query_vault` | Query with the same fields as `POST /api/query`. See [how to query a shared view by project](#query-a-shared-view-by-project). |
-| `read_note` | Read an indexed note and its `content_hash` by path. |
+| `read_note` | Read an indexed note and its full-note `content_hash` by path. Pass optional `section`, `fragment` (heading text, slug, or `Parent > Child` path), or 1-based `from_line`/`to_line` to read only a slice of a large note (`truncated`, `total_lines`, `from_line`, `to_line`, `heading_path`). |
 | `inspect_graph` | Read a bounded subgraph using `center`, optional `hops`, `limit`, and edge filters. |
 | `lint_vault` | Check live Markdown or preview a draft in memory using the same rules as `wuwei lint`. |
 | `scaffold_note` | Validate and create a schema-based note with its entity metadata and protected blocks. |

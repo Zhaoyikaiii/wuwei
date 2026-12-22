@@ -126,7 +126,7 @@ func (s *Store) ViewPaths(ctx context.Context, root string, view ViewRequest) ([
 	}
 	var paths []string
 	if req.Mode == "keyword" {
-		hits, err := s.keywordCandidates(ctx, g, req.Q, req.Limit, &c)
+		hits, _, err := s.keywordCandidates(ctx, g, req.Q, req.Limit, &c)
 		if err != nil {
 			return nil, err
 		}

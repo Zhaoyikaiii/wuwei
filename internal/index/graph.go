@@ -82,15 +82,19 @@ type docNode struct {
 	content      string
 	lowerPath    string
 	lowerTitle   string
+	lowerAliases []string
 	lowerContent string
 	bodyStart    int
 	bodyLowerOff int
+	lineCount    int
 	runeLen      uint32
 	slashCount   uint16
 	superseded   bool
 	propMask     uint64
+	aliases      []string
 	tags         []string
 	properties   map[string]any
+	headings     []Heading
 }
 type propCol struct {
 	byStr   map[string][]uint32
@@ -133,6 +137,14 @@ type graphMetadata struct {
 func prepDocText(d *docNode) {
 	d.lowerPath = strings.ToLower(d.Path)
 	d.lowerTitle = strings.ToLower(d.Title)
+	if len(d.aliases) > 0 {
+		d.lowerAliases = make([]string, 0, len(d.aliases))
+		for _, a := range d.aliases {
+			if la := strings.ToLower(strings.TrimSpace(a)); la != "" {
+				d.lowerAliases = append(d.lowerAliases, la)
+			}
+		}
+	}
 	d.lowerContent = strings.ToLower(d.content)
 	_, d.bodyStart = frontmatter(d.content)
 	if d.bodyStart > 0 {
@@ -142,6 +154,7 @@ func prepDocText(d *docNode) {
 			d.bodyLowerOff = len(strings.ToLower(d.content[:d.bodyStart]))
 		}
 	}
+	d.lineCount = countLines(d.content)
 	d.runeLen = uint32(max(1, utf8.RuneCountInString(d.lowerContent)))
 	d.slashCount = uint16(strings.Count(d.Path, "/"))
 }
@@ -164,6 +177,9 @@ func appendTrigrams(dst []uint64, s string) []uint64 {
 func (d *docNode) trigrams(buf []uint64) []uint64 {
 	buf = appendTrigrams(buf[:0], d.lowerPath)
 	buf = appendTrigrams(buf, d.lowerTitle)
+	for _, a := range d.lowerAliases {
+		buf = appendTrigrams(buf, a)
+	}
 	buf = appendTrigrams(buf, d.lowerContent)
 	slices.Sort(buf)
 	return slices.Compact(buf)
@@ -373,10 +389,10 @@ func (g *graphSnap) finalize(eagerTrigrams bool) {
 		}
 		d.propMask = mask
 		if len(g.defaultAllItems) < 100 {
-			g.defaultAllItems = append(g.defaultAllItems, QueryItem{Hit: Hit{Path: d.Path, Title: d.Title, Score: 1}})
+			g.defaultAllItems = append(g.defaultAllItems, QueryItem{Hit: Hit{Path: d.Path, Title: d.Title, Score: 1, TotalLines: d.lineCount}})
 		}
 		if !d.superseded && len(g.defaultActiveItems) < 100 {
-			g.defaultActiveItems = append(g.defaultActiveItems, QueryItem{Hit: Hit{Path: d.Path, Title: d.Title, Score: 1}})
+			g.defaultActiveItems = append(g.defaultActiveItems, QueryItem{Hit: Hit{Path: d.Path, Title: d.Title, Score: 1, TotalLines: d.lineCount}})
 		}
 	}
 	if n > 0 {
@@ -398,7 +414,7 @@ func (g *graphSnap) finalize(eagerTrigrams bool) {
 	}
 }
 func scanDocs(ctx context.Context, tx *sql.Tx, paths string) ([]docNode, error) {
-	q := "SELECT path, title, entity, tags, properties, content FROM notes"
+	q := "SELECT path, title, entity, aliases, tags, properties, content, headings FROM notes"
 	var args []any
 	if paths != "" {
 		q += " WHERE path IN (SELECT value FROM json_each(?))"
@@ -412,11 +428,16 @@ func scanDocs(ctx context.Context, tx *sql.Tx, paths string) ([]docNode, error) 
 	defer rows.Close()
 	var docs []docNode
 	for rows.Next() {
-		var path, title, entity, tags, props, content string
-		if err := rows.Scan(&path, &title, &entity, &tags, &props, &content); err != nil {
+		var path, title, entity, aliases, tags, props, content, headings string
+		if err := rows.Scan(&path, &title, &entity, &aliases, &tags, &props, &content, &headings); err != nil {
 			return nil, err
 		}
 		d := docNode{Node: Node{Path: path, Title: title, Entity: unique.Make(entity).Value()}, content: content}
+		if aliases != "[]" {
+			if err := json.Unmarshal([]byte(aliases), &d.aliases); err != nil {
+				return nil, err
+			}
+		}
 		if tags != "[]" {
 			if err := json.Unmarshal([]byte(tags), &d.tags); err != nil {
 				return nil, err
@@ -427,6 +448,11 @@ func scanDocs(ctx context.Context, tx *sql.Tx, paths string) ([]docNode, error) 
 				return nil, err
 			}
 			d.Status, _ = d.properties["status"].(string)
+		}
+		if headings != "[]" {
+			if err := json.Unmarshal([]byte(headings), &d.headings); err != nil {
+				return nil, err
+			}
 		}
 		docs = append(docs, d)
 	}

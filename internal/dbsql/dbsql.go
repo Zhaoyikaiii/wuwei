@@ -138,6 +138,6 @@ WHERE l.snippet <> '' AND l.origin IN (SELECT value FROM json_each(?)) ORDER BY 
     FROM links l LEFT JOIN replaced replacement ON replacement.path = l.target LEFT JOIN replaced source_replaced ON source_replaced.path = l.source
 )
 SELECT * FROM findings WHERE status IN ('missing', 'ambiguous', 'outside', 'invalid') OR fragment_status IN ('missing', 'ambiguous') OR stale = 1 ORDER BY origin, ordinal`
-	ChunkPreviews = `SELECT n.title, substr(c.content, 1, 176) FROM json_each(?) r CROSS JOIN chunks c CROSS JOIN notes n WHERE c.path=json_extract(r.value,'$[0]') AND c.ordinal=json_extract(r.value,'$[1]') AND n.path=c.path ORDER BY r.key`
+	ChunkPreviews = `SELECT n.title, c.heading, substr(c.content, 1, 176) FROM json_each(?) r CROSS JOIN chunks c CROSS JOIN notes n WHERE c.path=json_extract(r.value,'$[0]') AND c.ordinal=json_extract(r.value,'$[1]') AND n.path=c.path ORDER BY r.key`
 	LiveVectors   = `SELECT c.path, c.ordinal, v.vector FROM chunks c CROSS JOIN semantic_vectors v WHERE v.model_key = ? AND v.content_hash = c.content_hash ORDER BY c.path, c.ordinal`
 )

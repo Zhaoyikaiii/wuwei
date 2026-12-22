@@ -328,6 +328,7 @@ func (s *Store) Note(ctx context.Context, path string) (Note, error) {
 	if err != nil {
 		return Note{}, err
 	}
+	n.TotalLines = countLines(n.Content)
 	return n, tx.Commit()
 }
 

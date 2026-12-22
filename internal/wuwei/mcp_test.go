@@ -408,7 +408,7 @@ func TestMCPRepairAfterExternalLintRejection(t *testing.T) {
 		t.Fatal("expected lint failure")
 	}
 	var accepted indexedNote
-	call("read_note", noteInput{"Index.md"}, &accepted, false)
+	call("read_note", noteInput{Path: "Index.md"}, &accepted, false)
 	if accepted.Content != "[[A]]" || !strings.Contains(accepted.IndexWarning, "Missing") {
 		t.Fatal(accepted)
 	}
@@ -422,7 +422,7 @@ func TestMCPRepairAfterExternalLintRejection(t *testing.T) {
 	var saved index.EditResult
 	call("edit_note", req, &saved, false)
 	var repaired indexedNote
-	call("read_note", noteInput{"Index.md"}, &repaired, false)
+	call("read_note", noteInput{Path: "Index.md"}, &repaired, false)
 	if repaired.Content != *req.Content || repaired.IndexWarning != "" || saved.ContentHash != repaired.ContentHash {
 		t.Fatal(repaired)
 	}

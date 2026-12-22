@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -266,7 +267,7 @@ func TestWideKeywordFilterPreservesRankAndRecall(t *testing.T) {
 				t.Fatal(want, err)
 			}
 			got, err := s.keyword(ctx, needle, 2, wide)
-			if err != nil || !slices.Equal(got, want) {
+			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("wide search = %v, err = %v, small search = %v", got, err, want)
 			}
 		})

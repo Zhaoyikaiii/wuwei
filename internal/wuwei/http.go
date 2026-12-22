@@ -1166,6 +1166,32 @@ func (a *application) get(ctx context.Context, route string, q url.Values) (any,
 		}
 		return a.store.DiagnoseVault(ctx, a.root, index.DiagnoseRequest{Limit: limit})
 	case "/api/note":
+		if q.Has("section") || q.Has("fragment") || q.Has("from_line") || q.Has("to_line") {
+			if path == "" {
+				return nil, badParameter("缺少笔记路径")
+			}
+			fromLine, toLine := 0, 0
+			if q.Has("from_line") {
+				v, err := strconv.Atoi(q.Get("from_line"))
+				if err != nil {
+					return nil, badParameter("from_line must be an integer")
+				}
+				fromLine = v
+			}
+			if q.Has("to_line") {
+				v, err := strconv.Atoi(q.Get("to_line"))
+				if err != nil {
+					return nil, badParameter("to_line must be an integer")
+				}
+				toLine = v
+			}
+			return a.store.NoteSlice(ctx, path, index.NoteSliceRequest{
+				Section:  q.Get("section"),
+				Fragment: q.Get("fragment"),
+				FromLine: fromLine,
+				ToLine:   toLine,
+			})
+		}
 		return a.note(ctx, path)
 	case "/api/neighbors", "/api/ancestors":
 		if path == "" {
