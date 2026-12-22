@@ -177,6 +177,7 @@ type herdrHelloResult struct {
 
 func dialHerdr(ctx context.Context, bin string, env []string) (*herdrRPC, error) {
 	cmd := exec.Command(bin, "connect")
+	hideUsageWindow(cmd)
 	cmd.Env = env
 	return startHerdr(ctx, cmd)
 }

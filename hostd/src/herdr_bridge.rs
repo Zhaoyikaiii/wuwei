@@ -227,13 +227,14 @@ impl Drop for Opening<'_> {
 
 impl Rpc {
     async fn connect() -> Result<Arc<Self>, String> {
-        let mut child = Command::new(herdr_executable()?)
-            .arg("connect")
+        let mut cmd = Command::new(herdr_executable()?);
+        cmd.arg("connect")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|e| format!("Herdr connect: {e}"))?;
+            .kill_on_drop(true);
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000);
+        let mut child = cmd.spawn().map_err(|e| format!("Herdr connect: {e}"))?;
         let stdin = child.stdin.take().ok_or("no Herdr stdin")?;
         let stdout = child.stdout.take().ok_or("no Herdr stdout")?;
         timeout(

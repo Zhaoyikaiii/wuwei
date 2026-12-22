@@ -137,6 +137,7 @@ func (l *startupLog) Write(p []byte) (int, error) {
 
 func (c *Client) start(ctx context.Context, opts Options) error {
 	cmd := exec.Command(opts.Binary, "daemon", "--listen", "127.0.0.1:0")
+	hideWindow(cmd)
 	cmd.Env = opts.Env
 	cmd.WaitDelay = time.Second
 	var stderr startupLog

@@ -141,6 +141,8 @@ fn ssh() -> Command {
     ] {
         cmd.args(["-o", option]);
     }
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
     cmd
 }
 
