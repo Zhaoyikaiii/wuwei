@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -36,6 +37,48 @@ func TestKeywordWithVectorServiceAndEmptyBody(t *testing.T) {
 		}
 	}
 	t.Fatal("configured vector service disabled the keyword cache")
+}
+
+func TestTrigramCandidateVerification(t *testing.T) {
+	// 两个三元组落在同一个桶。候选允许重叠，结果必须按完整原文区分。
+	const a, b = "文万一", "文一假"
+	if !slices.Equal(appendTrigrams(nil, a), appendTrigrams(nil, b)) {
+		t.Fatal("test requires a bucket collision")
+	}
+	s, root := fixture(t)
+	write(t, root, "A.md", "# A\n\n"+a+" "+a)
+	write(t, root, "B.md", "# B\n\n"+b)
+	syncNow(t, s, root)
+	for _, mode := range []string{"keyword", "grep"} {
+		for _, tc := range []struct{ q, path string }{{a, "A.md"}, {b, "B.md"}} {
+			t.Run(mode+"/"+tc.path, func(t *testing.T) {
+				res, err := s.Query(t.Context(), root, QueryRequest{Mode: mode, Q: tc.q}, &stubVectors{})
+				if err != nil || len(res.Items) != 1 || res.Items[0].Path != tc.path {
+					t.Fatalf("query %q: %+v, %v", tc.q, res, err)
+				}
+			})
+		}
+	}
+}
+
+func TestPostingBoundaries(t *testing.T) {
+	// 小库和并行构建都要按文档顺序写入。修改首桶不能覆盖紧邻的桶。
+	for _, n := range []int{1, 127, 128, 513} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			idx := buildPostings(n, func(i int, buf []uint32) []uint32 {
+				return append(buf[:0], 0, uint32(i+1))
+			})
+			if len(idx[0]) != n {
+				t.Fatalf("got %d documents, want %d", len(idx[0]), n)
+			}
+			updatePostings(idx, uint32(n), nil, []uint32{0}, false)
+			for i := range n {
+				if idx[0][i] != uint32(i) || !slices.Equal(idx[uint32(i+1)], []uint32{uint32(i)}) {
+					t.Fatalf("unexpected posting at %d", i)
+				}
+			}
+		})
+	}
 }
 
 func TestRegexGrepNonMatchingPrefixAndFinalNewline(t *testing.T) {

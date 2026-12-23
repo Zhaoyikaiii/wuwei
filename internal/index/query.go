@@ -852,7 +852,7 @@ func (s *Store) keywordCandidates(ctx context.Context, g *graphSnap, query strin
 		return []Hit{}, "", nil
 	}
 	terms := parseQueryTerms(lowerNeedle)
-	var qBuf [32]uint64
+	var qBuf [32]uint32
 	qTris := qBuf[:0]
 	for _, t := range terms {
 		qTris = appendTrigrams(qTris, t)
@@ -1015,7 +1015,7 @@ func (s *Store) keywordCandidates(ctx context.Context, g *graphSnap, query strin
 			}
 		}
 		allTermsHaveTrigrams := true
-		termTris := make([][]uint64, len(terms))
+		termTris := make([][]uint32, len(terms))
 		for i, t := range terms {
 			tris := appendTrigrams(nil, t)
 			if len(tris) == 0 {

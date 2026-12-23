@@ -188,7 +188,7 @@ const statusChip = ({uploads, busy, conflict, recover, dirty}: ReturnType<Canvas
 function NotePanels({note, cards, links, revision, open, active}: NoteContentProps & {active: boolean}) {
   const desk = useDesk(), id = useId(), session = useMemo(() => desk.drafts.get(note.path), [desk.drafts, note.path])
   const snapshot = useSyncExternalStore(session.subscribe, session.snapshot), {doc, busy, dirty, recover, conflict, issues, loadError} = snapshot
-  useEffect(() => { void session.load(revision) }, [session, revision])
+  useEffect(() => { void session.load(revision, desk.changedPaths) }, [session, revision, desk.changedPaths])
   const cursor = useRef(0), [source, setSource] = useState(false), [lintPanel, setLintPanel] = useState(0)
   const [tab, setTab] = useState<Tab>('document'), [linkMode, setLinkMode] = useState<'direct' | 'query'>('direct')
   const docPanelRef = useRef<HTMLDivElement>(null)

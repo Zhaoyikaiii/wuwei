@@ -1,6 +1,6 @@
 import {tr} from './i18n.ts'
 import {createContext, useContext, useEffect, useMemo, useRef, useState} from 'react'
-import {canvasDrafts} from './canvasDraft'
+import {canvasDrafts, type NoteUpdate} from './canvasDraft'
 import {createWorkflowApprovals} from './workflowApprovals'
 import type {CanvasNoteRequest, Workspace} from './mygo'
 import {agentApi, api, createCanvasNote, createDocument, editDocument, errorText, lintDocument, readStorage, workspaceInfo, type Document} from './api'
@@ -19,7 +19,7 @@ export interface Job { action: FileAction; path: string; destination?: string; p
 export const readNote = (path: string, signal?: AbortSignal) => api<Document>('/api/note?' + new URLSearchParams({path}), signal)
 
 export function useWorkspace(
-  root: string, groupId: string, revision: number, nodes: GlobalNode[], refresh: () => void, searchTag: (tag: string) => void,
+  root: string, groupId: string, {revision, paths}: NoteUpdate, nodes: GlobalNode[], refresh: (path?: string) => void, searchTag: (tag: string) => void,
   canvasOpen: (path: string) => void, openCreated: (path: string, placement: Placement) => void, openSchema: (explainPath?: string) => void,
   openSettings: (tab?: SettingsTab) => void
 ) {
@@ -89,10 +89,10 @@ export function useWorkspace(
       setPrefs(next)
     }
     return {
-      root, groupId, revision, info, created, setCreated, schema, nodes, prefs, savePrefs, clean, file, job, dismiss: () => setJob(null),
-      newNote, supersedeNote, saveAINote, openSchema, openSettings, create, missing, issue, setIssue, refresh, searchTag, drafts, approvals,
+      root, groupId, revision, changedPaths: paths, info, created, setCreated, schema, nodes, prefs, savePrefs, clean, file, job, dismiss: () => setJob(null),
+      newNote, supersedeNote, saveAINote, openSchema, openSettings, create, missing, issue, setIssue, refresh: () => refresh(), searchTag, drafts, approvals,
     }
-  }, [root, groupId, revision, info, created, schema, nodes, prefs, job, openSchema, openSettings, issue, refresh, searchTag, drafts, approvals, canvasOpen, openCreated])
+  }, [root, groupId, revision, paths, info, created, schema, nodes, prefs, job, openSchema, openSettings, issue, refresh, searchTag, drafts, approvals, canvasOpen, openCreated])
 }
 export const Desk = createContext<ReturnType<typeof useWorkspace> | null>(null)
 export const useDesk = () => useContext(Desk)!

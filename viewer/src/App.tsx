@@ -45,7 +45,8 @@ import {AgentPanel} from './AgentPanel'
 import {useAgentCards} from './useAgentCards'
 import {useCanvasTerminals} from './useCanvasTerminals'
 import {useMCPTunnels} from './useMCPTunnels'
-import {Desktop} from './mygo'
+import {Desktop, type IndexEvent} from './mygo'
+import {changedNotePaths, type NoteUpdate} from './canvasDraft'
 import type {SchemaView} from './vault'
 
 const empty: GlobalData = {nodes: [], edges: []}
@@ -71,7 +72,9 @@ function MapArea(props: React.ComponentProps<'section'>) {
 export default function App() {
   const {locale} = useLanguage()
   const [data, setData] = useState<GlobalData>(empty), [status, setStatus] = useState<Status | null>(null)
-  const [loading, setLoading] = useState(true), [loadError, setLoadError] = useState(''), [revision, setRevision] = useState(0)
+  const [loading, setLoading] = useState(true), [loadError, setLoadError] = useState('')
+  const [update, setUpdate] = useState<NoteUpdate>({revision: 0})
+  const {revision} = update
   const [graphRetry, setGraphRetry] = useState(0)
   const [statusReady, setStatusReady] = useState(false), [statusError, setStatusError] = useState(''), [actionError, setActionError] = useState(''), [submitting, setSubmitting] = useState(false)
   const storeGen = useRef(0), switching = useRef<AbortController | null>(null), actionReq = useRef<AbortController | null>(null)
@@ -148,7 +151,7 @@ export default function App() {
   const closeWorkflows = useCallback(() => {
     setWorkflowsOpen(false); setWorkflowsFocused(false); setWorkflowsMinimized(false); setWorkflowFocusReq(undefined)
   }, [])
-  const checkStatus = useCallback(async (force = false, approvedRevision?: number) => {
+  const checkStatus = useCallback(async (force = false, approvedRevision?: number, event?: IndexEvent) => {
     if (switching.current && !force) return
     statusReq.current?.abort()
     const ctl = (statusReq.current = new AbortController())
@@ -165,7 +168,10 @@ export default function App() {
         setData(empty); setLoading(!!next.root); setLoadError(''); setActionError(''); setLibraryError(''); setGroupAction(null); setMenu(null); setDialog(null)
       }
       const completedScan = !next.indexing && (old?.indexing || pending.current === 'reindex')
-      if (!old || changed || old.revision !== next.revision || completedScan) setRevision((n) => n + 1)
+      if (!old || changed || old.revision !== next.revision || completedScan) {
+        const paths = changedNotePaths(old, next, event)
+        setUpdate(prev => ({revision: prev.revision + 1, paths}))
+      }
       if (completedScan || (!next.vectors.busy && pending.current === 'vectors')) pending.current = null
     } catch (e) { if (!ctl.signal.aborted) setStatusError(errorText(e)) }
     finally { if (statusReq.current === ctl) statusReq.current = null; if (!ctl.signal.aborted) setStatusReady(true) }
@@ -173,7 +179,7 @@ export default function App() {
 
   useEffect(() => {
     void checkStatus()
-    return onIndexEvent(() => { void checkStatus() })
+    return onIndexEvent(event => { void checkStatus(false, undefined, event) })
   }, [checkStatus])
   useEffect(() => {
     const timer = setInterval(() => { if (!statusReq.current) void checkStatus() }, status?.indexing || status?.vectors.busy || submitting ? 900 : 12000)
@@ -260,9 +266,12 @@ export default function App() {
     if (tab) setSettingsTab(tab)
     setSidebar('settings')
   }, [workflowsOpen, workflowsMinimized, minimizeWorkflows, setSidebar])
-  const refresh = useCallback(() => setRevision(v => v + 1), [])
+  const refresh = useCallback((path?: string) => {
+    const paths = path ? new Set([path]) : undefined
+    setUpdate(prev => ({revision: prev.revision + 1, paths}))
+  }, [])
   const openCreated = useCallback((path: string, placement: Placement) => { setMenu(null); closeDrawer(); walk.created(path, placement) }, [closeDrawer, walk.created])
-  const desk = useWorkspace(walk.root, group.id, revision, data.nodes, refresh, search, walk.open, openCreated, openSchema, openSettings)
+  const desk = useWorkspace(walk.root, group.id, update, data.nodes, refresh, search, walk.open, openCreated, openSchema, openSettings)
 
   useEffect(() => {
     const views = desk.info.views

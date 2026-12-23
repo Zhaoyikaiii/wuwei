@@ -111,7 +111,7 @@ type graphSnap struct {
 	docs        []docNode
 	avgRuneLen  float64
 	trigramMu   sync.Mutex
-	trigrams    map[uint64][]uint32
+	trigrams    map[uint32][]uint32
 	cachedGraph atomic.Pointer[Graph]
 }
 
@@ -159,7 +159,16 @@ func prepDocText(d *docNode) {
 	d.runeLen = uint32(max(1, utf8.RuneCountInString(d.lowerContent)))
 	d.slashCount = uint16(strings.Count(d.Path, "/"))
 }
-func appendTrigrams(dst []uint64, s string) []uint64 {
+
+// 三元组仅用于筛选候选，最终命中由 keywordCandidates 逐项核对原文。
+// 将键空间限制在 2^17 个桶，避免为每个低频中文片段单独分配倒排表。
+const trigramBits = 17
+
+func trigramBucket(key uint64) uint32 {
+	return uint32(key * 0x9e3779b97f4a7c15 >> (64 - trigramBits))
+}
+
+func appendTrigrams(dst []uint32, s string) []uint32 {
 	var r0, r1 rune
 	n := 0
 	for _, r := range s {
@@ -169,13 +178,14 @@ func appendTrigrams(dst []uint64, s string) []uint64 {
 		case 1:
 			r1, n = r, 2
 		default:
-			dst = append(dst, (uint64(r0)&0x1FFFFF)|((uint64(r1)&0x1FFFFF)<<21)|((uint64(r)&0x1FFFFF)<<42))
+			key := uint64(r0) | uint64(r1)<<21 | uint64(r)<<42
+			dst = append(dst, trigramBucket(key))
 			r0, r1 = r1, r
 		}
 	}
 	return dst
 }
-func (d *docNode) trigrams(buf []uint64) []uint64 {
+func (d *docNode) trigrams(buf []uint32) []uint32 {
 	buf = appendTrigrams(buf[:0], d.lowerPath)
 	buf = appendTrigrams(buf, d.lowerTitle)
 	for _, a := range d.lowerAliases {
@@ -186,7 +196,7 @@ func (d *docNode) trigrams(buf []uint64) []uint64 {
 	return slices.Compact(buf)
 }
 
-func (g *graphSnap) ensureTrigrams() map[uint64][]uint32 {
+func (g *graphSnap) ensureTrigrams() map[uint32][]uint32 {
 	g.trigramMu.Lock()
 	defer g.trigramMu.Unlock()
 	if g.trigrams == nil {
@@ -197,13 +207,13 @@ func (g *graphSnap) ensureTrigrams() map[uint64][]uint32 {
 
 // Both keyword and live grep postings are sorted by document ID. A published
 // graph may still have readers, so its posting slices must remain immutable.
-func updatePostings[K uint32 | uint64](idx map[K][]uint32, id uint32, old, next []K, shared bool) {
+func updatePostings(idx map[uint32][]uint32, id uint32, old, next []uint32, shared bool) {
 	for len(old) > 0 || len(next) > 0 {
 		if len(old) > 0 && len(next) > 0 && old[0] == next[0] {
 			old, next = old[1:], next[1:]
 			continue
 		}
-		var key K
+		var key uint32
 		remove := len(next) == 0 || len(old) > 0 && old[0] < next[0]
 		if remove {
 			key, old = old[0], old[1:]
@@ -244,7 +254,7 @@ func (g *graphSnap) reuseTrigrams(prev *graphSnap, changed map[string]bool) {
 		return
 	}
 	g.trigrams = maps.Clone(idx)
-	var before, after []uint64
+	var before, after []uint32
 	for p := range changed {
 		id, ok := g.pathToID[p]
 		if !ok {
@@ -257,48 +267,70 @@ func (g *graphSnap) reuseTrigrams(prev *graphSnap, changed map[string]bool) {
 }
 
 func (g *graphSnap) buildTrigrams() {
-	n := len(g.docs)
-	if n == 0 {
-		g.trigrams = map[uint64][]uint32{}
-		return
+	g.trigrams = buildPostings(len(g.docs), func(i int, buf []uint32) []uint32 {
+		return g.docs[i].trigrams(buf)
+	})
+}
+
+func buildPostings(n int, trigrams func(int, []uint32) []uint32) map[uint32][]uint32 {
+	// 小库直接追加，避免为少量文件分配整个桶计数表。
+	if n < 128 {
+		idx := make(map[uint32][]uint32, n*32)
+		var buf []uint32
+		for i := range n {
+			buf = trigrams(i, buf)
+			for _, k := range buf {
+				idx[k] = append(idx[k], uint32(i))
+			}
+		}
+		return idx
 	}
 	workers := min(runtime.GOMAXPROCS(0), max(1, (n+255)/256))
-	type pair struct {
-		tri uint64
-		doc uint32
-	}
-	parts := make([][]pair, workers)
+	// 文档位置就是 ID，构建阶段只需保存去重后的桶号。
+	keys := make([][]uint32, n)
 	var wg sync.WaitGroup
-	chunk := (n + workers - 1) / workers
 	for w := range workers {
-		lo := w * chunk
-		hi := min(n, lo+chunk)
-		if lo >= hi {
-			break
-		}
-		wg.Add(1)
-		go func(w, lo, hi int) {
-			defer wg.Done()
-			var buf []uint64
-			local := make([]pair, 0, (hi-lo)*64)
-			for i := lo; i < hi; i++ {
-				buf = g.docs[i].trigrams(buf)
-				id := uint32(i)
-				for _, t := range buf {
-					local = append(local, pair{t, id})
-				}
+		wg.Go(func() {
+			var buf []uint32
+			for i := w; i < n; i += workers {
+				buf = trigrams(i, buf)
+				keys[i] = slices.Clone(buf)
 			}
-			parts[w] = local
-		}(w, lo, hi)
+		})
 	}
 	wg.Wait()
-	idx := make(map[uint64][]uint32, min(65536, n*32))
-	for _, local := range parts {
-		for _, p := range local {
-			idx[p.tri] = append(idx[p.tri], p.doc)
+	// 两遍扫描精确分配每个桶，避免逐次扩容和每个词条的哈希表写入。
+	counts := make([]int, 1<<trigramBits)
+	total, used := 0, 0
+	for _, list := range keys {
+		total += len(list)
+		for _, k := range list {
+			counts[k]++
 		}
 	}
-	g.trigrams = idx
+	for _, n := range counts {
+		if n > 0 {
+			used++
+		}
+	}
+	idx := make(map[uint32][]uint32, used)
+	ids := make([]uint32, total)
+	start := 0
+	for k, size := range counts {
+		if size > 0 {
+			end := start + size
+			idx[uint32(k)] = ids[start:end:end]
+			counts[k] = start
+			start = end
+		}
+	}
+	for i, list := range keys {
+		for _, k := range list {
+			ids[counts[k]] = uint32(i)
+			counts[k]++
+		}
+	}
+	return idx
 }
 func (g *graphSnap) finalize(eagerTrigrams bool) {
 	n := len(g.docs)

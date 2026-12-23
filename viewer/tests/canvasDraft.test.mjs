@@ -1,9 +1,42 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {canvasDrafts} from '../src/canvasDraft.ts'
+import {canvasDrafts, changedNotePaths} from '../src/canvasDraft.ts'
 
 const key = 'wuwei.draft.v1.' + JSON.stringify(['vault', 'A.md'])
 const disk = {path: 'A.md', content: '# A', content_hash: 'a'}
+
+test('only a complete, consecutive index event can narrow note reloads', () => {
+  const old = {root: 'vault', revision: 7, graph_revision: 5, graph_view_revision: 4}
+  const next = {...old, revision: 8, graph_revision: 6}
+  const event = {root: 'vault', revision: 8, paths: ['B.md']}
+  assert.deepEqual(changedNotePaths(old, next, event), new Set(['B.md']))
+  assert.deepEqual(changedNotePaths(old, {...next, graph_revision: 5}, {...event, paths: []}), new Set())
+  for (const [name, status, ev] of [
+    ['poll', next, undefined],
+    ['other vault', next, {...event, root: 'another'}],
+    ['dropped event', {...next, revision: 9}, {...event, revision: 9}],
+    ['newer status', next, {...event, revision: 7}],
+    ['incomplete', next, {...event, paths_incomplete: true}],
+    ['metadata', next, {...event, paths: []}],
+    ['graph changed', {...next, graph_view_revision: 5}, event],
+    ['scan', {...next, indexing: true}, event],
+  ]) assert.equal(changedNotePaths(old, status, ev), undefined, name)
+})
+
+test('note reads follow changed paths without skipping a missed update or fragment target', async t => {
+  let reads = 0
+  const {session} = fixture(t, {read: async () => {
+    reads++
+    return {...disk, links: [{target: 'B.md', fragment: 'Heading'}]}
+  }})
+  for (const [version, path, total] of [
+    [1, 'C.md', 1], [2, 'C.md', 1], [3, 'B.md', 2], [4, 'A.md', 3], [6, 'C.md', 4], [7, undefined, 5],
+  ]) {
+    await session.load(version, path && new Set([path]))
+    assert.equal(reads, total, 'revision ' + version)
+  }
+})
+
 const conflict = {path: disk.path, content_hash: 'b', current_content: '# Disk', difference: {start_line: 1}}
 
 function fixture(t, overrides = {}) {
@@ -42,6 +75,8 @@ function fixture(t, overrides = {}) {
 test('two cards share one queue, including edits while a save is in flight', async (t) => {
   const gate = Promise.withResolvers()
   const {session, drafts, calls, services, cache} = fixture(t)
+  const refreshes = []
+  services.refresh = path => refreshes.push(path)
   const write = services.write
   services.write = async (...args) => {
     await gate.promise
@@ -60,6 +95,7 @@ test('two cards share one queue, including edits while a save is in flight', asy
   assert.equal(session.snapshot().doc.content, 'second')
   assert.deepEqual(JSON.parse(cache.get(key)), {content: 'second', hash: 'saved'})
   await other.save()
+  assert.deepEqual(refreshes, [disk.path, disk.path])
   assert.deepEqual(
     calls.map((c) => [c.content, c.hash]),
     [

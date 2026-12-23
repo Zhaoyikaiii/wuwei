@@ -1,6 +1,19 @@
 import {tr} from './i18n.ts'
-import type {Document} from './api'
-import type {EditConflict, LintIssue, SaveResult} from './mygo'
+import type {Document, Status} from './api'
+import type {EditConflict, IndexEvent, LintIssue, SaveResult} from './mygo'
+
+export interface NoteUpdate { revision: number; paths?: ReadonlySet<string> }
+
+// 事件可能被合并、丢弃或先于状态请求到达。只有覆盖本次完整变更时才能跳过其他卡片。
+export function changedNotePaths(old: Status | null, next: Status, event?: IndexEvent) {
+  if (!old || !event || old.root !== next.root || event.root !== next.root ||
+      old.revision + 1 !== next.revision || event.revision !== next.revision ||
+      old.indexing || next.indexing || old.error || next.error || event.paths_incomplete ||
+      old.graph_view_revision !== next.graph_view_revision) return
+  // 保存后的文件监听通知可能没有新内容，索引版本相同时不必重读正文。
+  if (!event.paths.length && old.graph_revision !== next.graph_revision) return
+  return new Set(event.paths)
+}
 
 type Recovery = {content: string; hash: string}
 interface Snapshot {
@@ -12,7 +25,7 @@ interface Services {
   write: (path: string, content: string, hash: string) => Promise<SaveResult>
   copy: (path: string, content: string) => Promise<string>
   lint: (path: string, content: string, signal: AbortSignal) => Promise<LintIssue[]>
-  delay: () => number; refresh: () => void; report: (message: string) => void
+  delay: () => number; refresh: (path?: string) => void; report: (message: string) => void
 }
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -103,9 +116,14 @@ function createSession(root: string, path: string, services: Services, release: 
     if (state.recover || !state.doc || state.doc.content === content) return
     publish({doc: {...state.doc, content}, error: '', issues: undefined}); cacheDraft(); schedule(); check()
   }
-  async function load(next?: number) {
+  async function load(next?: number, paths?: ReadonlySet<string>) {
     if (next !== undefined && next === revision) return
-    revision = next; loading?.abort()
+    const consecutive = revision !== undefined && next === revision + 1
+    revision = next
+    // 目标标题变化也会影响引用它的片段链接。跳过无关变更时保留正在进行的读取。
+    if (consecutive && paths && base && !state.loadError && !pending() && !paths.has(path) &&
+        !base.links?.some(link => !link.target || (link.fragment && paths.has(link.target)))) return
+    loading?.abort()
     const ctl = (loading = new AbortController())
     try {
       const doc = await services.read(path, ctl.signal)
@@ -144,7 +162,7 @@ function createSession(root: string, path: string, services: Services, release: 
         base = {...base!, content, content_hash: res.content_hash}
         publish({doc: {...base, content: state.doc!.content}, conflict: undefined})
       }
-      services.refresh()
+      services.refresh(copy ? undefined : path)
     } catch (e) { publish({error: msg(e)}) }
     finally { publish({busy: false}); cacheDraft(); schedule() }
   }

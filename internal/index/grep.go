@@ -195,7 +195,8 @@ func validForGrep(raw []byte) bool {
 }
 func appendByteTrigrams(dst []uint32, s string) []uint32 {
 	for i := 2; i < len(s); i++ {
-		dst = append(dst, uint32(asciiLower(s[i-2]))<<16|uint32(asciiLower(s[i-1]))<<8|uint32(asciiLower(s[i])))
+		key := uint64(asciiLower(s[i-2]))<<16 | uint64(asciiLower(s[i-1]))<<8 | uint64(asciiLower(s[i]))
+		dst = append(dst, trigramBucket(key))
 	}
 	return dst
 }
@@ -216,9 +217,18 @@ func (gv *grepVault) ensureDir(rel string) *grepDir {
 	}
 	return gv.dirs[rel]
 }
-func newGrepFile(rel, name string, v fileVersion, raw []byte) *grepFile {
+func newGrepFile(rel, name string, v fileVersion, raw []byte, indexed string) *grepFile {
 	valid := validForGrep(raw)
-	return &grepFile{path: rel, name: name, title: stem(name), content: iff(valid, string(raw), ""), fileVersion: v, valid: valid}
+	gf := &grepFile{path: rel, name: name, title: stem(name), fileVersion: v, valid: valid}
+	if valid {
+		// 只有逐字节相同的文件才能共享索引正文，实时搜索仍以磁盘为准。
+		if indexed == string(raw) {
+			gf.content = indexed
+		} else {
+			gf.content = string(raw)
+		}
+	}
+	return gf
 }
 func (s *Store) seedGrepVault(root string, rules *Schema, dirs []string, files []scannedFile) {
 	abs, _, _, err := openVaultFast(root)
@@ -233,9 +243,14 @@ func (s *Store) seedGrepVault(root string, rules *Schema, dirs []string, files [
 	for _, d := range dirs {
 		gv.ensureDir(d)
 	}
+	snap := s.snap.Load()
 	for _, sf := range files {
 		if sf.raw != nil {
-			gd, gf := gv.ensureDir(iff(path.Dir(sf.path) == ".", "", path.Dir(sf.path))), newGrepFile(sf.path, path.Base(sf.path), sf.fileVersion, sf.raw)
+			var indexed string
+			if id, ok := snap.pathToID[sf.path]; ok {
+				indexed = snap.docs[id].content
+			}
+			gd, gf := gv.ensureDir(iff(path.Dir(sf.path) == ".", "", path.Dir(sf.path))), newGrepFile(sf.path, path.Base(sf.path), sf.fileVersion, sf.raw, indexed)
 			gd.files[gf.name] = gf
 		}
 	}
@@ -259,7 +274,7 @@ func (gd *grepDir) loadOrKeep(name, rel string, v fileVersion) (*grepFile, bool,
 		cur.fileVersion = v
 		return cur, false, nil
 	}
-	gf := newGrepFile(rel, name, v, raw)
+	gf := newGrepFile(rel, name, v, raw, "")
 	gd.files[name] = gf
 	return gf, true, nil
 }
@@ -302,14 +317,9 @@ func (gv *grepVault) rebuildTrigrams() {
 		}
 		return
 	}
-	idx, buf := make(map[uint32][]uint32, min(65536, len(ordered)*32)), []uint32(nil)
-	for i, f := range ordered {
-		buf = f.trigrams(buf)
-		for _, t := range buf {
-			idx[t] = append(idx[t], uint32(i))
-		}
-	}
-	gv.trigrams = idx
+	gv.trigrams = buildPostings(len(ordered), func(i int, buf []uint32) []uint32 {
+		return ordered[i].trigrams(buf)
+	})
 }
 
 // Start at the root even if the last search stopped at its result limit.
