@@ -3,7 +3,6 @@ package wuwei
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,9 +11,11 @@ import (
 
 // GitSyncTarget pins a scheduled run to the vault and tracking pair selected in the UI.
 type GitSyncTarget struct {
-	Root     string `json:"root"`
-	Branch   string `json:"branch"`
-	Upstream string `json:"upstream"`
+	Root            string `json:"root"`
+	Branch          string `json:"branch"`
+	Upstream        string `json:"upstream"`
+	LocalOnly       bool   `json:"local_only,omitempty"`
+	ExpectedChanges string `json:"expected_changes,omitempty"`
 }
 
 func RunGitSync(ctx context.Context, root string, target GitSyncTarget) GitActionResult {
@@ -27,7 +28,7 @@ func RunGitSync(ctx context.Context, root string, target GitSyncTarget) GitActio
 		res.Error = step + " · " + err.Error()
 		return res
 	}
-	if root == "" || root != target.Root || target.Branch == "" || target.Upstream == "" {
+	if root == "" || root != target.Root || target.Branch == "" || (!target.LocalOnly && target.Upstream == "") {
 		return fail("无法同步", errors.New("请在当前知识库选择已关联远端的分支"))
 	}
 	git := func(args ...string) (string, error) {
@@ -45,20 +46,10 @@ func RunGitSync(ctx context.Context, root string, target GitSyncTarget) GitActio
 	if err != nil || !os.SameFile(vault, repo) {
 		return fail("无法同步", errors.New("请直接打开 Git 仓库根目录，避免提交知识库以外的文件"))
 	}
-	// 远端名、上游引用由仓库提供。即使 push.default 或 pushRemote 不同，也只推到相同的上游分支。
 	branch, err := git("symbolic-ref", "--quiet", "--short", "HEAD")
 	if err != nil || branch != target.Branch {
 		return fail("无法同步", errors.New("当前分支已切换或 HEAD 已分离，请刷新 Git 状态"))
 	}
-	info, err := git("for-each-ref", "--format=%(upstream:short)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)", "refs/heads/"+branch)
-	if err != nil {
-		return fail("读取上游", err)
-	}
-	refs := strings.Split(info, "\x00")
-	if len(refs) != 4 || refs[0] != target.Upstream || refs[1] == "." || refs[1] == "" || !strings.HasPrefix(refs[2], "refs/heads/") || !strings.HasPrefix(refs[3], "refs/remotes/") {
-		return fail("无法同步", errors.New("上游分支缺失或已变更，请检查分支跟踪设置"))
-	}
-	remote, dest, tracking := refs[1], refs[2], refs[3]
 	dir, err := git("rev-parse", "--absolute-git-dir")
 	if err != nil {
 		return fail("读取 Git 目录", err)
@@ -70,12 +61,24 @@ func RunGitSync(ctx context.Context, root string, target GitSyncTarget) GitActio
 			return fail("检查 Git 状态", err)
 		}
 	}
-	if _, err := git("fetch", "--no-tags", "--no-recurse-submodules", "--", remote, dest+":"+tracking); err != nil {
-		return fail("拉取失败", err)
-	}
-	incoming, err := git("rev-parse", "--verify", tracking)
-	if err != nil {
-		return fail("读取远端提交", err)
+	var remote, dest, incoming string
+	if !target.LocalOnly {
+		info, err := git("for-each-ref", "--format=%(upstream:short)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)", "refs/heads/"+branch)
+		if err != nil {
+			return fail("读取上游", err)
+		}
+		refs := strings.Split(info, "\x00")
+		if len(refs) != 4 || refs[0] != target.Upstream || refs[1] == "." || refs[1] == "" || !strings.HasPrefix(refs[2], "refs/heads/") || !strings.HasPrefix(refs[3], "refs/remotes/") {
+			return fail("无法同步", errors.New("上游分支缺失或已变更，请检查分支跟踪设置"))
+		}
+		remote, dest = refs[1], refs[2]
+		if _, err := git("fetch", "--no-tags", "--no-recurse-submodules", "--", remote, dest+":"+refs[3]); err != nil {
+			return fail("拉取失败", err)
+		}
+		incoming, err = git("rev-parse", "--verify", refs[3])
+		if err != nil {
+			return fail("读取远端提交", err)
+		}
 	}
 	checkBranch := func() error {
 		current, err := git("symbolic-ref", "--quiet", "--short", "HEAD")
@@ -87,19 +90,39 @@ func RunGitSync(ctx context.Context, root string, target GitSyncTarget) GitActio
 	if err := checkBranch(); err != nil {
 		return fail("同步暂停", err)
 	}
-	paths, err := syncGitPaths(ctx, root)
+	// 网络请求期间可能又有保存。定时提交只处理已经完整等待过的那批文件。
+	st, err := gitWorkingTree(ctx, root)
 	if err != nil {
 		return fail("同步暂停", err)
 	}
+	if st.HasStaged {
+		return fail("同步暂停", errors.New("存在已暂存的文件或未解决的冲突，请先手动处理"))
+	}
+	if target.ExpectedChanges != "" && st.ChangeID != target.ExpectedChanges {
+		res.OK, res.Summary = true, "检测到新改动，重新计时"
+		return res
+	}
 	var steps []string
-	if paths != "" {
-		if _, err := gitOutput(ctx, root, 30*time.Second, paths, "--literal-pathspecs", "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+	if len(st.Files) > 0 {
+		var paths strings.Builder
+		for _, f := range st.Files {
+			paths.WriteString(f.Path)
+			paths.WriteByte(0)
+		}
+		if _, err := gitOutput(ctx, root, 30*time.Second, paths.String(), "--literal-pathspecs", "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
 			return fail("暂存失败", err)
 		}
-		if _, err := git("commit", "-m", "docs: sync vault "+time.Now().Format("2006-01-02 15:04:05")); err != nil {
+		if _, err := git("commit", "-m", st.SuggestedMessage); err != nil {
 			return fail("提交失败，请检查暂存区", err)
 		}
-		steps = append(steps, fmt.Sprintf("已提交 %d 项", strings.Count(paths, "\x00")))
+		steps = append(steps, "已提交 "+st.SuggestedMessage)
+	}
+	if target.LocalOnly {
+		res.OK, res.Action, res.Summary = true, "commit", "没有待提交的变更"
+		if len(steps) > 0 {
+			res.Summary = steps[0]
+		}
+		return res
 	}
 	behind, err := git("rev-list", "--count", "HEAD.."+incoming)
 	if err != nil {
@@ -110,7 +133,7 @@ func RunGitSync(ctx context.Context, root string, target GitSyncTarget) GitActio
 			return fail("同步暂停", err)
 		}
 		// 保留标准 Git 冲突现场，下一轮由 MERGE_HEAD 拦截，绝不自动选择任一方。
-		if _, err := git("merge", "--ff", "--no-edit", "--no-autostash", "--no-overwrite-ignore", incoming); err != nil {
+		if _, err := git("merge", "--ff", "--no-edit", "--no-autostash", "--no-overwrite-ignore", "-m", "chore(vault): 合并 "+target.Upstream+" 的变更", incoming); err != nil {
 			return fail("合并未完成，未推送。请检查冲突并完成合并", err)
 		}
 		steps = append(steps, "已合并远端变更")
@@ -134,31 +157,4 @@ func RunGitSync(ctx context.Context, root string, target GitSyncTarget) GitActio
 		res.Summary = "已是最新"
 	}
 	return res
-}
-
-// 只暂存同步开始时的未暂存变更。即使文件在加入忽略规则之前已跟踪，也不把它发到远端。
-func syncGitPaths(ctx context.Context, root string) (string, error) {
-	raw, err := gitOutput(ctx, root, 15*time.Second, "", "status", "--porcelain=v1", "-z", "--no-renames", "-uall")
-	if err != nil || raw == "" {
-		return "", err
-	}
-	ignored, err := gitOutput(ctx, root, 15*time.Second, "", "ls-files", "-ci", "--exclude-standard", "-z")
-	if err != nil {
-		return "", err
-	}
-	skip := map[string]bool{}
-	for _, path := range strings.Split(ignored, "\x00") {
-		skip[path] = true
-	}
-	var paths strings.Builder
-	for _, line := range strings.Split(strings.TrimSuffix(raw, "\x00"), "\x00") {
-		if len(line) < 4 || (line[0] != ' ' && !strings.HasPrefix(line, "?? ")) {
-			return "", errors.New("存在已暂存的文件或未解决的冲突，请先手动处理")
-		}
-		if !skip[line[3:]] {
-			paths.WriteString(line[3:])
-			paths.WriteByte(0)
-		}
-	}
-	return paths.String(), nil
 }

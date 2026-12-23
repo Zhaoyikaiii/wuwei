@@ -11,7 +11,7 @@ import (
 )
 
 func TestParseGitPorcelainStatus(t *testing.T) {
-	raw := "## main...origin/main [ahead 2, behind 1]\nM  notes/a.md\n M notes/b.md\n?? notes/new.md\nR  old.md -> moved/new.md\n"
+	raw := "## main...origin/main [ahead 2, behind 1]\x00M  notes/a.md\x00 M notes/b.md\x00?? notes/new.md\x00R  moved/new.md\x00old.md\x00"
 	branch, upstream, ahead, behind, files := parseGitPorcelainStatus(raw)
 	if branch != "main" || upstream != "origin/main" || ahead != 2 || behind != 1 {
 		t.Fatalf("unexpected branch header: branch=%q upstream=%q ahead=%d behind=%d", branch, upstream, ahead, behind)
@@ -135,6 +135,28 @@ func TestGitStatusCommitPushPullRoundTrip(t *testing.T) {
 	}
 }
 
+func TestGitCommitSubject(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		files []GitFileStatus
+		want  string
+	}{
+		{"clean", nil, ""},
+		{"note", []GitFileStatus{{Path: "notes/同步设计.md", Status: "??"}}, "docs(notes): 新增 同步设计"},
+		{"readme", []GitFileStatus{{Path: "项目/审核流程/README.md", Status: "M"}}, "docs(vault): 更新 审核流程"},
+		{"config", []GitFileStatus{{Path: ".gitignore", Status: "M"}}, "chore(vault): 更新 .gitignore"},
+		{"remove", []GitFileStatus{{Path: "old.md", Status: "D"}}, "docs(vault): 删除 old"},
+		{"mixed", []GitFileStatus{{Path: "a.md", Status: "M"}, {Path: "b.pdf", Status: "??"}}, "chore(vault): 新增 1 项，更新 1 项"},
+		{"one line", []GitFileStatus{{Path: "notes/a\nb.md", Status: "M"}, {Path: "notes/c.md", Status: "M"}}, "docs(notes): 更新 a b 等 2 项"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := gitCommitSubject(tc.files); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestGitVaultSync(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
@@ -158,6 +180,10 @@ func TestGitVaultSync(t *testing.T) {
 		{"delete", "base.md", "", ""},
 		{"offline", "a.md", "", "拉取失败"},
 		{"push rejected", "a.md", "", "推送失败"},
+		{"local only", "笔记.md", "", ""},
+		{"local staged", "a.md", "", "暂存"},
+		{"edited again", "base.md", "other.md", ""},
+		{"dirty after clean", "", "other.md", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -207,6 +233,22 @@ func TestGitVaultSync(t *testing.T) {
 			write(vault, "private.local.md", "private")
 			target := GitSyncTarget{Root: vault, Branch: "local", Upstream: "cloud/notes"}
 			switch tc.name {
+			case "local only", "local staged":
+				// 没有远端的知识库也可以静置提交；已暂存的内容由用户自行处理。
+				git(vault, "remote", "remove", "cloud")
+				target.LocalOnly, target.Upstream = true, ""
+				if tc.name == "local staged" {
+					git(vault, "add", tc.local)
+				}
+				target.ExpectedChanges = InspectGitStatus(t.Context(), vault).ChangeID
+			case "edited again", "dirty after clean":
+				// 同一路径保持 M 且字节数不变，仅保存时间变化也必须重置计时。
+				target.ExpectedChanges = InspectGitStatus(t.Context(), vault).ChangeID
+				write(vault, "base.md", "later")
+				stamp := time.Now().Add(-time.Minute)
+				if err := os.Chtimes(filepath.Join(vault, "base.md"), stamp, stamp); err != nil {
+					t.Fatal(err)
+				}
 			case "delete":
 				if err := os.Remove(filepath.Join(vault, tc.local)); err != nil {
 					t.Fatal(err)
@@ -251,6 +293,22 @@ func TestGitVaultSync(t *testing.T) {
 					if next.OK || !strings.Contains(next.Error, "MERGE_HEAD") || git(origin, "rev-parse", "notes") != start {
 						t.Fatalf("conflict not preserved: %+v", next)
 					}
+				}
+				return
+			}
+			if tc.name == "local only" {
+				if end != start || git(vault, "log", "-1", "--format=%s") != "docs(vault): 新增 笔记" || git(vault, "rev-list", "--count", start+"..HEAD") != "1" {
+					t.Fatalf("unexpected local commit: %+v", result)
+				}
+				return
+			}
+			if tc.name == "edited again" || tc.name == "dirty after clean" {
+				if end != start || !strings.Contains(result.Summary, "重新计时") || git(vault, "log", "-1", "--format=%s") != "ignore private files" {
+					t.Fatalf("stale schedule wrote changes: %+v", result)
+				}
+				target.ExpectedChanges = InspectGitStatus(t.Context(), vault).ChangeID
+				if next := RunGitSync(t.Context(), vault, target); !next.OK || git(origin, "show", "notes:base.md") != "later" {
+					t.Fatalf("new schedule failed: %+v", next)
 				}
 				return
 			}

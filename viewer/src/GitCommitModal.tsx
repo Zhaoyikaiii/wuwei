@@ -4,7 +4,7 @@ import {Modal} from './Search'
 import {Icon} from './Icon'
 import {tr} from './i18n.ts'
 import {errorText, gitApi, type GitActionResult, type GitStatus} from './api'
-import {syncMinutes, type useGitSync} from './useGitSync'
+import {syncMinutes, type GitMode, type useGitSync} from './useGitSync'
 
 export function GitCommitModal({
   sync,
@@ -23,7 +23,7 @@ export function GitCommitModal({
 }) {
   const {data: status, error, isFetching, refetch} = query
   useEffect(() => { void refetch() }, [refetch])
-  const [message, setMessage] = useState('')
+  const [draft, setMessage] = useState<string>()
   const [deselected, setDeselected] = useState<ReadonlySet<string>>(() => new Set())
   const [action, setBusy] = useState<'commit' | 'commit-push' | 'pull' | 'push' | null>(null)
   const busy = sync.busy ? 'sync' : action
@@ -37,6 +37,7 @@ export function GitCommitModal({
     [files, deselected],
   )
   const allSelected = files.length > 0 && selectedFiles.length === files.length
+  const message = draft ?? (allSelected ? status?.suggested_message || '' : '')
 
   useEffect(() => {
     if (status?.is_repo) inputRef.current?.focus()
@@ -68,7 +69,7 @@ export function GitCommitModal({
         setResult(res)
         return
       }
-      setMessage('')
+      setMessage(undefined)
       setDeselected(new Set())
       if (andPush) {
         const pushRes = await gitApi.push()
@@ -175,22 +176,33 @@ export function GitCommitModal({
           <>
             <section className="git-sync" aria-label={tr('Git 自动同步')}>
               <div className="git-sync-row">
-                <label>{tr('自动同步')}
-                  <select value={sync.minutes} disabled={!ready || !!busy}
-                    onChange={e => sync.configure(Number(e.currentTarget.value))}>
-                    <option value={0}>{tr('已关闭')}</option>
-                    {syncMinutes.map(n => <option key={n} value={n}>{tr('每 {0} 分钟', n)}</option>)}
+                <label>{tr('自动操作')}
+                  <select value={sync.mode} disabled={!sync.available || !!busy}
+                    onChange={e => sync.configure(e.currentTarget.value as GitMode)}>
+                    <option value="off">{tr('已关闭')}</option>
+                    <option value="local">{tr('静置后仅提交')}</option>
+                    <option value="idle" disabled={!status.upstream}>{tr('静置后同步')}</option>
+                    <option value="periodic" disabled={!status.upstream}>{tr('定时同步')}</option>
                   </select>
                 </label>
+                {sync.enabled && <select aria-label={tr('等待时间')} disabled={!!busy}
+                  value={sync.minutes} onChange={e => sync.configure(sync.mode, Number(e.currentTarget.value))}>
+                  {syncMinutes.map(n => <option key={n} value={n}>{tr('{0} 分钟', n)}</option>)}
+                </select>}
                 <code title={status.upstream}>{status.upstream}</code>
                 <button type="button" className="plain-button" disabled={!ready || !!busy || deselected.size > 0}
                   onClick={() => { setResult(null); void sync.run() }}>
                   <Icon name="refresh" />{sync.busy ? tr('同步中…') : tr('立即同步')}
                 </button>
               </div>
-              <p>{!status.upstream ? tr('请先为当前分支设置 Git 上游。')
-                : deselected.size ? tr('同步会提交全部变更。要只提交勾选的文件，请使用下方提交按钮。')
-                : tr('拉取远端，提交全部未忽略的变更，合并后推送。查看 Git 面板或有未保存笔记时暂停定时同步。')}</p>
+              <p>{sync.mode === 'local' ? tr('每次保存重新计时。到时提交全部未忽略的改动，仅保存在本机。')
+                : sync.mode === 'idle' ? tr('每次保存重新计时。静置后提交、合并并推送，未修改时定时检查远端。')
+                : sync.mode === 'periodic' ? tr('按固定间隔拉取、提交、合并并推送。')
+                : tr('可在停止编辑一段时间后自动提交。提交说明根据文件名和改动类型生成。')}</p>
+              {sync.enabled && <p>{status.has_staged ? tr('已暂停，请先处理暂存文件或合并冲突。')
+                : tr('查看 Git 面板或有未保存笔记时暂停自动操作。')}</p>}
+              {!status.upstream ? <p>{tr('当前分支没有上游，可使用「静置后仅提交」。')}</p> : deselected.size > 0 &&
+                <p>{tr('同步会提交全部变更。要只提交勾选的文件，请使用下方提交按钮。')}</p>}
               {!sync.busy && sync.outcome && <p className="git-sync-result" role={sync.outcome.error ? 'alert' : 'status'}>
                 <time>{sync.outcome.at}</time> {sync.outcome.error || sync.outcome.summary}
               </p>}

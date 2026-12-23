@@ -1671,11 +1671,11 @@ export default function App() {
                   {gitBar?.is_repo && (
                     <button type="button" className="statusbar-btn statusbar-sync" aria-label={tr('Git 提交与同步')}
                       aria-busy={gitSync.busy} data-error={!!gitSync.outcome?.error}
-                      title={[tr('Git 提交与同步'), gitSync.minutes ? tr('每 {0} 分钟', gitSync.minutes) : '',
+                      title={[tr('Git 提交与同步'), gitSync.label,
                         gitSync.outcome?.at, gitSync.outcome?.error || gitSync.outcome?.summary].filter(Boolean).join(' · ')}
                       onClick={() => setDialog('git')}>
                       <Icon name={gitSync.outcome?.error && !gitSync.busy ? 'alert' : 'refresh'} />
-                      {gitSync.busy ? tr('同步中…') : gitSync.minutes ? gitSync.minutes + 'm' : null}
+                      {gitSync.busy ? tr('同步中…') : gitSync.enabled ? gitSync.minutes + 'm' : null}
                     </button>
                   )}
                   {gitBar?.is_repo && gitBar.branch && (

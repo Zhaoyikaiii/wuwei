@@ -31,15 +31,18 @@ type GitFileStatus struct {
 
 // GitStatus summarizes repository state for the active vault root.
 type GitStatus struct {
-	Available bool            `json:"available"`
-	IsRepo    bool            `json:"is_repo"`
-	RepoRoot  string          `json:"repo_root,omitempty"`
-	Branch    string          `json:"branch,omitempty"`
-	Upstream  string          `json:"upstream,omitempty"`
-	Ahead     int             `json:"ahead"`
-	Behind    int             `json:"behind"`
-	Files     []GitFileStatus `json:"files,omitempty"`
-	Error     string          `json:"error,omitempty"`
+	Available        bool            `json:"available"`
+	IsRepo           bool            `json:"is_repo"`
+	RepoRoot         string          `json:"repo_root,omitempty"`
+	Branch           string          `json:"branch,omitempty"`
+	Upstream         string          `json:"upstream,omitempty"`
+	Ahead            int             `json:"ahead"`
+	Behind           int             `json:"behind"`
+	Files            []GitFileStatus `json:"files,omitempty"`
+	HasStaged        bool            `json:"has_staged"`
+	ChangeID         string          `json:"change_id,omitempty"`
+	SuggestedMessage string          `json:"suggested_message,omitempty"`
+	Error            string          `json:"error,omitempty"`
 }
 
 // GitActionResult reports the outcome of a git pull, commit, or push operation.
@@ -112,7 +115,9 @@ func gitOutput(ctx context.Context, dir string, timeout time.Duration, input str
 }
 
 func parseGitPorcelainStatus(raw string) (branch, upstream string, ahead, behind int, files []GitFileStatus) {
-	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
+	for raw != "" {
+		var line string
+		line, raw, _ = strings.Cut(raw, "\x00")
 		if line == "" {
 			continue
 		}
@@ -145,12 +150,11 @@ func parseGitPorcelainStatus(raw string) (branch, upstream string, ahead, behind
 			continue
 		}
 		xy := line[:2]
-		path := strings.TrimSpace(line[3:])
-		// Handle quoted or renamed paths ("old -> new").
-		if _, renamed, ok := strings.Cut(path, " -> "); ok {
-			path = strings.TrimSpace(renamed)
+		path := line[3:]
+		// -z 将重命名的目标名和原名分开，先返回目标名。
+		if strings.ContainsAny(xy, "RC") {
+			_, raw, _ = strings.Cut(raw, "\x00")
 		}
-		path = strings.Trim(path, `"`)
 		staged := xy[0] != ' ' && xy[0] != '?'
 		code := strings.TrimSpace(xy)
 		if code == "" {
@@ -165,49 +169,34 @@ func parseGitPorcelainStatus(raw string) (branch, upstream string, ahead, behind
 	return branch, upstream, ahead, behind, files
 }
 
-func filterGitIgnored(ctx context.Context, repoRoot string, files []GitFileStatus) []GitFileStatus {
-	if len(files) == 0 {
-		return files
-	}
-	gitBin, err := exec.LookPath("git")
+// 已被跟踪、后来加入忽略规则的文件仍会出现在 Git 状态中。
+func gitWorkingTree(ctx context.Context, top string) (GitStatus, error) {
+	raw, err := gitOutput(ctx, top, 15*time.Second, "", "status", "--porcelain=v1", "-z", "-b", "-uall")
 	if err != nil {
-		return files
+		return GitStatus{}, err
 	}
-	tctx, cancel := context.WithTimeout(ctx, 6*time.Second)
-	defer cancel()
-
-	var stdin bytes.Buffer
-	for _, f := range files {
-		stdin.WriteString(f.Path)
-		stdin.WriteByte(0)
+	st := GitStatus{Available: true, IsRepo: true, RepoRoot: top}
+	st.Branch, st.Upstream, st.Ahead, st.Behind, st.Files = parseGitPorcelainStatus(raw)
+	if len(st.Files) == 0 {
+		st.ChangeID = "clean"
+		return st, nil
 	}
-	cmd := exec.CommandContext(tctx, gitBin, "check-ignore", "--no-index", "--stdin", "-z")
-	cmd.Dir = repoRoot
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
-	cmd.Stdin = &stdin
-	hideGitWindow(cmd)
-
-	out, _ := cmd.Output()
-	if len(out) == 0 {
-		return files
+	ignored, err := gitOutput(ctx, top, 15*time.Second, "", "ls-files", "-ci", "--exclude-standard", "-z")
+	if err != nil {
+		return GitStatus{}, err
 	}
-	ignored := make(map[string]struct{})
-	for _, p := range strings.Split(string(out), "\x00") {
-		if p != "" {
-			ignored[filepath.ToSlash(p)] = struct{}{}
-		}
+	skip := map[string]bool{}
+	for _, path := range strings.Split(ignored, "\x00") {
+		skip[path] = true
 	}
-	if len(ignored) == 0 {
-		return files
-	}
-	filtered := make([]GitFileStatus, 0, len(files))
-	for _, f := range files {
-		if _, skip := ignored[f.Path]; skip {
-			continue
-		}
-		filtered = append(filtered, f)
-	}
-	return filtered
+	st.Files = slices.DeleteFunc(st.Files, func(f GitFileStatus) bool {
+		st.HasStaged = st.HasStaged || f.Staged
+		return skip[f.Path]
+	})
+	sortGitFiles(st.Files)
+	st.ChangeID, err = gitChangeID(top, st.Files)
+	st.SuggestedMessage = gitCommitSubject(st.Files)
+	return st, err
 }
 
 func sortGitFiles(files []GitFileStatus) {
@@ -245,23 +234,11 @@ func InspectGitStatus(ctx context.Context, root string) GitStatus {
 	if err != nil {
 		return GitStatus{Available: true, IsRepo: false, Error: "当前知识库目录不是 Git 仓库"}
 	}
-	raw, err := runGitCommand(ctx, top, 8*time.Second, "-c", "core.quotepath=false", "status", "--porcelain=v1", "-b", "-uall")
+	st, err := gitWorkingTree(ctx, top)
 	if err != nil {
 		return GitStatus{Available: true, IsRepo: true, RepoRoot: top, Error: err.Error()}
 	}
-	branch, upstream, ahead, behind, files := parseGitPorcelainStatus(raw)
-	files = filterGitIgnored(ctx, top, files)
-	sortGitFiles(files)
-	return GitStatus{
-		Available: true,
-		IsRepo:    true,
-		RepoRoot:  top,
-		Branch:    branch,
-		Upstream:  upstream,
-		Ahead:     ahead,
-		Behind:    behind,
-		Files:     files,
-	}
+	return st
 }
 
 // RunGitPull executes `git pull` in the vault's git repository.

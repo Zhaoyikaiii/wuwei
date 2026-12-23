@@ -237,6 +237,9 @@ export interface GitStatus {
   ahead: number;
   behind: number;
   files?: GitFileStatus[];
+  has_staged: boolean;
+  change_id?: string;
+  suggested_message?: string;
   error?: string;
 }
 
@@ -245,6 +248,8 @@ export interface GitSyncTarget {
   root: string;
   branch: string;
   upstream: string;
+  local_only?: boolean;
+  expected_changes?: string;
 }
 
 export interface HerdrFrame {
