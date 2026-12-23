@@ -60,3 +60,17 @@ export function inheritedRule(rules: CapabilityRule[], scope: Scope) {
   return result
 }
 
+
+// 当前工作组的显式设置优先于继承项。这里只判定新会话的筛选条件，不启动第三方服务。
+export function allowsInGroup(rules: CapabilityRule[], scope: Scope, kind: Kind, name: string) {
+  const parent = inheritedRule(rules, scope)
+  const own = rules.find(rule => scopeKey(rule) === scopeKey(scope))
+  if (kind === 'mcp') {
+    const rule = own?.mcp ? own : parent
+    return rule.mcp === 'only' ? !!rule.servers?.includes(name) : scope.agent === 'codex'
+  }
+  const rule = own?.skills ? own : parent
+  if (rule.skills === 'off') return false
+  if (rule.skills === 'only') return !!rule.skill_names?.includes(name)
+  return rule.skills !== 'except' || !rule.skill_names?.includes(name)
+}

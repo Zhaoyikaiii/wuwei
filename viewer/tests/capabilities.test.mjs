@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {canDistribute, distributeRules, hasOverride, inheritedRule, scopeKey, updateRule} from '../src/capabilities.ts'
+import {allowsInGroup, canDistribute, distributeRules, hasOverride, inheritedRule, scopeKey, updateRule} from '../src/capabilities.ts'
 
 test('MCP and Skill saves and resets preserve the other tab and provider settings', () => {
   const initial = {default_provider: 'herdr:codex', providers: {'herdr:codex': {args: ['custom']}}}
@@ -80,4 +80,17 @@ test('incompatible targets never silently broaden the source policy', () => {
   assert.equal(canDistribute('skill', {skills: 'off'}, {agent: 'agy'}), false)
   assert.equal(canDistribute('skill', source, valid), false)
   assert.throws(() => distributeRules({}, 'mcp', source, [valid, {agent: 'claude'}]))
+})
+
+test('工作组的加载检查区分客户端默认值、继承规则与显式覆盖', () => {
+  const group = {root:'vault', group:'dev'}
+  const codex = {...group, agent:'codex'}
+  const rules = [{mcp:'only', servers:['search'], skills:'off'}, {...group, skills:'except', skill_names:['test']},
+    {...codex, mcp:'default'}]
+  for (const [config, agent, kind, name, expected] of [
+    [[], 'codex', 'mcp', 'git', true], [[], 'agy', 'mcp', 'git', false],
+    [rules, 'claude', 'mcp', 'search', true], [rules, 'claude', 'mcp', 'git', false],
+    [rules, 'codex', 'mcp', 'git', true], [rules, 'codex', 'skill', 'test', false],
+    [rules, 'codex', 'skill', 'other', true],
+  ]) assert.equal(allowsInGroup(config, {...group, agent}, kind, name), expected, [agent,kind,name].join('/'))
 })

@@ -21,7 +21,8 @@ export function CapabilityPanel({kind, root, groups}: {kind: Kind; root: string;
   const scope: Scope = {...(root && groups.some(g => g.id === group) ? {root, group} : {}), agent: agent || undefined}
   return <section className="settings-section">
     <h3>{tr('新会话加载规则')}</h3>
-    <p>{tr('规则决定新会话加载哪些已安装项，不会修改机器上的文件。')}</p>
+    <p>{kind === 'mcp' ? tr('选择新会话能使用的 MCP 服务。未选中的服务仍保留在机器上。')
+      : tr('选择新会话能使用的 Skill。例如为当前工作组禁用某个 Skill，其他工作组仍可使用它。')}</p>
     <div className="settings-grid two">
       <label>{tr('生效范围')}
         <select value={scope.group || ''} onChange={e => setGroup(e.target.value)}>

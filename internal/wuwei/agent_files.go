@@ -24,23 +24,27 @@ import (
 var agentFileScript string
 
 type AgentFileRequest struct {
-	Sources bool   `json:"sources,omitempty"`
-	Local   bool   `json:"local,omitempty"`
-	Machine string `json:"machine"`
-	Kind    string `json:"kind"`
-	Client  string `json:"client"`
-	Action  string `json:"action"`
-	Name    string `json:"name,omitempty"`
-	Replace bool   `json:"replace,omitempty"`
+	BackupID string `json:"backup_id,omitempty"`
+	Sources  bool   `json:"sources,omitempty"`
+	Local    bool   `json:"local,omitempty"`
+	Machine  string `json:"machine"`
+	Kind     string `json:"kind"`
+	Client   string `json:"client"`
+	Action   string `json:"action"`
+	Name     string `json:"name,omitempty"`
+	Replace  bool   `json:"replace,omitempty"`
 }
 
 type AgentFileResult struct {
-	Preview  string   `json:"preview,omitempty"`
-	Local    []string `json:"local,omitempty"`
-	Disabled []string `json:"disabled,omitempty"`
-	Remote   []string `json:"remote,omitempty"`
-	Path     string   `json:"path,omitempty"`
-	Backup   string   `json:"backup,omitempty"`
+	History     []AgentBackup       `json:"history,omitempty"`
+	Changes     map[string][]string `json:"changes,omitempty"`
+	Unavailable []string            `json:"unavailable,omitempty"`
+	Preview     string              `json:"preview,omitempty"`
+	Local       []string            `json:"local,omitempty"`
+	Disabled    []string            `json:"disabled,omitempty"`
+	Remote      []string            `json:"remote,omitempty"`
+	Path        string              `json:"path,omitempty"`
+	Backup      string              `json:"backup,omitempty"`
 }
 
 type skillFile struct {
@@ -50,21 +54,27 @@ type skillFile struct {
 }
 
 type fileOp struct {
-	Action  string      `json:"action"`
-	Path    string      `json:"path,omitempty"`
-	Roots   []string    `json:"roots,omitempty"`
-	Version string      `json:"version,omitempty"`
-	Data    []byte      `json:"data"`
-	Files   []skillFile `json:"files,omitempty"`
-	Replace bool        `json:"replace,omitempty"`
+	Entry   *AgentBackup `json:"entry,omitempty"`
+	Restore string       `json:"restore,omitempty"`
+	Compare bool         `json:"compare,omitempty"`
+	Action  string       `json:"action"`
+	Path    string       `json:"path,omitempty"`
+	Roots   []string     `json:"roots,omitempty"`
+	Version string       `json:"version,omitempty"`
+	Data    []byte       `json:"data"`
+	Files   []skillFile  `json:"files,omitempty"`
+	Replace bool         `json:"replace,omitempty"`
 }
 
 type fileReply struct {
-	Path    string   `json:"path"`
-	Backup  string   `json:"backup"`
-	Skills  []string `json:"skills"`
-	Data    []byte   `json:"data"`
-	Version string   `json:"version"`
+	History []AgentBackup                `json:"history"`
+	Files   []skillFile                  `json:"files"`
+	Hashes  map[string]map[string]string `json:"hashes"`
+	Path    string                       `json:"path"`
+	Backup  string                       `json:"backup"`
+	Skills  []string                     `json:"skills"`
+	Data    []byte                       `json:"data"`
+	Version string                       `json:"version"`
 }
 
 type remoteFiles func(fileOp) (fileReply, error)
@@ -138,8 +148,19 @@ var agentFileName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$`)
 func (dirs mcpConfigDirs) agentFiles(req AgentFileRequest, peer remoteFiles) (AgentFileResult, error) {
 	var result AgentFileResult
 	toggle := req.Kind == "mcp" && req.Client == "codex" && (req.Action == "enable" || req.Action == "disable")
-	if !toggle && req.Action != "preview" && req.Action != "list" && req.Action != "install" && req.Action != "remove" {
-		return result, errors.New("不支持的操作")
+	switch req.Action {
+	case "list", "preview", "remove", "restore", "history":
+	case "install", "pull":
+		if req.Local {
+			return result, errors.New("同步需要指定远端机器")
+		}
+	default:
+		if !toggle {
+			return result, errors.New("不支持的操作")
+		}
+	}
+	if req.Action == "history" {
+		return dirs.history(req, peer)
 	}
 	if req.Kind == "mcp" {
 		return dirs.agentMCP(req, peer)
@@ -167,7 +188,7 @@ func (dirs mcpConfigDirs) agentFiles(req AgentFileRequest, peer remoteFiles) (Ag
 				return result, err
 			}
 			for _, e := range entries {
-				if (!e.IsDir() && (!req.Local || e.Type()&fs.ModeSymlink == 0)) || !agentFileName.MatchString(e.Name()) {
+				if (!e.IsDir() && e.Type()&fs.ModeSymlink == 0) || !agentFileName.MatchString(e.Name()) {
 					continue
 				}
 				if f, err := os.Stat(filepath.Join(home, root, e.Name(), "SKILL.md")); err == nil && f.Mode().IsRegular() {
@@ -180,7 +201,7 @@ func (dirs mcpConfigDirs) agentFiles(req AgentFileRequest, peer remoteFiles) (Ag
 		}
 	}
 	if req.Action == "list" {
-		reply, err := peer(fileOp{Action: "list", Roots: roots})
+		reply, err := peer(fileOp{Action: "list", Roots: roots, Compare: req.Sources})
 		if err != nil {
 			return result, err
 		}
@@ -190,6 +211,9 @@ func (dirs mcpConfigDirs) agentFiles(req AgentFileRequest, peer remoteFiles) (Ag
 			}
 		}
 		slices.Sort(result.Remote)
+		if req.Sources {
+			result.compareSkills(home, reply.Hashes)
+		}
 		return result, nil
 	}
 	if !validSkillPath(roots, req.Name) {
@@ -228,49 +252,33 @@ func (dirs mcpConfigDirs) agentFiles(req AgentFileRequest, peer remoteFiles) (Ag
 		result.Preview = string(data)
 		return result, nil
 	}
-	if req.Local {
-		if req.Action != "remove" {
-			return result, errors.New("不支持的 Skill 操作")
-		}
-		path := filepath.Join(home, filepath.FromSlash(req.Name))
-		if f, err := os.Stat(filepath.Join(path, "SKILL.md")); err != nil || !f.Mode().IsRegular() {
-			return result, errors.New("未找到本机 Skill，请刷新列表")
-		}
-		backup, err := dirs.agentBackup(path)
+	var restore string
+	if req.Action == "restore" {
+		restore, err = dirs.backupPath(req, peer, req.Name)
 		if err != nil {
 			return result, err
 		}
-		// 只移动清单中的目录项，符号链接的目标保持原样。
-		if err = os.Rename(path, backup); err != nil {
+	}
+	dest := filepath.Join(home, filepath.FromSlash(req.Name))
+	if req.Action == "pull" {
+		reply, err := peer(fileOp{Action: "export", Path: req.Name})
+		if err != nil {
 			return result, err
 		}
-		return AgentFileResult{Path: path, Backup: backup}, nil
+		return dirs.localSkill(req, dest, "", reply.Files)
 	}
-	op := fileOp{Action: req.Action, Path: req.Name, Replace: req.Replace}
+	if req.Local {
+		return dirs.localSkill(req, dest, restore, nil)
+	}
+	op := fileOp{Action: req.Action, Path: req.Name, Replace: req.Replace, Entry: req.entry(), Restore: restore}
 	if req.Action == "install" {
-		op.Files, err = readSkill(filepath.Join(home, filepath.FromSlash(req.Name)))
+		op.Files, err = readSkill(dest)
 		if err != nil {
 			return result, err
 		}
 	}
 	reply, err := peer(op)
 	return AgentFileResult{Path: reply.Path, Backup: reply.Backup}, err
-}
-
-func (dirs mcpConfigDirs) agentBackup(path string) (string, error) {
-	home, err := dirs.homeDir()
-	if err != nil {
-		return "", err
-	}
-	base := filepath.Join(home, ".wuwei", "agent-backups")
-	if err = os.MkdirAll(base, 0700); err != nil {
-		return "", err
-	}
-	folder, err := os.MkdirTemp(base, "change-")
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(folder, filepath.Base(path)), nil
 }
 
 func validSkillPath(roots []string, name string) bool {

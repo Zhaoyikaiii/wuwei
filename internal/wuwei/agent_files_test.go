@@ -61,8 +61,10 @@ func TestLocalAgentFiles(t *testing.T) {
 			if tc.kind == "mcp" && tc.client == "codex" {
 				for _, action := range []string{"enable", "disable"} {
 					run(action)
-					if slices.Contains(run("list").Disabled, tc.name) != (action == "disable") {
-						t.Fatal(action)
+					for _, view := range []string{"list", "preview"} {
+						if slices.Contains(run(view).Disabled, tc.name) != (action == "disable") {
+							t.Fatal(action, view)
+						}
 					}
 				}
 			}
@@ -79,15 +81,24 @@ func TestLocalAgentFiles(t *testing.T) {
 				t.Fatal(err)
 			}
 			backup := run("remove").Backup
+			req.BackupID = filepath.Base(filepath.Dir(backup))
 			if tc.kind == "skill" {
 				backup = filepath.Join(backup, "SKILL.md")
 			}
 			if got, err := os.ReadFile(backup); err != nil || !bytes.Equal(got, before) {
 				t.Fatal("invalid backup", err)
 			}
+			history := run("history").History
+			if len(history) == 0 || history[0].Name != tc.name {
+				t.Fatal(history)
+			}
 			got := run("list")
 			if slices.Contains(got.Local, tc.name) || tc.kind == "mcp" && !slices.Contains(got.Local, "keep") {
 				t.Fatal(got)
+			}
+			run("restore")
+			if !slices.Contains(run("list").Local, tc.name) {
+				t.Fatal("restore failed")
 			}
 		})
 	}
@@ -151,7 +162,7 @@ func TestAgentFileRoundtrip(t *testing.T) {
 	local := t.TempDir()
 	dirs := testMCPDirs(local, "linux")
 	for _, tc := range []struct{ kind, client, path, name, body string }{
-		{"mcp", "codex", ".codex/config.toml", "demo", "[mcp_servers.demo]\ncommand = 'demo'\n[mcp_servers.demo.env]\nKEY='v'\n[mcp_servers.private]\ncommand='never-copy'\n"},
+		{"mcp", "codex", ".codex/config.toml", "demo", "[mcp_servers.demo]\nenabled = true\ncommand = 'demo'\n[mcp_servers.demo.env]\nKEY='v'\n[mcp_servers.private]\ncommand='never-copy'\n"},
 		{"mcp", "claude-code", ".claude.json", "demo", `{"mcpServers":{"demo":{"command":"demo"},"private":{"command":"never-copy"}}}`},
 		{"skill", "codex", ".agents/skills/demo/SKILL.md", ".agents/skills/demo", "# example"},
 		{"skill", "claude-code", ".claude/skills/demo/SKILL.md", ".claude/skills/demo", "# example"},
@@ -228,12 +239,73 @@ func TestAgentFileRoundtrip(t *testing.T) {
 				run("remove")
 				req.Name = tc.name
 			}
-			if run("remove").Backup == "" {
-				t.Fatal("missing backup")
+			// 同名配置按实际内容区分。Skill 的入口不变但新增脚本时也必须标出差异。
+			req.Sources = true
+			if diff := run("list"); len(diff.Changes) > 0 || len(diff.Unavailable) > 0 {
+				t.Fatal(diff)
 			}
-			if len(run("list").Remote) != 0 {
-				t.Fatal("still installed")
+			changed := "command"
+			if tc.kind == "skill" {
+				changed = "extra.sh"
+				if err := os.WriteFile(filepath.Join(filepath.Dir(file), changed), []byte("#!/bin/sh"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				updated := strings.Replace(tc.body, "command = 'demo'", "command = 'local'", 1)
+				updated = strings.Replace(updated, "\"command\":\"demo\"", "\"command\":\"local\"", 1)
+				if err := os.WriteFile(file, []byte(updated), 0600); err != nil {
+					t.Fatal(err)
+				}
 			}
+			if diff := run("list"); !slices.Contains(diff.Changes[tc.name], changed) {
+				t.Fatal(diff)
+			}
+			req.Sources = false
+			req.Replace = false
+			req.Action = "pull"
+			if _, err := dirs.agentFiles(req, peer); err == nil {
+				t.Fatal("overwrote local without replace")
+			}
+			req.Replace = true
+			pulled := run("pull")
+			if pulled.Backup == "" {
+				t.Fatal("missing local backup")
+			}
+			req.Sources = true
+			if diff := run("list"); len(diff.Changes) > 0 {
+				t.Fatal(diff)
+			}
+			if tc.kind == "mcp" {
+				data, err := os.ReadFile(file)
+				if err != nil || !bytes.Contains(data, []byte("never-copy")) {
+					t.Fatal("pull replaced unrelated service")
+				}
+			}
+			req.Local = true
+			req.Sources = false
+			req.BackupID = filepath.Base(filepath.Dir(pulled.Backup))
+			run("restore")
+			req.Local = false
+			req.Sources = true
+			if diff := run("list"); !slices.Contains(diff.Changes[tc.name], changed) {
+				t.Fatal("local restore lost changes", diff)
+			}
+			req.Sources = false
+			backup := run("remove").Backup
+			if backup == "" || len(run("list").Remote) != 0 {
+				t.Fatal("remove failed")
+			}
+			req.Action = "restore"
+			req.BackupID = "../missing"
+			if _, err := dirs.agentFiles(req, peer); err == nil {
+				t.Fatal("accepted invalid backup")
+			}
+			req.BackupID = filepath.Base(filepath.Dir(backup))
+			run("restore")
+			if !slices.Contains(run("list").Remote, tc.name) {
+				t.Fatal("remote restore failed")
+			}
+			run("remove")
 		})
 	}
 }

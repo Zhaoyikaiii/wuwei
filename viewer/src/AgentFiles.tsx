@@ -1,8 +1,10 @@
 import {useState} from 'react'
+import {agentFileDiff} from './agentFileDiff'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
 import {Desktop, type MCPStatusSnapshot, type MCPTunnelStatus} from './mygo'
 import {agentApi, copyText, errorText, native} from './api'
-import type {Kind} from './capabilities'
+import {allowsInGroup, type Kind} from './capabilities'
+import {groupLabel, type Group} from './groupState'
 import {tr} from './i18n'
 import {Icon} from './Icon'
 import {Modal} from './Search'
@@ -14,11 +16,13 @@ const clients = {codex: 'Codex', 'claude-code': 'Claude Code', agy: 'Antigravity
 type Client = keyof typeof clients
 type Target = {machine: string; client: Client}
 type Props = {
-  kind: Kind; snapshot?: MCPStatusSnapshot | null; root: string; openVault: () => void
+  kind: Kind; group: Group; snapshot?: MCPStatusSnapshot | null; root: string; openVault: () => void
 }
-type Operation = {action: 'install' | 'remove' | 'enable' | 'disable' | 'connect'; name: string; replace?: boolean}
+type Mode = 'list' | 'sync' | 'history'
+type Operation = {action: 'install' | 'pull' | 'restore' | 'remove' | 'enable' | 'disable' | 'connect'; name: string; replace?: boolean; backup_id?: string}
+  | {action: 'batch'; name: string; items: {name: string; replace: boolean}[]}
 
-export function AgentFiles({kind, snapshot, root, openVault}: Props) {
+export function AgentFiles({kind, group, snapshot, root, openVault}: Props) {
   const [machine, setMachine] = useState('')
   const [choice, setChoice] = useState<Client>('codex')
   const client = kind === 'skill' && (choice === 'agy' || choice === 'cursor') ? 'codex' : choice
@@ -38,55 +42,80 @@ export function AgentFiles({kind, snapshot, root, openVault}: Props) {
     </div>
     {machine && !tunnel ? <p role="alert">{tr('目标机器不可用，请检查启动设置')}</p> :
       <FileList key={JSON.stringify([kind, machine, client])} kind={kind} machine={machine} client={client}
-        tunnel={tunnel} snapshot={snapshot} root={root} openVault={openVault} />}
+        tunnel={tunnel} group={group} snapshot={snapshot} root={root} openVault={openVault} />}
   </section>
 }
 
-function FileList({kind, machine, client, tunnel, snapshot, root, openVault}: Props & Target & {tunnel?: MCPTunnelStatus}) {
+function FileList({kind, machine, client, tunnel, snapshot, root, group, openVault}: Props & Target & {tunnel?: MCPTunnelStatus}) {
   const cache = useQueryClient()
   const [search, setSearch] = useState('')
-  const [deploy, setDeploy] = useState(false)
+  const [mode, setMode] = useState<Mode>('list')
+  const [selected, setSelected] = useState<string[]>([])
+  const sync = mode === 'sync', history = mode === 'history'
   const [preview, setPreview] = useState('')
   const local = machine === ''
   const target = local ? tr('本机') : tr('远端 · {0}', machine)
   const request = {kind, machine, local, client}
   const files = useQuery({
-    queryKey: ['agent-files', kind, machine, client, deploy], enabled: native,
-    queryFn: () => Desktop.manageAgentFiles({...request, action: 'list', sources: deploy}),
+    queryKey: ['agent-files', kind, machine, client, mode], enabled: native,
+    queryFn: () => Desktop.manageAgentFiles({...request, action: history ? 'history' : 'list', sources: sync}),
     retry: false, refetchOnWindowFocus: false,
   })
   const change = useMutation({
     mutationFn: async (op: Operation) => {
+      if (op.action === 'batch') {
+        // 逐项写同一配置文件，任一失败立即停止并刷新已完成项。
+        for (const [index, item] of op.items.entries()) {
+          try { await Desktop.manageAgentFiles({...request, action: 'install', ...item}) }
+          catch (e) { throw Error(tr('已完成 {0} 项，{1} 失败 · {2}', index, item.name, errorText(e)), {cause:e}) }
+        }
+        return {backup: ''}
+      }
       if (op.action !== 'connect') return Desktop.manageAgentFiles({...request, ...op})
       const res = await agentApi.installHTTPMCP(client, machine, tunnel?.target || '')
       return {path: res.config_path, backup: res.backup_path}
     },
-    onSuccess: () => Promise.all([
+    onSettled: () => Promise.all([
       cache.invalidateQueries({queryKey: ['agent-files', kind]}),
-      cache.invalidateQueries({queryKey: ['agent-catalog', machine, kind]}),
+      cache.invalidateQueries({queryKey: ['agent-catalog']}),
     ]),
   })
   const installed = new Set(local ? files.data?.local : files.data?.remote)
   const disabled = new Set(files.data?.disabled)
   const canToggle = kind === 'mcp' && client === 'codex'
-  const names = (deploy ? files.data?.local || [] : [...installed]).filter(n => n.toLowerCase().includes(search.trim().toLowerCase()))
+  const sources = new Set(files.data?.local)
+  const all = sync ? [...new Set([...sources, ...installed])].filter(n => kind !== 'mcp' || n.toLowerCase() !== 'wuwei').sort() : [...installed]
+  const matches = (name: string) => name.toLowerCase().includes(search.trim().toLowerCase())
+  const names = all.filter(matches)
+  const backups = files.data?.history || []
+  const changes = (name: string) => files.data?.changes && Object.hasOwn(files.data.changes, name) ? files.data.changes[name] : []
+  const canSend = (name: string) => sources.has(name) && !files.data?.unavailable?.includes(name) && (!installed.has(name) || changes(name).length > 0)
+  const batch = selected.filter(canSend).map(name => ({name, replace: installed.has(name)}))
   const busy = files.isFetching || change.isPending
   const label = (op: Operation) => {
     if (op.action === 'connect') return tr('一键接入')
+    if (op.action === 'pull') return tr('拉取到本机')
+    if (op.action === 'restore') return tr('恢复')
+    if (op.action === 'batch') return tr('批量下发')
     if (op.action === 'enable') return tr('启用服务')
     if (op.action === 'disable') return tr('停用')
     if (op.action === 'remove') return tr('移除')
     return op.replace ? tr('更新') : tr('下发')
   }
   const run = (op: Operation) => {
-    if (!busy) change.mutate(op)
+    if (busy) return
+    setSelected([])
+    change.mutate(op)
+  }
+  const switchMode = (next: Mode) => {
+    setMode(next); setSearch(''); setSelected([]); change.reset()
   }
   const feedback = change.variables && [target, label(change.variables), change.variables.name].join(' · ')
   const port = tunnel?.remote_port || snapshot?.port || 4318
   const connected = snapshot?.available
   const status = tunnel ? tunnelStateLabel(tunnel) : connected ? tr('运行中') : tr('未启动')
   return <>
-    {kind === 'mcp' && <div className="agent-file-connect">
+    {mode === 'list' && kind === 'mcp' && <div className="agent-file-connect">
       <div title={tunnel?.error || '127.0.0.1:' + port}>
         <i className="mcp-dot" data-tone={tunnel ? tunnelTone(tunnel) : connected ? 'ok' : 'off'} />
         <strong>{tunnel ? tr('MCP 隧道') : tr('MCP 服务')}</strong>
@@ -99,19 +128,25 @@ function FileList({kind, machine, client, tunnel, snapshot, root, openVault}: Pr
     </div>}
     {native && <>
       <div className="agent-file-heading">
-        <strong>{deploy ? tr('本机 → {0}', machine) : target}</strong>
-        <span>{deploy ? files.data?.local?.length || 0 : installed.size}</span>
-        {!local && <button type="button" className="text-button" disabled={busy} onClick={() => {
-          setDeploy(!deploy); setSearch(''); change.reset()
-        }}>{deploy ? tr('返回远端列表') : tr('从本机下发')}</button>}
+        <strong>{sync ? tr('本机 ↔ {0}', machine) : target}</strong>
+        <span>{history ? backups.length : all.length}</span>
+        {mode === 'list' ? <>
+          {!local && <button type="button" className="text-button" disabled={change.isPending} onClick={() => switchMode('sync')}>{tr('对比与同步')}</button>}
+          <button type="button" className="text-button" disabled={change.isPending} onClick={() => switchMode('history')}>{tr('备份历史')}</button>
+        </> : <button type="button" className="text-button" disabled={change.isPending} onClick={() => switchMode('list')}>{tr('返回列表')}</button>}
         <button type="button" className="icon-button" disabled={busy} aria-label={tr('刷新列表')} title={tr('刷新列表')}
-          onClick={() => {change.reset(); void files.refetch()}}><Icon name="refresh" /></button>
+          onClick={() => {change.reset(); setSelected([]); void files.refetch()}}><Icon name="refresh" /></button>
       </div>
-      {deploy && <p className="agent-file-note">{kind === 'mcp'
-        ? tr('将完整服务配置发送到该机器，可能包含密钥。依赖程序需在远端安装。')
-        : tr('将整个 Skill 目录发送到该机器，请确认目录中没有私密文件。')}</p>}
+      {sync && <p>{kind === 'mcp' ? tr('同步完整服务配置，可能包含凭据。覆盖前自动备份，Wuwei 接入单独管理。')
+        : tr('同步整个 Skill 目录，跳过 .git。覆盖前自动备份。')}</p>}
+      {history && <p>{kind === 'mcp' ? tr('仅恢复选中的服务，保留其他配置。') : tr('恢复整个 Skill 目录。恢复后该版本移出历史，当前版本会先备份。')}</p>}
       <input type="search" aria-label={tr('搜索机器上的配置')} placeholder={tr('搜索机器上的配置')} value={search}
-        onChange={e => setSearch(e.target.value)} />
+        onChange={e => { setSearch(e.target.value); setSelected([]) }} />
+      {sync && batch.length > 0 && <div className="agent-file-feedback">
+        <button type="button" className="text-button" disabled={busy} onClick={() => setSelected([])}>{tr('取消选择')}</button>
+        <button type="button" className="primary-button" disabled={busy}
+          onClick={() => run({action:'batch', name: String(batch.length), items:batch})}>{tr('下发所选（{0}）', batch.length)}</button>
+      </div>}
     </>}
     {change.error && <p role="alert">{feedback} · {errorText(change.error)}</p>}
     {(change.isPending || change.isSuccess) && <div className="agent-file-feedback" role="status">
@@ -121,22 +156,41 @@ function FileList({kind, machine, client, tunnel, snapshot, root, openVault}: Pr
     </div>}
     {native && (files.isError ? <p role="alert">{errorText(files.error)}</p> : files.isPending ? <p role="status">{tr('正在读取设置…')}</p> :
       <div className="agent-files-list" aria-label={target} role="list" aria-busy={busy}>
-        {names.map(name => {
+        {history && backups.filter(b => matches(b.name)).map(b => <div key={b.id} role="listitem">
+          <div className="agent-backup-name">
+            <strong>{b.name}</strong>
+            <time>{new Date(b.time).toLocaleString()}</time>
+          </div>
+          <button type="button" className="text-button" disabled={busy}
+            onClick={() => run({action:'restore', name:b.name, backup_id:b.id})}>{tr('恢复')}</button>
+        </div>)}
+        {!history && names.map(name => {
           const split = name.lastIndexOf('/')
           const path = split >= 0 ? name.slice(0, split) : ''
           const title = name.slice(split + 1)
           const remove = tr('移除 {0}', target + ' · ' + name)
-          const update = installed.has(name)
+          const here = sources.has(name), there = installed.has(name)
+          const blocked = files.data?.unavailable?.includes(name)
+          const different = changes(name).length > 0
+          const compare = sync && here && there && !blocked
+          const state = blocked ? tr('无法比较') : !here ? tr('仅远端') : !there ? tr('仅本机') : different ? tr('内容不同') : tr('已同步')
+          const hint = compare ? tr('对比 {0}', name) : tr('预览 {0}', name)
           return <div key={name} role="listitem">
+            {sync && canSend(name) && <input type="checkbox" aria-label={tr('选择下发 {0}', name)} checked={selected.includes(name)}
+              disabled={busy} onChange={e => setSelected(e.target.checked ? [...selected, name] : selected.filter(n => n !== name))} />}
             <button className="agent-file-name" type="button" disabled={change.isPending} aria-haspopup="dialog"
-              aria-label={tr('预览 {0}', name)} title={tr('预览 {0}', name)} onClick={() => setPreview(name)}>
+              aria-label={hint} title={hint} onClick={() => setPreview(name)}>
               <strong>{title}</strong>
               <Icon name="eye" />
               {path && <code>~/{path}</code>}
-              {deploy && <small>{update ? tr('远端已有同名项，更新时会备份') : tr('仅本机')}</small>}
+              {sync && <small data-changed={different}>{state}{compare && different && ' · ' + tr('对比')}</small>}
             </button>
-            {deploy ? <button className="text-button" type="button" disabled={busy}
-              onClick={() => run({action:'install', name, replace:update})}>{update ? tr('更新') : tr('下发')}</button> : <>
+            {sync ? <>
+              {canSend(name) && <button type="button" className="text-button" disabled={busy} title={tr('下发到 {0}', machine)}
+                onClick={() => run({action:'install', name, replace:there})}>{tr('下发')}</button>}
+              {there && !blocked && (!here || different) && <button type="button" className="text-button" disabled={busy} title={tr('拉取到本机')}
+                onClick={() => run({action:'pull', name, replace:here})}>{tr('拉取')}</button>}
+            </> : <>
               {canToggle && <button className="agent-enable" type="button" role="switch" disabled={busy}
                 aria-label={target + ' · ' + name} aria-checked={!disabled.has(name)}
                 title={disabled.has(name) ? tr('启用服务') : tr('停用')}
@@ -146,14 +200,17 @@ function FileList({kind, machine, client, tunnel, snapshot, root, openVault}: Pr
             </>}
           </div>
         })}
-        {!names.length && <p>{tr('没有匹配项')}</p>}
+        {!(history ? backups.some(b => matches(b.name)) : names.length) && <p>{history && !search ? tr('暂无可恢复的备份') : tr('没有匹配项')}</p>}
       </div>)}
-    {preview && <FilePreview kind={kind} client={client} machine={deploy ? '' : machine} name={preview}
-      source={deploy} close={() => setPreview('')} />}
+    {preview && (sync && sources.has(preview) && installed.has(preview) && !files.data?.unavailable?.includes(preview)
+      ? <FileComparison kind={kind} client={client} machine={machine} name={preview} keys={changes(preview)} close={() => setPreview('')} />
+      : <FilePreview kind={kind} client={client} machine={sync && !installed.has(preview) ? '' : machine} name={preview}
+          scope={{root, group}} source={sync && !installed.has(preview)} close={() => setPreview('')} />)}
   </>
 }
 
-function FilePreview({kind, machine, client, name, source, close}: Target & {
+function FilePreview({kind, machine, client, name, source, scope, close}: Target & {
+  scope: Pick<Props, 'root' | 'group'>
   kind: Kind; name: string; source: boolean; close: () => void
 }) {
   const [raw, setRaw] = useState(false)
@@ -184,6 +241,9 @@ function FilePreview({kind, machine, client, name, source, close}: Target & {
       <div className="agent-preview-body" tabIndex={0} key={String(raw)}>
         {!content ? <p>{tr('文件为空')}</p> : skill && !raw ? <SkillPreview content={content} /> : <pre>{content}</pre>}
       </div>}
+    {file.data?.disabled?.includes(name) ? <small>{tr('已停用')}</small> :
+      file.isSuccess && scope.root && !source && client !== 'cursor' && (skill || name.toLowerCase() !== 'wuwei') &&
+      <LoadCheck key={scope.group.id} {...scope} machine={machine} kind={kind} client={client} name={name} content={content} />}
     {!skill && file.isSuccess && <small>{tr('仅显示当前服务。参数、凭据及其他敏感值已隐藏。')}</small>}
   </Modal>
 }
@@ -195,4 +255,63 @@ function SkillPreview({content}: {content: string}) {
     <Reading doc={{path: 'SKILL.md', title: '', content, content_hash: '', links: [], headings: []}}
       messageLink={() => undefined} open={() => {}} />
   </>
+}
+
+function FileComparison({kind, machine, client, name, keys, close}: Target & {
+  kind: Kind; name: string; keys: string[]; close: () => void
+}) {
+  const title = tr('对比 {0}', name)
+  const pair = useQuery({
+    queryKey: ['agent-file-comparison', kind, machine, client, name],
+    queryFn: () => Promise.all(['', machine].map(host =>
+      Desktop.manageAgentFiles({action: 'preview', kind, machine: host, local: !host, client, name}))),
+    gcTime: 0, retry: false, refetchOnWindowFocus: false,
+  })
+  const left = pair.data?.[0].preview || '', right = pair.data?.[1].preview || ''
+  const large = left.split('\n', 5001).length + right.split('\n', 5001).length > 5000
+  return <Modal className="agent-file-preview agent-comparison" title={title} close={close}>
+    <header className="modal-head">
+      <h2>{title}</h2>
+      <button className="icon-button" type="button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>
+    </header>
+    <div className="agent-change-summary">{clients[client]} · {keys.length
+      ? tr(kind === 'mcp' ? '不同字段 · {0}' : '不同文件 · {0}', keys.join('、')) : tr('已同步')}</div>
+    {pair.isPending ? <p role="status">{tr('读取中…')}</p> : pair.isError ?
+      <div role="alert">{errorText(pair.error)} <button className="text-button" type="button" onClick={() => void pair.refetch()}>{tr('重试')}</button></div> : <>
+      <div className="agent-columns">{pair.data.map((file, i) => <div className="agent-preview-location" key={i}>
+        <strong>{i ? tr('远端 · {0}', machine) : tr('本机')}</strong><code>{file.path}</code>
+      </div>)}</div>
+      <div className="agent-diff" tabIndex={0}>
+        {large ? <div className="agent-columns"><pre>{left}</pre><pre>{right}</pre></div> :
+          agentFileDiff(left, right).map((row, i) => <div className="agent-columns" key={i} data-change={row.changed}>
+            <code>{row.left}</code><code>{row.right}</code>
+          </div>)}
+      </div>
+      <small>{kind === 'mcp' ? tr('对比包含敏感字段，预览已隐藏敏感值。') : tr('两栏显示 SKILL.md 原文，其他差异见上方文件列表。')}</small>
+    </>}
+  </Modal>
+}
+
+function LoadCheck({kind, group, root, machine, client, name, content}: Target & Pick<Props, 'kind' | 'root' | 'group'> & {
+  name: string; content: string
+}) {
+  const agent = client === 'claude-code' ? 'claude' : client
+  // Codex 按 SKILL.md 中的 name 加载，目录名可能与它不同。
+  const skillName = kind === 'skill' && agent === 'codex' && frontmatter(content).source.match(/^name:[ \t]*['"]?([\w.:-]+)/m)?.[1]
+  const key = skillName || name.slice(name.lastIndexOf('/') + 1)
+  const check = useMutation({mutationFn: async () => {
+    const cfg = await agentApi.config()
+    const allowed = allowsInGroup(cfg.capabilities || [], {agent, root, group:group.id}, kind, key)
+    const catalog = await agentApi.capabilityCatalog(kind, machine)
+    const found = (kind === 'mcp' ? catalog[agent]?.servers : catalog[agent]?.skills)?.includes(key)
+    return {allowed, found}
+  }})
+  return <div className="agent-load-check">
+    <button type="button" className="text-button" disabled={check.isPending} onClick={() => check.mutate()}>
+      {check.isPending ? tr('读取中…') : tr('检查加载状态')}
+    </button>
+    {check.error && <p role="alert">{errorText(check.error)}</p>}
+    {check.data && <p role="status">{groupLabel(group)} · {key} · {!check.data.found ? tr('启动器未发现同名项') : check.data.allowed ? tr('已发现，规则允许加载') : tr('已发现，规则不加载')}
+      <br />{tr('只检查目录和当前工作组规则，不运行第三方工具。')}</p>}
+  </div>
 }

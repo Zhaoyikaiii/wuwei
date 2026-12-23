@@ -17,10 +17,25 @@ path = home / relative
 result = {"path": str(path)}
 
 
+def history():
+    target = request["entry"]
+    entries = []
+    for meta in (home / ".wuwei" / "agent-backups").glob("change-*/.entry.json"):
+        if meta.parent.is_symlink() or meta.is_symlink():
+            continue
+        entry = json.loads(meta.read_text(encoding="utf8"))
+        if entry["kind"] == target["kind"] and entry["client"] == target["client"]:
+            if any(p != meta for p in meta.parent.iterdir()):
+                entries.append(dict(entry, id=meta.parent.name))
+    return entries
+
+
 def backup_dir():
     folder = home / ".wuwei" / "agent-backups"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    dest = Path(tempfile.mkdtemp(dir=folder)) / path.name
+    dest = Path(tempfile.mkdtemp(prefix="change-", dir=folder)) / path.name
+    if request.get("entry"):
+        (dest.parent / ".entry.json").write_text(json.dumps(request["entry"]), encoding="utf8")
     result["backup"] = str(dest)
     return dest
 
@@ -61,6 +76,35 @@ def write_config():
         Path(tmp.name).unlink(missing_ok=True)
 
 
+def skill_files(base, compare):
+    if base.is_symlink() or not (base / "SKILL.md").is_file():
+        raise ValueError("missing skill or symlink")
+    hashes, files, size = {}, [], 0
+
+    def fail(error):
+        raise error
+
+    for root, dirs, names in os.walk(base, onerror=fail):
+        dirs[:] = [d for d in dirs if d != ".git"]
+        if any((Path(root) / d).is_symlink() for d in dirs):
+            raise ValueError("skill contains symlink")
+        for name in names:
+            src = Path(root) / name
+            if src.is_symlink() or not src.is_file():
+                raise ValueError("skill contains special file")
+            size += src.stat().st_size
+            if size > 16 << 20 or len(hashes) + len(files) >= 2048:
+                raise ValueError("skill exceeds 16 MiB / 2048 files")
+            key = str(src.relative_to(base))
+            content = src.read_bytes()
+            if compare:
+                hashes[key] = hashlib.sha256(content).hexdigest()
+            else:
+                files.append({"name": key, "data": base64.b64encode(content).decode("ascii"),
+                              "executable": bool(src.stat().st_mode & 0o111)})
+    return hashes if compare else files
+
+
 def update_skill():
     remove = action == "remove"
     exists = os.path.lexists(path)
@@ -68,12 +112,16 @@ def update_skill():
         raise ValueError("not a skill directory")
     if remove and not exists:
         raise ValueError("skill no longer exists")
-    if not remove and exists and not request.get("replace"):
+    if action == "install" and exists and not request.get("replace"):
         raise ValueError("skill already exists, refresh first")
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
         stage = Path(tmp) / "skill"
-        if not remove:
+        if action == "restore":
+            stage = home / request["restore"]
+            if not (stage / "SKILL.md").is_file():
+                raise ValueError("missing skill backup")
+        elif not remove:
             for item in request["files"]:
                 name = Path(item["name"])
                 if name.is_absolute() or ".." in name.parts:
@@ -108,6 +156,17 @@ if action == "list":
         str(d.relative_to(home)) for root in request["roots"] for d in (home / root).glob("*")
         if not d.name.startswith(".") and (d / "SKILL.md").is_file()
     ]
+    if request.get("compare"):
+        result["hashes"] = {}
+        for name in result["skills"]:
+            try:
+                result["hashes"][name] = skill_files(home / name, True)
+            except (OSError, ValueError):
+                result["hashes"][name] = None
+elif action == "export":
+    result["files"] = skill_files(path, False)
+elif action == "history":
+    result["history"] = history()
 elif action == "read":
     content = read_config()
     result["version"] = version(content)
@@ -119,7 +178,7 @@ else:
     fcntl.flock(lock, fcntl.LOCK_EX)
     if action == "write":
         write_config()
-    elif action in ("install", "remove"):
+    elif action in ("install", "remove", "restore"):
         update_skill()
     else:
         raise ValueError("unknown action")

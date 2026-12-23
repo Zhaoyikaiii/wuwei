@@ -12,7 +12,17 @@ export interface AddMachineRequest {
   temporary?: boolean;
 }
 
+/** 旧备份没有记录所属客户端、Skill 根目录或 MCP 服务名，不能猜测还原目标。 */
+export interface AgentBackup {
+  id: string;
+  kind: string;
+  client: string;
+  name: string;
+  time: number;
+}
+
 export interface AgentFileRequest {
+  backup_id?: string;
   sources?: boolean;
   local?: boolean;
   machine: string;
@@ -24,6 +34,9 @@ export interface AgentFileRequest {
 }
 
 export interface AgentFileResult {
+  history?: AgentBackup[];
+  changes?: Record<string, string[]>;
+  unavailable?: string[];
   preview?: string;
   local?: string[];
   disabled?: string[];

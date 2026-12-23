@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -22,8 +23,9 @@ func (dirs mcpConfigDirs) agentMCP(req AgentFileRequest, peer remoteFiles) (Agen
 		return result, err
 	}
 	var read fileReply
+	var sourceFile fileReply
 	var local map[string]any
-	if req.Local || req.Action == "list" && req.Sources || req.Action == "install" {
+	if req.Local || req.Action == "list" && req.Sources || req.Action == "install" || req.Action == "pull" {
 		source, err := dirs.path(req.Client)
 		if err != nil {
 			return result, err
@@ -36,8 +38,9 @@ func (dirs mcpConfigDirs) agentMCP(req AgentFileRequest, peer remoteFiles) (Agen
 		if err != nil {
 			return result, err
 		}
+		sourceFile = fileReply{Path: source, Data: data}
 		if req.Local {
-			read = fileReply{Path: source, Data: data}
+			read = sourceFile
 		}
 	}
 	target := local
@@ -50,6 +53,9 @@ func (dirs mcpConfigDirs) agentMCP(req AgentFileRequest, peer remoteFiles) (Agen
 		if err != nil {
 			return result, err
 		}
+	}
+	if req.Action == "pull" {
+		local, target, read = target, local, sourceFile
 	}
 	result.Path = read.Path
 	if req.Action == "list" {
@@ -68,6 +74,23 @@ func (dirs mcpConfigDirs) agentMCP(req AgentFileRequest, peer remoteFiles) (Agen
 				}
 			}
 		}
+		if req.Sources && !req.Local {
+			result.Changes = map[string][]string{}
+			for _, name := range result.Local {
+				if _, exists := target[name]; !exists {
+					continue
+				}
+				a, okA := local[name].(map[string]any)
+				b, okB := target[name].(map[string]any)
+				if !okA || !okB {
+					result.Unavailable = append(result.Unavailable, name)
+					continue
+				}
+				if keys := changedKeys(a, b); len(keys) > 0 {
+					result.Changes[name] = keys
+				}
+			}
+		}
 		slices.Sort(result.Local)
 		slices.Sort(result.Remote)
 		return result, nil
@@ -77,16 +100,40 @@ func (dirs mcpConfigDirs) agentMCP(req AgentFileRequest, peer remoteFiles) (Agen
 	}
 	_, exists := target[req.Name]
 	var server any
-	if req.Action == "install" {
+	if req.Action == "install" || req.Action == "pull" {
 		if strings.EqualFold(req.Name, "wuwei") {
 			return result, errors.New("请使用 Wuwei MCP 接入")
 		}
 		if exists && !req.Replace {
-			return result, errors.New("远端存在同名服务，请刷新后确认更新")
+			return result, errors.New("目标已存在同名服务，请刷新列表")
 		}
 		server = local[req.Name]
 		if _, ok := server.(map[string]any); !ok {
-			return result, errors.New("未找到本机 MCP 配置")
+			return result, errors.New("未找到来源 MCP 配置")
+		}
+	} else if req.Action == "restore" {
+		backup, err := dirs.backupPath(req, peer, read.Path)
+		if err != nil {
+			return result, err
+		}
+		var data []byte
+		if req.Local {
+			data, err = os.ReadFile(backup)
+		} else {
+			var old fileReply
+			old, err = peer(fileOp{Action: "read", Path: backup})
+			data = old.Data
+		}
+		if err != nil {
+			return result, err
+		}
+		entries, err := mcpEntries(req.Client, data)
+		if err != nil {
+			return result, err
+		}
+		server = entries[req.Name]
+		if _, ok := server.(map[string]any); !ok {
+			return result, errors.New("备份中没有该服务")
 		}
 	} else if !exists {
 		return result, errors.New("服务不存在，请刷新")
@@ -94,6 +141,9 @@ func (dirs mcpConfigDirs) agentMCP(req AgentFileRequest, peer remoteFiles) (Agen
 		entry, ok := target[req.Name].(map[string]any)
 		if !ok {
 			return result, errors.New("无效的 MCP 服务配置")
+		}
+		if entry["enabled"] == false || entry["disabled"] == true {
+			result.Disabled = []string{req.Name}
 		}
 		result.Preview, err = previewMCP(req.Client, req.Name, entry)
 		return result, err
@@ -109,29 +159,38 @@ func (dirs mcpConfigDirs) agentMCP(req AgentFileRequest, peer remoteFiles) (Agen
 	if err != nil {
 		return result, err
 	}
-	if req.Local {
-		f, err := os.Lstat(read.Path)
-		if err != nil || !f.Mode().IsRegular() {
-			return result, errors.New("仅支持修改本机常规配置文件")
-		}
-		backup, err := dirs.agentBackup(read.Path)
-		if err != nil {
-			return result, err
-		}
-		if err = os.WriteFile(backup, read.Data, 0600); err != nil {
-			return result, err
-		}
-		current, err := os.ReadFile(read.Path)
-		if err != nil || !bytes.Equal(current, read.Data) {
-			return result, errors.New("配置已经改变，请刷新后重试")
-		}
-		if err = writeMCPConfig(read.Path, updated); err != nil {
-			return result, err
-		}
-		result.Backup = backup
-		return result, nil
+	var entry *AgentBackup
+	if exists {
+		entry = req.entry()
 	}
-	reply, err := peer(fileOp{Action: "write", Path: path, Version: read.Version, Data: updated})
+	if req.Local || req.Action == "pull" {
+		if read.Data != nil {
+			f, err := os.Lstat(read.Path)
+			if err != nil || !f.Mode().IsRegular() {
+				return result, errors.New("仅支持修改本机常规配置文件")
+			}
+			result.Backup, err = dirs.agentBackup(read.Path, entry)
+			if err != nil {
+				return result, err
+			}
+			if err = os.WriteFile(result.Backup, read.Data, 0600); err != nil {
+				return result, err
+			}
+			current, err := os.ReadFile(read.Path)
+			if err != nil || !bytes.Equal(current, read.Data) {
+				return result, errors.New("配置已经改变，请刷新后重试")
+			}
+		} else {
+			if _, err := os.Lstat(read.Path); !errors.Is(err, fs.ErrNotExist) {
+				return result, errors.New("配置已经改变，请刷新后重试")
+			}
+			if err = os.MkdirAll(filepath.Dir(read.Path), 0700); err != nil {
+				return result, err
+			}
+		}
+		return result, writeMCPConfig(read.Path, updated)
+	}
+	reply, err := peer(fileOp{Action: "write", Path: path, Version: read.Version, Data: updated, Entry: entry})
 	return AgentFileResult{Path: reply.Path, Backup: reply.Backup}, err
 }
 

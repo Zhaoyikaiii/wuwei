@@ -440,7 +440,7 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, appearance
                 {walk.root && <h3>{tr('工作组 · {0}', groupLabel(group))}</h3>}
                 <LaunchSettings key={group.id} walk={walk} agents={agents} />
               </section>}
-              {files && (native || tab === 'mcp') && <AgentFiles kind={tab} snapshot={mcpTunnels?.snapshot}
+              {files && (native || tab === 'mcp') && <AgentFiles kind={tab} group={group} snapshot={mcpTunnels?.snapshot}
                 root={desk.root || ''} openVault={() => setTab('vault')} />}
               {tab === 'agent-rules' && <>
                 <div className="agent-machine-switch" role="group" aria-label={tr('加载规则')}>
