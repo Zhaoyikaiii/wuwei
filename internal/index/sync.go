@@ -283,7 +283,7 @@ func (s *Store) prepareScan(ctx context.Context, root string, dir *os.Root, path
 			return nil, err
 		}
 		if root != "" {
-			s.seedGrepVault(root, rules, dirs, files)
+			s.seedGrepVault(root, rules, dirs, files, plan.changes)
 		}
 		return plan, plan.analyzeLint(ctx)
 	}
@@ -400,7 +400,6 @@ func (p *scanPlan) scanAll(ctx context.Context, known map[string]string) ([]stri
 		}
 	}
 	type parsedItem struct {
-		sf       scannedFile
 		change   noteChange
 		changed  bool
 		keepLint bool
@@ -437,7 +436,7 @@ func (p *scanPlan) scanAll(ctx context.Context, known map[string]string) ([]stri
 				if raw != nil && (needLint || changed) {
 					ch.note = p.rules.parseNote(sf.path, raw, ch.hash != prev)
 				}
-				results[i] = parsedItem{sf: sf, change: ch, changed: changed, keepLint: needLint && raw != nil}
+				results[i] = parsedItem{change: ch, changed: changed, keepLint: needLint && raw != nil}
 			}
 		}(w)
 	}
@@ -446,15 +445,16 @@ func (p *scanPlan) scanAll(ctx context.Context, known map[string]string) ([]stri
 		if err != nil {
 			return nil, nil, err
 		}
-		r := results[i]
-		delete(known, r.sf.path)
+		r := &results[i]
+		name := files[i].path
+		delete(known, name)
 		if r.changed {
-			p.changes[r.sf.path] = r.change
+			p.changes[name] = r.change
 		}
 		if r.keepLint {
 			ln := r.change.note
 			ln.chunks = nil
-			p.lintNotes[r.sf.path] = ln
+			p.lintNotes[name] = ln
 		}
 	}
 	for name, prev := range known {

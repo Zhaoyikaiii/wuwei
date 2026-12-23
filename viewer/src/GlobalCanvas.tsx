@@ -79,9 +79,13 @@ export default function GlobalCanvas(props: Props) {
       minimapTimer.current = window.setTimeout(() => setMinimapActive(false), 1100)
     }
   }, [])
+  const lastNavigation = useRef(-Infinity)
   const notifyNavigation = useCallback((hold = false) => {
     revealMinimap(hold)
-    setNavSignal(n => n + 1)
+    // 同一串滚轮事件只需让目录退出阅读状态一次，避免广播每次指针移动。
+    const now = performance.now()
+    if (hold || now - lastNavigation.current > 120) setNavSignal(n => n + 1)
+    lastNavigation.current = now
   }, [revealMinimap])
   const onCardInteract = useCallback((active: boolean) => {
     cardDragging.current = active
@@ -197,7 +201,7 @@ export default function GlobalCanvas(props: Props) {
         showGraph, focus: hovered ? hover : pinned, labels: labels && !sheets().length,
         // 阅读时悬停只提亮图谱，抵消共用画布从 .42 到 .76 的透明度变化。
         gridOpacity: !grid ? 0 : hasVisibleCards && hovered ? 0.42 / 0.76 : 1,
-        dragging: !!drag?.moved && drag.id >= 0, moving: !!(animation || settleTimer), resizing: resizeTimer !== undefined,
+        dragging: !!drag?.moved && drag.id >= 0, moving: moving(), resizing: resizeTimer !== undefined,
       })
       applyPlane()
       if (plot.dataset.hovered !== String(hovered)) plot.dataset.hovered = String(hovered)
@@ -339,6 +343,7 @@ export default function GlobalCanvas(props: Props) {
       el.focus({preventScroll: true}); stop(); el.setPointerCapture(e.pointerId)
       const start = local(e)
       points.set(e.pointerId, start)
+      if (points.size > 1) notifyNavigation(true)
       drag = {start, id: !live.current.showGraph || space || e.button === 1 || live.current.mode === 'hand' ? -1 : hit(p, cam, start, e.pointerType === 'touch' ? 10 : 4), moved: points.size > 1}
       hover = -1; cursor(); draw()
     }, opt)
@@ -354,8 +359,8 @@ export default function GlobalCanvas(props: Props) {
       }
       const dx = pos.x - prev.x, dy = pos.y - prev.y
       if (!drag.moved && Math.hypot(pos.x - drag.start.x, pos.y - drag.start.y) < 4) return
+      if (!drag.moved) notifyNavigation(true)
       drag.moved = true; points.set(e.pointerId, pos)
-      notifyNavigation(true)
       if (points.size > 1) {
         const other = [...points.values()].find((q) => q !== pos)!
         const before = Math.hypot(other.x - prev.x, other.y - prev.y), after = Math.hypot(other.x - pos.x, other.y - pos.y)

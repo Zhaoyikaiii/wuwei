@@ -230,7 +230,7 @@ func newGrepFile(rel, name string, v fileVersion, raw []byte, indexed string) *g
 	}
 	return gf
 }
-func (s *Store) seedGrepVault(root string, rules *Schema, dirs []string, files []scannedFile) {
+func (s *Store) seedGrepVault(root string, rules *Schema, dirs []string, files []scannedFile, changes map[string]noteChange) {
 	abs, _, _, err := openVaultFast(root)
 	if err != nil {
 		return
@@ -247,14 +247,17 @@ func (s *Store) seedGrepVault(root string, rules *Schema, dirs []string, files [
 	for _, sf := range files {
 		if sf.raw != nil {
 			var indexed string
-			if id, ok := snap.pathToID[sf.path]; ok {
+			if change, ok := changes[sf.path]; ok {
+				indexed = change.note.note.Content
+			} else if id, ok := snap.pathToID[sf.path]; ok {
 				indexed = snap.docs[id].content
 			}
 			gd, gf := gv.ensureDir(iff(path.Dir(sf.path) == ".", "", path.Dir(sf.path))), newGrepFile(sf.path, path.Base(sf.path), sf.fileVersion, sf.raw, indexed)
 			gd.files[gf.name] = gf
 		}
 	}
-	gv.rebuildTrigrams()
+	// 索引同步只准备实时搜索的文件快照。首次按字面量检索时再建倒排表。
+	gv.ordered, gv.trigrams, gv.dirtyIndex = nil, nil, true
 }
 func (gd *grepDir) loadOrKeep(name, rel string, v fileVersion) (*grepFile, bool, error) {
 	cur := gd.files[name]

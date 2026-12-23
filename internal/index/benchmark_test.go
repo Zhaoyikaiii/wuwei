@@ -9,6 +9,31 @@ import (
 	"time"
 )
 
+// 复用磁盘索引，单独衡量重新打开知识库时的全量校验。
+func BenchmarkVaultReopenScan(b *testing.B) {
+	root := b.TempDir()
+	s, err := Open(filepath.Join(b.TempDir(), "index.db"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer s.Close()
+	for i := range 2000 {
+		content := fmt.Sprintf("# Note %d\n", i) + strings.Repeat("知识库启动测试，搜索正文。Search note content.\n", 20)
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("%05d.md", i)), []byte(content), 0600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if err := s.Sync(b.Context(), root); err != nil {
+		b.Fatal(err)
+	}
+	b.ResetTimer()
+	for range b.N {
+		if err := s.Sync(b.Context(), root); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 // BenchmarkQuery includes candidate selection, ranking and snippets. Build a
 // real on-disk index outside the timer. Rotate inputs to exercise new searches.
 func BenchmarkQuery(b *testing.B) {
