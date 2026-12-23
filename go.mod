@@ -6,11 +6,11 @@ require (
 	github.com/bmatcuk/doublestar/v4 v4.10.7
 	github.com/egoist/mygo v0.11.1
 	github.com/fsnotify/fsnotify v1.10.1
-	github.com/gomlx/go-huggingface v0.4.51
+	github.com/gomlx/go-huggingface v0.4.53
 	github.com/knights-analytics/hugot v0.9.1
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/pelletier/go-toml/v2 v2.4.3
-	github.com/yuin/goldmark v1.8.7
+	github.com/yuin/goldmark v1.8.8
 	go.abhg.dev/goldmark/wikilink v0.6.0
 	golang.org/x/sys v0.51.0
 	google.golang.org/grpc v1.86.0
@@ -25,12 +25,12 @@ require (
 	github.com/eliben/go-sentencepiece v0.7.0 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/gofrs/flock v0.13.2 // indirect
-	github.com/gomlx/compute v0.1.43 // indirect
-	github.com/gomlx/compute-cuda v0.1.8 // indirect
-	github.com/gomlx/compute-onnx v0.1.44 // indirect
+	github.com/gomlx/compute v0.1.45 // indirect
+	github.com/gomlx/compute-cuda v0.1.10 // indirect
+	github.com/gomlx/compute-onnx v0.1.46 // indirect
 	github.com/gomlx/exceptions v0.0.3 // indirect
-	github.com/gomlx/go-xla v0.4.43 // indirect
-	github.com/gomlx/gomlx v0.28.50 // indirect
+	github.com/gomlx/go-xla v0.4.45 // indirect
+	github.com/gomlx/gomlx v0.28.52 // indirect
 	github.com/gomlx/onnx-gomlx v0.5.45 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/uuid v1.6.0 // indirect
