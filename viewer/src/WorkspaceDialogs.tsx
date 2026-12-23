@@ -10,7 +10,7 @@ import {tr} from './i18n.ts'
 import {
   COMMAND_DEFS, LEADER_OPTIONS, LEADER_TOKEN, categoryLabel, eventToStroke,
   expandSequence, findShortcutConflict, formatCombo, fuzzyScoreText, isModifiedStroke,
-  resolveShortcut, type CommandCategory, type CommandId, type LeaderKey,
+  resolveShortcut, type CommandCategory, type CommandId,
 } from './commands'
 import {shortcutKeys} from './shortcuts'
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
@@ -610,6 +610,7 @@ function ShortcutsSettings() {
   const resetKeybinding = useView(s => s.resetKeybinding)
   const resetAllKeybindings = useView(s => s.resetAllKeybindings)
   const [query, setQuery] = useState('')
+  const [showDescriptions, setShowDescriptions] = useState(false)
   const [recording, setRecording] = useState<CommandId | null>(null)
   const [draft, setDraft] = useState<string[]>([])
   const [notice, setNotice] = useState('')
@@ -683,15 +684,16 @@ function ShortcutsSettings() {
   }, [query, keybindings, leaderKey])
 
   return (
-    <div id="settings-content" className="settings-pane" role="tabpanel" aria-label={tr('快捷键')}>
-      <section className="settings-section">
+    <div id="settings-content" className="settings-pane kb-pane" role="tabpanel" aria-label={tr('快捷键')}>
+      <header className="kb-tools">
         <div className="kb-head">
           <h3>{tr('命令与快捷键')}</h3>
-          <button type="button" className="text-button" disabled={!hasCustom} onClick={() => { resetAllKeybindings(); setNotice(tr('已恢复全部默认快捷键')) }}>
-            {tr('恢复全部默认')}
-          </button>
+          {hasCustom && (
+            <button type="button" className="text-button" onClick={() => { resetAllKeybindings(); setNotice(tr('已恢复全部默认快捷键')) }}>
+              {tr('恢复全部默认')}
+            </button>
+          )}
         </div>
-        <p className="kb-hint">{tr('采用 Neovim Leader / Motion 组织方式。点击命令右侧即可录制 1–3 键序列，按 Enter 保存、Backspace 回退或清空、Esc 取消；悬停操作按钮自动提示当前快捷键。')}</p>
         <div className="kb-leader-row" role="group" aria-label={tr('Leader 引导键')}>
           <span>{tr('Leader 键')}</span>
           <div className="kb-leader-pills">
@@ -699,31 +701,45 @@ function ShortcutsSettings() {
               <button
                 key={opt.id}
                 type="button"
+                title={opt.label}
+                aria-label={opt.label}
                 aria-pressed={leaderKey === opt.id}
-                onClick={() => setLeaderKey(opt.id as LeaderKey)}
+                onClick={() => { setLeaderKey(opt.id); setNotice('') }}
               >
-                <code>{opt.label}</code>
+                {opt.short}
               </button>
             ))}
           </div>
         </div>
-        <input
-          className="kb-filter"
-          type="search"
-          aria-label={tr('筛选命令')}
-          placeholder={tr('搜索命令或快捷键…')}
-          value={query}
-          onChange={e => setQuery(e.target.value)}
-        />
-        {notice && <p className="kb-notice" role="status">{notice}</p>}
-      </section>
+        <div className="kb-search">
+          <input
+            type="search"
+            aria-label={tr('筛选命令')}
+            placeholder={tr('搜索命令或快捷键…')}
+            value={query}
+            onChange={e => { setQuery(e.target.value); setNotice('') }}
+          />
+          <label>
+            <input type="checkbox" checked={showDescriptions} onChange={e => setShowDescriptions(e.target.checked)} />
+            {tr('显示说明')}
+          </label>
+        </div>
+        <div className="kb-hint" role="status" data-active={!!notice || !!recording}>
+          {recording
+            ? tr('录制 1–3 键，Enter 保存，Backspace 回退或清空，Esc 取消')
+            : notice || tr('点击命令右侧的按键即可修改快捷键。')}
+        </div>
+      </header>
 
-      {grouped.length === 0 ? (
-        <p className="kb-empty" role="status">{tr('没有匹配的命令。')}</p>
-      ) : (
-        grouped.map(({category, items}) => (
-          <section className="settings-section kb-group" key={category}>
-            <h4>{categoryLabel(category)}</h4>
+      <div className="kb-results" key={query.trim()}>
+        {grouped.length === 0 && <p className="kb-empty" role="status">{tr('没有匹配的命令。')}</p>}
+        {grouped.map(({category, items}) => (
+          <details className="kb-group" key={category} open>
+            <summary>
+              <Icon name="right" />
+              {categoryLabel(category)}
+              <span>{items.length}</span>
+            </summary>
             <div className="kb-list">
               {items.map(def => {
                 const seq = resolveShortcut(def.id, keybindings)
@@ -731,18 +747,22 @@ function ShortcutsSettings() {
                 const isCustom = Object.prototype.hasOwnProperty.call(keybindings, def.id)
                 const isRec = recording === def.id
                 const draftText = isRec && draft.length > 0 ? formatCombo(draft.join(' '), leaderKey) : ''
+                const shortcut = isRec ? draftText : formatted
                 return (
                   <div className="kb-row" key={def.id} data-recording={isRec || undefined}>
-                    <div className="kb-info">
-                      <strong>{def.title()}</strong>
-                      {def.description && <small>{def.description()}</small>}
-                    </div>
-                    <div className="kb-actions">
+                    <strong title={showDescriptions ? undefined : def.description?.()}>{def.title()}</strong>
+                    <div className="kb-actions" onBlur={e => {
+                      if (isRec && !e.currentTarget.contains(e.relatedTarget)) {
+                        setRecording(null)
+                        setDraft([])
+                      }
+                    }}>
                       <button
                         type="button"
                         className="kb-bind-btn"
                         data-recording={isRec || undefined}
                         aria-pressed={isRec}
+                        aria-label={tr('修改「{0}」的快捷键，当前为 {1}', def.title(), draftText || formatted || tr('未设置'))}
                         onClick={() => {
                           setNotice('')
                           if (isRec) { setRecording(null); setDraft([]) }
@@ -750,7 +770,12 @@ function ShortcutsSettings() {
                         }}
                         title={isRec ? tr('按 1–3 键序列，Enter 确认，Esc 取消') : tr('点击重新录制快捷键')}
                       >
-                        {isRec ? (draftText ? <kbd>{draftText} …</kbd> : tr('请按键…')) : formatted ? <kbd>{formatted}</kbd> : <span className="kb-unset">{tr('未设置')}</span>}
+                        {shortcut ? (
+                          <kbd>
+                            {shortcut.split(/(?<=\+)/).map((part, index) => <span key={index}>{index > 0 && <wbr />}{part}</span>)}
+                            {isRec && ' …'}
+                          </kbd>
+                        ) : isRec ? tr('请按键…') : <span className="kb-unset">{tr('未设置')}</span>}
                       </button>
                       {isRec && draft.length > 0 && (
                         <button
@@ -775,13 +800,14 @@ function ShortcutsSettings() {
                         </button>
                       )}
                     </div>
+                    {showDescriptions && def.description && <small>{def.description()}</small>}
                   </div>
                 )
               })}
             </div>
-          </section>
-        ))
-      )}
+          </details>
+        ))}
+      </div>
     </div>
   )
 }
