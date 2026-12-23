@@ -24,6 +24,7 @@ export interface AgentFileRequest {
 }
 
 export interface AgentFileResult {
+  preview?: string;
   local?: string[];
   disabled?: string[];
   remote?: string[];

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net/url"
 	"os"
+	"path"
 	"slices"
 	"strings"
 
@@ -88,6 +90,13 @@ func (dirs mcpConfigDirs) agentMCP(req AgentFileRequest, peer remoteFiles) (Agen
 		}
 	} else if !exists {
 		return result, errors.New("服务不存在，请刷新")
+	} else if req.Action == "preview" {
+		entry, ok := target[req.Name].(map[string]any)
+		if !ok {
+			return result, errors.New("无效的 MCP 服务配置")
+		}
+		result.Preview, err = previewMCP(req.Client, req.Name, entry)
+		return result, err
 	} else if req.Action == "enable" || req.Action == "disable" {
 		entry, ok := target[req.Name].(map[string]any)
 		if !ok {
@@ -124,6 +133,58 @@ func (dirs mcpConfigDirs) agentMCP(req AgentFileRequest, peer remoteFiles) (Agen
 	}
 	reply, err := peer(fileOp{Action: "write", Path: path, Version: read.Version, Data: updated})
 	return AgentFileResult{Path: reply.Path, Backup: reply.Backup}, err
+}
+
+// 预览只返回单个服务的安全字段。未知字段、启动参数和认证信息在进入 WebView 前隐藏。
+func previewMCP(client, name string, entry map[string]any) (string, error) {
+	const hidden = "••••"
+	safe := make(map[string]any, len(entry))
+	for key, value := range entry {
+		safe[key] = hidden
+		text, _ := value.(string)
+		switch key {
+		case "command":
+			if exe := path.Base(strings.ReplaceAll(text, "\\", "/")); agentFileName.MatchString(exe) && !strings.ContainsAny(text, "\r\n\t ") {
+				safe[key] = exe
+			}
+		case "url", "serverUrl":
+			if u, err := url.Parse(text); err == nil && u.Hostname() != "" && (u.Scheme == "http" || u.Scheme == "https") {
+				endpoint := u.Scheme + "://" + u.Host
+				switch u.Path {
+				case "", "/", "/mcp", "/sse":
+					endpoint += u.Path
+				default:
+					endpoint += "/" + hidden
+				}
+				safe[key] = endpoint
+			}
+		case "type", "transport":
+			switch text {
+			case "stdio", "http", "sse", "streamable-http", "streamable_http":
+				safe[key] = text
+			}
+		case "enabled", "disabled", "required", "trust":
+			if b, ok := value.(bool); ok {
+				safe[key] = b
+			}
+		case "env", "headers", "http_headers", "env_http_headers":
+			if fields, ok := value.(map[string]any); ok {
+				masked := make(map[string]string, len(fields))
+				for k := range fields {
+					masked[k] = hidden
+				}
+				safe[key] = masked
+			}
+		}
+	}
+	var data []byte
+	var err error
+	if client == "codex" {
+		data, err = toml.Marshal(map[string]any{"mcp_servers": map[string]any{name: safe}})
+	} else {
+		data, err = json.MarshalIndent(map[string]any{"mcpServers": map[string]any{name: safe}}, "", "  ")
+	}
+	return string(data), err
 }
 
 func mcpEntries(client string, data []byte) (map[string]any, error) {

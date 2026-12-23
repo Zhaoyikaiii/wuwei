@@ -5,6 +5,9 @@ import {agentApi, copyText, errorText, native} from './api'
 import type {Kind} from './capabilities'
 import {tr} from './i18n'
 import {Icon} from './Icon'
+import {Modal} from './Search'
+import {Reading} from './Reading'
+import {frontmatter} from './vault'
 import {tunnelStateLabel, tunnelTone} from './useMCPTunnels'
 
 const clients = {codex: 'Codex', 'claude-code': 'Claude Code', agy: 'Antigravity', cursor: 'Cursor'}
@@ -43,6 +46,7 @@ function FileList({kind, machine, client, tunnel, snapshot, root, openVault}: Pr
   const cache = useQueryClient()
   const [search, setSearch] = useState('')
   const [deploy, setDeploy] = useState(false)
+  const [preview, setPreview] = useState('')
   const local = machine === ''
   const target = local ? tr('本机') : tr('远端 · {0}', machine)
   const request = {kind, machine, local, client}
@@ -124,11 +128,13 @@ function FileList({kind, machine, client, tunnel, snapshot, root, openVault}: Pr
           const remove = tr('移除 {0}', target + ' · ' + name)
           const update = installed.has(name)
           return <div key={name} role="listitem">
-            <div className="agent-file-name">
-              <strong title={name}>{title}</strong>
+            <button className="agent-file-name" type="button" disabled={change.isPending} aria-haspopup="dialog"
+              aria-label={tr('预览 {0}', name)} title={tr('预览 {0}', name)} onClick={() => setPreview(name)}>
+              <strong>{title}</strong>
+              <Icon name="eye" />
               {path && <code>~/{path}</code>}
               {deploy && <small>{update ? tr('远端已有同名项，更新时会备份') : tr('仅本机')}</small>}
-            </div>
+            </button>
             {deploy ? <button className="text-button" type="button" disabled={busy}
               onClick={() => run({action:'install', name, replace:update})}>{update ? tr('更新') : tr('下发')}</button> : <>
               {canToggle && <button className="agent-enable" type="button" role="switch" disabled={busy}
@@ -142,5 +148,51 @@ function FileList({kind, machine, client, tunnel, snapshot, root, openVault}: Pr
         })}
         {!names.length && <p>{tr('没有匹配项')}</p>}
       </div>)}
+    {preview && <FilePreview kind={kind} client={client} machine={deploy ? '' : machine} name={preview}
+      source={deploy} close={() => setPreview('')} />}
+  </>
+}
+
+function FilePreview({kind, machine, client, name, source, close}: Target & {
+  kind: Kind; name: string; source: boolean; close: () => void
+}) {
+  const [raw, setRaw] = useState(false)
+  const skill = kind === 'skill'
+  const target = source ? tr('本机源文件') : machine ? tr('远端 · {0}', machine) : tr('本机')
+  const file = useQuery({
+    queryKey: ['agent-file-preview', kind, machine, client, name],
+    queryFn: () => Desktop.manageAgentFiles({action: 'preview', kind, machine, local: !machine, client, name}),
+    gcTime: 0, retry: false, refetchOnWindowFocus: false,
+  })
+  const content = file.data?.preview || ''
+  const title = name.slice(name.lastIndexOf('/') + 1)
+  return <Modal className="agent-file-preview" title={tr('预览 {0}', title)} close={close}>
+    <header className="modal-head">
+      <h2>{title}</h2>
+      {skill && content && <div className="agent-machine-switch" role="group" aria-label={tr('预览')}>
+        <button type="button" aria-pressed={!raw} onClick={() => setRaw(false)}>{tr('正文')}</button>
+        <button type="button" aria-pressed={raw} onClick={() => setRaw(true)}>{tr('源码')}</button>
+      </div>}
+      <button type="button" className="icon-button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>
+    </header>
+    <div className="agent-preview-location">
+      <span>{target} · {clients[client]} · {skill ? 'Skill' : 'MCP'}</span>
+      {file.data?.path && <code>{file.data.path}</code>}
+    </div>
+    {file.isPending ? <p role="status">{tr('读取中…')}</p> : file.isError ?
+      <div role="alert">{errorText(file.error)} <button className="text-button" type="button" onClick={() => void file.refetch()}>{tr('重试')}</button></div> :
+      <div className="agent-preview-body" tabIndex={0} key={String(raw)}>
+        {!content ? <p>{tr('文件为空')}</p> : skill && !raw ? <SkillPreview content={content} /> : <pre>{content}</pre>}
+      </div>}
+    {!skill && file.isSuccess && <small>{tr('仅显示当前服务。参数、凭据及其他敏感值已隐藏。')}</small>}
+  </Modal>
+}
+
+function SkillPreview({content}: {content: string}) {
+  const {source} = frontmatter(content)
+  return <>
+    {source && <pre>{source.trim()}</pre>}
+    <Reading doc={{path: 'SKILL.md', title: '', content, content_hash: '', links: [], headings: []}}
+      messageLink={() => undefined} open={() => {}} />
   </>
 }

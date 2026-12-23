@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 //go:embed agent_files.py
@@ -34,6 +35,7 @@ type AgentFileRequest struct {
 }
 
 type AgentFileResult struct {
+	Preview  string   `json:"preview,omitempty"`
 	Local    []string `json:"local,omitempty"`
 	Disabled []string `json:"disabled,omitempty"`
 	Remote   []string `json:"remote,omitempty"`
@@ -136,7 +138,7 @@ var agentFileName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$`)
 func (dirs mcpConfigDirs) agentFiles(req AgentFileRequest, peer remoteFiles) (AgentFileResult, error) {
 	var result AgentFileResult
 	toggle := req.Kind == "mcp" && req.Client == "codex" && (req.Action == "enable" || req.Action == "disable")
-	if !toggle && req.Action != "list" && req.Action != "install" && req.Action != "remove" {
+	if !toggle && req.Action != "preview" && req.Action != "list" && req.Action != "install" && req.Action != "remove" {
 		return result, errors.New("不支持的操作")
 	}
 	if req.Kind == "mcp" {
@@ -192,6 +194,39 @@ func (dirs mcpConfigDirs) agentFiles(req AgentFileRequest, peer remoteFiles) (Ag
 	}
 	if !validSkillPath(roots, req.Name) {
 		return result, errors.New("无效的 Skill 路径")
+	}
+	if req.Action == "preview" {
+		// 仅允许清单中的 Skill 入口文件，不读取同目录的脚本和附加资源。
+		name := req.Name + "/SKILL.md"
+		var data []byte
+		if req.Local {
+			result.Path = filepath.Join(home, filepath.FromSlash(name))
+			info, err := os.Lstat(result.Path)
+			if err != nil {
+				return result, err
+			}
+			if !info.Mode().IsRegular() || info.Size() > 1<<20 {
+				return result, errors.New("仅支持预览不超过 1 MiB 的常规 SKILL.md 文件")
+			}
+			data, err = os.ReadFile(result.Path)
+			if err != nil {
+				return result, err
+			}
+		} else {
+			reply, err := peer(fileOp{Action: "read", Path: name})
+			if err != nil {
+				return result, err
+			}
+			if reply.Data == nil {
+				return result, errors.New("远端 Skill 不存在，请刷新列表")
+			}
+			result.Path, data = reply.Path, reply.Data
+		}
+		if len(data) > 1<<20 || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+			return result, errors.New("仅支持预览不超过 1 MiB 的 UTF-8 文本")
+		}
+		result.Preview = string(data)
+		return result, nil
 	}
 	if req.Local {
 		if req.Action != "remove" {

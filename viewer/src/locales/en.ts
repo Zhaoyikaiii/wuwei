@@ -1,6 +1,10 @@
 // Chinese source messages are the keys. Numbered placeholders may be reordered.
 export const english = {
   "客户端": "Client",
+  "预览 {0}": "Preview {0}",
+  "本机源文件": "Local source",
+  "文件为空": "Empty file",
+  "仅显示当前服务。参数、凭据及其他敏感值已隐藏。": "Only this service is shown. Arguments, credentials and other sensitive values are hidden.",
   "远端机器管理": "Remote machine",
   "请先在「机器与终端」中添加 SSH 机器。": "Add an SSH machine under Machines & Terminals first.",
   "下发": "Deploy",

@@ -46,6 +46,18 @@ func TestLocalAgentFiles(t *testing.T) {
 			if got := run("list"); !slices.Contains(got.Local, tc.name) || len(got.Remote) != 0 {
 				t.Fatal(got)
 			}
+			// 预览只能返回选中项，不能写配置或生成备份。
+			preview := run("preview")
+			want := tc.body
+			if tc.kind == "mcp" {
+				want = "demo"
+			}
+			if preview.Path != file || !strings.Contains(preview.Preview, want) || strings.Contains(preview.Preview, "keep") || preview.Backup != "" {
+				t.Fatal(preview)
+			}
+			if got, err := os.ReadFile(file); err != nil || string(got) != tc.body {
+				t.Fatal("preview modified local file", err)
+			}
 			if tc.kind == "mcp" && tc.client == "codex" {
 				for _, action := range []string{"enable", "disable"} {
 					run(action)
@@ -174,6 +186,21 @@ func TestAgentFileRoundtrip(t *testing.T) {
 			if r := run("list"); !slices.Equal(r.Remote, []string{tc.name}) {
 				t.Fatal(r.Remote)
 			}
+			// 下发后更改本机源文件，确保预览仍然来自对端。
+			if err := os.WriteFile(file, []byte("changed locally"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			preview := run("preview")
+			want := tc.body
+			if tc.kind == "mcp" {
+				want = "demo"
+			}
+			if preview.Path != home+"/"+tc.path || !strings.Contains(preview.Preview, want) || strings.Contains(preview.Preview, "never-copy") || preview.Backup != "" {
+				t.Fatal(preview)
+			}
+			if err := os.WriteFile(file, []byte(tc.body), 0600); err != nil {
+				t.Fatal(err)
+			}
 			req.Action = "install"
 			if _, err := dirs.agentFiles(req, peer); err == nil {
 				t.Fatal("overwrote existing item")
@@ -206,6 +233,59 @@ func TestAgentFileRoundtrip(t *testing.T) {
 			}
 			if len(run("list").Remote) != 0 {
 				t.Fatal("still installed")
+			}
+		})
+	}
+}
+
+func TestMCPPreview(t *testing.T) {
+	for _, client := range []string{"codex", "claude-code", "agy", "cursor"} {
+		t.Run(client, func(t *testing.T) {
+			// 除可识别的连接信息外，覆盖未知字段、URL 中的认证、路径和查询参数。
+			entry := map[string]any{
+				"command": "/opt/bin/node", "args": []any{"--token", "private-arg"},
+				"env": map[string]any{"API_KEY": "private-env"}, "enabled": false,
+				"http_headers": map[string]any{"Authorization": "Bearer private-header"},
+				"url":          "https://user:private-auth@example.org/private-path?token=private-query#private-fragment",
+				"serverUrl":    "http://127.0.0.1:4318/mcp", "extra": map[string]any{"key": "private-extra"},
+			}
+			view, err := previewMCP(client, "demo", entry)
+			if err != nil || strings.Contains(view, "private") {
+				t.Fatal("unsafe preview", err)
+			}
+			for _, want := range []string{"node", "API_KEY", "Authorization", "https://example.org", "http://127.0.0.1:4318/mcp", "••••"} {
+				if !strings.Contains(view, want) {
+					t.Fatal(want, view)
+				}
+			}
+			if parsed, err := mcpEntries(client, []byte(view)); err != nil || len(parsed) != 1 || parsed["demo"] == nil {
+				t.Fatal("expected one valid entry", err)
+			}
+		})
+	}
+}
+
+func TestSkillPreviewLimits(t *testing.T) {
+	home := t.TempDir()
+	dirs := testMCPDirs(home, runtime.GOOS)
+	base := ".codex/skills/demo"
+	file := filepath.Join(home, base, "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ label, name, body string }{
+		{"traversal", base + "/../demo", "text"},
+		{"binary", base, "\x00"},
+		{"invalid UTF-8", base, "\xff"},
+		{"too large", base, strings.Repeat("x", 1<<20+1)},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			if err := os.WriteFile(file, []byte(tc.body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			req := AgentFileRequest{Local: true, Kind: "skill", Client: "codex", Action: "preview", Name: tc.name}
+			if _, err := dirs.agentFiles(req, nil); err == nil {
+				t.Fatal("unexpected preview")
 			}
 		})
 	}
