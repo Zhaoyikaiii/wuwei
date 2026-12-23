@@ -20,6 +20,8 @@ export interface CanvasTerminalCard {
   sessionId?: string
   generation?: number
   status: 'connecting' | 'ready' | 'disconnected' | 'error'
+  retries?: number
+  retryAt?: number
   error?: string
 }
 
@@ -92,6 +94,8 @@ function loadStored(root: string, groupId: string): CanvasTerminalCard[] {
         h: Number.isFinite(item.h) ? Math.max(240, item.h) : 400,
         tabGroup: typeof item.tabGroup === 'string' && item.tabGroup.trim() ? item.tabGroup : undefined,
         minimized: !!item.minimized,
+        originalRect: item.originalRect && [item.originalRect.x, item.originalRect.y, item.originalRect.w, item.originalRect.h].every(Number.isFinite)
+          ? item.originalRect : undefined,
         status: 'disconnected',
       }))
   } catch {
@@ -113,6 +117,7 @@ function saveStored(root: string, groupId: string, items: CanvasTerminalCard[]) 
       w: c.w,
       h: c.h,
       tabGroup: c.tabGroup || undefined,
+      originalRect: c.originalRect,
       minimized: c.minimized || undefined,
     }))
     storage().setItem(storageKey(root, groupId), JSON.stringify(compact))
@@ -209,7 +214,7 @@ export function useCanvasTerminals(
                 sessionId: info.session_id,
                 generation: info.generation,
                 title: info.agent_name || c.title,
-                status: 'ready',
+                status: 'ready', retries: 0, retryAt: undefined,
                 error: '',
               }
             : c,
@@ -217,7 +222,11 @@ export function useCanvasTerminals(
       )
     } catch (e) {
       updateGroup(targetGroup, (prev) =>
-        prev.map((c) => (c.id === cardId ? {...c, status: 'error', error: errorText(e)} : c)),
+        prev.map(c => {
+          if (c.id !== cardId) return c
+          const retries = (c.retries || 0) + 1
+          return {...c, status: 'error', error: errorText(e), retries, retryAt: Date.now() + 2000 * 2 ** Math.min(5, retries)}
+        }),
       )
     } finally {
       connecting.current.delete(cardId)
@@ -227,14 +236,16 @@ export function useCanvasTerminals(
   // Auto-connect restored canvas terminals when matching scope Herdr info reports them live, and refresh metadata.
   useEffect(() => {
     if (!root || switchingVault || !herdr?.terminals || herdrScope !== scopeKey) return
-    const liveMap = new Map(herdr.terminals.map((t) => [t.address, t]))
+    const liveMap = new Map(herdr.terminals.filter(t => t.state !== 'finished' && (!t.group_id || t.group_id === gKey))
+      .map(t => [t.address, t]))
     const currentCards = byGroupRef.current[gKey] || []
     if (!currentCards.length) return
 
     const toConnect: CanvasTerminalCard[] = []
     for (const card of currentCards) {
       const live = liveMap.get(card.terminal)
-      if (live && card.status === 'disconnected' && !card.sessionId && !connecting.current.has(card.id)) {
+      const retry = card.status === 'error' && !!card.retryAt && card.retryAt <= Date.now() && (card.retries || 0) < 4
+      if (live && (live.machine || '') === card.machine && (retry || card.status === 'disconnected') && !card.sessionId && !connecting.current.has(card.id)) {
         toConnect.push(card)
       }
     }
@@ -243,7 +254,7 @@ export function useCanvasTerminals(
       let changed = false
       const next = prev.map((card) => {
         const live = liveMap.get(card.terminal)
-        if (!live) return card
+        if (!live || (live.machine || '') !== card.machine) return card
         const nextTitle = live.title || live.name || live.program || card.title
         const nextProg = live.program || live.agent || card.program
         const nextCwd = live.cwd || card.cwd

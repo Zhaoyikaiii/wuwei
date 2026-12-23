@@ -237,6 +237,7 @@ export interface GitStatus {
   ahead: number;
   behind: number;
   files?: GitFileStatus[];
+  merging?: boolean;
   has_staged: boolean;
   change_id?: string;
   suggested_message?: string;
@@ -347,6 +348,19 @@ export interface LineDifference {
   start_line: number;
   proposed: string;
   current: string;
+}
+
+export interface LinkIssue {
+  origin: string;
+  ordinal: number;
+  source?: string;
+  raw_source?: string;
+  raw: string;
+  target?: string;
+  relation: string;
+  status: string;
+  fragment?: string;
+  fragment_status?: string;
 }
 
 export interface LintIssue {
@@ -820,6 +834,12 @@ export interface ToolEvent {
   locations?: string[];
 }
 
+export interface TrashedNote {
+  id: string;
+  path: string;
+  modified: number;
+}
+
 /** UsageBucket represents a single rate-limit or quota window reported by an agent provider. */
 export interface UsageBucket {
   id: string;
@@ -831,6 +851,15 @@ export interface UsageBucket {
   used_percent?: number;
   reset_time?: string;
   detail?: string;
+}
+
+export interface VaultReview {
+  isolated: string[];
+  broken: LinkIssue[];
+  duplicates: string[][];
+  isolated_total: number;
+  broken_total: number;
+  duplicate_total: number;
 }
 
 export interface ViewRequest {
@@ -1107,6 +1136,8 @@ export const Library = {
   renameFolder: bind<[string, string, string], ArchiveResult>("Library.RenameFolder", (root: string, from: string, to: string) => [root, from, to]),
   renameNote: bind<[string, ArchiveRequest], ArchiveResult>("Library.RenameNote", (root: string, req: ArchiveRequest) => [root, req]),
   replace: bind<[string, string, string, string], ReplaceResult>("Library.Replace", (root: string, find: string, replacement: string, token: string) => [root, find, replacement, token]),
+  resolveConflict: bind<[string, EditRequest], SaveResult>("Library.ResolveConflict", (root: string, req: EditRequest) => [root, req]),
+  reviewVault: bind<[string], VaultReview>("Library.ReviewVault", (root: string) => [root]),
   runWorkflow: bind<[WorkflowRunRequest], WorkflowPlan>("Library.RunWorkflow", (req: WorkflowRunRequest) => [req]),
   saveAsset: bind<[string, string, string, string], string>("Library.SaveAsset", (root: string, folder: string, name: string, data: string) => [root, folder, name, data]),
   saveSharedView: bind<[string, ViewRule], ViewRule[]>("Library.SaveSharedView", (root: string, view: ViewRule) => [root, view]),
@@ -1115,7 +1146,9 @@ export const Library = {
   setWorkflowPaused: bind<[WorkflowPauseRequest], WorkflowView>("Library.SetWorkflowPaused", (req: WorkflowPauseRequest) => [req]),
   simulateWorkflow: bind<[WorkflowSimulation], WorkflowPlan>("Library.SimulateWorkflow", (req: WorkflowSimulation) => [req]),
   status: bind<[], unknown>("Library.Status", () => []),
+  trashList: bind<[string], TrashedNote[]>("Library.TrashList", (root: string) => [root]),
   trashNote: bind<[string, string, string], ArchiveResult>("Library.TrashNote", (root: string, path: string, hash: string) => [root, path, hash]),
+  trashPreview: bind<[string, string], string>("Library.TrashPreview", (root: string, id: string) => [root, id]),
   vectors: bind<[], void>("Library.Vectors", () => []),
   viewPaths: bind<[string, ViewRequest], string[]>("Library.ViewPaths", (root: string, view: ViewRequest) => [root, view]),
   workflowFollowUp: bind<[WorkflowFollowUpRequest], WorkflowFollowUpState>("Library.WorkflowFollowUp", (req: WorkflowFollowUpRequest) => [req]),

@@ -95,7 +95,7 @@ func RunGitSync(ctx context.Context, root string, target GitSyncTarget) GitActio
 	if err != nil {
 		return fail("同步暂停", err)
 	}
-	if st.HasStaged {
+	if st.HasStaged || st.Merging {
 		return fail("同步暂停", errors.New("存在已暂存的文件或未解决的冲突，请先手动处理"))
 	}
 	if target.ExpectedChanges != "" && st.ChangeID != target.ExpectedChanges {

@@ -22,6 +22,7 @@ interface Snapshot {
 }
 interface Services {
   read: (path: string, signal: AbortSignal) => Promise<Document>
+  remember?: (path: string, content: string) => void
   write: (path: string, content: string, hash: string) => Promise<SaveResult>
   copy: (path: string, content: string) => Promise<string>
   lint: (path: string, content: string, signal: AbortSignal) => Promise<LintIssue[]>
@@ -159,6 +160,7 @@ function createSession(root: string, path: string, services: Services, release: 
       } else {
         const res = await services.write(path, content, expected)
         if (res.conflict) return publish({conflict: res.conflict})
+        services.remember?.(path, state.conflict?.current_content ?? base!.content)
         base = {...base!, content, content_hash: res.content_hash}
         publish({doc: {...base, content: state.doc!.content}, conflict: undefined})
       }

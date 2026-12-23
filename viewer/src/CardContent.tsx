@@ -2,11 +2,11 @@ import {useLanguage} from './Language'
 import {tr} from './i18n.ts'
 import {memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSyncExternalStore, useState, type ReactNode, type CSSProperties, type RefObject, type MouseEvent} from 'react'
 import {useDesk} from './desk'
-import {copyText, type Document} from './api'
+import {copyText, native, readStorage, type Document} from './api'
 import {format, nodeColor, nodeTypeLabel, type GlobalNode} from './globalTypes'
 import {Icon} from './Icon'
 import {CardEditor, type Edit, type SourceFindTarget} from './CardEditor'
-import {CardRelationQuery} from './Search'
+import {CardRelationQuery, Modal} from './Search'
 import {projectTaskFolder} from './queryBuilder'
 import {Properties} from './Properties'
 import type {CanvasDraft} from './canvasDraft'
@@ -30,6 +30,8 @@ const CanvasReading = memo(function CanvasReading({session, current, blocked, op
   const {locale} = useLanguage()
   const [edit, setEdit] = useState<Edit>(), lastText = useRef(''), bodyRef = useRef<HTMLDivElement>(null)
   const [suspended, setSuspended] = useState(false)
+  const {root, groupId} = useDesk()
+  const positions = 'wuwei.reading.v1.' + JSON.stringify([root, groupId])
   const scrollTop = useRef(0), folds = useRef<boolean[]>([])
   // 切换标签时暂留排版。只释放持续隐藏的阅读内容，编辑器和草稿始终保留。
   useLayoutEffect(() => {
@@ -43,15 +45,40 @@ const CanvasReading = memo(function CanvasReading({session, current, blocked, op
   useLayoutEffect(() => {
     if (!visible) return
     const body = bodyRef.current!, viewport = body.closest<HTMLElement>('.card-body-scroll')!
+    let save: number | undefined
+    const previous = () => {
+      const list = readStorage<[string, number][]>(positions, [], true)
+      return Array.isArray(list) ? list.filter(item => Array.isArray(item) && Number.isFinite(item[1])) : []
+    }
+    const flush = () => {
+      if (save === undefined) return
+      window.clearTimeout(save)
+      save = undefined
+      const entries = previous().filter(([path]) => path !== current.path)
+      if (scrollTop.current > 0) entries.unshift([current.path, scrollTop.current])
+      try { (native ? localStorage : sessionStorage).setItem(positions, JSON.stringify(entries.slice(0, 80))) } catch {}
+    }
     if (suspended) {
       body.querySelectorAll('details').forEach((el, i) => { if (i < folds.current.length) el.open = folds.current[i] })
       viewport.scrollTop = scrollTop.current
       setSuspended(false)
     }
-    const remember = () => { scrollTop.current = viewport.scrollTop }
+    if (!suspended && !cursor.current && !viewport.scrollTop) {
+      viewport.scrollTop = previous().find(([path]) => path === current.path)?.[1] || 0
+    }
+    const remember = () => {
+      scrollTop.current = viewport.scrollTop
+      window.clearTimeout(save)
+      save = window.setTimeout(flush, 350)
+    }
     viewport.addEventListener('scroll', remember)
-    return () => viewport.removeEventListener('scroll', remember)
-  }, [visible, suspended])
+    window.addEventListener('pagehide', flush)
+    return () => {
+      viewport.removeEventListener('scroll', remember)
+      window.removeEventListener('pagehide', flush)
+      flush()
+    }
+  }, [visible, suspended, positions, current.path])
   useLayoutEffect(() => {
     if (!cursor.current) return
     const viewport = bodyRef.current!.closest<HTMLElement>('.card-body-scroll')
@@ -227,6 +254,7 @@ function NotePanels({note, cards, links, revision, open, active, visible}: NoteC
   useEffect(() => { void session.load(revision, desk.changedPaths) }, [session, revision, desk.changedPaths])
   const cursor = useRef(0), [source, setSource] = useState(false), [lintPanel, setLintPanel] = useState(0)
   const [tab, setTab] = useState<Tab>('document'), [linkMode, setLinkMode] = useState<'direct' | 'query'>('direct')
+  const [focus, setFocus] = useState(false)
   const docPanelRef = useRef<HTMLDivElement>(null)
   const findInputRef = useRef<HTMLInputElement>(null)
   const noteFind = useView(s => s.noteFind)
@@ -435,9 +463,14 @@ function NotePanels({note, cards, links, revision, open, active, visible}: NoteC
           </button>
           {chars !== undefined && <span className="card-chars">{tr('{0} 字', format(chars))}</span>}
           <button className="text-button edit-card" disabled={!doc || !!recover} aria-pressed={source && tab === 'document'} onClick={() => { setSource(!source || tab !== 'document'); setTab('document'); setLintPanel(0) }}>{source && tab === 'document' ? tr('阅读') : tr('源码')}</button>
+          <button className="icon-button" type="button" disabled={!doc} title={tr('专注阅读')} aria-label={tr('专注阅读')} onClick={() => setFocus(true)}><Icon name="expand" /></button>
           <CopyPath path={note.path} />
         </div>
       </div>
+      {focus && doc && <Modal className="focus-reader" title={tr('专注阅读')} close={() => setFocus(false)}>
+        <button type="button" className="icon-button" aria-label={tr('退出专注阅读')} title="Esc" onClick={() => setFocus(false)}><Icon name="close" /></button>
+        <Reading doc={doc} open={path => { setFocus(false); open(path) }} />
+      </Modal>}
       <DraftAlerts session={session} />
       {findOpen && (
         <div className="note-find-bar" role="search" aria-label={tr('笔记内查找')}>
@@ -525,7 +558,8 @@ export function CardContent({active, ...props}: NoteContentProps & {active: bool
   useLanguage()
   const {prefs} = useDesk()
   return (
-    <div className="card-content" data-active={active} style={{'--writing-font': prefs.font + 'px', '--writing-width': prefs.width + 'px'} as CSSProperties}>
+    <div className="card-content" data-active={active} style={{'--reading-family': prefs.family ? '"' + prefs.family + '", sans-serif' : undefined,
+      '--reading-leading': prefs.leading / 100, '--writing-font': prefs.font + 'px', '--writing-width': prefs.width + 'px'} as CSSProperties}>
       <NotePanels key={props.note.path} {...props} active={active} />
     </div>
   )

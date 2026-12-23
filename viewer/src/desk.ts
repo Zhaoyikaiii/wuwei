@@ -1,5 +1,6 @@
 import {tr} from './i18n.ts'
 import {createContext, useContext, useEffect, useMemo, useRef, useState} from 'react'
+import {remember} from './noteHistory'
 import {canvasDrafts, type NoteUpdate} from './canvasDraft'
 import {createWorkflowApprovals} from './workflowApprovals'
 import type {CanvasNoteRequest, Workspace} from './mygo'
@@ -31,6 +32,7 @@ export function useWorkspace(
   const approvals = useMemo(() => createWorkflowApprovals(agentApi.sendHerdrKeys), [root])
   const drafts = useMemo(() => canvasDrafts(root, {
     read: readNote,
+    remember: (path, content) => { void remember(root, path, content).catch(() => setIssue(tr('本机未能保存笔记历史版本'))) },
     write: (path, content, expected_hash) => editDocument(root, {path, content, expected_hash}),
     async copy(path, content) {
       const res = await createDocument(root, {path: tr('{0} 副本 {1}.md', path.replace(ext, ''), Date.now()), content})
@@ -89,7 +91,7 @@ export function useWorkspace(
       setPrefs(next)
     }
     return {
-      root, groupId, revision, changedPaths: paths, info, created, setCreated, schema, nodes, prefs, savePrefs, clean, file, job, dismiss: () => setJob(null),
+      canvasOpen, root, groupId, revision, changedPaths: paths, info, created, setCreated, schema, nodes, prefs, savePrefs, clean, file, job, dismiss: () => setJob(null),
       newNote, supersedeNote, saveAINote, openSchema, openSettings, create, missing, issue, setIssue, refresh: () => refresh(), searchTag, drafts, approvals,
     }
   }, [root, groupId, revision, paths, info, created, schema, nodes, prefs, job, openSchema, openSettings, issue, refresh, searchTag, drafts, approvals, canvasOpen, openCreated])

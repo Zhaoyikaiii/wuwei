@@ -19,6 +19,7 @@ import {Icon} from './Icon'
 import {readNote, useDesk, type Job} from './desk'
 import {Desktop, Library, type ReplaceResult} from './mygo'
 import type {AgentController} from './useAgentCards'
+import {VaultTools} from './VaultTools'
 import {writingChange, writingLimits, type Preferences} from './writingPreferences'
 import {agentApi, errorText, native, openFolder, type HerdrInfo, type Status} from './api'
 import {tunnelStateLabel, tunnelTone, type MCPTunnelsController} from './useMCPTunnels'
@@ -203,7 +204,7 @@ function FileDialog({job, moved}: {job: Job; moved: (from: string, to: string) =
           )}
         </>
       )}
-      {action === 'trash' && <p>{tr('文件将移入库内的 .trash/，可从该目录手动恢复。其他笔记的链接将保留。')}</p>}
+      {action === 'trash' && <p>{tr('文件将移入库内的 .trash/，可从知识库设置恢复。其他笔记的链接将保留。')}</p>}
       {action === 'archive' && <p>{tr('归档会保留笔记原文，不重写其他笔记的链接。')}</p>}
       {(action === 'move' || action === 'folder') && <p>{tr('同时更新指向此位置的双链、关系属性和相对链接。')}</p>}
       {!taskFolder && entity?.description && <p>{entity.description}</p>}
@@ -274,14 +275,14 @@ function WritingInput({field, label}: {field: keyof Preferences; label: string})
     const change = writingChange(field, value)
     pending.current = change && !composing ? {timer: window.setTimeout(flush, 350), save: () => savePrefs(change)} : null
   }
-  const limits = field === 'folder' ? undefined : writingLimits[field]
+  const limits = field === 'folder' || field === 'family' ? undefined : writingLimits[field]
   const invalid = !writingChange(field, draft)
   return <label>{label}
-    <input required type={limits ? 'number' : 'text'} min={limits?.[0]} max={limits?.[1]} value={draft}
+    <input required={field !== 'family'} type={limits ? 'number' : 'text'} min={limits?.[0]} max={limits?.[1]} value={draft}
       aria-invalid={invalid} onChange={e => edit(e.target.value, (e.nativeEvent as InputEvent).isComposing)}
       onCompositionEnd={e => edit(e.currentTarget.value, false)} onBlur={flush}
       onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) flush() }} />
-    {invalid && <small role="alert">{limits ? tr('请输入 {0} 到 {1} 之间的整数', ...limits) : tr('请使用有效的库内附件目录')}</small>}
+    {invalid && <small role="alert">{limits ? tr('请输入 {0} 到 {1} 之间的整数', ...limits) : field === 'family' ? tr('请输入系统字体名称') : tr('请使用有效的库内附件目录')}</small>}
   </label>
 }
 
@@ -334,7 +335,9 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, appearance
               <section className="settings-section">
                 <h3>{tr('写作与阅读')}</h3>
                 <WritingInput field="folder" label={tr('附件目录')} />
-                <div className="settings-grid">
+                <WritingInput field="family" label={tr('正文字体 · 留空使用默认字体')} />
+                <div className="settings-grid two">
+                  <WritingInput field="leading" label={tr('行高 · %')} />
                   <WritingInput field="font" label={tr('字号 · px')} />
                   <WritingInput field="width" label={tr('行宽 · px')} />
                   <WritingInput field="delay" label={tr('自动保存 · ms')} />
@@ -577,6 +580,7 @@ function VaultSettings({openSchema, openHelp, choose, busy, recent, removeRecent
         <h3 title={root}>{tr('索引管理')}</h3>
         <IndexControls {...index} />
       </section>}
+      {root && <VaultTools key={root} />}
       {!root && index.issue && <p className="inline-error" role="alert">{index.issue}</p>}
       <section className="vault-links">
         <button type="button" disabled={!index.status?.root} onClick={openSchema}>{tr('知识库结构（Schema）')}<Icon name="right" /></button>

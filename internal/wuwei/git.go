@@ -39,6 +39,7 @@ type GitStatus struct {
 	Ahead            int             `json:"ahead"`
 	Behind           int             `json:"behind"`
 	Files            []GitFileStatus `json:"files,omitempty"`
+	Merging          bool            `json:"merging,omitempty"`
 	HasStaged        bool            `json:"has_staged"`
 	ChangeID         string          `json:"change_id,omitempty"`
 	SuggestedMessage string          `json:"suggested_message,omitempty"`
@@ -177,6 +178,17 @@ func gitWorkingTree(ctx context.Context, top string) (GitStatus, error) {
 	}
 	st := GitStatus{Available: true, IsRepo: true, RepoRoot: top}
 	st.Branch, st.Upstream, st.Ahead, st.Behind, st.Files = parseGitPorcelainStatus(raw)
+	_, mergeErr := os.Stat(filepath.Join(top, ".git", "MERGE_HEAD"))
+	st.Merging = mergeErr == nil
+	if mergeErr != nil && !errors.Is(mergeErr, os.ErrNotExist) {
+		if file, err := runGitCommand(ctx, top, 5*time.Second, "rev-parse", "--git-path", "MERGE_HEAD"); err == nil {
+			if !filepath.IsAbs(file) {
+				file = filepath.Join(top, file)
+			}
+			_, err = os.Stat(file)
+			st.Merging = err == nil
+		}
+	}
 	if len(st.Files) == 0 {
 		st.ChangeID = "clean"
 		return st, nil
@@ -191,7 +203,7 @@ func gitWorkingTree(ctx context.Context, top string) (GitStatus, error) {
 	}
 	st.Files = slices.DeleteFunc(st.Files, func(f GitFileStatus) bool {
 		st.HasStaged = st.HasStaged || f.Staged
-		return skip[f.Path]
+		return skip[f.Path] && !isUnmerged(f.Status)
 	})
 	sortGitFiles(st.Files)
 	st.ChangeID, err = gitChangeID(top, st.Files)
@@ -278,12 +290,22 @@ func RunGitCommit(ctx context.Context, root, message string, files []string) Git
 	if !st.IsRepo {
 		return GitActionResult{OK: false, Action: "commit", Error: st.Error}
 	}
-	if len(files) == 0 {
+	if st.Error != "" {
+		return GitActionResult{Action: "commit", Error: st.Error}
+	}
+	if raw, err := runGitCommand(ctx, st.RepoRoot, 10*time.Second, "ls-files", "-u", "-z"); err != nil || raw != "" {
+		return GitActionResult{Action: "commit", Error: "请先解决所有合并冲突"}
+	}
+	// 完成合并只提交索引，避免顺手带入冲突期间的新改动。
+	if st.Merging && len(files) > 0 {
+		return GitActionResult{Action: "commit", Error: "合并提交不支持选择部分文件"}
+	}
+	if !st.Merging && len(files) == 0 {
 		if out, err := runGitCommand(ctx, st.RepoRoot, 15*time.Second, "add", "-A"); err != nil {
 			return GitActionResult{OK: false, Action: "commit", Branch: st.Branch, Output: out, Error: err.Error()}
 		}
-	} else {
-		args := append([]string{"add", "--"}, files...)
+	} else if !st.Merging {
+		args := append([]string{"--literal-pathspecs", "add", "--"}, files...)
 		if out, err := runGitCommand(ctx, st.RepoRoot, 15*time.Second, args...); err != nil {
 			return GitActionResult{OK: false, Action: "commit", Branch: st.Branch, Output: out, Error: err.Error()}
 		}

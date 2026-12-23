@@ -746,6 +746,10 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	mux.HandleFunc("POST /api/workflows/pause", workflowPost(h, setWorkflowPaused))
 	mux.HandleFunc("POST /api/views", h.using(post(saveSharedView, noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/views/delete", h.using(post(deleteSharedView, noteBody, http.StatusOK)))
+	mux.HandleFunc("POST /api/canvas/review", h.using(post(canvasOperation(func(a *application, ctx context.Context, _ struct{}) (index.VaultReview, error) {
+		return a.store.ReviewVault(ctx, a.root)
+	}), noteBody, http.StatusOK)))
+	mux.HandleFunc("POST /api/canvas/resolve", h.using(post(canvasOperation(resolveConflict), noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/canvas/edit", h.using(post(canvasOperation(canvasEdit), noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/canvas/create", h.using(post(canvasOperation(canvasCreate), noteBody, http.StatusCreated)))
 	mux.HandleFunc("POST /api/canvas/new", h.using(post(canvasOperation(createCanvasNote), noteBody, http.StatusCreated)))
@@ -1708,6 +1712,22 @@ func (l *Library) RenameFolder(ctx context.Context, root, from, to string) (inde
 	return desktopWrite(l, ctx, root, from, func(s *index.Store, ctx context.Context, root, from string) (index.ArchiveResult, error) {
 		return s.RenameFolder(ctx, root, from, to)
 	})
+}
+func (l *Library) ReviewVault(ctx context.Context, root string) (index.VaultReview, error) {
+	return workspaceCall(l, ctx, root, func(a *application, ctx context.Context) (index.VaultReview, error) {
+		return a.store.ReviewVault(ctx, a.root)
+	})
+}
+func (l *Library) TrashList(ctx context.Context, root string) ([]index.TrashedNote, error) {
+	return workspaceCall(l, ctx, root, func(a *application, ctx context.Context) ([]index.TrashedNote, error) {
+		return index.TrashList(ctx, a.root)
+	})
+}
+func (l *Library) TrashPreview(ctx context.Context, root, id string) (string, error) {
+	return workspaceCall(l, ctx, root, func(a *application, ctx context.Context) (string, error) { return index.TrashPreview(a.root, id) })
+}
+func (l *Library) ResolveConflict(ctx context.Context, root string, req index.EditRequest) (SaveResult, error) {
+	return workspaceCall(l, ctx, root, func(a *application, ctx context.Context) (SaveResult, error) { return resolveConflict(a, ctx, req) })
 }
 func (l *Library) TrashNote(ctx context.Context, root, path, hash string) (index.ArchiveResult, error) {
 	return desktopWrite(l, ctx, root, path, func(s *index.Store, ctx context.Context, root, p string) (index.ArchiveResult, error) {

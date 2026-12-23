@@ -5,6 +5,7 @@ import {agentApi, copyText, errorText, type HerdrTerminal} from './api'
 import {eventToStroke, expandSequence, formatCombo, resolveShortcut, stepSequence} from './commands'
 import {useView} from './store'
 import {Icon} from './Icon'
+import {terminalLabels} from './agentLabels'
 import {terminalScroll} from './terminalScroll'
 
 export function focusCanvasFromTerminal(notePath?: string) {
@@ -175,7 +176,7 @@ function panelSize(t: Terminal, grid: HTMLElement, box: HTMLElement) {
   }
 }
 
-export function HerdrScreen({id, generation, save, autoFocus = true, draft, dismissDraft}: {
+export function HerdrScreen({id, generation, live, save, autoFocus = true, draft, dismissDraft}: {
   draft?: string; dismissDraft?: () => void
   id: string; generation: number; live?: HerdrTerminal; save: (text: string) => void; autoFocus?: boolean
 }) {
@@ -190,6 +191,13 @@ export function HerdrScreen({id, generation, save, autoFocus = true, draft, dism
   escapeStrokesRef.current = expandSequence(escapeSeq, leaderKey)
   const toggleTermStrokesRef = useRef<string[]>([])
   toggleTermStrokesRef.current = expandSequence(resolveShortcut('terminal.toggle', keybindings), leaderKey)
+  const finished = useRef(false)
+  finished.current = live?.state === 'finished'
+  const attempts = useRef(0)
+  useEffect(() => { attempts.current = 0 }, [id, generation])
+  const labels = terminalLabels()
+  const state = live?.state === 'finished' ? 'disconnected' : live?.status === 'running' ? 'working' : live?.status === 'done' ? 'idle' : live?.status
+  const activity = state && Object.hasOwn(labels, state) ? labels[state as keyof typeof labels] : labels.connected
   const [issue, setIssue] = useState(''), [retry, setRetry] = useState(0)
   const [selection, setSelection] = useState('')
   const [size, setSize] = useState('')
@@ -214,9 +222,21 @@ export function HerdrScreen({id, generation, save, autoFocus = true, draft, dism
       clearTimeout(timer)
       if (t) void agentApi.watchHerdr({...request, action: 'close'}).catch(() => {})
     }
+    let reconnect: number | undefined, stable: number | undefined
     const fail = (err: unknown) => {
       if (signal.aborted) return
-      setIssue(errorText(err))
+      clearTimeout(stable)
+      const message = errorText(err)
+      const delay = [2, 4, 8, 16, 30][attempts.current]
+      // 仅重连同一代会话的屏幕，不重新启动命令或重发输入。
+      if (delay && !finished.current && !/permission denied|unauthorized|forbidden|认证失败|权限不足|会话已结束|generation mismatch/i.test(message)) {
+        attempts.current++
+        setIssue(tr('{0} 秒后重连 · {1}', delay, message))
+        reconnect = window.setTimeout(() => {
+          if (!finished.current) setRetry(n => n + 1)
+          else setIssue(tr('终端已断开'))
+        }, delay * 1000)
+      } else setIssue(message)
       if (t) t.options.disableStdin = true
       close()
     }
@@ -418,6 +438,8 @@ export function HerdrScreen({id, generation, save, autoFocus = true, draft, dism
       }
       if (signal.aborted) return
       if (!frame.cols || !frame.rows) throw new Error(tr('终端连接失败'))
+      if (frame.ended) throw new Error(tr('终端已断开'))
+      stable = window.setTimeout(() => { attempts.current = 0 }, 30_000)
       term.resize(frame.cols, frame.rows)
       terminal.current = term
       setSize(frame.cols + ' × ' + frame.rows)
@@ -471,6 +493,8 @@ export function HerdrScreen({id, generation, save, autoFocus = true, draft, dism
     if (measurable()) void watch().catch(fail)
     else waitForPanel()
     return () => {
+      clearTimeout(reconnect)
+      clearTimeout(stable)
       close()
       view.current?.dispose(); view.current = null
       t?.dispose(); terminal.current = null; grid.replaceChildren()
@@ -567,10 +591,10 @@ export function HerdrScreen({id, generation, save, autoFocus = true, draft, dism
         </div>
       </div>}
       <div className="herdr-info">
-        {issue ? <><span role="alert" title={issue}>{issue}</span><button onClick={() => setRetry((n) => n + 1)}><Icon name="refresh" />{tr('重新连接')}</button></>
+        {issue ? <><span role="alert" title={issue}>{issue}</span><button onClick={() => { attempts.current = 0; setRetry((n) => n + 1) }}><Icon name="refresh" />{tr('重新连接')}</button></>
           : selection ? <><span>{tr('已选中 {0} 字', selection.length)}</span><button onClick={() => void copyText(selection)}><Icon name="copy" />{tr('复制')}</button><button onClick={() => save(selection)}>{tr('存为笔记')}</button></>
           : <>
-            <span>{size || tr('正在连接终端…')}</span>
+            <span>{size ? activity + ' · ' + size : tr('正在连接终端…')}</span>
             <button type="button" title={tr('终端字号（Ctrl++ / Ctrl+- 调整，点击或 Ctrl+0 还原）')}
               onClick={() => { writeTerminalFontSize(DEFAULT_TERMINAL_FONT_SIZE); terminal.current?.focus() }}>
               {fontSize}px

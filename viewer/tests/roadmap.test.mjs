@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {conflictParts, retryDelay, unmerged} from '../src/gitWorkflow.ts'
+import {checkEntry} from '../src/agentHealth.ts'
+import {sanitizePrefs, writingChange} from '../src/writingPreferences.ts'
+
+test('Git conflict choices preserve CRLF and exclude diff3 base lines', () => {
+  const block = '<<<<<<< HEAD\r\nours\r\n||||||| base\r\nold\r\n=======\r\ntheirs\r\n>>>>>>> sha\r\n'
+  const text = 'begin\r\n' + block + 'middle\r\n' + block
+  const parts = conflictParts(text)
+  assert.equal(parts.length, 2)
+  assert.equal(parts[0].left, 'ours\r\n')
+  assert.equal(parts[0].right, 'theirs\r\n')
+  assert.equal(text.slice(parts[0].end, parts[1].start), 'middle\r\n')
+  assert.deepEqual(conflictParts('<<<<<<< HEAD\n'+block), [])
+  for (const x of ['AA','DD','AU','UA','UU','UD','DU']) assert.ok(unmerged(x))
+  assert.ok(!unmerged('M'))
+})
+
+test('only temporary network errors get bounded retries', () => {
+  assert.deepEqual([0,1,2,3].map(n => retryDelay('拉取失败 · connection reset', n)), [15,30,60,0])
+  for (const msg of ['拉取失败 · permission denied', '推送失败 · rejected', '合并未完成 · timed out']) assert.equal(retryDelay(msg, 0), 0)
+})
+
+test('agent entry checks validate skill metadata and masked MCP entries', () => {
+  assert.ok(checkEntry(true, '# Skill'))
+  assert.equal(checkEntry(true, '---\nname: test\ndescription: help\n---\nHow to use'), '')
+  assert.equal(checkEntry(false, '[mcp_servers.test]\ncommand = "tool"'), '')
+  assert.ok(checkEntry(false, '[mcp_servers.test]\nenabled = true'))
+})
+
+test('reading preferences accept system font names and clamp line height', () => {
+  assert.deepEqual(writingChange('family',' 微软雅黑 '), {family:'微软雅黑'})
+  assert.equal(sanitizePrefs({leading: 999, family: 'url(a)'}).leading, 240)
+  assert.equal(sanitizePrefs({family: 'url(a)'}).family, '')
+})

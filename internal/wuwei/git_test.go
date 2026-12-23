@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"wuwei.local/app/internal/index"
 )
 
 func TestParseGitPorcelainStatus(t *testing.T) {
@@ -292,6 +294,37 @@ func TestGitVaultSync(t *testing.T) {
 					next := RunGitSync(t.Context(), vault, target)
 					if next.OK || !strings.Contains(next.Error, "MERGE_HEAD") || git(origin, "rev-parse", "notes") != start {
 						t.Fatalf("conflict not preserved: %+v", next)
+					}
+					if !InspectGitStatus(t.Context(), vault).Merging || RunGitCommit(t.Context(), vault, "bad", nil).OK {
+						t.Fatal("committed unresolved conflict")
+					}
+					l := desktopLibrary(t)
+					root, err := OpenFolder(l, vault)
+					if err != nil {
+						t.Fatal(err)
+					}
+					waitForIndex(t, l.host.current)
+					note, err := l.host.current.store.Note(t.Context(), "base.md")
+					if err != nil {
+						t.Fatal(err)
+					}
+					req := index.EditRequest{Path: "base.md", ExpectedHash: note.ContentHash, Content: &note.Content}
+					if _, err := l.ResolveConflict(t.Context(), root, req); err == nil {
+						t.Fatal("accepted conflict markers")
+					}
+					resolved := "resolved\n"
+					req.Content = &resolved
+					req.ExpectedHash = strings.Repeat("0", 64)
+					if r, err := l.ResolveConflict(t.Context(), root, req); err != nil || r.Conflict == nil {
+						t.Fatal("expected stale revision conflict", r, err)
+					}
+					req.ExpectedHash = note.ContentHash
+					if r, err := l.ResolveConflict(t.Context(), root, req); err != nil || r.Conflict != nil || git(vault, "show", ":base.md") != "resolved" {
+						t.Fatal("expected resolved index", r, err)
+					}
+					write(vault, "later.md", "later")
+					if res := RunGitCommit(t.Context(), vault, "merge", nil); !res.OK || git(vault, "ls-tree", "HEAD", "later.md") != "" {
+						t.Fatalf("unsafe merge: %+v", res)
 					}
 				}
 				return

@@ -1,4 +1,5 @@
-import {useState} from 'react'
+import {useEffect, useRef, useState} from 'react'
+import {checkEntry} from './agentHealth'
 import {agentFileDiff} from './agentFileDiff'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
 import {Desktop, type MCPStatusSnapshot, type MCPTunnelStatus} from './mygo'
@@ -61,6 +62,20 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
     queryFn: () => Desktop.manageAgentFiles({...request, action: history ? 'history' : 'list', sources: sync}),
     retry: false, refetchOnWindowFocus: false,
   })
+  const scan = useRef(0)
+  useEffect(() => () => { scan.current++ }, [])
+  const health = useMutation({mutationFn: async (items: string[]) => {
+    const token = ++scan.current
+    const report = new Map<string, string>()
+    for (const name of items) {
+      if (scan.current !== token) break
+      try {
+        const item = await Desktop.manageAgentFiles({...request, action: 'preview', name})
+        report.set(name, checkEntry(kind === 'skill', item.preview || ''))
+      } catch { report.set(name, tr('无法读取配置')) }
+    }
+    return report
+  }})
   const change = useMutation({
     mutationFn: async (op: Operation) => {
       if (op.action === 'batch') {
@@ -92,7 +107,8 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
   const changes = (name: string) => files.data?.changes && Object.hasOwn(files.data.changes, name) ? files.data.changes[name] : []
   const canSend = (name: string) => sources.has(name) && !files.data?.unavailable?.includes(name) && (!installed.has(name) || changes(name).length > 0)
   const batch = selected.filter(canSend).map(name => ({name, replace: installed.has(name)}))
-  const busy = files.isFetching || change.isPending
+  const updates = names.filter(name => installed.has(name) && canSend(name)).map(name => ({name, replace: true}))
+  const busy = files.isFetching || change.isPending || health.isPending
   const label = (op: Operation) => {
     if (op.action === 'connect') return tr('一键接入')
     if (op.action === 'install-wuwei' && local && !op.replace) return tr('安装到本机')
@@ -107,10 +123,11 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
   const run = (op: Operation) => {
     if (busy) return
     setSelected([])
+    health.reset()
     change.mutate(op)
   }
   const switchMode = (next: Mode) => {
-    setMode(next); setSearch(''); setSelected([]); change.reset()
+    scan.current++; health.reset(); setMode(next); setSearch(''); setSelected([]); change.reset()
   }
   const feedback = change.variables && [target, label(change.variables), change.variables.name].join(' · ')
   const port = tunnel?.remote_port || snapshot?.port || 4318
@@ -145,8 +162,18 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
           <button type="button" className="text-button" disabled={change.isPending} onClick={() => switchMode('history')}>{tr('备份历史')}</button>
         </> : <button type="button" className="text-button" disabled={change.isPending} onClick={() => switchMode('list')}>{tr('返回列表')}</button>}
         <button type="button" className="icon-button" disabled={busy} aria-label={tr('刷新列表')} title={tr('刷新列表')}
-          onClick={() => {change.reset(); setSelected([]); void files.refetch()}}><Icon name="refresh" /></button>
+          onClick={() => {health.reset(); change.reset(); setSelected([]); void files.refetch()}}><Icon name="refresh" /></button>
       </div>
+      {mode === 'list' && !!installed.size && <div className="agent-file-feedback">
+        <span>{tr('只检查入口配置，不启动服务')}</span>
+        <button className="text-button" type="button" disabled={busy}
+          onClick={() => health.mutate([...installed])}>{health.isPending ? tr('检查中…') : tr('配置检查')}</button>
+      </div>}
+      {sync && !!updates.length && <div className="agent-file-feedback">
+        <span>{tr('仅覆盖列表中已有且内容不同的项目')}</span>
+        <button className="text-button" type="button" disabled={busy || files.isError}
+          onClick={() => run({action:'batch', name: String(updates.length), items: updates})}>{tr('更新到 {0}（{1}）', machine, updates.length)}</button>
+      </div>}
       {sync && <p>{kind === 'mcp' ? tr('同步完整服务配置，可能包含凭据。覆盖前自动备份，Wuwei 接入单独管理。')
         : tr('同步整个 Skill 目录，跳过 .git。覆盖前自动备份。')}</p>}
       {history && <p>{kind === 'mcp' ? tr('仅恢复选中的服务，保留其他配置。') : tr('恢复整个 Skill 目录。恢复后该版本移出历史，当前版本会先备份。')}</p>}
@@ -193,11 +220,13 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
               <strong>{title}</strong>
               <Icon name="eye" />
               {path && <code>~/{path}</code>}
+              {!sync && health.data?.has(name) && <small data-changed={!!health.data.get(name)}>
+                {health.data.get(name) || tr('入口配置完整')}{disabled.has(name) && ' · ' + tr('已停用')}</small>}
               {sync && <small data-changed={different}>{state}{compare && different && ' · ' + tr('对比')}</small>}
             </button>
             {sync ? <>
               {canSend(name) && <button type="button" className="text-button" disabled={busy} title={tr('下发到 {0}', machine)}
-                onClick={() => run({action:'install', name, replace:there})}>{tr('下发')}</button>}
+                onClick={() => run({action:'install', name, replace:there})}>{there ? tr('更新') : tr('下发')}</button>}
               {there && !blocked && (!here || different) && <button type="button" className="text-button" disabled={busy} title={tr('拉取到本机')}
                 onClick={() => run({action:'pull', name, replace:here})}>{tr('拉取')}</button>}
             </> : <>

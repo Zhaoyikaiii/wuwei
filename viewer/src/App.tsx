@@ -27,6 +27,7 @@ import {QuickViewPicker} from './QuickViewPicker'
 import {WorkspaceNotePicker} from './WorkspaceNotePicker'
 import {AgentUsageModal} from './AgentUsageModal'
 import {GitCommitModal} from './GitCommitModal'
+import {SyncCountdown} from './SyncCountdown'
 import {useGitSync} from './useGitSync'
 import {GitDiffModal} from './GitDiffModal'
 import {buildBreadcrumbSegments, joinVaultPath} from './diffView'
@@ -1688,7 +1689,7 @@ export default function App() {
                         gitSync.outcome?.at, gitSync.outcome?.error || gitSync.outcome?.summary].filter(Boolean).join(' · ')}
                       onClick={() => setDialog('git')}>
                       <Icon name={gitSync.outcome?.error && !gitSync.busy ? 'alert' : 'refresh'} />
-                      {gitSync.busy ? tr('同步中…') : gitSync.enabled ? gitSync.minutes + 'm' : null}
+                      {gitSync.busy ? tr('同步中…') : gitSync.enabled ? <SyncCountdown plan={gitSync.schedule} paused={gitSync.paused} /> : null}
                     </button>
                   )}
                   {gitBar?.is_repo && gitBar.branch && (

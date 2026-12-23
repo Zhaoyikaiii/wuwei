@@ -4,6 +4,8 @@ import {Modal} from './Search'
 import {Icon} from './Icon'
 import {tr} from './i18n.ts'
 import {errorText, gitApi, type GitActionResult, type GitStatus} from './api'
+import {GitConflict} from './GitConflict'
+import {unmerged} from './gitWorkflow'
 import {syncMinutes, type GitMode, type useGitSync} from './useGitSync'
 
 export function GitCommitModal({
@@ -25,9 +27,9 @@ export function GitCommitModal({
   useEffect(() => { void refetch() }, [refetch])
   const [draft, setMessage] = useState<string>()
   const [deselected, setDeselected] = useState<ReadonlySet<string>>(() => new Set())
-  const [action, setBusy] = useState<'commit' | 'commit-push' | 'pull' | 'push' | null>(null)
+  const [action, setBusy] = useState<'commit' | 'commit-push' | 'pull' | 'push' | 'resolve' | null>(null)
   const busy = sync.busy ? 'sync' : action
-  const ready = !!status?.upstream && !isFetching
+  const ready = !!status?.upstream && !isFetching && !status.merging
   const [result, setResult] = useState<GitActionResult | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -36,14 +38,18 @@ export function GitCommitModal({
     () => files.filter(f => !deselected.has(f.path)).map(f => f.path),
     [files, deselected],
   )
-  const allSelected = files.length > 0 && selectedFiles.length === files.length
-  const message = draft ?? (allSelected ? status?.suggested_message || '' : '')
+  const conflicts = files.filter(f => unmerged(f.status))
+  const merging = !!status?.merging
+  const blocked = !!conflicts.length || !!status?.error
+  const allSelected = merging || files.length > 0 && selectedFiles.length === files.length
+  const message = draft ?? (merging ? 'chore(vault): 完成合并' : allSelected ? status?.suggested_message || '' : '')
 
   useEffect(() => {
     if (status?.is_repo) inputRef.current?.focus()
   }, [status?.is_repo])
 
   const toggleFile = (path: string) => {
+    if (merging) return
     setDeselected(prev => {
       const next = new Set(prev)
       if (next.has(path)) next.delete(path)
@@ -59,7 +65,7 @@ export function GitCommitModal({
 
   const runCommit = async (andPush: boolean) => {
     const trimmed = message.trim()
-    if (!trimmed || busy || !selectedFiles.length) return
+    if (!trimmed || busy || blocked || (!merging && !selectedFiles.length)) return
     setBusy(andPush ? 'commit-push' : 'commit')
     setResult(null)
     try {
@@ -148,10 +154,10 @@ export function GitCommitModal({
                   Diff
                 </button>
               )}
-              <button type="button" className="plain-button" disabled={!!busy} onClick={() => void runPull()} title={tr('Git Pull（SPC g p）')}>
+              <button type="button" className="plain-button" disabled={!!busy || merging || blocked} onClick={() => void runPull()} title={tr('Git Pull（SPC g p）')}>
                 {busy === 'pull' ? tr('拉取中…') : 'Pull'}
               </button>
-              <button type="button" className="plain-button" disabled={!!busy} onClick={() => void runPush()} title={tr('Git Push（SPC g P）')}>
+              <button type="button" className="plain-button" disabled={!!busy || merging || blocked} onClick={() => void runPush()} title={tr('Git Push（SPC g P）')}>
                 {busy === 'push' ? tr('推送中…') : 'Push'}
               </button>
             </>
@@ -174,6 +180,13 @@ export function GitCommitModal({
           <p className="git-empty">{status?.error || tr('当前知识库目录不是 Git 仓库。')}</p>
         ) : (
           <>
+            {(merging || blocked) && <section className="git-sync">
+              <strong>{status.error || (blocked ? tr('解决冲突后才能提交') : tr('完成合并将仅提交暂存区'))}</strong>
+              {conflicts.map(file => merging && /^(UU|AA)$/.test(file.status) && /\.md$/i.test(file.path)
+                ? <GitConflict key={file.path} path={file.path} busy={!!busy}
+                  lock={value => setBusy(value ? 'resolve' : null)} done={() => { void refetch() }} />
+                : <p key={file.path}>{tr('请在 Git 中处理 · {0}', file.path)}</p>)}
+            </section>}
             <section className="git-sync" aria-label={tr('Git 自动同步')}>
               <div className="git-sync-row">
                 <label>{tr('自动操作')}
@@ -190,22 +203,26 @@ export function GitCommitModal({
                   {syncMinutes.map(n => <option key={n} value={n}>{tr('{0} 分钟', n)}</option>)}
                 </select>}
                 <code title={status.upstream}>{status.upstream}</code>
-                <button type="button" className="plain-button" disabled={!ready || !!busy || deselected.size > 0}
+                <button type="button" className="plain-button" disabled={!ready || blocked || !!busy || deselected.size > 0}
                   onClick={() => { setResult(null); void sync.run() }}>
-                  <Icon name="refresh" />{sync.busy ? tr('同步中…') : tr('立即同步')}
+                  <Icon name="refresh" />{sync.busy ? tr('同步中…') : sync.outcome?.error ? tr('重试同步') : tr('立即同步')}
                 </button>
               </div>
               <p>{sync.mode === 'local' ? tr('每次保存重新计时。到时提交全部未忽略的改动，仅保存在本机。')
                 : sync.mode === 'idle' ? tr('每次保存重新计时。静置后提交、合并并推送，未修改时定时检查远端。')
                 : sync.mode === 'periodic' ? tr('按固定间隔拉取、提交、合并并推送。')
                 : tr('可在停止编辑一段时间后自动提交。提交说明根据文件名和改动类型生成。')}</p>
-              {sync.enabled && <p>{status.has_staged ? tr('已暂停，请先处理暂存文件或合并冲突。')
+              {sync.enabled && <p>{status.has_staged || merging ? tr('已暂停，请先处理暂存文件或合并冲突。')
                 : tr('查看 Git 面板或有未保存笔记时暂停自动操作。')}</p>}
               {!status.upstream ? <p>{tr('当前分支没有上游，可使用「静置后仅提交」。')}</p> : deselected.size > 0 &&
                 <p>{tr('同步会提交全部变更。要只提交勾选的文件，请使用下方提交按钮。')}</p>}
               {!sync.busy && sync.outcome && <p className="git-sync-result" role={sync.outcome.error ? 'alert' : 'status'}>
                 <time>{sync.outcome.at}</time> {sync.outcome.error || sync.outcome.summary}
               </p>}
+              {!!sync.history.length && <details>
+                <summary>{tr('同步历史（{0}）', sync.history.length)}</summary>
+                {sync.history.map((item, i) => <p key={i}><time>{item.at}</time> · {item.error || item.summary}</p>)}
+              </details>}
             </section>
             <form
               className="git-form"
@@ -234,14 +251,14 @@ export function GitCommitModal({
                 <button
                   type="submit"
                   className="primary-button"
-                  disabled={!!busy || !message.trim() || selectedFiles.length === 0}
+                  disabled={!!busy || blocked || !message.trim() || (!merging && !selectedFiles.length)}
                 >
-                  {busy === 'commit' ? tr('提交中…') : tr('提交 ({0})', selectedFiles.length)}
+                  {busy === 'commit' ? tr('提交中…') : merging ? tr('完成合并') : tr('提交 ({0})', selectedFiles.length)}
                 </button>
                 <button
                   type="button"
                   className="plain-button"
-                  disabled={!!busy || !message.trim() || selectedFiles.length === 0}
+                  disabled={!!busy || blocked || !message.trim() || (!merging && !selectedFiles.length)}
                   onClick={() => void runCommit(true)}
                 >
                   {busy === 'commit-push' ? tr('提交并推送中…') : tr('提交并推送')}
@@ -258,7 +275,7 @@ export function GitCommitModal({
 
             <div className="git-files-head">
               <span>{tr('变更文件（{0}）', files.length)}</span>
-              {files.length > 0 && (
+              {files.length > 0 && !merging && (
                 <button type="button" className="text-button" onClick={toggleAll}>
                   {allSelected ? tr('取消全选') : tr('全选')}
                 </button>
@@ -274,7 +291,7 @@ export function GitCommitModal({
                   return (
                     <li key={f.path}>
                       <label>
-                        <input type="checkbox" checked={checked} onChange={() => toggleFile(f.path)} />
+                        <input type="checkbox" disabled={merging} checked={merging ? f.staged : checked} onChange={() => toggleFile(f.path)} />
                         <code className="git-file-status" data-code={f.status}>{f.status}</code>
                         <span className="git-file-path" title={f.path}>{f.path}</span>
                       </label>

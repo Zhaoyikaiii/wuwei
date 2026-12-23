@@ -8,7 +8,7 @@ import {
   type IndexEvent, type KillIdleHerdrRequest, type LintIssue, type LintRequest, type MCPInfo, type MCPInstallResult, type MCPStatusSnapshot, type MCPTunnelStatus, type NoteSchemaExplanation,
   type ModelChoice, type PromptRequest, type ProviderInfo, type ProviderUsage, type QueryRequest, type SaveResult,
   type SchemaOverview, type SessionInfo, type SpawnHerdrRequest, type StartRequest, type UsageBucket, type ViewRequest, type ViewRule, type Workspace,
-  type WorkspaceTerminalSnapshot, type WorkflowView, type WorkflowPlan, type WorkflowRunRequest, type WorkflowSave, type WorkflowSimulation,
+  type VaultReview, type WorkspaceTerminalSnapshot, type WorkflowView, type WorkflowPlan, type WorkflowRunRequest, type WorkflowSave, type WorkflowSimulation,
   type WorkflowFollowUpRequest, type WorkflowFollowUpState,
 } from './mygo.ts'
 
@@ -114,9 +114,11 @@ export async function openFolder(root: string, signal?: AbortSignal) {
 const canvasRpc = <T>(ep: string, root: string, note: object, desktopCall: () => Promise<T>, signal?: AbortSignal) =>
   native ? desktopCall() : webPost<T>('canvas/' + ep, {root, note}, signal)
 
+export const resolveConflict = (root: string, note: EditRequest) => canvasRpc<SaveResult>('resolve', root, note, () => Library.resolveConflict(root, note))
 export const editDocument = (root: string, note: EditRequest) => canvasRpc<SaveResult>('edit', root, note, () => Library.editNote(root, note))
 export const createDocument = (root: string, note: CreateRequest) => canvasRpc<EditResult>('create', root, note, () => Library.createNote(root, note))
 export const createCanvasNote = (root: string, note: CanvasNoteRequest) => canvasRpc<EditResult>('new', root, note, () => Library.createCanvasNote(root, note))
+export const reviewVault = (root: string) => canvasRpc<VaultReview>('review', root, {}, () => Library.reviewVault(root))
 export const workspaceInfo = (root: string, s: AbortSignal) => canvasRpc<Workspace>('workspace', root, {}, () => Library.workspace.with({signal: s})(root), s)
 export const viewPaths = (root: string, view: ViewRequest, s: AbortSignal) => canvasRpc<string[]>('view-paths', root, view, () => Library.viewPaths.with({signal: s})(root, view), s)
 export const saveSharedView = (root: string, view: ViewRule) =>
