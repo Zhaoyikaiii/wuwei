@@ -16,7 +16,7 @@ export interface AgentController {
   cards: AgentCardState[]; activeId: string | null; providers: AgentProvider[]; herdr: HerdrInfo | null; herdrScope: string; config: Config; configError: string; configLoaded: boolean
   panelOpen: boolean; hubOpen: boolean; hubMachine: string
   hide: () => void; togglePanel: (forceNew?: boolean) => void
-  openHub: (machine?: string) => void; setHubMachine: (machine: string) => void
+  openHub: () => void; setHubOpen: (open: boolean) => void; setHubMachine: (machine: string) => void
   askAboutNote: (path: string, selection?: string) => void; activate: (id: string) => void
   change: (id: string, patch: Partial<Pick<AgentCardState, 'sendContext' | 'selection'>>) => void
   close: (id: string) => void
@@ -118,30 +118,23 @@ export function useAgentCards(root: string, groupId: string, onVaultRefresh: () 
   }), [refreshHerdr])
   useEffect(() => (!root ? undefined : onIndexEvent((ev) => { if (ev.root === root && !ev.indexing) onVaultRefresh() })), [root, onVaultRefresh])
 
-  useEffect(() => { if (panelOpen) void refreshHerdr() }, [panelOpen, refreshHerdr])
+  useEffect(() => { if (panelOpen || hubOpen) void refreshHerdr() }, [panelOpen, hubOpen, refreshHerdr])
 
   const makeCard = useCallback((extra: Partial<AgentCardState> = {}): AgentCardState => {
     const cfg = configRef.current, provider = extra.provider || cfg.default_provider || '', id = uid('ai')
     return {id, workspaceScope: scope, tabId: id, provider, runtime: 'herdr', agentName: '', policy: cfg.default_policy || 'mcp', sendContext: true, status: 'idle', error: '', messages: [], permissions: [], ...extra}
   }, [scope])
   const activate = useCallback((id: string) => { setHubOpen(false); setActiveId(id); setSidebar('terminal') }, [setSidebar])
-  const openHub = useCallback((machine?: string) => {
-    if (!root) return
-    if (machine !== undefined) setHubMachine(machine)
-    setHubOpen(true)
-    setSidebar('terminal')
-    if (panelOpen) void refreshHerdr()
-  }, [root, panelOpen, refreshHerdr, setSidebar])
+  const openHub = useCallback(() => { if (root) setHubOpen(true) }, [root])
+  useEffect(() => { if (panelOpen && !activeId) hide() }, [panelOpen, activeId, hide])
   const add = useCallback((card: AgentCardState) => {
     setCards((prev) => [...prev, card]); activate(card.id)
   }, [activate])
   const togglePanel = useCallback((forceNew = false) => {
     if (!root) return
-    if (forceNew) { add(makeCard()); return }
-    if (panelOpen) hide()
-    else if (activeId && !hubOpen) activate(activeId)
-    else openHub()
-  }, [root, add, makeCard, panelOpen, hide, activeId, hubOpen, activate, openHub])
+    if (forceNew) add(makeCard())
+    else setHubOpen(open => !open)
+  }, [root, add, makeCard])
   const change = useCallback<AgentController['change']>((id, patch) =>
     setCards((prev) => prev.map((c) => c.id === id ? {...c, ...patch} : c)), [])
   const askAboutNote = useCallback((path: string, selection?: string) => {
@@ -159,9 +152,9 @@ export function useAgentCards(root: string, groupId: string, onVaultRefresh: () 
     const remaining = cardsRef.current.filter((c) => c.id !== id)
     setCards((prev) => prev.filter((c) => c.id !== id))
     setActiveId((cur) => cur === id ? remaining.at(-1)?.id || null : cur)
-    if (!remaining.length && !hubOpen) hide()
+    if (!remaining.length) hide()
     void closeSession(id).catch(() => {})
-  }, [closeSession, hide, hubOpen])
+  }, [closeSession, hide])
 
   // Keep completed conversations available when switching providers or terminals.
   const replaceOrAdd = useCallback((cur: AgentCardState, next: AgentCardState) => {
@@ -342,7 +335,7 @@ export function useAgentCards(root: string, groupId: string, onVaultRefresh: () 
 
   return {
     cards, activeId, providers: providers ?? [], herdr, herdrScope, config, configError, configLoaded: providers !== null, panelOpen, hubOpen, hubMachine,
-    hide, togglePanel, openHub, setHubMachine, askAboutNote, activate, change, close,
+    hide, togglePanel, openHub, setHubOpen, setHubMachine, askAboutNote, activate, change, close,
     switchProvider, attachTerminal, openTerminalInPanel, spawnTerminal, listExternalTerminals, bindTerminal, unbindTerminal, killTerminal, clearIdleTerminals,
     addMachine, connectMachine, removeMachine,
     focusHerdr, sendHerdrKeys, refreshHerdr, send, cancel, markSaved, reloadConfig,

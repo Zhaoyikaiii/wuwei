@@ -1,8 +1,7 @@
 import {useMutation, useQuery} from '@tanstack/react-query'
 import {useShallow} from 'zustand/react/shallow'
 import {useView, type SettingsTab, type Sidebar} from './store'
-import {herdrSummary, terminalActivity} from './agentLabels'
-import {LauncherBadge} from './LauncherBadge'
+import {terminalActivity} from './agentLabels'
 import {LanguageSelect, useLanguage} from './Language'
 import {Appearance} from './Appearance'
 import {tr} from './i18n.ts'
@@ -1446,14 +1445,6 @@ export default function App() {
                 <WorkflowStatusMenu key={desk.root} root={desk.root} revision={revision}
                   panel={workflowPanel} toggle={() => selectSidebar('workflows')} onOpenDesigner={openWorkflowDesigner}
                   shortcutCombo={wfCombo} leaderKey={leaderKey} onSnapshot={setWorkflowSnap} />
-                <button className="icon-button herdr-launch" disabled={!desk.root} aria-pressed={agents.panelOpen} aria-label={tr('终端')}
-                  aria-controls={agents.panelOpen ? 'agent-panel' : undefined} aria-description={terminals.summary || undefined}
-                  aria-keyshortcuts={toAriaKeyShortcuts(termCombo, leaderKey)}
-                  title={withShortcutHint([tr('终端'), terminals.summary, herdrSummary(agents.herdr)].filter(Boolean).join(' · '), termCombo, leaderKey)}
-                  onClick={() => selectSidebar('terminal')}>
-                  <Icon name="terminal" />
-                  <LauncherBadge summary={terminals.summary} running={terminals.running} pending={terminals.pending > 0} />
-                </button>
                 <button className="icon-button settings-launch" aria-pressed={sidebar === 'settings'}
                   aria-controls={sidebar === 'settings' ? 'settings-panel' : undefined} data-index={indexIssue ? 'error' : indexBusy ? 'busy' : 'ok'}
                   aria-keyshortcuts={toAriaKeyShortcuts(settingsCombo, leaderKey)}
@@ -1701,9 +1692,8 @@ export default function App() {
                   <button
                     type="button"
                     className="statusbar-btn"
-                    aria-pressed={agents.panelOpen}
-                    title={withShortcutHint(tr('切换终端'), termCombo, leaderKey)}
-                    onClick={() => selectSidebar('terminal')}
+                    aria-expanded={agents.hubOpen} aria-haspopup="dialog" popoverTarget="workspace-terminal-picker"
+                    title={withShortcutHint(tr('工作区终端'), termCombo, leaderKey)}
                   >
                     <Icon name="terminal" />
                   </button>

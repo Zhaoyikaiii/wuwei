@@ -67,7 +67,7 @@ function TerminalRow({term, title, status, active, current, disabled, sourceGrou
         {active && <Icon name="layers" />}
         {name !== term.address && <code className="herdr-addr">{term.address}</code>}
       </button>
-      {menu && <TerminalMenu point={menu} dismiss={setMenu} actions={actions} />}
+      {menu && <TerminalMenu nested point={menu} dismiss={setMenu} actions={actions} />}
     </>
   )
 }
@@ -91,7 +91,7 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
   const groupNamesById = useMemo(() => new Map(allGroups.map((g) => [g.id, groupLabel(g)])), [allGroups])
 
   const [scope, setScope] = useState<'workspace' | 'external'>('workspace')
-  const external = useExternalTerminals(controller, scope === 'external' && controller.hubOpen)
+  const external = useExternalTerminals(controller, scope === 'external')
   const externalList = external.data || []
   const [idleExpanded, setIdleExpanded] = useState(false)
   const [confirmation, setConfirmation] = useState<{kind: 'single' | 'idle'; terms: HerdrTerminal[]} | null>(null)
@@ -164,6 +164,7 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
       setScope('workspace')
       if (placeOnCanvas && !movedCanvas) await canvasTerminals.place({...bound, group_id: groupId})
       else if (!placeOnCanvas && !movedCanvas) await controller.openTerminalInPanel(bound)
+      controller.setHubOpen(false)
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -185,6 +186,7 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
       setShowSpawn(false); setSpawnCmd(''); setSpawnCwd(''); setScope('workspace')
       if (dest === 'canvas') await canvasTerminals.place(term)
       else await controller.openTerminalInPanel(term)
+      controller.setHubOpen(false)
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -246,7 +248,7 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
 
   if (!herdr?.available) {
     return (
-      <section className="herdr-hub" hidden={!controller.hubOpen} aria-label={tr('工作区终端')}>
+      <section className="herdr-hub" aria-label={tr('工作区终端')}>
         <div className="herdr-hub-empty">
           <Icon name="terminal" />
           <strong>{tr('未检测到 Herdr (hc)')}</strong>
@@ -260,7 +262,7 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
   }
 
   return (
-    <section className="herdr-hub" hidden={!controller.hubOpen} aria-label={tr('工作区终端')}>
+    <section className="herdr-hub" aria-label={tr('工作区终端')}>
       <div className="herdr-filter-stack">
         <div className="herdr-hub-bar">
           <div className="herdr-scope-tabs" role="tablist" aria-label={tr('会话范围')}>
@@ -382,7 +384,7 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
       {scope === 'external' && external.error && <div className="agent-inline-error" role="alert">{errorText(external.error)}</div>}
       {error && <div className="agent-inline-error" role="alert">{error}</div>}
 
-      <div className="herdr-term-list">
+      <div className="herdr-term-list" hidden={showSpawn}>
         {scope === 'external' && external.isLoading ? (
           <div className="herdr-term-empty">{tr('正在读取未关联会话…')}</div>
         ) : !filteredTerminals.length ? (

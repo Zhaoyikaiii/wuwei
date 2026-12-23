@@ -13,7 +13,8 @@ export type TerminalAction = {
   danger?: boolean
 }
 
-export function TerminalMenu({point, dismiss, actions}: {
+export function TerminalMenu({point, dismiss, actions, nested}: {
+  nested?: boolean
   point: MenuPoint
   dismiss: (value: null) => void
   actions: TerminalAction[]
@@ -22,6 +23,8 @@ export function TerminalMenu({point, dismiss, actions}: {
   const previous = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {
     const el = menu.current!
+    // 气泡位于浏览器顶层，子菜单也要放在顶层，避免被气泡或滚动区域遮挡。
+    if (nested) el.showPopover()
     const {width, height} = el.getBoundingClientRect()
     el.style.left = Math.max(8, Math.min(point.x, window.innerWidth - width - 8)) + 'px'
     el.style.top = Math.max(8, Math.min(point.y, window.innerHeight - height - 8)) + 'px'
@@ -47,7 +50,7 @@ export function TerminalMenu({point, dismiss, actions}: {
       window.removeEventListener('resize', close)
       window.removeEventListener('blur', close)
     }
-  }, [point, dismiss])
+  }, [point, dismiss, nested])
 
   const keys = (e: KeyboardEvent<HTMLDivElement>) => {
     e.stopPropagation()
@@ -67,8 +70,8 @@ export function TerminalMenu({point, dismiss, actions}: {
     items[next].focus()
   }
 
-  return createPortal(
-    <div className="file-menu terminal-context-menu" ref={menu} role="menu" aria-label={tr('终端操作')}
+  const content = (
+    <div popover={nested ? 'manual' : undefined} className="file-menu terminal-context-menu" ref={menu} role="menu" aria-label={tr('终端操作')}
       onKeyDown={keys} onContextMenu={e => { e.preventDefault(); e.stopPropagation() }}>
       {actions.map(action => (
         <button key={action.label} type="button" role="menuitem" tabIndex={-1} title={action.hint}
@@ -77,7 +80,7 @@ export function TerminalMenu({point, dismiss, actions}: {
           {action.icon && <Icon name={action.icon} />}<span>{action.label}</span>
         </button>
       ))}
-    </div>,
-    document.body,
+    </div>
   )
+  return nested ? content : createPortal(content, document.body)
 }

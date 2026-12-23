@@ -743,6 +743,7 @@ export const english = {
   "调整侧栏宽度": "Resize sidebar",
   "拖动调整宽度，双击恢复": "Drag to resize, double-click to reset",
   "终端列表": "Terminals",
+  "终端管理": "Manage terminals",
   "返回终端列表": "Back to terminals",
   "返回": "Back",
   "连接中": "Connecting",
@@ -965,6 +966,8 @@ export const english = {
   "取消": "Cancel",
   // HerdrHub
   "本机": "Local",
+  "搜索工作组…": "Search groups…",
+  "搜索终端、机器或目录…": "Search terminals, machines or paths…",
   "工作区终端": "Workspace terminals",
   "安装并启动 herdr-core (hc) 后，即可在当前工作区启动或关联本机及 SSH 远端机器的终端。": "Install and start herdr-core (hc) to launch or link local and remote SSH terminals in this workspace.",
   "重新检测": "Check again",
