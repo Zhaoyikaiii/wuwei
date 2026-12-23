@@ -62,6 +62,21 @@ test('resolved wiki and Markdown links stay in the canvas, and local headings st
   assert.doesNotMatch(html, /<a |<svg/)
 })
 
+test('unindexed wiki links follow aliases, missing targets and ambiguity', () => {
+  const desk = {
+    nodes: ['B.md', 'one/C.md', 'two/C.md'].map(path => ({path, title: path})),
+    info: {aliases: {'B.md': ['入口']}},
+  }
+  for (const [target, expected] of [
+    ['入口', /data-note-path="B.md"/],
+    ['未创建', /新建 未创建/],
+    ['C', /有多篇同名笔记/],
+  ]) {
+    const doc = {path: 'A.md', content: '[[' + target + ']]'}
+    for (const render of [web, desktop]) assert.match(render(doc, desk), expected)
+  }
+})
+
 test('only valid HTTP(S) addresses become external links, including bare URLs', () => {
   const html = desktop({
     content: '[bad](https://) [local](file:///tmp/note.md) [code](javascript:alert(1)) http://localhost:4318/doc',

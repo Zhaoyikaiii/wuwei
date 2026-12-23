@@ -23,7 +23,8 @@ export function lex(source: string) {
 
 export function taskOffsets(source: string, tokens: Token[]) {
   const offsets: number[] = [], normalized = source.replace(/\r\n/g, '\n')
-  let cursor = 0
+  // 词法分析按 LF 计数，写回时只补上实际经过的 CR，混合换行同样适用。
+  let cursor = 0, cr = source.indexOf('\r\n'), skipped = 0
   for (const token of tokens) {
     const start = normalized.indexOf(token.raw, cursor)
     if (start < 0) continue
@@ -37,7 +38,11 @@ export function taskOffsets(source: string, tokens: Token[]) {
           if (pos < 0 || index < 0) { offsets.push(-1); continue }
           at = pos + index + 1
           const absolute = start + at
-          offsets.push(absolute + (source.includes('\r\n') ? normalized.slice(0, absolute).split('\n').length - 1 : 0))
+          while (cr >= 0 && cr < absolute + skipped) {
+            skipped++
+            cr = source.indexOf('\r\n', cr + 2)
+          }
+          offsets.push(absolute + skipped)
         }
         if (t.type === 'code') { const pos = token.raw.indexOf(t.raw, at); if (pos >= 0) at = pos + t.raw.length }
         if (t.type === 'list') visit(t.items)

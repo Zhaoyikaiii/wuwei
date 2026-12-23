@@ -202,6 +202,7 @@ export function HerdrScreen({id, generation, save, autoFocus = true, draft, dism
     const ctl = new AbortController(), {signal} = ctl
     const request = {card_id: id, generation, watch_id: crypto.getRandomValues(new Uint32Array(4)).join('-')}
     const grid = host.current!, box = viewport.current!
+    const measurable = () => box.clientWidth >= 40 && box.clientHeight >= 40
     setIssue(''); setSelection(''); setSize(''); setFollowing(true); setPending(false)
     box.scrollTo(0, 0)
     let observer: ResizeObserver | undefined, timer: number | undefined
@@ -211,7 +212,7 @@ export function HerdrScreen({id, generation, save, autoFocus = true, draft, dism
       ctl.abort()
       observer?.disconnect()
       clearTimeout(timer)
-      void agentApi.watchHerdr({...request, action: 'close'}).catch(() => {})
+      if (t) void agentApi.watchHerdr({...request, action: 'close'}).catch(() => {})
     }
     const fail = (err: unknown) => {
       if (signal.aborted) return
@@ -233,6 +234,7 @@ export function HerdrScreen({id, generation, save, autoFocus = true, draft, dism
     const watch = async () => {
       const {Terminal} = await import('@xterm/xterm')
       if (signal.aborted) return
+      if (!measurable()) { waitForPanel(); return }
       const sidebar = !!grid.closest('.agent-panel')
       const theme = () => {
         if (!sidebar) return darkTerminal
@@ -246,7 +248,7 @@ export function HerdrScreen({id, generation, save, autoFocus = true, draft, dism
       })
       t = term
       const syncTerminalSize = () => {
-        if (signal.aborted || box.clientWidth < 40 || box.clientHeight < 40) return
+        if (signal.aborted || !measurable()) return
         const {cols, rows} = panelSize(term, grid, box)
         if (cols === term.cols && rows === term.rows) return
         term.resize(cols, rows)
@@ -259,7 +261,7 @@ export function HerdrScreen({id, generation, save, autoFocus = true, draft, dism
         setFontSize(clamped)
         window.requestAnimationFrame(() => {
           if (signal.aborted) return
-          view.current?.layout(false)
+          if (measurable()) view.current?.layout(false)
           syncTerminalSize()
         })
       }
@@ -431,22 +433,18 @@ export function HerdrScreen({id, generation, save, autoFocus = true, draft, dism
       term.options.disableStdin = false
       term.onData((s) => write(new TextEncoder().encode(s)))
       term.onBinary((s) => write(Uint8Array.from(s, (c) => c.charCodeAt(0))))
-      if (autoFocusRef.current) term.focus()
+      if (autoFocusRef.current && measurable()) term.focus()
 
+      let visible = measurable()
       observer = new ResizeObserver(() => {
-        scroll.layout(false)
-        if (box.clientWidth < 40 || box.clientHeight < 40) return
         clearTimeout(timer)
-        timer = window.setTimeout(() => {
-          const {cols, rows} = panelSize(term, grid, box)
-          if (cols === term.cols && rows === term.rows) return
-          term.resize(cols, rows)
-          setSize(cols + ' × ' + rows)
-          send({action: 'resize', cols, rows})
-        }, 90)
+        visible = measurable()
+        if (!visible) return
+        scroll.layout(false)
+        timer = window.setTimeout(syncTerminalSize, 90)
       })
       observer.observe(box); observer.observe(grid)
-      scroll.layout(false)
+      if (visible) scroll.layout(false)
 
       while (!signal.aborted) {
         frame = await agentApi.watchHerdr({...request, action: 'read'}, signal)
@@ -456,11 +454,22 @@ export function HerdrScreen({id, generation, save, autoFocus = true, draft, dism
         const bytes = Uint8Array.from(atob(frame.data), (c) => c.charCodeAt(0))
         await new Promise<void>((resolve) => term.write(bytes, resolve))
         if (signal.aborted) return
-        scroll.update()
+        // 保留终端输出和滚动历史，隐藏期间不测量或滚动不可见面板。
+        if (visible) scroll.update()
         if (paused && !unread) { unread = true; setPending(true) }
       }
     }
-    void watch().catch(fail)
+    // 未展示的标签不抢占终端尺寸，也不创建 xterm 和轮询连接。
+    function waitForPanel() {
+      observer = new ResizeObserver(() => {
+        if (signal.aborted || !measurable()) return
+        observer!.disconnect()
+        void watch().catch(fail)
+      })
+      observer.observe(box)
+    }
+    if (measurable()) void watch().catch(fail)
+    else waitForPanel()
     return () => {
       close()
       view.current?.dispose(); view.current = null

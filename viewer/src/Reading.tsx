@@ -115,8 +115,27 @@ function Embed({path, line, ancestors, open}: {path: string; line?: number; ance
   )
 }
 
-export function Reading({doc, open, children, change, block, messageLink, ancestors = []}: Props) {
+// Only links without an indexed target need to follow workspace metadata changes.
+function WikiLookup({target, label, origin, parent, resolve, missing}: {
+  target: string; label: ReactNode; origin: string; parent?: string
+  resolve: (path: string) => ReactNode; missing: boolean
+}) {
   const desk = useDesk()
+  if (desk) {
+    const path = missing ? undefined : resolveWiki(target, origin, desk.nodes, desk.info.aliases)
+    if (path) return resolve(path)
+    if (path === null) return <span className="unresolved-link" title={tr('有多篇同名笔记，无法确定链接目标')}>{label}</span>
+    return <button className="unresolved-link" title={tr('新建 {0}', target)} onClick={() => desk.missing(target, origin, parent)}>{label}</button>
+  }
+  return <span className="unresolved-link" title={missing ? tr('找不到这篇笔记') : target}>{label}</span>
+}
+
+function NoteTag({tag}: {tag: string}) {
+  const desk = useDesk()
+  return <button className="reading-tag" onClick={() => desk?.searchTag(tag.slice(1))}>{tag}</button>
+}
+
+export function Reading({doc, open, children, change, block, messageLink, ancestors = []}: Props) {
   const nested = ancestors.length > 0, article = useRef<HTMLElement>(null), outline = useRef<HTMLDetailsElement>(null)
   const headings = doc.headings || []
   const body = useMemo(() => {
@@ -153,24 +172,21 @@ export function Reading({doc, open, children, change, block, messageLink, ancest
       if (/\.(png|jpe?g|webp|gif)([?#]|$)/i.test(target))
         return <Asset key={key} origin={doc.path} target={target} wiki={kind === 'embed'} label={typeof label === 'string' ? label : ''} />
     }
-    let ref = byRaw.get(kind + '\0' + target.trim()) ?? (kind === 'wikilink' ? byRaw.get('property\0' + target.trim()) : undefined)
-    if (!ref && desk && (kind === 'wikilink' || kind === 'embed')) {
-      const found = resolveWiki(target, doc.path, desk.nodes, desk.info.aliases)
-      ref = {kind, raw: target, status: found ? 'resolved' : found === null ? 'ambiguous' : 'missing', target: found || undefined}
-    }
-    if (ref?.target && ref.status === 'resolved') {
-      if (kind === 'embed' && !ancestors.includes(ref.target) && ref.target !== doc.path && ancestors.length < 3 && (!target.includes('#') || ref.targetLine))
-        return <Embed key={ref.target + '#' + key} path={ref.target} line={ref.targetLine} open={open} ancestors={[...ancestors, doc.path]} />
-      const path = ref.target, index = path === doc.path && ref.targetLine ? headings.findIndex((h) => h.line === ref.targetLine) : -1
+    const ref = byRaw.get(kind + '\0' + target.trim()) ?? (kind === 'wikilink' ? byRaw.get('property\0' + target.trim()) : undefined)
+    const resolved = (path: string) => {
+      if (kind === 'embed' && !ancestors.includes(path) && path !== doc.path && ancestors.length < 3 && (!target.includes('#') || ref?.targetLine))
+        return <Embed key={path + '#' + key} path={path} line={ref?.targetLine} open={open} ancestors={[...ancestors, doc.path]} />
+      const index = path === doc.path && ref?.targetLine ? headings.findIndex((h) => h.line === ref.targetLine) : -1
       return (
-        <button className="reading-link" key={key} data-note-path={index < 0 ? path : undefined} title={path + (ref.fragment ? '#' + ref.fragment : '')}
+        <button className="reading-link" key={key} data-note-path={index < 0 ? path : undefined} title={path + (ref?.fragment ? '#' + ref.fragment : '')}
           aria-description={index >= 0 ? tr('跳至本文 · {0}', headings[index].text) : tr('在画布中打开 · {0}', path.split('/').pop())}
           onClick={() => (index >= 0 ? jumpTo(index) : open(path))}>{label}</button>
       )
     }
+    if (ref?.target && ref.status === 'resolved') return resolved(ref.target)
+    if ((!ref || ref.status === 'missing') && (kind === 'wikilink' || kind === 'embed'))
+      return <WikiLookup key={key} target={target} label={label} origin={doc.path} parent={ancestors[0]} resolve={resolved} missing={!!ref} />
     if (ref) {
-      if (desk && ref.status === 'missing' && (kind === 'wikilink' || kind === 'embed'))
-        return <button className="unresolved-link" key={key} title={tr('新建 {0}', target)} onClick={() => desk.missing(target, doc.path, ancestors[0])}>{label}</button>
       return <span className="unresolved-link" key={key} title={tr(unresolved.get(ref.status) || '当前索引未解析此链接') + ' · ' + target}>{label}</span>
     }
     const url = webURL(target)
@@ -181,7 +197,7 @@ export function Reading({doc, open, children, change, block, messageLink, ancest
   }
 
   const text = (value: string) => value.split(/((?<![\p{L}\p{N}_/])#[\p{L}\p{N}_/-]+)/gu).map((part, i) =>
-    i % 2 && !/^#\p{N}+$/u.test(part) ? <button className="reading-tag" key={i} onClick={() => desk?.searchTag(part.slice(1))}>{part}</button> : part
+    i % 2 && !/^#\p{N}+$/u.test(part) ? <NoteTag key={i} tag={part} /> : part
   )
 
   function nodes(parts: Token[] | undefined, insideLink = false): ReactNode {

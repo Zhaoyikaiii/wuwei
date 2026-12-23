@@ -2,7 +2,7 @@ import {useLanguage} from './Language'
 import {tr} from './i18n.ts'
 import {memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSyncExternalStore, useState, type ReactNode, type CSSProperties, type RefObject, type MouseEvent} from 'react'
 import {useDesk} from './desk'
-import {copyText} from './api'
+import {copyText, type Document} from './api'
 import {format, nodeColor, nodeTypeLabel, type GlobalNode} from './globalTypes'
 import {Icon} from './Icon'
 import {CardEditor, type Edit, type SourceFindTarget} from './CardEditor'
@@ -21,11 +21,37 @@ import {
 import {useView} from './store'
 
 export interface Connections { incoming: Map<string, string[]>; outgoing: Map<string, string[]> }
-interface NoteContentProps { note: GlobalNode; cards: Map<string, GlobalNode>; links: Connections; revision: number; open: (path: string) => void }
+interface NoteContentProps { note: GlobalNode; cards: Map<string, GlobalNode>; links: Connections; revision: number; visible: boolean; open: (path: string) => void }
 
-function CanvasReading({session, open, children, cursor, fresh}: {session: CanvasDraft; open: (path: string) => void; children: ReactNode; cursor: RefObject<number>; fresh: boolean}) {
-  const {doc, recover} = session.snapshot(), current = doc!, blocked = !!recover
+const CanvasReading = memo(function CanvasReading({session, current, blocked, open, cursor, fresh, visible, count, showLinks}: {
+  session: CanvasDraft; current: Document; blocked: boolean; open: (path: string) => void; cursor: RefObject<number>
+  fresh: boolean; visible: boolean; count: number; showLinks: () => void
+}) {
+  const {locale} = useLanguage()
   const [edit, setEdit] = useState<Edit>(), lastText = useRef(''), bodyRef = useRef<HTMLDivElement>(null)
+  const [suspended, setSuspended] = useState(false)
+  const scrollTop = useRef(0), folds = useRef<boolean[]>([])
+  // 切换标签时暂留排版。只释放持续隐藏的阅读内容，编辑器和草稿始终保留。
+  useLayoutEffect(() => {
+    if (visible || edit || suspended) return
+    const timer = window.setTimeout(() => {
+      folds.current = Array.from(bodyRef.current!.querySelectorAll('details'), el => el.open)
+      setSuspended(true)
+    }, 2500)
+    return () => clearTimeout(timer)
+  }, [visible, edit, suspended])
+  useLayoutEffect(() => {
+    if (!visible) return
+    const body = bodyRef.current!, viewport = body.closest<HTMLElement>('.card-body-scroll')!
+    if (suspended) {
+      body.querySelectorAll('details').forEach((el, i) => { if (i < folds.current.length) el.open = folds.current[i] })
+      viewport.scrollTop = scrollTop.current
+      setSuspended(false)
+    }
+    const remember = () => { scrollTop.current = viewport.scrollTop }
+    viewport.addEventListener('scroll', remember)
+    return () => viewport.removeEventListener('scroll', remember)
+  }, [visible, suspended])
   useLayoutEffect(() => {
     if (!cursor.current) return
     const viewport = bodyRef.current!.closest<HTMLElement>('.card-body-scroll')
@@ -34,12 +60,13 @@ function CanvasReading({session, open, children, cursor, fresh}: {session: Canva
     const block = Array.from(bodyRef.current!.querySelectorAll<HTMLElement>('[data-source-line]')).reverse().find((n) => Number(n.dataset.sourceLine) <= line)
     if (block) viewport.scrollTop = headingOffset(viewport, block) - 12
   }, [])
-  const finish = () => setEdit(undefined), editing = edit && !blocked && lastText.current === current.content ? edit : undefined
+  const finish = useCallback(() => setEdit(undefined), [])
+  const editing = edit && !blocked && lastText.current === current.content ? edit : undefined
   useEffect(() => { if (edit && !editing) finish() }, [edit, editing])
-  useEffect(() => { if (fresh) begin({start: current.content.length, end: current.content.length, line: 0}) }, [fresh])
 
-  function begin(span: BlockSpan, e?: MouseEvent<HTMLElement>) {
+  const begin = useCallback((span: BlockSpan, e?: MouseEvent<HTMLElement>) => {
     if (blocked || (e && ((e.target as Element).closest('a,button,input,summary,textarea,select,.note-embed,.inline-source') || !window.getSelection()?.isCollapsed))) return
+    const current = session.snapshot().doc!
     const raw = current.content.slice(span.start, span.end).replace(/\r\n/g, '\n'), sel = window.getSelection()
     let offset = raw.length
     if (e && sel?.focusNode?.nodeType === Node.TEXT_NODE && e.currentTarget.contains(sel.focusNode)) {
@@ -48,25 +75,34 @@ function CanvasReading({session, open, children, cursor, fresh}: {session: Canva
       offset = at >= 0 ? at + sel.focusOffset : Math.min(prefix.length, raw.length)
     }
     lastText.current = current.content; setEdit({...span, offset, initial: current, append: !e})
-  }
-  const field = () => <CardEditor key={editing!.start} session={session} edit={editing} open={open} cursor={cursor} finish={finish} changed={(v) => { lastText.current = v }} />
-  return (
-    <div ref={bodyRef}>
-      <Reading doc={editing?.initial || current} open={open} change={editing || blocked ? undefined : session.replace}
+  }, [session, blocked])
+  useEffect(() => { if (fresh) begin({start: current.content.length, end: current.content.length, line: 0}) }, [fresh])
+
+  // 行内编辑时 CodeMirror 负责输入，其余段落沿用进入编辑时的排版。
+  const page = editing?.initial ?? current, asleep = suspended && !visible
+  const reading = useMemo(() => {
+    if (asleep) return null
+    const field = editing && <CardEditor key={editing.start} session={session} edit={editing} open={open} cursor={cursor} finish={finish} changed={(v) => { lastText.current = v }} />
+    return <>
+      <Reading doc={page} open={open} change={editing || blocked ? undefined : session.replace}
         block={(node, span, index) => (
           <div key={index} className="inline-block" data-source-line={span.line} onClick={(e) => {
-            if (editing) {
-              if (editing.start === span.start) return
-              const delta = current.content.length - editing.initial.content.length
-              if (span.start > editing.start) span = {...span, start: span.start + delta, end: span.end + delta}
-            }
-            begin(span, e)
-          }}>{editing && !editing.append && editing.start === span.start ? field() : node}</div>
-        )}>{children}</Reading>
-      {editing?.append ? field() : <button className="inline-append" disabled={blocked} onClick={() => begin({start: current.content.length, end: current.content.length, line: 0})}>{tr('＋ 继续写作')}</button>}
-    </div>
-  )
-}
+            if (editing?.start === span.start) return
+            const delta = editing && span.start > editing.start ? session.snapshot().doc!.content.length - page.content.length : 0
+            begin(delta ? {...span, start: span.start + delta, end: span.end + delta} : span, e)
+          }}>{editing && !editing.append && editing.start === span.start ? field : node}</div>
+        )}>
+        <p className="empty-inline">{tr('这篇笔记还没有正文。')}</p>
+        {count > 0 && <button className="text-button show-note-links" onClick={showLinks}><Icon name="link" />{tr('查看 {0} 篇关联笔记', format(count))}<Icon name="right" /></button>}
+      </Reading>
+      {editing?.append ? field : <button className="inline-append" disabled={blocked} onClick={() => {
+        const end = session.snapshot().doc!.content.length
+        begin({start: end, end, line: 0})
+      }}>{tr('＋ 继续写作')}</button>}
+    </>
+  }, [asleep, page, editing, session, open, cursor, finish, blocked, begin, count, showLinks, locale])
+  return <div ref={bodyRef}>{reading}</div>
+})
 
 function CopyPath({path}: {path: string}) {
   const [state, setState] = useState<'idle' | 'busy' | 'done' | 'error'>('idle')
@@ -185,7 +221,7 @@ function Panel({id, visible, tab, children, source, panelRef}: {id: string; visi
 const statusChip = ({uploads, busy, conflict, recover, dirty}: ReturnType<CanvasDraft['snapshot']>) =>
   uploads ? {text: tr('上传中…'), tone: 'busy'} : busy ? {text: tr('保存中…'), tone: 'busy'} : conflict ? {text: tr('冲突'), tone: 'danger'} : recover ? {text: tr('待恢复'), tone: 'warn'} : dirty ? {text: tr('未保存'), tone: 'accent'} : null
 
-function NotePanels({note, cards, links, revision, open, active}: NoteContentProps & {active: boolean}) {
+function NotePanels({note, cards, links, revision, open, active, visible}: NoteContentProps & {active: boolean}) {
   const desk = useDesk(), id = useId(), session = useMemo(() => desk.drafts.get(note.path), [desk.drafts, note.path])
   const snapshot = useSyncExternalStore(session.subscribe, session.snapshot), {doc, busy, dirty, recover, conflict, issues, loadError} = snapshot
   useEffect(() => { void session.load(revision, desk.changedPaths) }, [session, revision, desk.changedPaths])
@@ -266,7 +302,8 @@ function NotePanels({note, cards, links, revision, open, active}: NoteContentPro
     })
   }, [findOpen, noteFind?.seq])
 
-  const normalizedContent = useMemo(() => (doc ? doc.content.replace(/\r\n/g, '\n') : ''), [doc])
+  const chars = useMemo(() => doc?.content.replace(/\s/g, '').length, [doc?.content])
+  const normalizedContent = useMemo(() => findOpen && source && doc ? doc.content.replace(/\r\n/g, '\n') : '', [findOpen, source, doc?.content])
   const sourceMatches = useMemo(
     () => (findOpen && source && findQuery ? findTextMatches(normalizedContent, findQuery) : []),
     [findOpen, source, findQuery, normalizedContent],
@@ -396,7 +433,7 @@ function NotePanels({note, cards, links, revision, open, active}: NoteContentPro
           <button type="button" className="card-entity-badge" aria-label={nodeTypeLabel(note.node_type || 'note')} title={tr('查看分类规则与生效属性')} onClick={() => desk.openSchema(note.path)}>
             <i className="note-dot" aria-hidden="true" style={{background: nodeColor(note)}} /><span>{nodeTypeLabel(note.node_type || 'note')}</span>
           </button>
-          {doc && <span className="card-chars">{tr('{0} 字', format(doc.content.replace(/\s/g, '').length))}</span>}
+          {chars !== undefined && <span className="card-chars">{tr('{0} 字', format(chars))}</span>}
           <button className="text-button edit-card" disabled={!doc || !!recover} aria-pressed={source && tab === 'document'} onClick={() => { setSource(!source || tab !== 'document'); setTab('document'); setLintPanel(0) }}>{source && tab === 'document' ? tr('阅读') : tr('源码')}</button>
           <CopyPath path={note.path} />
         </div>
@@ -454,10 +491,8 @@ function NotePanels({note, cards, links, revision, open, active}: NoteContentPro
           : source ? <CardEditor session={session} open={open} cursor={cursor} lintPanel={lintPanel} find={sourceFindTarget} />
           : (
             <ActiveReader value={active ? showDocument : null}>
-              <CanvasReading session={session} open={open} cursor={cursor} fresh={fresh}>
-                <p className="empty-inline">{tr('这篇笔记还没有正文。')}</p>
-                {count > 0 && <button className="text-button show-note-links" onClick={showLinks}><Icon name="link" />{tr('查看 {0} 篇关联笔记', format(count))}<Icon name="right" /></button>}
-              </CanvasReading>
+              <CanvasReading session={session} current={doc} blocked={!!recover} open={open} cursor={cursor} fresh={fresh}
+                visible={visible || findOpen} count={count} showLinks={showLinks} />
             </ActiveReader>
           )}
       </Panel>

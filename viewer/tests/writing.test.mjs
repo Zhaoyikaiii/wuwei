@@ -45,6 +45,14 @@ test('only real task boxes map to source offsets even with nested lists, duplica
   ])
 })
 
+test('task offsets preserve every source position across long and mixed line endings', () => {
+  for (const endings of [['\n'], ['\r\n'], ['\n', '\r\n', '\n']]) {
+    const source = Array.from({length: 600}, (_, i) => '- [ ] task ' + i + endings[i % endings.length]).join('')
+    const expected = [...source.matchAll(/\[ \]/g)].map(m => m.index + 1)
+    assert.deepEqual(taskOffsets(source, lex(source)), expected)
+  }
+})
+
 test('embedding a heading stops at its next sibling and preserves subsections', () => {
   const content = '# A\n## Block\ntext\n### Sub\nmore\n## Next\nstop'
   const headings = [

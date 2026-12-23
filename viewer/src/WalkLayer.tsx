@@ -394,7 +394,7 @@ const TabBody = memo(function TabBody({walk, links, revision, cards, search, act
   return (
     <div className="card-tab-body" hidden={!selected} role={id ? 'tabpanel' : undefined}
       id={id && id + '-panel-' + index} aria-labelledby={id && id + '-tab-' + index}>
-      {(selected || visited) && (note ? <CardContent note={note} cards={cards} links={links} revision={revision} active={active} open={open} />
+      {(selected || visited) && (note ? <CardContent note={note} cards={cards} links={links} revision={revision} visible={selected} active={active} open={open} />
         : <div className="missing-card"><p>{tr('当前索引中找不到这篇笔记。')}</p><button className="text-button" onClick={() => search()}>{tr('搜索笔记')}</button></div>)}
     </div>
   )
@@ -539,7 +539,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
           activeTerminalId={activeTerminalId} onSelectNoteTab={selectNoteTab} onSelectTerminalTab={selectTerminalTab} />
       )}
       {tabs.map((tab, i) => <TabBody key={tab.path} id={tabbed ? id : undefined} index={i} path={tab.path}
-        selected={!activeTerminalId && tab.path === path} active={active && !activeTerminalId && tab.path === path} walk={walk} cards={cards} links={links} revision={revision} search={search} />)}
+        selected={desk.groupId === groupId && !card.minimized && !activeTerminalId && tab.path === path} active={active && !activeTerminalId && tab.path === path} walk={walk} cards={cards} links={links} revision={revision} search={search} />)}
       {attachedTerminals.map((term) => {
         const live = liveTerminals.get(term.terminal)
         const title = live?.title || live?.name || term.title || term.terminal
