@@ -23,6 +23,8 @@ import (
 var agentFileScript string
 
 type AgentFileRequest struct {
+	Sources bool   `json:"sources,omitempty"`
+	Local   bool   `json:"local,omitempty"`
 	Machine string `json:"machine"`
 	Kind    string `json:"kind"`
 	Client  string `json:"client"`
@@ -102,10 +104,20 @@ func sshAgentFiles(ctx context.Context, target string) (remoteFiles, error) {
 	}, nil
 }
 
-// ManageAgentFiles 只接受已登记的机器名，界面只接收清单和备份路径。
+// ManageAgentFiles 必须显式选择本机，失联或缺失的远端目标不能回退到本机。
 func ManageAgentFiles(ctx context.Context, l *Library, req AgentFileRequest) (AgentFileResult, error) {
+	dirs := mcpConfigDirs{runtime.GOOS, os.UserHomeDir, os.UserConfigDir}
+	if req.Local {
+		if req.Machine != "" || req.Action == "install" {
+			return AgentFileResult{}, errors.New("无效的本机操作")
+		}
+		return dirs.agentFiles(req, nil)
+	}
+	if req.Machine == "" {
+		return AgentFileResult{}, errors.New("缺少目标机器")
+	}
 	for _, m := range l.host.ensureMCPTunnels().Statuses() {
-		if req.Machine == "" || m.Name != req.Machine {
+		if m.Name != req.Machine {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
@@ -114,7 +126,6 @@ func ManageAgentFiles(ctx context.Context, l *Library, req AgentFileRequest) (Ag
 		if err != nil {
 			return AgentFileResult{}, err
 		}
-		dirs := mcpConfigDirs{runtime.GOOS, os.UserHomeDir, os.UserConfigDir}
 		return dirs.agentFiles(req, peer)
 	}
 	return AgentFileResult{}, errors.New("请选择已配置的 SSH 机器")
@@ -147,14 +158,14 @@ func (dirs mcpConfigDirs) agentFiles(req AgentFileRequest, peer remoteFiles) (Ag
 	if err != nil {
 		return result, err
 	}
-	if req.Action == "list" {
+	if req.Action == "list" && (req.Local || req.Sources) {
 		for _, root := range roots {
 			entries, err := os.ReadDir(filepath.Join(home, root))
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return result, err
 			}
 			for _, e := range entries {
-				if !e.IsDir() || !agentFileName.MatchString(e.Name()) {
+				if (!e.IsDir() && (!req.Local || e.Type()&fs.ModeSymlink == 0)) || !agentFileName.MatchString(e.Name()) {
 					continue
 				}
 				if f, err := os.Stat(filepath.Join(home, root, e.Name(), "SKILL.md")); err == nil && f.Mode().IsRegular() {
@@ -162,6 +173,11 @@ func (dirs mcpConfigDirs) agentFiles(req AgentFileRequest, peer remoteFiles) (Ag
 				}
 			}
 		}
+		if req.Local {
+			return result, nil
+		}
+	}
+	if req.Action == "list" {
 		reply, err := peer(fileOp{Action: "list", Roots: roots})
 		if err != nil {
 			return result, err
@@ -177,6 +193,24 @@ func (dirs mcpConfigDirs) agentFiles(req AgentFileRequest, peer remoteFiles) (Ag
 	if !validSkillPath(roots, req.Name) {
 		return result, errors.New("无效的 Skill 路径")
 	}
+	if req.Local {
+		if req.Action != "remove" {
+			return result, errors.New("不支持的 Skill 操作")
+		}
+		path := filepath.Join(home, filepath.FromSlash(req.Name))
+		if f, err := os.Stat(filepath.Join(path, "SKILL.md")); err != nil || !f.Mode().IsRegular() {
+			return result, errors.New("未找到本机 Skill，请刷新列表")
+		}
+		backup, err := dirs.agentBackup(path)
+		if err != nil {
+			return result, err
+		}
+		// 只移动清单中的目录项，符号链接的目标保持原样。
+		if err = os.Rename(path, backup); err != nil {
+			return result, err
+		}
+		return AgentFileResult{Path: path, Backup: backup}, nil
+	}
 	op := fileOp{Action: req.Action, Path: req.Name, Replace: req.Replace}
 	if req.Action == "install" {
 		op.Files, err = readSkill(filepath.Join(home, filepath.FromSlash(req.Name)))
@@ -186,6 +220,22 @@ func (dirs mcpConfigDirs) agentFiles(req AgentFileRequest, peer remoteFiles) (Ag
 	}
 	reply, err := peer(op)
 	return AgentFileResult{Path: reply.Path, Backup: reply.Backup}, err
+}
+
+func (dirs mcpConfigDirs) agentBackup(path string) (string, error) {
+	home, err := dirs.homeDir()
+	if err != nil {
+		return "", err
+	}
+	base := filepath.Join(home, ".wuwei", "agent-backups")
+	if err = os.MkdirAll(base, 0700); err != nil {
+		return "", err
+	}
+	folder, err := os.MkdirTemp(base, "change-")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(folder, filepath.Base(path)), nil
 }
 
 func validSkillPath(roots []string, name string) bool {

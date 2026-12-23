@@ -1190,16 +1190,38 @@ mark.note-find-hit[data-current=true]{background:var(--accent);color:var(--paper
 .settings-pane .terminal-settings{padding:0;gap:12px}
 .settings-pane .terminal-settings input:not([type=checkbox]){font-family:var(--mono)}
 .settings-pane .terminal-settings input[type=checkbox]{width:14px;height:14px;flex:none}
-.agent-files-list{max-height:260px;overflow:auto;overscroll-behavior:contain}
-.agent-files-list>div{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--hairline);padding:6px 0}
-.agent-files-list>div>div{min-width:0;flex:1}
-.agent-files-list code,.agent-file-confirm code{display:block;overflow-wrap:anywhere;font:12px/1.5 var(--mono)}
-.agent-files-list small,.agent-files p,.agent-files [role=status]{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
-.agent-files-list button{color:var(--accent);padding:4px 6px;font-size:12px}
-.agent-files-list button:hover{background:var(--hover)}
-.agent-files-list button[data-remove=true],.agent-files [role=alert]{color:var(--danger)}
-.agent-file-confirm{display:grid;gap:8px;background:var(--soft);padding:10px;border-radius:var(--r-sm)}
-.agent-file-confirm .flex-row{justify-content:flex-end}
+.settings-body[data-files=true] .settings-pane{height:100%;grid-template-rows:auto minmax(0,1fr);gap:14px}
+.agent-files{display:flex;flex-direction:column;gap:10px;min-width:0;font-size:13px}
+.agent-files>*{flex:none}
+.agent-file-target,.agent-machine-switch,.agent-file-connect,.agent-file-connect>div,.agent-file-heading,.agent-file-feedback,.agent-files-list>div{display:flex;align-items:center;gap:8px;min-width:0}
+.agent-file-target{justify-content:space-between}
+.agent-file-target select{width:auto;min-width:0;max-width:42%;height:30px;font-size:12px}
+.agent-machine-switch{gap:4px;flex-wrap:wrap}
+.agent-machine-switch button{max-width:100%;padding:6px 10px;border-radius:var(--r-xs);font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agent-machine-switch button:hover,.agent-files-list>div:hover{background:var(--hover)}
+.agent-machine-switch button[aria-pressed=true]{color:var(--accent);background:var(--active);font-weight:600}
+.agent-file-connect{padding:10px 0;border-block:1px solid var(--hairline);justify-content:space-between;font-size:12px}
+.agent-file-connect>div{flex-wrap:wrap;gap:4px 7px}
+.agent-file-connect span,.agent-file-feedback,.agent-file-heading span,.agent-file-name :is(small,code){font-size:12px;color:var(--muted)}
+.agent-file-connect strong,.agent-file-name strong{font-weight:500;color:var(--ink)}
+.agent-file-heading{gap:5px}
+.agent-file-heading strong{font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.agent-file-heading span{margin-right:auto;font-variant-numeric:tabular-nums}
+.agent-files .text-button{flex:none;font-size:12px}
+.agent-files input[type=search]{height:32px;min-width:0;width:100%;font-size:13px}
+.agent-file-feedback{justify-content:space-between;overflow-wrap:anywhere;user-select:text}
+.agent-files p[role=alert]{color:var(--danger)}
+.agent-files-list{flex:1;min-height:80px;overflow:auto;scrollbar-width:thin;scroll-padding:6px}
+.agent-files-list>div{min-height:43px;gap:10px;border-bottom:1px solid var(--hairline);padding:6px 4px}
+.agent-file-name{display:grid;flex:1;min-width:0;gap:3px;overflow-wrap:anywhere}
+.agent-file-name code{font:11px/1.4 var(--mono)}
+.agent-files-list .agent-enable{flex:none;background:var(--line);width:28px;height:16px;padding:2px;border-radius:8px}
+.agent-enable::before{content:"";display:block;width:12px;height:12px;border-radius:50%;background:var(--muted)}
+.agent-enable[aria-checked=true]{background:var(--accent)}
+.agent-enable[aria-checked=true]::before{background:var(--raised);transform:translateX(12px)}
+.agent-files-list .agent-remove{color:var(--muted)}
+.agent-files-list .agent-remove:hover{color:var(--danger)}
+.agent-remove .icon{width:15px;height:15px}
 .settings-pane{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0;overflow-wrap:anywhere}
 .settings-section>.flex-row,.settings-sidebar .index-row,.settings-sidebar .settings-machine-row{flex-wrap:wrap}
 .settings-section>.flex-row .plain-button,.herdr-mcp-actions .plain-button{max-width:100%;height:auto;min-height:28px;white-space:normal;overflow-wrap:anywhere}
@@ -1288,26 +1310,6 @@ mark.note-find-hit[data-current=true]{background:var(--accent);color:var(--paper
 .palette-sample i:nth-child(5){background:var(--accent)}
 .settings-section{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
 .settings-section+.settings-section{padding-top:16px;border-top:1px solid var(--line)}
-.mcp-setup{gap:8px}
-.mcp-clients{display:flex;flex-wrap:wrap;gap:4px}
-.mcp-clients button{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:0 8px;border-radius:var(--r-xs);color:var(--muted);font-size:12px;font-weight:500}
-.mcp-clients button[aria-pressed=true]{background:var(--active);color:var(--accent)}
-.mcp-code{min-width:0;margin:0;padding:8px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;background:var(--paper);border:1px solid var(--line);border-radius:var(--r-sm);font:11px/1.5 var(--mono)}
-.mcp-code code,.mcp-steps code,.mcp-advanced :is(input,code),.mcp-install code{font-family:var(--mono);font-variant-numeric:tabular-nums}
-.mcp-actions{gap:4px}
-.mcp-actions button{min-height:28px;height:auto;max-width:100%;padding-inline:8px;white-space:normal;font-size:12px}
-.mcp-actions .text-button{padding-inline:4px}
-.mcp-install{display:grid;gap:4px;user-select:text;color:var(--text);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
-.mcp-install[role=alert]{color:var(--danger)}
-@container settings (max-width:344px){
-  .mcp-clients button{padding-inline:4px}
-}
-.mcp-steps{display:grid;gap:4px;padding-left:20px;color:var(--muted);font-size:12px;line-height:1.5;user-select:text}
-.mcp-steps code{font-size:11px;color:var(--text)}
-.mcp-advanced{min-width:0;border-top:1px solid var(--line);padding-top:4px}
-.mcp-advanced summary{cursor:pointer;font-size:12px;line-height:28px;color:var(--muted)}
-.mcp-advanced summary:hover{color:var(--ink)}
-.mcp-advanced>label{margin-top:4px}
 .host-monitor-panel{gap:8px}
 .host-monitor-head,.host-monitor-line{display:flex;align-items:center;gap:4px 8px;min-width:0}
 .host-monitor-head{flex-wrap:wrap}
@@ -1619,24 +1621,6 @@ mark.note-find-hit[data-current=true]{background:var(--accent);color:var(--paper
 .herdr-mcp-head strong{color:var(--ink)}
 .herdr-mcp-head code{font-size:11px;word-break:break-all;user-select:text}
 .herdr-mcp-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-.mcp-status-list{display:flex;flex-direction:column}
-.mcp-tunnel-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid var(--hairline)}
-.mcp-tunnel-row:first-child{border-top:0;padding-top:2px}
-.mcp-tunnel-info{min-width:0;display:flex;flex-direction:column;gap:2px}
-.mcp-tunnel-line{display:inline-flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
-.mcp-tunnel-line strong{font-size:12.5px;font-weight:500;color:var(--ink)}
-.mcp-tunnel-line code{font:11px/1.2 var(--mono);font-variant-numeric:tabular-nums;color:var(--muted)}
-.mcp-tunnel-state{font-size:11.5px;color:var(--muted);flex:none}
-.mcp-tunnel-state[data-tone=ok]{color:light-dark(#227a4d,#5cc48e)}
-.mcp-tunnel-state[data-tone=warn]{color:var(--warn)}
-.mcp-tunnel-state[data-tone=error]{color:var(--danger)}
-.mcp-tunnel-error{font:11px/1.35 var(--mono);color:var(--danger);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mcp-connect-block{display:flex;flex-direction:column;gap:10px;margin-top:10px;padding-top:12px;border-top:1px solid var(--hairline)}
-.mcp-field{display:flex;flex-direction:column;gap:6px}
-.mcp-field-label{font-size:11.5px;font-weight:500;color:var(--muted)}
-.mcp-target-hint{font:11px/1.3 var(--mono);color:var(--muted)}
-.mcp-target-hint code{font:inherit;color:inherit}
-
 .terminal-card{background:#12151a;color:#e4e8f0}
 .terminal-card[data-active=true]{z-index:2}
 .terminal-card[data-expanded=true]{z-index:4}

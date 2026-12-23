@@ -78,7 +78,7 @@ function Editor({kind, scope, groups = []}: {kind: Kind; scope: Scope; groups?: 
   const [draft, setDraft] = useState<CapabilityRule>()
   const [filter, setFilter] = useState('')
   const [toolInputs, setToolInputs] = useState<Record<string, string>>({})
-  const [action, setAction] = useState<'distribute' | 'delete'>()
+  const [copying, setCopying] = useState(false)
   const preview = useMutation({mutationFn: hostApi.previewLaunchPlan})
   const launch = scope.agent && Object.hasOwn(clients, scope.agent) ? {
     agent: scope.agent, root: scope.root || root || undefined, group: scope.group, workflow: scope.workflow, node: scope.node,
@@ -98,7 +98,7 @@ function Editor({kind, scope, groups = []}: {kind: Kind; scope: Scope; groups?: 
     onSuccess: (next, change) => {
       preview.reset()
       cache.setQueryData(configKey, next)
-      setAction(undefined)
+      setCopying(false)
       if (!change.targets || change.saveSource) {
         setDraft(undefined)
         setToolInputs({})
@@ -220,15 +220,15 @@ function Editor({kind, scope, groups = []}: {kind: Kind; scope: Scope; groups?: 
     </div>}
     <div className="cap-actions">
       {draft ? <button type="button" className="text-button" onClick={() => {setDraft(undefined); setToolInputs({}); save.reset()}}>{tr('取消')}</button>
-        : hasOverride(kind, own) && <button type="button" className="text-button cap-delete" onClick={() => {save.reset(); setAction('delete')}}>{tr('删除规则')}</button>}
+        : hasOverride(kind, own) && <button type="button" className="text-button cap-delete" onClick={() => {save.reset(); save.mutate({value: rule, remove: true})}}>{tr('删除规则')}</button>}
       {!scope.node && <button type="button" className="plain-button" disabled={!hasOverride(kind, rule) || invalid}
-        onClick={() => {save.reset(); setAction('distribute')}}>{tr('复制规则')}</button>}
+        onClick={() => {save.reset(); setCopying(true)}}>{tr('复制规则')}</button>}
       <button type="button" className="primary-button" disabled={!draft || invalid} onClick={() => save.mutate({value: rule})}>{tr('保存')}</button>
     </div>
-    {save.error && !action ? <p role="alert">{errorText(save.error)}</p> : <p role="status">{save.isSuccess ? success : tr('仅对新启动的会话生效。')}</p>}
-    {action && <CapabilityTargets kind={kind} root={root || ''} groups={groups} rules={rules} source={rule} action={action}
+    {save.error && !copying ? <p role="alert">{errorText(save.error)}</p> : <p role="status">{save.isSuccess ? success : tr('仅对新启动的会话生效。')}</p>}
+    {copying && <CapabilityTargets kind={kind} root={root || ''} groups={groups} rules={rules} source={rule}
       dirty={!!draft} busy={save.isPending} error={save.error ? errorText(save.error) : ''}
-      cancel={() => {setAction(undefined); save.reset()}}
-      confirm={(targets, saveSource) => save.mutate(action === 'delete' ? {value: rule, remove: true} : {value: rule, targets, saveSource})} />}
+      cancel={() => {setCopying(false); save.reset()}}
+      confirm={(targets, saveSource) => save.mutate({value: rule, targets, saveSource})} />}
   </fieldset>
 }

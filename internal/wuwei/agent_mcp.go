@@ -19,17 +19,9 @@ func (dirs mcpConfigDirs) agentMCP(req AgentFileRequest, peer remoteFiles) (Agen
 	if err != nil {
 		return result, err
 	}
-	read, err := peer(fileOp{Action: "read", Path: path})
-	if err != nil {
-		return result, err
-	}
-	remote, err := mcpEntries(req.Client, read.Data)
-	if err != nil {
-		return result, err
-	}
-	result.Path = read.Path
+	var read fileReply
 	var local map[string]any
-	if req.Action == "list" || req.Action == "install" {
+	if req.Local || req.Action == "list" && req.Sources || req.Action == "install" {
 		source, err := dirs.path(req.Client)
 		if err != nil {
 			return result, err
@@ -42,17 +34,34 @@ func (dirs mcpConfigDirs) agentMCP(req AgentFileRequest, peer remoteFiles) (Agen
 		if err != nil {
 			return result, err
 		}
+		if req.Local {
+			read = fileReply{Path: source, Data: data}
+		}
 	}
+	target := local
+	if !req.Local {
+		read, err = peer(fileOp{Action: "read", Path: path})
+		if err != nil {
+			return result, err
+		}
+		target, err = mcpEntries(req.Client, read.Data)
+		if err != nil {
+			return result, err
+		}
+	}
+	result.Path = read.Path
 	if req.Action == "list" {
 		for k := range local {
-			if agentFileName.MatchString(k) && !strings.EqualFold(k, "wuwei") {
+			if agentFileName.MatchString(k) && (req.Local || !strings.EqualFold(k, "wuwei")) {
 				result.Local = append(result.Local, k)
 			}
 		}
-		for k := range remote {
+		for k := range target {
 			if agentFileName.MatchString(k) {
-				result.Remote = append(result.Remote, k)
-				if entry, ok := remote[k].(map[string]any); ok && req.Client == "codex" && entry["enabled"] == false {
+				if !req.Local {
+					result.Remote = append(result.Remote, k)
+				}
+				if entry, ok := target[k].(map[string]any); ok && req.Client == "codex" && entry["enabled"] == false {
 					result.Disabled = append(result.Disabled, k)
 				}
 			}
@@ -64,7 +73,7 @@ func (dirs mcpConfigDirs) agentMCP(req AgentFileRequest, peer remoteFiles) (Agen
 	if !agentFileName.MatchString(req.Name) {
 		return result, errors.New("无效的 MCP 名称")
 	}
-	_, exists := remote[req.Name]
+	_, exists := target[req.Name]
 	var server any
 	if req.Action == "install" {
 		if strings.EqualFold(req.Name, "wuwei") {
@@ -78,9 +87,9 @@ func (dirs mcpConfigDirs) agentMCP(req AgentFileRequest, peer remoteFiles) (Agen
 			return result, errors.New("未找到本机 MCP 配置")
 		}
 	} else if !exists {
-		return result, errors.New("远端服务不存在，请刷新")
+		return result, errors.New("服务不存在，请刷新")
 	} else if req.Action == "enable" || req.Action == "disable" {
-		entry, ok := remote[req.Name].(map[string]any)
+		entry, ok := target[req.Name].(map[string]any)
 		if !ok {
 			return result, errors.New("无效的 Codex MCP 配置")
 		}
@@ -90,6 +99,28 @@ func (dirs mcpConfigDirs) agentMCP(req AgentFileRequest, peer remoteFiles) (Agen
 	updated, err := editMCPEntry(req.Client, read.Data, req.Name, server)
 	if err != nil {
 		return result, err
+	}
+	if req.Local {
+		f, err := os.Lstat(read.Path)
+		if err != nil || !f.Mode().IsRegular() {
+			return result, errors.New("仅支持修改本机常规配置文件")
+		}
+		backup, err := dirs.agentBackup(read.Path)
+		if err != nil {
+			return result, err
+		}
+		if err = os.WriteFile(backup, read.Data, 0600); err != nil {
+			return result, err
+		}
+		current, err := os.ReadFile(read.Path)
+		if err != nil || !bytes.Equal(current, read.Data) {
+			return result, errors.New("配置已经改变，请刷新后重试")
+		}
+		if err = writeMCPConfig(read.Path, updated); err != nil {
+			return result, err
+		}
+		result.Backup = backup
+		return result, nil
 	}
 	reply, err := peer(fileOp{Action: "write", Path: path, Version: read.Version, Data: updated})
 	return AgentFileResult{Path: reply.Path, Backup: reply.Backup}, err

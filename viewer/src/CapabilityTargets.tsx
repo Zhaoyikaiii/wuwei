@@ -28,15 +28,14 @@ function summary(kind: Kind, source: CapabilityRule) {
 
 type Props = {
   kind: Kind; root: string; groups: TargetGroup[]; rules: CapabilityRule[]; source: CapabilityRule
-  action: 'delete' | 'distribute'; dirty: boolean; busy: boolean; error: string
+  dirty: boolean; busy: boolean; error: string
   cancel: () => void; confirm: (targets: Scope[], saveSource: boolean) => void
 }
 
-export function CapabilityTargets({kind, root, groups, rules, source, action, dirty, busy, error, cancel, confirm}: Props) {
+export function CapabilityTargets({kind, root, groups, rules, source, dirty, busy, error, cancel, confirm}: Props) {
   const [checked, setChecked] = useState<string[]>([])
   const [saveSource, setSaveSource] = useState(false)
-  const deleting = action === 'delete'
-  const title = deleting ? tr('删除 {0} 配置', kind === 'mcp' ? 'MCP' : 'Skill') : tr('下发 {0} 配置', kind === 'mcp' ? 'MCP' : 'Skill')
+  const title = tr('复制 {0} 规则', kind === 'mcp' ? 'MCP' : 'Skill')
   const columns = ['', 'codex', 'claude', ...(kind === 'mcp' ? ['agy'] : [])]
     .filter(agent => kind !== 'mcp' || (source.mcp || !agent) && (!Object.keys(source.tools || {}).length || agent === 'codex'))
   const rows = [{name: tr('全局'), scope: {} as Scope}, ...(root ? groups.map(g => ({name: groupLabel(g), scope: {root, group: g.id}})) : [])]
@@ -47,7 +46,7 @@ export function CapabilityTargets({kind, root, groups, rules, source, action, di
   const close = () => { if (!busy) cancel() }
   const toggle = (keys: string[], on: boolean) =>
     setChecked(prev => on ? [...new Set([...prev, ...keys])] : prev.filter(k => !keys.includes(k)))
-  const submit = deleting ? tr('确认删除') : saveSource ? tr('保存并下发') : tr('确认下发')
+  const submit = saveSource ? tr('保存并复制') : tr('复制规则到所选目标')
   return createPortal(<Modal title={title} className="cap-targets" close={close}>
     <div onKeyDown={e => e.stopPropagation()}>
       <div className="modal-head"><h2>{title}</h2>
@@ -55,52 +54,50 @@ export function CapabilityTargets({kind, root, groups, rules, source, action, di
       </div>
       <p className="cap-source">{scopeLabel(source, groups)}</p>
       <p>{summary(kind, source)}</p>
-      {dirty && !deleting && <label className="cap-save-source">
+      {dirty && <label className="cap-save-source">
         <input type="checkbox" checked={saveSource} disabled={busy} onChange={e => setSaveSource(e.target.checked)} />
         {tr('同时保存来源配置')}
       </label>}
-      {deleting ? <p className="cap-warning">{tr('删除后将继承上级配置，没有上级时恢复默认。其他目标和本机文件保持不变。')}</p> : <>
-        <div className="cap-head">
-          <h3>{tr('选择下发目标')}</h3>
-          <button type="button" className="text-button" disabled={!checked.length || busy} onClick={() => setChecked([])}>{tr('清空选择')}</button>
-        </div>
-        <div className="cap-matrix">
-          <table>
-            <thead><tr><th scope="col">{tr('生效范围')}</th>
-              {columns.map(agent => {
-                const keys = rows.map(row => ({...row.scope, agent: agent || undefined}))
-                  .filter(t => t.group && canDistribute(kind, source, t)).map(scopeKey)
-                const all = keys.every(key => checked.includes(key))
-                return <th scope="col" key={agent}>
-                  <span>{agent ? clientName(agent) : tr('默认配置')}</span>
-                  {!!keys.length && <button type="button" className="text-button" disabled={busy}
-                    onClick={() => toggle(keys, !all)}>{all ? tr('取消全选') : tr('全选工作组')}</button>}
-                </th>
-              })}
-            </tr></thead>
-            <tbody>{rows.map(row => <tr key={scopeKey(row.scope)}>
-              <th scope="row">{row.name}</th>
-              {columns.map(agent => {
-                const target = {...row.scope, agent: agent || undefined}
-                const key = scopeKey(target)
-                return <td key={key}>{canDistribute(kind, source, target)
-                  ? <label><input type="checkbox" aria-label={scopeLabel(target, groups)} disabled={busy}
-                    checked={checked.includes(key)} onChange={e => toggle([key], e.target.checked)} />
-                    {existing.has(key) && <small>{tr('已配置')}</small>}</label>
-                  : <span>{tr('来源')}</span>}</td>
-              })}
-            </tr>)}</tbody>
-          </table>
-        </div>
-        <p>{tr('默认配置适用于未单独配置的智能体。全局行影响所有知识库。')}</p>
-        {kind === 'mcp' && !!source.workspace && <p>{tr('工作组访问权限仅下发到默认列。')}</p>}
-        {kind === 'mcp' && !!Object.keys(source.tools || {}).length && <p>{tr('带有工具白名单的配置只能下发到 Codex。')}</p>}
-        <p>{tr('仅复制当前页显式设置的选项，新会话生效。')}</p>
-      </>}
+      <div className="cap-head">
+        <h3>{tr('选择规则目标')}</h3>
+        <button type="button" className="text-button" disabled={!checked.length || busy} onClick={() => setChecked([])}>{tr('清空选择')}</button>
+      </div>
+      <div className="cap-matrix">
+        <table>
+          <thead><tr><th scope="col">{tr('生效范围')}</th>
+            {columns.map(agent => {
+              const keys = rows.map(row => ({...row.scope, agent: agent || undefined}))
+                .filter(t => t.group && canDistribute(kind, source, t)).map(scopeKey)
+              const all = keys.every(key => checked.includes(key))
+              return <th scope="col" key={agent}>
+                <span>{agent ? clientName(agent) : tr('默认配置')}</span>
+                {!!keys.length && <button type="button" className="text-button" disabled={busy}
+                  onClick={() => toggle(keys, !all)}>{all ? tr('取消全选') : tr('全选工作组')}</button>}
+              </th>
+            })}
+          </tr></thead>
+          <tbody>{rows.map(row => <tr key={scopeKey(row.scope)}>
+            <th scope="row">{row.name}</th>
+            {columns.map(agent => {
+              const target = {...row.scope, agent: agent || undefined}
+              const key = scopeKey(target)
+              return <td key={key}>{canDistribute(kind, source, target)
+                ? <label><input type="checkbox" aria-label={scopeLabel(target, groups)} disabled={busy}
+                  checked={checked.includes(key)} onChange={e => toggle([key], e.target.checked)} />
+                  {existing.has(key) && <small>{tr('已配置')}</small>}</label>
+                : <span>{tr('来源')}</span>}</td>
+            })}
+          </tr>)}</tbody>
+        </table>
+      </div>
+      <p>{tr('默认配置适用于未单独配置的智能体。全局行影响所有知识库。')}</p>
+      {kind === 'mcp' && !!source.workspace && <p>{tr('工作组访问权限仅下发到默认列。')}</p>}
+      {kind === 'mcp' && !!Object.keys(source.tools || {}).length && <p>{tr('带有工具白名单的配置只能下发到 Codex。')}</p>}
+      <p>{tr('仅复制当前页显式设置的选项，新会话生效。')}</p>
       {error && <p role="alert">{error}</p>}
       <div className="modal-actions">
-        {!deleting && <span role="status">{tr('已选 {0} 个目标，其中 {1} 个已有配置', targets.length, replaced)}</span>}
-        <button type="button" className="primary-button" data-danger={deleting} disabled={busy || (!deleting && !targets.length)}
+        <span role="status">{tr('已选 {0} 个目标，其中 {1} 个已有配置', targets.length, replaced)}</span>
+        <button type="button" className="primary-button" disabled={busy || !targets.length}
           onClick={() => confirm(targets, saveSource)}>{busy ? tr('处理中…') : submit}</button>
       </div>
     </div>

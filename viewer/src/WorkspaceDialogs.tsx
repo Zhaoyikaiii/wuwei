@@ -2,7 +2,6 @@ import {AgentFiles} from './AgentFiles'
 import {LaunchSettings} from './LaunchSettings'
 import {groupLabel} from './groupState'
 import type {Walk} from './useWalk'
-import {useMutation, useQueryClient} from '@tanstack/react-query'
 import {CapabilityPanel} from './CapabilityPanel'
 import {HostMonitorPanel} from './HostMonitorPanel'
 import {herdrSummary, providerName} from './agentLabels'
@@ -289,146 +288,12 @@ function WritingInput({field, label}: {field: keyof Preferences; label: string})
   </label>
 }
 
-const MCP_AGENTS = [
-  {id: 'agy', label: 'Antigravity', path: '~/.gemini/config/mcp_config.json'},
-  {id: 'codex', label: 'Codex', path: '~/.codex/config.toml'},
-  {id: 'claude-code', label: 'Claude Code', path: '~/.claude.json'},
-  {id: 'cursor', label: 'Cursor', path: '~/.cursor/mcp.json'},
-] as const
-
-type McpAgentId = typeof MCP_AGENTS[number]['id']
-
-function McpSetup({herdrInfo, mcpTunnels, setMessage}: {
-  herdrInfo: HerdrInfo | null; mcpTunnels?: MCPTunnelsController; setMessage: (message: string) => void
-}) {
-  const cache = useQueryClient()
-  const [agentId, setAgentId] = useState<McpAgentId>('codex')
-  const [machineName, setMachineName] = useState('')
-  const snap = mcpTunnels?.snapshot
-  const localPort = snap?.port || herdrInfo?.mcp?.port || 4318
-  const localAvailable = snap ? snap.available : !!herdrInfo?.mcp?.url
-
-  const remoteTargets = useMemo(() => {
-    const byName = new Map<string, {name: string; target: string; port: number; tone: 'ok' | 'warn' | 'error' | 'off'; status: string; error?: string}>()
-    for (const t of snap?.tunnels || []) {
-      byName.set(t.name, {
-        name: t.name,
-        target: t.target || t.name,
-        port: t.remote_port || localPort,
-        tone: tunnelTone(t),
-        status: tunnelStateLabel(t),
-        error: t.enabled ? t.error : undefined,
-      })
-    }
-    for (const m of herdrInfo?.machines || []) {
-      if (m.local || m.via || m.temporary || byName.has(m.name)) continue
-      byName.set(m.name, {
-        name: m.name,
-        target: m.target || m.name,
-        port: localPort,
-        tone: m.state === 'connected' ? 'warn' : 'off',
-        status: m.state === 'connected' ? tr('连接中…') : tr('未连接'),
-      })
-    }
-    return [...byName.values()]
-  }, [snap?.tunnels, herdrInfo?.machines, localPort])
-
-  const selectedRemote = remoteTargets.find((m) => m.name === machineName) || null
-  const activeMachine = selectedRemote ? selectedRemote.name : ''
-  const selectedAgent = MCP_AGENTS.find((a) => a.id === agentId) || MCP_AGENTS[0]
-
-  const install = useMutation({
-    networkMode: 'always',
-    mutationFn: () => agentApi.installHTTPMCP(selectedAgent.id, activeMachine, selectedRemote?.target || ''),
-    onMutate: () => setMessage(''),
-    onSuccess: () => cache.invalidateQueries({queryKey: ['agent-files', 'mcp']}),
-  })
-
-  return <>
-    <div className="mcp-status-list" role="list" aria-label={tr('MCP 连接状态')}>
-      <div className="mcp-tunnel-row" role="listitem">
-        <div className="mcp-tunnel-info">
-          <div className="mcp-tunnel-line">
-            <i className="mcp-dot" data-tone={localAvailable ? 'ok' : 'error'} aria-hidden="true" />
-            <strong>{tr('本机')}</strong>
-            <code>{`127.0.0.1:${localPort}`}</code>
-          </div>
-        </div>
-        <span className="mcp-tunnel-state" data-tone={localAvailable ? 'ok' : 'error'}>
-          {localAvailable ? tr('已连接') : tr('未启动')}
-        </span>
-      </div>
-      {remoteTargets.map((m) => (
-        <div className="mcp-tunnel-row" key={m.name} role="listitem">
-          <div className="mcp-tunnel-info">
-            <div className="mcp-tunnel-line">
-              <i className="mcp-dot" data-tone={m.tone} aria-hidden="true" />
-              <strong>{m.name}</strong>
-              <code>{`127.0.0.1:${m.port}`}</code>
-            </div>
-            {m.error && <small className="mcp-tunnel-error" title={m.error}>{m.error}</small>}
-          </div>
-          <span className="mcp-tunnel-state" data-tone={m.tone}>{m.status}</span>
-        </div>
-      ))}
-    </div>
-
-    <div className="mcp-connect-block">
-      <div className="mcp-field">
-        <span className="mcp-field-label">{tr('目标机器')}</span>
-        <div className="mcp-clients" role="group" aria-label={tr('目标机器')}>
-          <button type="button" aria-pressed={!activeMachine} disabled={install.isPending}
-            onClick={() => { setMachineName(''); install.reset(); setMessage('') }}>
-            <i className="mcp-dot" data-tone={localAvailable ? 'ok' : 'error'} aria-hidden="true" />
-            <span>{tr('本机')}</span>
-          </button>
-          {remoteTargets.map((m) => (
-            <button type="button" key={m.name} aria-pressed={activeMachine === m.name} disabled={install.isPending}
-              onClick={() => { setMachineName(m.name); install.reset(); setMessage('') }}>
-              <i className="mcp-dot" data-tone={m.tone} aria-hidden="true" />
-              <span>{m.name}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="mcp-field">
-        <span className="mcp-field-label">{tr('Agent')}</span>
-        <div className="mcp-clients" role="group" aria-label={tr('Agent')}>
-          {MCP_AGENTS.map((item) => (
-            <button type="button" key={item.id} aria-pressed={selectedAgent.id === item.id} disabled={install.isPending}
-              onClick={() => { setAgentId(item.id); install.reset(); setMessage('') }}>
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <small className="mcp-target-hint"><code>{selectedAgent.path}</code></small>
-      </div>
-
-      <div className="flex-row mcp-actions">
-        <button type="button" className="primary-button" disabled={!localAvailable || install.isPending} aria-busy={install.isPending}
-          onClick={() => install.mutate()}>
-          {install.isPending
-            ? tr('正在接入…')
-            : tr('一键接入 · {0} ({1})', activeMachine || tr('本机'), selectedAgent.label)}
-        </button>
-      </div>
-
-      {install.error && <p role="alert" className="mcp-install">{tr('接入失败 · {0}', errorText(install.error))}</p>}
-      {install.data && (
-        <div className="mcp-install" role="status">
-          <div>{tr('已接入 {0}', install.data.machine || tr('本机'))} · <code>{install.data.config_path}</code></div>
-          {install.data.backup_path && <div>{tr('原配置已备份至')} <code>{install.data.backup_path}</code></div>}
-        </div>
-      )}
-    </div>
-  </>
-}
-
 export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, provider, setProvider, appearance, vault}: SettingsProps) {
   const desk = useDesk()
   const tabs = settingsTabs()
-  const active = tab === 'mcp' || tab === 'skill' ? 'agent' : tab
+  const active = tab === 'mcp' || tab === 'skill' || tab === 'agent-rules' ? 'agent' : tab
+  const [ruleKind, setRuleKind] = useState<'mcp' | 'skill'>('mcp')
+  const files = tab === 'mcp' || tab === 'skill'
   const {groups, group} = walk
   const modelHint = tr('模型按知识库和智能体保存。留空使用智能体默认模型，已连接的终端保持原配置。')
   const bgeHint = tr('下载 tokenizer.json 和 onnx/model.onnx，选择模型目录后，在「索引管理」中建立向量。')
@@ -453,7 +318,7 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, provider, 
   }, [tab])
 
   useEffect(() => {
-    if (tab !== 'machines' && tab !== 'mcp') return
+    if (tab !== 'machines') return
     let alive = true
     void agentApi.herdr(desk.root || '').then(hd => { if (alive) setHerdrInfo(hd) })
       .catch(e => { if (alive) setHerdrError(tr('读取 Herdr 设置失败 · {0}', errorText(e))) })
@@ -464,7 +329,7 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, provider, 
   return (
     <aside id="settings-panel" className="settings-sidebar" aria-label={tr('设置')}>
       <div className="settings-form">
-        <div key={tab} className="settings-body">
+        <div key={files ? 'agent-files' : tab} className="settings-body" data-files={files || undefined}>
           {tab === 'vault' && <VaultSettings {...vault} />}
           {tab === 'appearance' && appearance}
           {tab === 'shortcuts' && <ShortcutsSettings />}
@@ -567,9 +432,12 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, provider, 
           {active === 'agent' && (
             <div id="settings-content" className="settings-pane" role="tabpanel" aria-label={tr('Agent')}>
               <div className="agent-settings-nav" role="group" aria-label={tr('Agent')}>
-                {(['agent', 'mcp', 'skill'] as const).map(id =>
-                  <button type="button" key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>
-                    {id === 'agent' ? tr('启动设置') : id === 'mcp' ? 'MCP' : 'Skill'}
+                {(['agent', 'mcp', 'skill', 'agent-rules'] as const).map(id =>
+                  <button type="button" key={id} aria-pressed={tab === id} onClick={() => {
+                    if (id === 'agent-rules' && (tab === 'skill' || tab === 'mcp')) setRuleKind(tab)
+                    setTab(id)
+                  }}>
+                    {id === 'agent' ? tr('启动设置') : id === 'mcp' ? 'MCP' : id === 'skill' ? 'Skill' : tr('加载规则')}
                   </button>)}
               </div>
               {tab === 'agent' && <>
@@ -595,21 +463,16 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, provider, 
                     </>}
                 </section>
               </>}
-              {(tab === 'mcp' || tab === 'skill') && <>
-                {native && <AgentFiles kind={tab} tunnels={mcpTunnels?.snapshot?.tunnels || []} preferred={group.launch?.machine} />}
-                {tab === 'mcp' && (
-                  <section className="settings-section mcp-setup">
-                    <h3>{tr('MCP 接入')}</h3>
-                    {desk.root ? (
-                      <McpSetup herdrInfo={herdrInfo} mcpTunnels={mcpTunnels} setMessage={setMessage} />
-                    ) : (
-                      <button type="button" className="text-button" title={tr('请先打开一个知识库后再接入 MCP。')}
-                        onClick={() => setTab('vault')}>{tr('知识库')}<Icon name="right" /></button>
-                    )}
-                  </section>
-                )}
-                <CapabilityPanel kind={tab} root={desk.root || ''} groups={groups} />
+              {files && (native || tab === 'mcp') && <AgentFiles kind={tab} snapshot={mcpTunnels?.snapshot}
+                root={desk.root || ''} openVault={() => setTab('vault')} />}
+              {tab === 'agent-rules' && <>
+                <div className="agent-machine-switch" role="group" aria-label={tr('加载规则')}>
+                  {(['mcp','skill'] as const).map(k => <button type="button" key={k} aria-pressed={ruleKind === k}
+                    onClick={() => setRuleKind(k)}>{k === 'mcp' ? 'MCP' : 'Skill'}</button>)}
+                </div>
+                <CapabilityPanel key={ruleKind} kind={ruleKind} root={desk.root || ''} groups={groups} />
               </>}
+              {!native && tab === 'skill' && <CapabilityPanel kind="skill" root={desk.root || ''} groups={groups} />}
             </div>
           )}
         </div>

@@ -158,17 +158,11 @@ func formatHTTPMCPConfig(clientID string, original []byte, endpoint, token strin
 		return nil, errors.New("HTTP MCP endpoint is required")
 	}
 	if clientID == "codex" {
-		nl := "\n"
-		if bytes.Contains(original, []byte("\r\n")) {
-			nl = "\r\n"
-		}
-		quotedURL, _ := json.Marshal(endpoint)
-		body := "url = " + string(quotedURL) + nl
+		server := map[string]any{"url": endpoint}
 		if token != "" {
-			quotedAuth, _ := json.Marshal("Bearer " + token)
-			body += "http_headers = { Authorization = " + string(quotedAuth) + " }" + nl
+			server["http_headers"] = map[string]any{"Authorization": "Bearer " + token}
 		}
-		return codexReplaceSection(original, body, nl)
+		return editMCPEntry(clientID, original, "wuwei", server)
 	}
 	var server map[string]any
 	switch clientID {

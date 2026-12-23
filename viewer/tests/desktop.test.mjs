@@ -162,16 +162,20 @@ test('Agent settings group launch options, MCP and Skill under one top-level tab
   const tabs = Array.from(render('en', undefined, 'vault')
     .matchAll(/role="tab"[^>]*aria-label="([^"]+)"/g), m => m[1])
   assert.deepEqual(tabs, ['Vault', 'Writing &amp; search', 'Appearance', 'Shortcuts', 'Machines &amp; terminals', 'Agent'])
-  for (const section of ['agent', 'mcp', 'skill']) {
+  for (const section of ['agent', 'mcp', 'skill', 'agent-rules']) {
     const html = render('zh-CN', undefined, section)
     assert.match(html, /role="tab" aria-selected="true"[^>]*aria-label="Agent"/)
     assert.match(html, /启动设置.*MCP.*Skill/s)
     if (section === 'agent') {
       assert.match(html, /YOLO 启动/)
       assert.doesNotMatch(html, /type="checkbox" checked/)
-    } else {
+    } else if (section === 'agent-rules') {
       assert.match(html, /新会话加载规则/)
-      assert.match(html, /远端机器管理/)
+      assert.doesNotMatch(html, /agent-machine-switch.*目标机器/s)
+    } else {
+      assert.doesNotMatch(html, /新会话加载规则|确认移除/)
+      assert.match(html, /agent-machine-switch.*本机/s)
+      assert.equal(html.match(/aria-label="目标机器"/g)?.length, 1)
     }
   }
   const shortcutsHtml = render('zh-CN', undefined, 'shortcuts')

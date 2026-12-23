@@ -15,6 +15,78 @@ import (
 	"time"
 )
 
+func TestLocalAgentFiles(t *testing.T) {
+	for _, tc := range []struct{ kind, client, path, name, body string }{
+		{"mcp", "codex", ".codex/config.toml", "wuwei", "[mcp_servers.wuwei]\nenabled=false\ncommand='demo'\n[mcp_servers.keep]\ncommand='keep'\n"},
+		{"mcp", "claude-code", ".claude.json", "demo", `{"mcpServers":{"demo":{"command":"demo"},"keep":{"command":"keep"}}}`},
+		{"skill", "codex", ".agents/skills/demo/SKILL.md", ".agents/skills/demo", "# example"},
+		{"skill", "codex", ".codex/skills/demo/SKILL.md", ".codex/skills/demo", "# example"},
+		{"skill", "claude-code", ".claude/skills/demo/SKILL.md", ".claude/skills/demo", "# example"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			home := t.TempDir()
+			file := filepath.Join(home, tc.path)
+			if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(tc.body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			dirs := testMCPDirs(home, runtime.GOOS)
+			req := AgentFileRequest{Local: true, Kind: tc.kind, Client: tc.client, Name: tc.name}
+			run := func(action string) AgentFileResult {
+				t.Helper()
+				req.Action = action
+				res, err := dirs.agentFiles(req, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return res
+			}
+			if got := run("list"); !slices.Contains(got.Local, tc.name) || len(got.Remote) != 0 {
+				t.Fatal(got)
+			}
+			if tc.kind == "mcp" && tc.client == "codex" {
+				for _, action := range []string{"enable", "disable"} {
+					run(action)
+					if slices.Contains(run("list").Disabled, tc.name) != (action == "disable") {
+						t.Fatal(action)
+					}
+				}
+			}
+			if tc.name == "wuwei" {
+				for _, token := range []string{"first", "second"} {
+					if _, err := dirs.installHTTP("codex", "http://127.0.0.1:4318/mcp", token); err != nil {
+						t.Fatal(err)
+					}
+					run("disable")
+				}
+			}
+			before, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			backup := run("remove").Backup
+			if tc.kind == "skill" {
+				backup = filepath.Join(backup, "SKILL.md")
+			}
+			if got, err := os.ReadFile(backup); err != nil || !bytes.Equal(got, before) {
+				t.Fatal("invalid backup", err)
+			}
+			got := run("list")
+			if slices.Contains(got.Local, tc.name) || tc.kind == "mcp" && !slices.Contains(got.Local, "keep") {
+				t.Fatal(got)
+			}
+		})
+	}
+	// 空机器名不能意外触发本机修改。
+	for _, req := range []AgentFileRequest{{Action: "remove"}, {Local: true, Machine: "workspace", Action: "remove"}, {Local: true, Action: "install"}} {
+		if _, err := ManageAgentFiles(t.Context(), nil, req); err == nil {
+			t.Fatal(req)
+		}
+	}
+}
+
 func TestAgentFileRoundtrip(t *testing.T) {
 	// 在隔离的 HOME 中验证覆盖与移除。显式指定 SSH 时也只写入远端临时目录。
 	var peer remoteFiles
@@ -90,9 +162,14 @@ func TestAgentFileRoundtrip(t *testing.T) {
 				}
 				return res
 			}
+			if len(run("list").Local) != 0 {
+				t.Fatal("remote inventory includes local files")
+			}
+			req.Sources = true
 			if !slices.Contains(run("list").Local, tc.name) {
 				t.Fatal("missing source")
 			}
+			req.Sources = false
 			run("install")
 			if r := run("list"); !slices.Equal(r.Remote, []string{tc.name}) {
 				t.Fatal(r.Remote)

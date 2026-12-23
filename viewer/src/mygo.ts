@@ -13,6 +13,8 @@ export interface AddMachineRequest {
 }
 
 export interface AgentFileRequest {
+  sources?: boolean;
+  local?: boolean;
   machine: string;
   kind: string;
   client: string;
