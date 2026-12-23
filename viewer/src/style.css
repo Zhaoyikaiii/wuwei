@@ -101,6 +101,16 @@ input::placeholder,textarea::placeholder{color:var(--faint)}hr{height:1px;border
 :root[data-palette=silver35] .card-content .reading{line-height:1.82}
 :root[data-palette=silver35] .reading :is(h2,h3){font-family:Georgia,"Songti SC","Noto Serif CJK SC",SimSun,serif}
 
+/* Windows 笔记卡片优先使用有独立中等、半粗字重的本机字体。 */
+:root[data-platform=win32] .walk-card :is(.card-handle,.card-tab-strip,.card-content){
+  font-family:"Segoe UI Variable Text","Segoe UI","Noto Sans SC","HarmonyOS Sans SC","Microsoft YaHei UI",system-ui,sans-serif;
+}
+:root[data-platform=win32] .walk-card :is(.card-handle,.reading) :is(h2,h3):lang(zh){letter-spacing:normal}
+:root[data-platform=win32] .walk-card .reading :is(strong,th){font-weight:600}
+:root[data-platform=win32][data-palette=silver35] .walk-card .reading :is(h2,h3){
+  font-family:Georgia,"Noto Serif SC","Noto Serif CJK SC","Noto Sans SC","Microsoft YaHei UI",serif;
+}
+
 /* The vault and its shortcuts float over the graph without resizing it. */
 .sidebar-edge-trigger{position:absolute;inset:0 auto var(--controls-clearance) 0;width:14px;z-index:4}
 .library{
