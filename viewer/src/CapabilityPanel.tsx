@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
-import {agentApi, errorText} from './api'
+import {agentApi, errorText, native} from './api'
 import {hostApi} from './hostApi'
 import {useDesk} from './desk'
 import {groupLabel} from './groupState'
@@ -20,7 +20,8 @@ export function CapabilityPanel({kind, root, groups}: {kind: Kind; root: string;
   const [agent, setAgent] = useState('')
   const scope: Scope = {...(root && groups.some(g => g.id === group) ? {root, group} : {}), agent: agent || undefined}
   return <section className="settings-section">
-    <h3>{kind === 'mcp' ? 'MCP' : 'Skill'}</h3>
+    <h3>{tr('新会话加载规则')}</h3>
+    <p>{tr('规则决定新会话加载哪些已安装项，不会修改机器上的文件。')}</p>
     <div className="settings-grid two">
       <label>{tr('生效范围')}
         <select value={scope.group || ''} onChange={e => setGroup(e.target.value)}>
@@ -64,7 +65,8 @@ function Editor({kind, scope, groups = []}: {kind: Kind; scope: Scope; groups?: 
   const {root} = useDesk()
   const [machine, setMachine] = useState('')
   const machines = useQuery({
-    queryKey: ['host-machines'], queryFn: ({signal}) => hostApi.machines(signal), retry: false,
+    queryKey: ['capability-machines', root], retry: false,
+    queryFn: async ({signal}) => native ? (await agentApi.herdr(root || '')).machines || [] : hostApi.machines(signal),
   })
   const remotes = new Set((machines.data || []).flatMap(m => !m.local && m.name ? [m.name] : []))
   // Keep an explicitly selected peer visible even if it drops out of the list.
@@ -218,9 +220,9 @@ function Editor({kind, scope, groups = []}: {kind: Kind; scope: Scope; groups?: 
     </div>}
     <div className="cap-actions">
       {draft ? <button type="button" className="text-button" onClick={() => {setDraft(undefined); setToolInputs({}); save.reset()}}>{tr('取消')}</button>
-        : hasOverride(kind, own) && <button type="button" className="text-button cap-delete" onClick={() => {save.reset(); setAction('delete')}}>{tr('删除配置')}</button>}
+        : hasOverride(kind, own) && <button type="button" className="text-button cap-delete" onClick={() => {save.reset(); setAction('delete')}}>{tr('删除规则')}</button>}
       {!scope.node && <button type="button" className="plain-button" disabled={!hasOverride(kind, rule) || invalid}
-        onClick={() => {save.reset(); setAction('distribute')}}>{tr('下发配置')}</button>}
+        onClick={() => {save.reset(); setAction('distribute')}}>{tr('复制规则')}</button>}
       <button type="button" className="primary-button" disabled={!draft || invalid} onClick={() => save.mutate({value: rule})}>{tr('保存')}</button>
     </div>
     {save.error && !action ? <p role="alert">{errorText(save.error)}</p> : <p role="status">{save.isSuccess ? success : tr('仅对新启动的会话生效。')}</p>}

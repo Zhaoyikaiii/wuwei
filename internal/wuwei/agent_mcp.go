@@ -1,0 +1,203 @@
+package wuwei
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+	"github.com/pelletier/go-toml/v2/unstable"
+)
+
+func (dirs mcpConfigDirs) agentMCP(req AgentFileRequest, peer remoteFiles) (AgentFileResult, error) {
+	var result AgentFileResult
+	path, err := remoteMCPConfigRelPath(req.Client)
+	if err != nil {
+		return result, err
+	}
+	read, err := peer(fileOp{Action: "read", Path: path})
+	if err != nil {
+		return result, err
+	}
+	remote, err := mcpEntries(req.Client, read.Data)
+	if err != nil {
+		return result, err
+	}
+	result.Path = read.Path
+	var local map[string]any
+	if req.Action == "list" || req.Action == "install" {
+		source, err := dirs.path(req.Client)
+		if err != nil {
+			return result, err
+		}
+		data, err := os.ReadFile(source)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return result, err
+		}
+		local, err = mcpEntries(req.Client, data)
+		if err != nil {
+			return result, err
+		}
+	}
+	if req.Action == "list" {
+		for k := range local {
+			if agentFileName.MatchString(k) && !strings.EqualFold(k, "wuwei") {
+				result.Local = append(result.Local, k)
+			}
+		}
+		for k := range remote {
+			if agentFileName.MatchString(k) {
+				result.Remote = append(result.Remote, k)
+				if entry, ok := remote[k].(map[string]any); ok && req.Client == "codex" && entry["enabled"] == false {
+					result.Disabled = append(result.Disabled, k)
+				}
+			}
+		}
+		slices.Sort(result.Local)
+		slices.Sort(result.Remote)
+		return result, nil
+	}
+	if !agentFileName.MatchString(req.Name) {
+		return result, errors.New("无效的 MCP 名称")
+	}
+	_, exists := remote[req.Name]
+	var server any
+	if req.Action == "install" {
+		if strings.EqualFold(req.Name, "wuwei") {
+			return result, errors.New("请使用 Wuwei MCP 接入")
+		}
+		if exists && !req.Replace {
+			return result, errors.New("远端存在同名服务，请刷新后确认更新")
+		}
+		server = local[req.Name]
+		if _, ok := server.(map[string]any); !ok {
+			return result, errors.New("未找到本机 MCP 配置")
+		}
+	} else if !exists {
+		return result, errors.New("远端服务不存在，请刷新")
+	} else if req.Action == "enable" || req.Action == "disable" {
+		entry, ok := remote[req.Name].(map[string]any)
+		if !ok {
+			return result, errors.New("无效的 Codex MCP 配置")
+		}
+		entry["enabled"] = req.Action == "enable"
+		server = entry
+	}
+	updated, err := editMCPEntry(req.Client, read.Data, req.Name, server)
+	if err != nil {
+		return result, err
+	}
+	reply, err := peer(fileOp{Action: "write", Path: path, Version: read.Version, Data: updated})
+	return AgentFileResult{Path: reply.Path, Backup: reply.Backup}, err
+}
+
+func mcpEntries(client string, data []byte) (map[string]any, error) {
+	if data == nil {
+		return nil, nil
+	}
+	var config map[string]any
+	key := "mcpServers"
+	if client == "codex" {
+		key = "mcp_servers"
+		if toml.Unmarshal(data, &config) != nil {
+			return nil, errors.New("无法解析 Codex TOML 配置")
+		}
+	} else {
+		dec := json.NewDecoder(bytes.NewReader(data))
+		dec.UseNumber()
+		if dec.Decode(&config) != nil || config == nil || len(bytes.TrimSpace(data[dec.InputOffset():])) != 0 {
+			return nil, errors.New("无法解析 MCP JSON 配置")
+		}
+	}
+	if v, ok := config[key]; ok {
+		servers, ok := v.(map[string]any)
+		if !ok {
+			return nil, errors.New("无效的 MCP 服务列表")
+		}
+		return servers, nil
+	}
+	return nil, nil
+}
+
+func editMCPEntry(client string, data []byte, name string, server any) ([]byte, error) {
+	if client != "codex" {
+		config := map[string]json.RawMessage{}
+		servers := map[string]json.RawMessage{}
+		if data != nil && (json.Unmarshal(data, &config) != nil || config == nil) {
+			return nil, errors.New("无效的 JSON 配置")
+		}
+		if raw, ok := config["mcpServers"]; ok && (json.Unmarshal(raw, &servers) != nil || servers == nil) {
+			return nil, errors.New("无效的 mcpServers")
+		}
+		delete(servers, name)
+		if server != nil {
+			raw, err := json.Marshal(server)
+			if err != nil {
+				return nil, err
+			}
+			servers[name] = raw
+		}
+		var err error
+		config["mcpServers"], err = json.Marshal(servers)
+		if err != nil {
+			return nil, err
+		}
+		out, err := json.MarshalIndent(config, "", "  ")
+		return append(out, '\n'), err
+	}
+	// 按 TOML 表边界移除目标及其子表，保留其他服务、注释和多行字符串。
+	var parser unstable.Parser
+	parser.Reset(data)
+	var out bytes.Buffer
+	start := 0
+	skip := false
+	for parser.NextExpression() {
+		node := parser.Expression()
+		if node.Kind != unstable.Table && node.Kind != unstable.ArrayTable {
+			continue
+		}
+		key := node.Child()
+		pos := bytes.LastIndexByte(data[:key.Raw.Offset], '\n') + 1
+		if !skip {
+			out.Write(data[start:pos])
+		}
+		start = pos
+		skip = string(key.Data) == "mcp_servers" && key.Next() != nil && string(key.Next().Data) == name
+	}
+	if parser.Error() != nil {
+		return nil, errors.New("无效的 TOML 配置")
+	}
+	if !skip {
+		out.Write(data[start:])
+	}
+	remaining, err := mcpEntries(client, out.Bytes())
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := remaining[name]; ok {
+		return nil, errors.New("该服务使用内联 TOML 定义，已取消修改")
+	}
+	if server != nil {
+		block, err := toml.Marshal(map[string]any{"mcp_servers": map[string]any{name: server}})
+		if err != nil {
+			return nil, err
+		}
+		// Marshal 会为父表生成空表头，已有配置可能已声明该表。
+		block = bytes.TrimPrefix(block, []byte("[mcp_servers]\n"))
+		if out.Len() != 0 {
+			out.WriteByte('\n')
+		}
+		out.Write(block)
+	}
+	if _, err = mcpEntries(client, out.Bytes()); err != nil {
+		return nil, err
+	}
+	if out.Len() == 0 {
+		return []byte{}, nil
+	}
+	return out.Bytes(), nil
+}

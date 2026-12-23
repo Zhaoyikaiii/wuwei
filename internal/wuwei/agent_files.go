@@ -1,0 +1,238 @@
+package wuwei
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+)
+
+//go:embed agent_files.py
+var agentFileScript string
+
+type AgentFileRequest struct {
+	Machine string `json:"machine"`
+	Kind    string `json:"kind"`
+	Client  string `json:"client"`
+	Action  string `json:"action"`
+	Name    string `json:"name,omitempty"`
+	Replace bool   `json:"replace,omitempty"`
+}
+
+type AgentFileResult struct {
+	Local    []string `json:"local,omitempty"`
+	Disabled []string `json:"disabled,omitempty"`
+	Remote   []string `json:"remote,omitempty"`
+	Path     string   `json:"path,omitempty"`
+	Backup   string   `json:"backup,omitempty"`
+}
+
+type skillFile struct {
+	Name       string `json:"name"`
+	Data       []byte `json:"data"`
+	Executable bool   `json:"executable,omitempty"`
+}
+
+type fileOp struct {
+	Action  string      `json:"action"`
+	Path    string      `json:"path,omitempty"`
+	Roots   []string    `json:"roots,omitempty"`
+	Version string      `json:"version,omitempty"`
+	Data    []byte      `json:"data"`
+	Files   []skillFile `json:"files,omitempty"`
+	Replace bool        `json:"replace,omitempty"`
+}
+
+type fileReply struct {
+	Path    string   `json:"path"`
+	Backup  string   `json:"backup"`
+	Skills  []string `json:"skills"`
+	Data    []byte   `json:"data"`
+	Version string   `json:"version"`
+}
+
+type remoteFiles func(fileOp) (fileReply, error)
+
+func sshAgentFiles(ctx context.Context, target string) (remoteFiles, error) {
+	options, err := (sshMCPTunnelRunner{}).ResolveOptions(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	// SSH 会拼接命令参数，脚本整体引用，配置和文件内容只走标准输入。
+	args := []string{"-T", "-S", "none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=6"}
+	args = append(args, options...)
+	args = append(args, "--", target, "python3 -c '"+strings.ReplaceAll(agentFileScript, "'", "'\\''")+"'")
+	return func(op fileOp) (fileReply, error) {
+		var reply fileReply
+		raw, err := json.Marshal(op)
+		if err != nil {
+			return reply, err
+		}
+		cmd := exec.CommandContext(ctx, "ssh", args...)
+		hideWorkspaceSSH(cmd)
+		cmd.Stdin = bytes.NewReader(raw)
+		out, err := cmd.Output()
+		if err != nil {
+			if ctx.Err() != nil {
+				return reply, ctx.Err()
+			}
+			var status *exec.ExitError
+			if errors.As(err, &status) {
+				lines := strings.Split(strings.TrimSpace(string(status.Stderr)), "\n")
+				return reply, fmt.Errorf("SSH %s: %s", target, cmp.Or(lines[len(lines)-1], err.Error()))
+			}
+			return reply, err
+		}
+		if err = json.Unmarshal(out, &reply); err != nil {
+			return reply, errors.New("远端返回格式异常，请检查 SSH 和 Python 3")
+		}
+		return reply, nil
+	}, nil
+}
+
+// ManageAgentFiles 只接受已登记的机器名，界面只接收清单和备份路径。
+func ManageAgentFiles(ctx context.Context, l *Library, req AgentFileRequest) (AgentFileResult, error) {
+	for _, m := range l.host.ensureMCPTunnels().Statuses() {
+		if req.Machine == "" || m.Name != req.Machine {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+		defer cancel()
+		peer, err := sshAgentFiles(ctx, cmp.Or(m.Target, m.Name))
+		if err != nil {
+			return AgentFileResult{}, err
+		}
+		dirs := mcpConfigDirs{runtime.GOOS, os.UserHomeDir, os.UserConfigDir}
+		return dirs.agentFiles(req, peer)
+	}
+	return AgentFileResult{}, errors.New("请选择已配置的 SSH 机器")
+}
+
+var agentFileName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$`)
+
+func (dirs mcpConfigDirs) agentFiles(req AgentFileRequest, peer remoteFiles) (AgentFileResult, error) {
+	var result AgentFileResult
+	toggle := req.Kind == "mcp" && req.Client == "codex" && (req.Action == "enable" || req.Action == "disable")
+	if !toggle && req.Action != "list" && req.Action != "install" && req.Action != "remove" {
+		return result, errors.New("不支持的操作")
+	}
+	if req.Kind == "mcp" {
+		return dirs.agentMCP(req, peer)
+	}
+	if req.Kind != "skill" {
+		return result, errors.New("未知配置类型")
+	}
+	var roots []string
+	switch req.Client {
+	case "codex":
+		roots = []string{".codex/skills", ".agents/skills"}
+	case "claude-code":
+		roots = []string{".claude/skills"}
+	default:
+		return result, errors.New("该客户端不支持 Skill")
+	}
+	home, err := dirs.homeDir()
+	if err != nil {
+		return result, err
+	}
+	if req.Action == "list" {
+		for _, root := range roots {
+			entries, err := os.ReadDir(filepath.Join(home, root))
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return result, err
+			}
+			for _, e := range entries {
+				if !e.IsDir() || !agentFileName.MatchString(e.Name()) {
+					continue
+				}
+				if f, err := os.Stat(filepath.Join(home, root, e.Name(), "SKILL.md")); err == nil && f.Mode().IsRegular() {
+					result.Local = append(result.Local, root+"/"+e.Name())
+				}
+			}
+		}
+		reply, err := peer(fileOp{Action: "list", Roots: roots})
+		if err != nil {
+			return result, err
+		}
+		for _, name := range reply.Skills {
+			if validSkillPath(roots, name) {
+				result.Remote = append(result.Remote, name)
+			}
+		}
+		slices.Sort(result.Remote)
+		return result, nil
+	}
+	if !validSkillPath(roots, req.Name) {
+		return result, errors.New("无效的 Skill 路径")
+	}
+	op := fileOp{Action: req.Action, Path: req.Name, Replace: req.Replace}
+	if req.Action == "install" {
+		op.Files, err = readSkill(filepath.Join(home, filepath.FromSlash(req.Name)))
+		if err != nil {
+			return result, err
+		}
+	}
+	reply, err := peer(op)
+	return AgentFileResult{Path: reply.Path, Backup: reply.Backup}, err
+}
+
+func validSkillPath(roots []string, name string) bool {
+	root, _, ok := strings.Cut(name, "/skills/")
+	return ok && slices.Contains(roots, root+"/skills") && agentFileName.MatchString(strings.TrimPrefix(name, root+"/skills/"))
+}
+
+func readSkill(base string) ([]skillFile, error) {
+	var files []skillFile
+	var size int64
+	var hasSkill bool
+	err := filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("不复制符号链接 %s", d.Name())
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		size += info.Size()
+		if !info.Mode().IsRegular() || size > 16<<20 || len(files) >= 2048 {
+			return errors.New("Skill 含特殊文件或超过 16 MiB / 2048 个文件")
+		}
+		name, err := filepath.Rel(base, path)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		hasSkill = hasSkill || name == "SKILL.md"
+		executable := info.Mode()&0111 != 0 || bytes.HasPrefix(data, []byte("#!"))
+		files = append(files, skillFile{filepath.ToSlash(name), data, executable})
+		return nil
+	})
+	if err == nil && !hasSkill {
+		err = errors.New("缺少 SKILL.md")
+	}
+	return files, err
+}

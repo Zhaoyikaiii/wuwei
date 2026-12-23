@@ -1,3 +1,4 @@
+import {yoloArgs} from './workspaceTerminal'
 import {tr} from './i18n.ts'
 import {useMemo, useState} from 'react'
 import {errorText, type HerdrMachine, type HerdrTerminal} from './api'
@@ -178,15 +179,16 @@ export function HerdrHub({initialScope = 'workspace', controller, canvasTerminal
     }
   }
 
+  const targetMachine = spawnMachine === '__local__' ? '' : spawnMachine
+  const args = yoloArgs(profile, targetMachine, spawnCmd.trim())
   const handleSpawn = async (dest: 'canvas' | 'panel') => {
     if (busy) return
     setBusy(true); setError('')
     try {
-      const targetMachine = spawnMachine === '__local__' ? '' : spawnMachine
       const term = await controller.spawnTerminal({
         vault_root: vaultRoot,
         machine: targetMachine || undefined,
-        command: spawnCmd.trim() || undefined,
+        command: spawnCmd.trim() || undefined, args,
         cwd: spawnCwd.trim() || undefined,
       })
       setShowSpawn(false); setSpawnCmd(''); setSpawnCwd(''); setScope('workspace')
@@ -362,6 +364,7 @@ export function HerdrHub({initialScope = 'workspace', controller, canvasTerminal
           <input placeholder={spawnMachine && spawnMachine !== '__local__' ? tr('远端目录（留空使用远端主目录）') : tr('工作目录（留空使用当前知识库目录）')}
             value={spawnCwd} onChange={(e) => setSpawnCwd(e.target.value)} />
           <div className="herdr-form-actions">
+            {args && <small className="terminal-yolo-mark" title={args[0]}>YOLO</small>}
             <button type="button" className="plain-button" onClick={() => setShowSpawn(false)}>{tr('取消')}</button>
             <button type="button" className="plain-button" disabled={busy} onClick={() => void handleSpawn('panel')}>{tr('侧栏打开')}</button>
             <button type="button" className="primary-button" disabled={busy} onClick={() => void handleSpawn('canvas')}>{tr('放到画布')}</button>

@@ -2,18 +2,27 @@ import type {HerdrTerminal} from './api'
 
 export const launchers = {shell: 'Shell', codex: 'Codex', claude: 'Claude'}
 export type Launcher = keyof typeof launchers
-export interface LaunchProfile { machine: string; cwd: string; command: Launcher }
+export interface LaunchProfile { machine: string; cwd: string; command: Launcher; yolo?: boolean }
 export const localShell: LaunchProfile = {machine: '', cwd: '', command: 'shell'}
 
 export function readProfile(raw?: LaunchProfile): LaunchProfile | undefined {
   if (!raw || typeof raw.machine !== 'string' || typeof raw.cwd !== 'string' ||
       typeof raw.command !== 'string' || !Object.hasOwn(launchers, raw.command)) return
-  return {machine: raw.machine.trim(), cwd: raw.cwd.trim(), command: raw.command}
+  return {machine: raw.machine.trim(), cwd: raw.cwd.trim(), command: raw.command, ...(raw.yolo === true && {yolo: true})}
+}
+
+// 只给明确选择的 CLI 传独立参数，不改写 Shell 或用户输入的命令行。
+export function yoloArgs(profile: LaunchProfile | undefined, machine: string, command: string) {
+  if (profile?.yolo !== true || profile.machine !== machine) return
+  if (command === 'codex') return ['--dangerously-bypass-approvals-and-sandbox']
+  if (command === 'claude') return ['--dangerously-skip-permissions']
+  return undefined
 }
 
 export function launchRequest(root: string, profile = localShell, command = profile.command) {
+  const args = yoloArgs(profile, profile.machine, command)
   return {vault_root: root, machine: profile.machine || undefined, cwd: profile.cwd || undefined,
-    command: command === 'shell' ? undefined : command}
+    command: command === 'shell' ? undefined : command, ...(args && {args})}
 }
 
 export function preferredTerminal(terms: HerdrTerminal[], profile?: LaunchProfile, command = profile?.command || 'shell') {

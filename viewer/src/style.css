@@ -335,9 +335,14 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .terminal-launch button{flex:none;white-space:nowrap}
 .terminal-launch button:first-child{flex:1;min-width:60px;margin-right:auto}
 .terminal-launch button[data-default=true]{background:var(--active);color:var(--accent)}
-.terminal-settings{display:flex;flex-direction:column;gap:16px;padding:16px;overflow:auto}
+.terminal-settings{display:flex;flex-direction:column;gap:10px;padding:12px 16px;overflow:auto}
 .terminal-settings label{display:grid;gap:6px;color:var(--muted);font-size:12px}
-.terminal-settings :is(input,select),.terminal-filter{min-width:0;border:1px solid var(--line);background:var(--raised);color:var(--ink);padding:6px 8px;border-radius:var(--r-sm);font-size:13px}
+.terminal-settings :is(input:not([type=checkbox]),select),.terminal-filter{min-width:0;border:1px solid var(--line);background:var(--raised);color:var(--ink);padding:6px 8px;border-radius:var(--r-sm);font-size:13px}
+.terminal-settings label.terminal-yolo{display:flex;align-items:flex-start;gap:8px;color:var(--ink);cursor:pointer}
+.terminal-yolo input{margin-top:2px;accent-color:var(--warn)}
+.terminal-yolo small{display:block;color:var(--muted);line-height:1.5}
+.terminal-launch .terminal-yolo-mark,.herdr-form-actions .terminal-yolo-mark,.terminal-yolo:has(:checked) span{color:var(--warn)}
+.terminal-launch .terminal-yolo-mark{flex:none;font-size:10px}
 .terminal-settings button{align-self:flex-end}
 .terminal-picker-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:5px;scroll-padding:5px}
 .terminal-picker [role=option]{min-height:34px;padding:7px 10px;gap:10px;cursor:pointer;border-radius:var(--r-sm);line-height:1.4}
@@ -1179,6 +1184,22 @@ mark.note-find-hit[data-current=true]{background:var(--accent);color:var(--paper
 .settings-tab .icon{width:16px;height:16px}
 .settings-tab:hover{background:var(--hover);color:var(--ink)}
 .settings-tab[aria-selected=true]{background:var(--active);color:var(--accent)}
+.agent-settings-nav{display:flex;gap:4px;padding:3px;background:var(--soft);border-radius:var(--r-sm)}
+.agent-settings-nav button{flex:1;min-height:28px;font-size:12px;color:var(--muted);border-radius:var(--r-xs)}
+.agent-settings-nav button[aria-pressed=true]{color:var(--ink);background:var(--raised)}
+.settings-pane .terminal-settings{padding:0;gap:12px}
+.settings-pane .terminal-settings input:not([type=checkbox]){font-family:var(--mono)}
+.settings-pane .terminal-settings input[type=checkbox]{width:14px;height:14px;flex:none}
+.agent-files-list{max-height:260px;overflow:auto;overscroll-behavior:contain}
+.agent-files-list>div{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--hairline);padding:6px 0}
+.agent-files-list>div>div{min-width:0;flex:1}
+.agent-files-list code,.agent-file-confirm code{display:block;overflow-wrap:anywhere;font:12px/1.5 var(--mono)}
+.agent-files-list small,.agent-files p,.agent-files [role=status]{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.agent-files-list button{color:var(--accent);padding:4px 6px;font-size:12px}
+.agent-files-list button:hover{background:var(--hover)}
+.agent-files-list button[data-remove=true],.agent-files [role=alert]{color:var(--danger)}
+.agent-file-confirm{display:grid;gap:8px;background:var(--soft);padding:10px;border-radius:var(--r-sm)}
+.agent-file-confirm .flex-row{justify-content:flex-end}
 .settings-pane{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0;overflow-wrap:anywhere}
 .settings-section>.flex-row,.settings-sidebar .index-row,.settings-sidebar .settings-machine-row{flex-wrap:wrap}
 .settings-section>.flex-row .plain-button,.herdr-mcp-actions .plain-button{max-width:100%;height:auto;min-height:28px;white-space:normal;overflow-wrap:anywhere}

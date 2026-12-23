@@ -98,8 +98,8 @@ func (a *Agent) HerdrModels(ctx context.Context, provider string) ([]acp.ModelCh
 }
 func (a *Agent) Proxy() acp.ProxyInfo { return a.manager.Proxy() }
 func (a *Agent) Config() acp.Config   { return acp.CleanConfig(a.desktop.Preferences().ACP) }
-func (a *Agent) CapabilityCatalog(ctx context.Context, kind string) (map[string]acp.CapabilityCatalog, error) {
-	return acp.DiscoverCapabilities(ctx, kind, a.desktop.Preferences().Root)
+func (a *Agent) CapabilityCatalog(ctx context.Context, kind, machine string) (map[string]acp.CapabilityCatalog, error) {
+	return acp.DiscoverCapabilitiesForMachine(acp.WithHostManager(ctx, a.manager), kind, a.desktop.Preferences().Root, machine)
 }
 func (a *Agent) SaveConfig(cfg acp.Config) error {
 	if err := cfg.ValidateCapabilities(); err != nil {
@@ -358,6 +358,10 @@ func (d *Desktop) InstallMCP(clientID, cli string) (wuwei.MCPInstallResult, erro
 		cli = exe
 	}
 	return wuwei.InstallMCPClient(clientID, cli, prefs.Root, prefs.Model)
+}
+
+func (d *Desktop) ManageAgentFiles(ctx context.Context, req wuwei.AgentFileRequest) (wuwei.AgentFileResult, error) {
+	return wuwei.ManageAgentFiles(ctx, d.library, req)
 }
 
 func (d *Desktop) InstallHTTPMCP(ctx context.Context, clientID, machine, target string) (wuwei.MCPInstallResult, error) {

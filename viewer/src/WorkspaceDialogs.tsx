@@ -1,4 +1,8 @@
-import {useMutation} from '@tanstack/react-query'
+import {AgentFiles} from './AgentFiles'
+import {LaunchSettings} from './LaunchSettings'
+import {groupLabel} from './groupState'
+import type {Walk} from './useWalk'
+import {useMutation, useQueryClient} from '@tanstack/react-query'
 import {CapabilityPanel} from './CapabilityPanel'
 import {HostMonitorPanel} from './HostMonitorPanel'
 import {herdrSummary, providerName} from './agentLabels'
@@ -56,15 +60,14 @@ const settingsTabs = (): {id: SettingsTab; label: string; icon?: string}[] => [
   {id: 'appearance', label: tr('外观'), icon: 'sun'},
   {id: 'shortcuts', label: tr('快捷键'), icon: 'code'},
   {id: 'machines', label: tr('机器与终端'), icon: 'terminal'},
-  {id: 'mcp', label: 'MCP'},
-  {id: 'skill', label: 'Skill'},
+  {id: 'agent', label: tr('Agent')},
 ]
 
 type SettingsProps = {
-  groups: {id: string; name: string}[]
+  walk: Walk
   tab: SettingsTab
   setTab: (tab: SettingsTab) => void
-  agents: Pick<AgentController, 'providers' | 'configError' | 'configLoaded' | 'reloadConfig' | 'refreshHerdr'>
+  agents: Pick<AgentController, 'herdr' | 'providers' | 'configError' | 'configLoaded' | 'reloadConfig' | 'refreshHerdr'>
   mcpTunnels?: MCPTunnelsController
   provider: string
   setProvider: (provider: string) => void
@@ -298,7 +301,8 @@ type McpAgentId = typeof MCP_AGENTS[number]['id']
 function McpSetup({herdrInfo, mcpTunnels, setMessage}: {
   herdrInfo: HerdrInfo | null; mcpTunnels?: MCPTunnelsController; setMessage: (message: string) => void
 }) {
-  const [agentId, setAgentId] = useState<McpAgentId>('agy')
+  const cache = useQueryClient()
+  const [agentId, setAgentId] = useState<McpAgentId>('codex')
   const [machineName, setMachineName] = useState('')
   const snap = mcpTunnels?.snapshot
   const localPort = snap?.port || herdrInfo?.mcp?.port || 4318
@@ -337,6 +341,7 @@ function McpSetup({herdrInfo, mcpTunnels, setMessage}: {
     networkMode: 'always',
     mutationFn: () => agentApi.installHTTPMCP(selectedAgent.id, activeMachine, selectedRemote?.target || ''),
     onMutate: () => setMessage(''),
+    onSuccess: () => cache.invalidateQueries({queryKey: ['agent-files', 'mcp']}),
   })
 
   return <>
@@ -420,9 +425,11 @@ function McpSetup({herdrInfo, mcpTunnels, setMessage}: {
   </>
 }
 
-export function SettingsPanel({groups, tab, setTab, agents, mcpTunnels, provider, setProvider, appearance, vault}: SettingsProps) {
+export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, provider, setProvider, appearance, vault}: SettingsProps) {
   const desk = useDesk()
   const tabs = settingsTabs()
+  const active = tab === 'mcp' || tab === 'skill' ? 'agent' : tab
+  const {groups, group} = walk
   const modelHint = tr('模型按知识库和智能体保存。留空使用智能体默认模型，已连接的终端保持原配置。')
   const bgeHint = tr('下载 tokenizer.json 和 onnx/model.onnx，选择模型目录后，在「索引管理」中建立向量。')
   const machineHint = tr('安装并启动 Herdr（hc）后，可管理本机和远端 SSH 终端。')
@@ -488,23 +495,6 @@ export function SettingsPanel({groups, tab, setTab, agents, mcpTunnels, provider
 
           {tab === 'machines' && (
             <div id="settings-content" className="settings-pane" role="tabpanel" aria-label={tr('机器与终端')}>
-              <section className="settings-section">
-                <h3>{tr('智能体与模型')}</h3>
-                {configError || !configLoaded ? <p role="status">{configError || tr('正在读取设置…')}</p>
-                  : !providers.length ? <p role="status">{tr('未找到可用的 Herdr 智能体')}</p> : <>
-                    <div className="settings-grid two">
-                      <label>{tr('默认智能体')}
-                        <select value={provider} onChange={e => setProvider(e.target.value)}>
-                          {providers.map(p => <option key={p.id} value={p.id}>{providerName(p)}</option>)}
-                        </select>
-                      </label>
-                      <div className="herdr-settings-model" title={modelHint}>{tr('当前知识库的模型')}
-                        <AgentModelPicker root={desk.root || ''} provider={provider} hint={modelHint}
-                          onStorageError={() => desk.setIssue(tr('无法保存模型选择，仅在本次会话中生效'))} />
-                      </div>
-                    </div>
-                  </>}
-              </section>
               <HostMonitorPanel root={desk.root || ''} />
               <section className="settings-section">
                 <h3 title={machineHint}>{tr('远端机器与 Herdr 终端')}</h3>
@@ -574,24 +564,52 @@ export function SettingsPanel({groups, tab, setTab, agents, mcpTunnels, provider
             </div>
           )}
 
-          {tab === 'skill' && (
-            <div id="settings-content" className="settings-pane" role="tabpanel" aria-label="Skill">
-              <CapabilityPanel kind="skill" root={desk.root || ''} groups={groups} />
-            </div>
-          )}
-
-          {tab === 'mcp' && (
-            <div id="settings-content" className="settings-pane" role="tabpanel" aria-label="MCP">
-              <section className="settings-section mcp-setup">
-                <h3>{tr('MCP 接入')}</h3>
-                {desk.root ? (
-                  <McpSetup herdrInfo={herdrInfo} mcpTunnels={mcpTunnels} setMessage={setMessage} />
-                ) : (
-                  <button type="button" className="text-button" title={tr('请先打开一个知识库后再接入 MCP。')}
-                    onClick={() => setTab('vault')}>{tr('知识库')}<Icon name="right" /></button>
+          {active === 'agent' && (
+            <div id="settings-content" className="settings-pane" role="tabpanel" aria-label={tr('Agent')}>
+              <div className="agent-settings-nav" role="group" aria-label={tr('Agent')}>
+                {(['agent', 'mcp', 'skill'] as const).map(id =>
+                  <button type="button" key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>
+                    {id === 'agent' ? tr('启动设置') : id === 'mcp' ? 'MCP' : 'Skill'}
+                  </button>)}
+              </div>
+              {tab === 'agent' && <>
+                {walk.root && <section className="settings-section">
+                  <h3>{tr('工作组 · {0}', groupLabel(group))}</h3>
+                  <LaunchSettings key={group.id} walk={walk} agents={agents} />
+                </section>}
+                <section className="settings-section">
+                  <h3>{tr('智能体与模型')}</h3>
+                  {configError || !configLoaded ? <p role="status">{configError || tr('正在读取设置…')}</p>
+                    : !providers.length ? <p role="status">{tr('未找到可用的 Herdr 智能体')}</p> : <>
+                      <div className="settings-grid two">
+                        <label>{tr('默认智能体')}
+                          <select value={provider} onChange={e => setProvider(e.target.value)}>
+                            {providers.map(p => <option key={p.id} value={p.id}>{providerName(p)}</option>)}
+                          </select>
+                        </label>
+                        <div className="herdr-settings-model" title={modelHint}>{tr('当前知识库的模型')}
+                          <AgentModelPicker root={desk.root || ''} provider={provider} hint={modelHint}
+                            onStorageError={() => desk.setIssue(tr('无法保存模型选择，仅在本次会话中生效'))} />
+                        </div>
+                      </div>
+                    </>}
+                </section>
+              </>}
+              {(tab === 'mcp' || tab === 'skill') && <>
+                {native && <AgentFiles kind={tab} tunnels={mcpTunnels?.snapshot?.tunnels || []} preferred={group.launch?.machine} />}
+                {tab === 'mcp' && (
+                  <section className="settings-section mcp-setup">
+                    <h3>{tr('MCP 接入')}</h3>
+                    {desk.root ? (
+                      <McpSetup herdrInfo={herdrInfo} mcpTunnels={mcpTunnels} setMessage={setMessage} />
+                    ) : (
+                      <button type="button" className="text-button" title={tr('请先打开一个知识库后再接入 MCP。')}
+                        onClick={() => setTab('vault')}>{tr('知识库')}<Icon name="right" /></button>
+                    )}
+                  </section>
                 )}
-              </section>
-              <CapabilityPanel kind="mcp" root={desk.root || ''} groups={groups} />
+                <CapabilityPanel kind={tab} root={desk.root || ''} groups={groups} />
+              </>}
             </div>
           )}
         </div>
@@ -599,7 +617,7 @@ export function SettingsPanel({groups, tab, setTab, agents, mcpTunnels, provider
         {message && <div className="settings-status" role="status">{message}</div>}
         <div className="settings-tabs" role="tablist" aria-label={tr('设置分组')}
           onKeyDown={e => {
-            const index = tabs.findIndex(item => item.id === tab)
+            const index = tabs.findIndex(item => item.id === active)
             const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1
               : e.key === 'ArrowRight' ? (index + 1) % tabs.length
               : e.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : -1
@@ -609,9 +627,9 @@ export function SettingsPanel({groups, tab, setTab, agents, mcpTunnels, provider
             e.currentTarget.querySelectorAll('button')[next].focus()
           }}>
           {tabs.map(item => (
-            <button key={item.id} type="button" role="tab" aria-selected={tab === item.id}
+            <button key={item.id} type="button" role="tab" aria-selected={active === item.id}
               className="settings-tab" title={item.label} aria-label={item.label}
-              aria-controls="settings-content" tabIndex={tab === item.id ? 0 : -1} onClick={() => setTab(item.id)}>
+              aria-controls="settings-content" tabIndex={active === item.id ? 0 : -1} onClick={() => setTab(item.id)}>
               {item.icon ? <Icon name={item.icon} /> : item.label}
             </button>
           ))}

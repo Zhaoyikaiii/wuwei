@@ -91,7 +91,7 @@ async function vaultRenderer(desktop) {
           if (recent) return renderToStaticMarkup(<VaultControls recent={recent} root={recent[0] || ''} busy={false} />)
           return renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>
             <Desk value={{root: '/notes'}}>
-              <SettingsPanel tab={tab} agents={{}} groups={[]} vault={{recent: []}} />
+              <SettingsPanel tab={tab} agents={{}} walk={{root: '/notes', group: {id:'dev', name:'Dev'}, groups: []}} vault={{recent: []}} />
             </Desk>
           </QueryClientProvider>)
         }
@@ -157,11 +157,23 @@ test('desktop vault controls create blank vaults without presets and offer the d
   }
 })
 
-test('settings expose all workspace tabs including shortcuts, machines, MCP, and skill', async () => {
+test('Agent settings group launch options, MCP and Skill under one top-level tab', async () => {
   const render = await vaultRenderer(true)
   const tabs = Array.from(render('en', undefined, 'vault')
     .matchAll(/role="tab"[^>]*aria-label="([^"]+)"/g), m => m[1])
-  assert.deepEqual(tabs, ['Vault', 'Writing &amp; search', 'Appearance', 'Shortcuts', 'Machines &amp; terminals', 'MCP', 'Skill'])
+  assert.deepEqual(tabs, ['Vault', 'Writing &amp; search', 'Appearance', 'Shortcuts', 'Machines &amp; terminals', 'Agent'])
+  for (const section of ['agent', 'mcp', 'skill']) {
+    const html = render('zh-CN', undefined, section)
+    assert.match(html, /role="tab" aria-selected="true"[^>]*aria-label="Agent"/)
+    assert.match(html, /启动设置.*MCP.*Skill/s)
+    if (section === 'agent') {
+      assert.match(html, /YOLO 启动/)
+      assert.doesNotMatch(html, /type="checkbox" checked/)
+    } else {
+      assert.match(html, /新会话加载规则/)
+      assert.match(html, /远端机器管理/)
+    }
+  }
   const shortcutsHtml = render('zh-CN', undefined, 'shortcuts')
   assert.match(shortcutsHtml, /命令与快捷键/)
   assert.match(shortcutsHtml, /查看工作流实时状态/)

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createGroup, current, restoreGroups, saveGroups, selectGroup, setLaunch, snapshotGroups} from '../src/groupState.ts'
-import {groupActivity, launchRequest, preferredTerminal, readProfile, terminalQuote} from '../src/workspaceTerminal.ts'
+import {groupActivity, launchRequest, preferredTerminal, readProfile, terminalQuote, yoloArgs} from '../src/workspaceTerminal.ts'
 
 const profile = {machine: 'workspace', command: 'codex', cwd: '/data/workspace/wuwei'}
 const root = 'D:/notes'
@@ -13,6 +13,11 @@ test('启动设置随工作组恢复，不污染其他组或公开的工作区�
   assert.deepEqual(current(restored).launch, profile)
   assert.equal(current(selectGroup(restored, initial.selected)).launch, undefined)
   assert.equal(JSON.stringify(snapshotGroups(restored)).includes(profile.cwd), false)
+  for (const value of [true, false, 'true', 1, null]) {
+    const state = restoreGroups(root, saveGroups(setLaunch(other, {...profile, yolo: value})))
+    assert.equal(!!current(state).launch.yolo, value === true)
+    assert.equal(current(selectGroup(state, initial.selected)).launch, undefined)
+  }
   for (const command of ['other', 'toString', '__proto__', 'codex --help', null]) {
     const invalid = {...profile, command}
     assert.equal(readProfile(invalid), undefined)
@@ -28,6 +33,17 @@ test('快捷启动复用本组的机器和目录，Shell 不传命令', () => {
       vault_root: root, machine: profile.machine, cwd: profile.cwd, command: command === 'shell' ? undefined : command,
     })
   }
+  const enabled = {...profile, yolo: true}
+  for (const [command, expected] of [
+    ['codex', ['--dangerously-bypass-approvals-and-sandbox']],
+    ['claude', ['--dangerously-skip-permissions']],
+    ['shell', undefined],
+  ]) {
+    assert.deepEqual(launchRequest(root, enabled, command).args, expected)
+    assert.equal(launchRequest(root, profile, command).args, undefined)
+    assert.equal(yoloArgs(enabled, '', command), undefined)
+  }
+  assert.equal(yoloArgs(enabled, profile.machine, 'codex --help'), undefined)
   assert.equal(launchRequest(root, profile).command, 'codex')
   assert.equal(launchRequest(root).cwd, undefined)
   const term = {address: 't1', machine: profile.machine, cwd: profile.cwd, program: 'codex'}

@@ -12,6 +12,23 @@ export interface AddMachineRequest {
   temporary?: boolean;
 }
 
+export interface AgentFileRequest {
+  machine: string;
+  kind: string;
+  client: string;
+  action: string;
+  name?: string;
+  replace?: boolean;
+}
+
+export interface AgentFileResult {
+  local?: string[];
+  disabled?: string[];
+  remote?: string[];
+  path?: string;
+  backup?: string;
+}
+
 /** AgentUsageSnapshot aggregates usage across all known Wuwei agent providers. */
 export interface AgentUsageSnapshot {
   checked_at: string;
@@ -1103,6 +1120,7 @@ export const Desktop = {
   language: bind<[], string>("Desktop.Language", () => []),
   mcpCommand: bind<[], string>("Desktop.MCPCommand", () => []),
   mcpTunnels: bind<[], MCPStatusSnapshot>("Desktop.MCPTunnels", () => []),
+  manageAgentFiles: bind<[AgentFileRequest], AgentFileResult>("Desktop.ManageAgentFiles", (req: AgentFileRequest) => [req]),
   openRecent: bind<[string], string>("Desktop.OpenRecent", (root: string) => [root]),
   preferences: bind<[], Settings>("Desktop.Preferences", () => []),
   reconnectMCPTunnel: bind<[string], MCPStatusSnapshot>("Desktop.ReconnectMCPTunnel", (name: string) => [name]),
@@ -1120,7 +1138,7 @@ export const Agent = {
   addHerdrMachine: bind<[AddMachineRequest], HerdrMachine>("Agent.AddHerdrMachine", (req: AddMachineRequest) => [req]),
   bindHerdr: bind<[BindHerdrRequest], HerdrTerminal>("Agent.BindHerdr", (req: BindHerdrRequest) => [req]),
   cancel: bind<[string, string], void>("Agent.Cancel", (cardID: string, turnID: string) => [cardID, turnID]),
-  capabilityCatalog: bind<[string], Record<string, CapabilityCatalog>>("Agent.CapabilityCatalog", (kind: string) => [kind]),
+  capabilityCatalog: bind<[string, string], Record<string, CapabilityCatalog>>("Agent.CapabilityCatalog", (kind: string, machine: string) => [kind, machine]),
   close: bind<[string], void>("Agent.Close", (cardID: string) => [cardID]),
   closeAll: bind<[], void>("Agent.CloseAll", () => []),
   config: bind<[], Config>("Agent.Config", () => []),

@@ -1486,7 +1486,7 @@ export default function App() {
                   )}
                   {effectiveSidebar === 'settings' && (
                     <SettingsPanel key={'settings-' + desk.root} tab={settingsTab} setTab={setSettingsTab}
-                      groups={groups} agents={agents} mcpTunnels={mcpTunnels} provider={defaultAgent.isPending ? defaultAgent.variables : agents.config.default_provider ?? ''}
+                      walk={walk} agents={agents} mcpTunnels={mcpTunnels} provider={defaultAgent.isPending ? defaultAgent.variables : agents.config.default_provider ?? ''}
                       setProvider={defaultAgent.mutate}
                       vault={{...indexProps, ...vaultControls, error: vaultError,
                         openSchema: () => openSchema(), openHelp: () => setDialog('help')}}

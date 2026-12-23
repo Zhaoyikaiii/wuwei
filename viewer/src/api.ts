@@ -141,7 +141,7 @@ export const readAsset = (root: string, origin: string, target: string, wiki: bo
 
 export const agentApi = {
   capabilityCatalog: (kind: 'mcp' | 'skill', machine = '') => {
-    if (native && !machine) return Agent.capabilityCatalog(kind)
+    if (native) return Agent.capabilityCatalog(kind, machine)
     const query = new URLSearchParams({kind})
     if (machine) query.set('machine', machine)
     return request<Record<string, CapabilityCatalog>>('/api/agent/capabilities?' + query)

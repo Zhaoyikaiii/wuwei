@@ -1,4 +1,5 @@
-import {launchers, launchRequest, localShell, type Launcher, type LaunchProfile} from './workspaceTerminal'
+import {LaunchSettings, commands} from './LaunchSettings'
+import {launchers, launchRequest, localShell, type LaunchProfile} from './workspaceTerminal'
 import {useId, useLayoutEffect, useRef, useState} from 'react'
 import {groupTerminals, herdrSummary, terminalActivity, terminalLabels, terminalOrder} from './agentLabels'
 import {errorText, type HerdrTerminal} from './api'
@@ -66,43 +67,6 @@ export function TerminalPicker(props: Props) {
 
 type Choice = {key: string; title: string; detail?: string; hint?: string; status?: typeof terminalOrder[number]; group?: string; term?: HerdrTerminal; launch?: LaunchProfile}
 
-const commands = Object.keys(launchers) as Launcher[]
-
-function LaunchSettings({walk, agents, back}: Pick<Props, 'walk' | 'agents'> & {back: () => void}) {
-  const [profile, setProfile] = useState(walk.group.launch || localShell)
-  const remotes = agents.herdr?.machines?.filter(m => !m.local) || []
-  const missing = profile.machine && !remotes.some(m => m.name === profile.machine)
-  return <>
-    <div className="terminal-picker-head">
-      <button type="button" onClick={back}><Icon name="left" />{tr('返回')}</button>
-      <strong>{tr('启动设置')}</strong><span>{groupLabel(walk.group)}</span>
-    </div>
-    <form className="terminal-settings" onSubmit={e => {
-      e.preventDefault()
-      walk.setLaunch({...profile, cwd: profile.cwd.trim()})
-      back()
-    }}>
-      <label>{tr('目标机器')}
-        <select autoFocus value={profile.machine} onChange={e => setProfile({...profile, machine: e.target.value, cwd: ''})}>
-          <option value="">{tr('本机')}</option>
-          {missing && <option disabled value={profile.machine}>{profile.machine} · {tr('不可用')}</option>}
-          {remotes.map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
-        </select>
-      </label>
-      <label>{tr('工作目录')}
-        <input value={profile.cwd} placeholder={profile.machine ? tr('留空使用远端默认目录') : walk.root}
-          onChange={e => setProfile({...profile, cwd: e.target.value})} />
-      </label>
-      <label>{tr('默认启动项')}
-        <select value={profile.command} onChange={e => setProfile({...profile, command: e.target.value as Launcher})}>
-          {commands.map(c => <option key={c} value={c}>{launchers[c]}</option>)}
-        </select>
-      </label>
-      <button type="submit" className="primary-button" disabled={!!missing}>{tr('保存到当前工作组')}</button>
-    </form>
-  </>
-}
-
 function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & {close: () => void}) {
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
@@ -137,7 +101,7 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
       for (const command of commands) if (command !== profile.command) launches.push({...profile, command})
     }
     for (const launch of launches) {
-      rows.push({key: 'new:' + launch.machine + ':' + launch.command, title: tr('新建终端') + ' · ' + launchers[launch.command],
+      rows.push({key: 'new:' + launch.machine + ':' + launch.command, title: tr('新建终端') + ' · ' + launchers[launch.command] + (launch.yolo && launch.command !== 'shell' ? ' · YOLO' : ''),
         launch, detail: launch.cwd, hint: launch.machine || tr('本机')})
     }
   }
@@ -244,9 +208,10 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
     {!groups && !noteDraft && <div className="terminal-picker-head terminal-launch">
       <button type="button" disabled={busy} title={tr('启动设置') + ' · ' + destination} aria-label={tr('启动设置')} onClick={() => setPage('settings')}>
         <Icon name="settings" /><span>{profile.machine || tr('本机')}</span>
+        {profile.yolo && <small className="terminal-yolo-mark">YOLO</small>}
       </button>
       {commands.map(command => <button key={command} type="button" disabled={busy || !herdr?.available}
-        data-default={profile.command === command} title={launchers[command] + ' · ' + destination}
+        data-default={profile.command === command} title={[launchers[command], profile.yolo && command !== 'shell' && 'YOLO', destination].filter(Boolean).join(' · ')}
         onClick={e => void choose({key: command, title: launchers[command], launch: {...profile, command}}, e.shiftKey)}>
         <Icon name="plus" />{launchers[command]}
       </button>)}

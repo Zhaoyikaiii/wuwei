@@ -4,12 +4,10 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -237,100 +235,29 @@ func InstallLocalHTTPMCP(clientID, endpoint, token string) (MCPInstallResult, er
 // SSH machine without passing credentials on the command line.
 func InstallRemoteHTTPMCP(ctx context.Context, machine, target, clientID, endpoint, token string) (MCPInstallResult, error) {
 	target = cmp.Or(strings.TrimSpace(target), strings.TrimSpace(machine))
-	if !sshWorkspaceTarget.MatchString(target) {
-		return MCPInstallResult{}, fmt.Errorf("无效的 SSH 目标 %q", target)
-	}
-	relPath, err := remoteMCPConfigRelPath(clientID)
+	path, err := remoteMCPConfigRelPath(clientID)
 	if err != nil {
 		return MCPInstallResult{}, err
 	}
-	opCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-
-	lookup := exec.CommandContext(opCtx, "ssh", "-G", "--", target)
-	hideWorkspaceSSH(lookup)
-	cfgOut, err := lookup.Output()
+	peer, err := sshAgentFiles(ctx, target)
 	if err != nil {
-		return MCPInstallResult{}, fmt.Errorf("无法解析 SSH 目标 %s: %w", target, err)
+		return MCPInstallResult{}, err
 	}
-	options := workspaceSSHOptions(string(cfgOut))
-	baseSSH := func() []string {
-		args := []string{"-T", "-S", "none", "-o", "BatchMode=yes",
-			"-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no",
-			"-o", "ConnectTimeout=6",
-		}
-		return append(args, options...)
-	}
-
-	readScript := fmt.Sprintf(
-		`p="$HOME/%s"; printf 'PATH:%%s\n' "$p"; if [ -f "$p" ]; then printf 'EXISTS:1\n'; base64 < "$p" | tr -d '\r\n'; printf '\n'; else printf 'EXISTS:0\n'; fi`,
-		relPath,
-	)
-	readArgs := append(baseSSH(), "--", target, "sh", "-c", readScript)
-	readCmd := exec.CommandContext(opCtx, "ssh", readArgs...)
-	hideWorkspaceSSH(readCmd)
-	rawOut, err := readCmd.Output()
+	read, err := peer(fileOp{Action: "read", Path: path})
 	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) && len(exitErr.Stderr) > 0 {
-			return MCPInstallResult{}, fmt.Errorf("读取远端配置失败: %s", strings.TrimSpace(string(exitErr.Stderr)))
-		}
-		return MCPInstallResult{}, fmt.Errorf("读取远端配置失败: %w", err)
+		return MCPInstallResult{}, err
 	}
-
-	lines := strings.Split(strings.TrimRight(string(rawOut), "\r\n"), "\n")
-	var remotePath string
-	var existed bool
-	var b64 string
-	for _, line := range lines {
-		line = strings.TrimRight(line, "\r")
-		switch {
-		case strings.HasPrefix(line, "PATH:"):
-			remotePath = strings.TrimPrefix(line, "PATH:")
-		case strings.HasPrefix(line, "EXISTS:"):
-			existed = strings.TrimPrefix(line, "EXISTS:") == "1"
-		default:
-			if existed && b64 == "" {
-				b64 = strings.TrimSpace(line)
-			}
-		}
-	}
-	if remotePath == "" {
-		remotePath = "~/" + relPath
-	}
-	var original []byte
-	if existed {
-		original, err = base64.StdEncoding.DecodeString(b64)
-		if err != nil {
-			return MCPInstallResult{}, fmt.Errorf("解码远端配置失败: %w", err)
-		}
-	}
-	updated, err := formatHTTPMCPConfig(clientID, original, endpoint, token)
+	updated, err := formatHTTPMCPConfig(clientID, read.Data, endpoint, token)
 	if err != nil {
-		return MCPInstallResult{}, fmt.Errorf("无法更新远端 %s: %w", remotePath, err)
+		return MCPInstallResult{}, err
 	}
-
-	writeScript := fmt.Sprintf(
-		`set -e; p="$HOME/%s"; mkdir -p "$(dirname "$p")"; umask 077; [ -f "$p" ] && cp "$p" "$p.wuwei.bak"; cat > "$p.wuwei.tmp"; mv "$p.wuwei.tmp" "$p"`,
-		relPath,
-	)
-	writeArgs := append(baseSSH(), "--", target, "sh", "-c", writeScript)
-	writeCmd := exec.CommandContext(opCtx, "ssh", writeArgs...)
-	hideWorkspaceSSH(writeCmd)
-	writeCmd.Stdin = bytes.NewReader(updated)
-	if out, err := writeCmd.CombinedOutput(); err != nil {
-		return MCPInstallResult{}, fmt.Errorf("写入远端配置失败: %s", cmp.Or(strings.TrimSpace(string(out)), err.Error()))
+	reply, err := peer(fileOp{Action: "write", Path: path, Version: read.Version, Data: updated})
+	if err != nil {
+		return MCPInstallResult{}, err
 	}
-
-	res := MCPInstallResult{
-		Client:     clientID,
-		Machine:    cmp.Or(strings.TrimSpace(machine), target),
-		ConfigPath: remotePath,
-	}
-	if existed {
-		res.BackupPath = remotePath + ".wuwei.bak"
-	}
-	return res, nil
+	return MCPInstallResult{Client: clientID, Machine: cmp.Or(machine, target), ConfigPath: reply.Path, BackupPath: reply.Backup}, nil
 }
 
 // InstallHTTPMCP installs Wuwei's dynamic HTTP MCP configuration onto either

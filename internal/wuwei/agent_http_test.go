@@ -146,6 +146,8 @@ func TestAgentHTTPRoutesDynamicMCPAndSSEStream(t *testing.T) {
 	t.Setenv("WUWEI_HERDR_APP_BIN", peer)
 	t.Setenv("WUWEI_TEST_HERDR_STATE", stateDir)
 	t.Setenv("WUWEI_TEST_HERDR_VAULT", h.current.root)
+	// 机器增删应交给测试替身，避免调用开发机上正在运行的 hostd。
+	t.Setenv("WUWEI_HOSTD_DISABLE", "1")
 
 	server := httptest.NewTestServer(t, h.handler("4317", ""))
 	clientHTTP := server.Client()
