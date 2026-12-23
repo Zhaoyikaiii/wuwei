@@ -160,8 +160,11 @@ export default function GlobalCanvas(props: Props) {
     let lastTransform = ''
     const moving = () => !!(animation || settleTimer || (drag?.moved && drag.id < 0))
     const applyPlane = () => {
+      const inMotion = moving()
+      // 即使最后一帧坐标不变，也要释放合成层，让文字按最终比例重新栅格化。
+      plot.toggleAttribute('data-camera-moving', inMotion && live.current.hasVisibleCards)
       if (!plane.current || !live.current.hasVisibleCards) return
-      const transform = planeTransform(cam, p.width, p.height, moving())
+      const transform = planeTransform(cam, p.width, p.height, inMotion)
       if (lastTransform === transform) return
       plane.current.style.transform = transform
       lastTransform = transform
@@ -434,6 +437,7 @@ export default function GlobalCanvas(props: Props) {
     return () => {
       persist()
       scene.view = {p, cam: destination ?? cam, moved, lastJump, docked, pinned}
+      plot.removeAttribute('data-camera-moving')
       delete plot.dataset.space; delete plot.dataset.hovered; controller.current = null
       evs.abort(); ro.disconnect(); theme.disconnect(); cancelAnimationFrame(frame)
       if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)

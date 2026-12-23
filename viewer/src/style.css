@@ -399,7 +399,7 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 
 /* Walk Plane & Craft-Style Slim Canvas Cards */
 .walk-plane{position:absolute;left:50%;top:50%;width:0;height:0;z-index:2;transform-origin:0 0;pointer-events:none;isolation:isolate}
-.global-plot[data-reading=true] .walk-plane{will-change:transform}
+.global-plot[data-camera-moving] .walk-plane{will-change:transform}
 .walk-wires{position:absolute;inset:0;width:1px;height:1px;overflow:visible;pointer-events:none}
 .walk-edge{stroke:var(--accent);opacity:.44;stroke-width:1.75;fill:none}.walk-edge[data-active=true]{opacity:.95;stroke-width:2.2}
 .walk-card{display:flex;flex-direction:column;position:absolute;top:0;left:0;pointer-events:auto;border-radius:var(--r-md);overflow:hidden;contain:layout paint style;color:var(--ink);background:var(--paper);box-shadow:var(--float)}
