@@ -184,6 +184,8 @@ test('Agent settings group launch options, MCP and Skill under one top-level tab
       assert.doesNotMatch(html, /新会话加载规则|确认移除/)
       assert.match(html, /agent-machine-switch.*本机/s)
       assert.equal(html.match(/aria-label="目标机器"/g)?.length, 1)
+      if (section === 'skill') assert.match(html, /wuwei-skill.*安装到本机/s)
+      else assert.doesNotMatch(html, /wuwei-skill/)
     }
   }
   const shortcutsHtml = render('zh-CN', undefined, 'shortcuts')

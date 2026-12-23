@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"wuwei.local/app/skills"
 )
 
 //go:embed agent_files.py
@@ -150,6 +152,10 @@ func (dirs mcpConfigDirs) agentFiles(req AgentFileRequest, peer remoteFiles) (Ag
 	toggle := req.Kind == "mcp" && req.Client == "codex" && (req.Action == "enable" || req.Action == "disable")
 	switch req.Action {
 	case "list", "preview", "remove", "restore", "history":
+	case "install-wuwei":
+		if req.Kind != "skill" || req.Name != "wuwei-skill" {
+			return result, errors.New("无效的内置 Skill")
+		}
 	case "install", "pull":
 		if req.Local {
 			return result, errors.New("同步需要指定远端机器")
@@ -216,6 +222,9 @@ func (dirs mcpConfigDirs) agentFiles(req AgentFileRequest, peer remoteFiles) (Ag
 		}
 		return result, nil
 	}
+	if req.Action == "install-wuwei" {
+		req.Name = roots[0] + "/wuwei-skill"
+	}
 	if !validSkillPath(roots, req.Name) {
 		return result, errors.New("无效的 Skill 路径")
 	}
@@ -267,15 +276,21 @@ func (dirs mcpConfigDirs) agentFiles(req AgentFileRequest, peer remoteFiles) (Ag
 		}
 		return dirs.localSkill(req, dest, "", reply.Files)
 	}
-	if req.Local {
-		return dirs.localSkill(req, dest, restore, nil)
-	}
 	op := fileOp{Action: req.Action, Path: req.Name, Replace: req.Replace, Entry: req.entry(), Restore: restore}
-	if req.Action == "install" {
+	if req.Action == "install-wuwei" {
+		op.Action = "install"
+		op.Files = []skillFile{
+			{Name: "SKILL.md", Data: []byte(skills.Wuwei)},
+			{Name: "agents/openai.yaml", Data: []byte(skills.OpenAI)},
+		}
+	} else if req.Action == "install" {
 		op.Files, err = readSkill(dest)
 		if err != nil {
 			return result, err
 		}
+	}
+	if req.Local {
+		return dirs.localSkill(req, dest, restore, op.Files)
 	}
 	reply, err := peer(op)
 	return AgentFileResult{Path: reply.Path, Backup: reply.Backup}, err

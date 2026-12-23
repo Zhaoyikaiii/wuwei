@@ -1,0 +1,4 @@
+interface:
+  display_name: "Wuwei Skill"
+  short_description: "读取 Wuwei 工作组卡片、检索知识库并安全更新笔记和工作流"
+  default_prompt: "用 $wuwei-skill 看看当前工作组打开了哪些笔记，读重点内容后列出下一步和依据。"

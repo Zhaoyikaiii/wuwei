@@ -308,6 +308,55 @@ func TestAgentFileRoundtrip(t *testing.T) {
 			run("remove")
 		})
 	}
+	for _, tc := range []struct{ client, path string }{
+		{"codex", ".codex/skills/wuwei-skill"},
+		{"claude-code", ".claude/skills/wuwei-skill"},
+	} {
+		t.Run("builtin/"+tc.client, func(t *testing.T) {
+			// 先下发到远端，确保安装不依赖本机已有副本。
+			for _, localTarget := range []bool{false, true} {
+				req := AgentFileRequest{Kind: "skill", Client: tc.client, Local: localTarget, Name: "wuwei-skill", Action: "install-wuwei"}
+				if _, err := dirs.agentFiles(req, peer); err != nil {
+					t.Fatal(err)
+				}
+				preview := req
+				preview.Name, preview.Action = tc.path, "preview"
+				got, err := dirs.agentFiles(preview, peer)
+				if err != nil || !strings.Contains(got.Preview, "name: wuwei-skill\n") {
+					t.Fatalf("preview local=%t: %v", localTarget, err)
+				}
+				var files []skillFile
+				if localTarget {
+					files, err = readSkill(filepath.Join(local, tc.path))
+				} else {
+					var reply fileReply
+					reply, err = peer(fileOp{Action: "export", Path: tc.path})
+					files = reply.Files
+				}
+				if err != nil || len(files) != 2 || !slices.ContainsFunc(files, func(f skillFile) bool {
+					return f.Name == "agents/openai.yaml" && bytes.Contains(f.Data, []byte("$wuwei-skill"))
+				}) {
+					t.Fatalf("incomplete skill local=%t: %v", localTarget, err)
+				}
+				if _, err := dirs.agentFiles(req, peer); err == nil {
+					t.Fatal("overwrote skill without replace")
+				}
+				req.Replace = true
+				if update, err := dirs.agentFiles(req, peer); err != nil || update.Backup == "" {
+					t.Fatalf("missing update backup local=%t: %v", localTarget, err)
+				}
+			}
+		})
+	}
+	for _, req := range []AgentFileRequest{
+		{Kind: "skill", Name: ".codex/skills/demo"},
+		{Kind: "mcp", Name: "wuwei-skill"},
+	} {
+		req.Local, req.Client, req.Action = true, "codex", "install-wuwei"
+		if _, err := dirs.agentFiles(req, nil); err == nil {
+			t.Fatal("accepted invalid built-in target")
+		}
+	}
 }
 
 func TestMCPPreview(t *testing.T) {

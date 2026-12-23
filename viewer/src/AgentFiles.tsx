@@ -19,7 +19,7 @@ type Props = {
   kind: Kind; group: Group; snapshot?: MCPStatusSnapshot | null; root: string; openVault: () => void
 }
 type Mode = 'list' | 'sync' | 'history'
-type Operation = {action: 'install' | 'pull' | 'restore' | 'remove' | 'enable' | 'disable' | 'connect'; name: string; replace?: boolean; backup_id?: string}
+type Operation = {action: 'install' | 'install-wuwei' | 'pull' | 'restore' | 'remove' | 'enable' | 'disable' | 'connect'; name: string; replace?: boolean; backup_id?: string}
   | {action: 'batch'; name: string; items: {name: string; replace: boolean}[]}
 
 export function AgentFiles({kind, group, snapshot, root, openVault}: Props) {
@@ -81,6 +81,7 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
     ]),
   })
   const installed = new Set(local ? files.data?.local : files.data?.remote)
+  const hasWuwei = installed.has((client === 'codex' ? '.codex' : '.claude') + '/skills/wuwei-skill')
   const disabled = new Set(files.data?.disabled)
   const canToggle = kind === 'mcp' && client === 'codex'
   const sources = new Set(files.data?.local)
@@ -94,6 +95,7 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
   const busy = files.isFetching || change.isPending
   const label = (op: Operation) => {
     if (op.action === 'connect') return tr('一键接入')
+    if (op.action === 'install-wuwei' && local && !op.replace) return tr('安装到本机')
     if (op.action === 'pull') return tr('拉取到本机')
     if (op.action === 'restore') return tr('恢复')
     if (op.action === 'batch') return tr('批量下发')
@@ -127,6 +129,14 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
       </button> : <button type="button" className="text-button" onClick={openVault}>{tr('知识库')}</button>}
     </div>}
     {native && <>
+      {mode === 'list' && kind === 'skill' && <div className="agent-file-connect">
+        <div><strong>wuwei-skill</strong><span>{tr('Wuwei MCP 使用指南')}</span></div>
+        <button type="button" className="text-button" disabled={busy || !files.isSuccess}
+          title={tr('内置版本 · {0} ({1})', target, clients[client])}
+          onClick={() => run({action: 'install-wuwei', name: 'wuwei-skill', replace: hasWuwei})}>
+          {hasWuwei ? tr('更新到内置版本') : local ? tr('安装到本机') : tr('下发到 {0}', machine)}
+        </button>
+      </div>}
       <div className="agent-file-heading">
         <strong>{sync ? tr('本机 ↔ {0}', machine) : target}</strong>
         <span>{history ? backups.length : all.length}</span>

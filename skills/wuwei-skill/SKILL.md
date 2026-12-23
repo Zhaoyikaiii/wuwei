@@ -1,9 +1,9 @@
 ---
-name: wuwei-mcp
+name: wuwei-skill
 description: 通过 Wuwei MCP 读取当前工作组的卡片和笔记、检索知识库、追踪关联、核对任务进展，或按用户要求更新笔记、工作组和工作流。适用于“看看我打开的笔记”“从知识库查一下”“把结论记回项目”等请求。仅开发 Wuwei 程序或操作普通终端时无需触发。
 ---
 
-# Wuwei MCP
+# Wuwei Skill
 
 ## 判断当前会话能做什么
 

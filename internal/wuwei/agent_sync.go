@@ -96,6 +96,7 @@ func stageSkill(dir string, files []skillFile) error {
 
 func (dirs mcpConfigDirs) localSkill(req AgentFileRequest, dest, restore string, files []skillFile) (AgentFileResult, error) {
 	result := AgentFileResult{Path: dest}
+	install := req.Action == "pull" || req.Action == "install-wuwei"
 	_, err := os.Lstat(dest)
 	exists := err == nil
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -105,7 +106,7 @@ func (dirs mcpConfigDirs) localSkill(req AgentFileRequest, dest, restore string,
 		if f, err := os.Stat(filepath.Join(dest, "SKILL.md")); err != nil || !f.Mode().IsRegular() {
 			return result, errors.New("目标不是 Skill 目录")
 		}
-		if req.Action == "pull" && !req.Replace {
+		if install && !req.Replace {
 			return result, errors.New("本机已存在同名 Skill，请刷新")
 		}
 	} else if req.Action == "remove" {
@@ -120,7 +121,7 @@ func (dirs mcpConfigDirs) localSkill(req AgentFileRequest, dest, restore string,
 			return result, errors.New("备份缺少 SKILL.md")
 		}
 	}
-	if req.Action == "pull" {
+	if install {
 		stage, err := os.MkdirTemp(filepath.Dir(dest), ".wuwei-stage-")
 		if err != nil {
 			return result, err
