@@ -103,9 +103,10 @@ type propCol struct {
 	present []uint32
 }
 type graphSnap struct {
-	revision   int64
-	stamp      [3]uint64
-	stampValid bool
+	revision     int64
+	viewRevision int64
+	stamp        [3]uint64
+	stampValid   bool
 	graphMetadata
 	docs        []docNode
 	avgRuneLen  float64
@@ -579,7 +580,6 @@ func (g *graphSnap) withTextEdits(docs []docNode, ev map[string][]Evidence) *gra
 		total += uint64(next.docs[i].runeLen)
 	}
 	next.avgRuneLen = float64(total) / float64(max(1, len(next.docs)))
-	next.cachedGraph.Store(g.cachedGraph.Load())
 	return next
 }
 
@@ -609,8 +609,10 @@ func (s *Store) commitGraph(ctx context.Context, tx *sql.Tx, changed map[string]
 			return false, err
 		}
 		topology = len(updDocs) != len(changed)
+		nodesChanged := false
 		for _, d := range updDocs {
-			_, exists := prev.pathToID[d.Path]
+			id, exists := prev.pathToID[d.Path]
+			nodesChanged = nodesChanged || !exists || d.Node != prev.docs[id].Node
 			topology = topology || !exists || !slices.Equal(prev.out[d.Path], updOut[d.Path])
 		}
 		if !topology {
@@ -648,6 +650,12 @@ func (s *Store) commitGraph(ctx context.Context, tx *sql.Tx, changed map[string]
 				properties: prev.properties, out: out, byOriginEv: byEv,
 			}}
 			next.finalize(false)
+		}
+		// Editing the text around a link can change its evidence without
+		// changing any of the nodes or edges sent to the canvas.
+		if !topology && !nodesChanged {
+			next.viewRevision = prev.viewRevision
+			next.cachedGraph.Store(prev.cachedGraph.Load())
 		}
 		next.reuseTrigrams(prev, changed)
 	}

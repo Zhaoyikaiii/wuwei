@@ -73,6 +73,7 @@ function surfaceForTest() {
   }, {get: (target, name) => target[name] ?? ((...args) => { calls.push([name, ...args]) })})
   surface.getContext = (name, options) => {
     assert.equal(name, 'webgl2')
+    assert.equal(options.failIfMajorPerformanceCaveat, true)
     assert.equal(options.alpha && options.premultipliedAlpha && !options.antialias, true)
     return gl
   }

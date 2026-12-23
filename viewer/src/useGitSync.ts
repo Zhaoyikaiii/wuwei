@@ -64,8 +64,9 @@ export function useGitSync(root: string, status: GitStatus | undefined, unsaved:
     } finally {
       running.current = false
       setBusy(false)
-      // 即使推送失败，合并也可能已改变磁盘内容。
-      refresh()
+      // 本地提交只改变 Git 状态。远端同步即使推送失败，合并也可能已改变磁盘内容。
+      if (localOnly) void cache.invalidateQueries({queryKey: ['git-status-bar', root]})
+      else refresh()
       void cache.invalidateQueries({queryKey: ['git-diff']})
     }
   }

@@ -231,6 +231,7 @@ func Open(dbPath string) (*Store, error) {
 }
 func (s *Store) Databases() (reader, writer *sql.DB) { return s.readDB, s.db }
 func (s *Store) GraphRevision() int64                { return s.snap.Load().revision }
+func (s *Store) GraphViewRevision() int64            { return s.snap.Load().viewRevision }
 func (s *Store) Close() error {
 	if s.shm != nil {
 		s.shm.Close()
@@ -245,6 +246,9 @@ func (s *Store) Close() error {
 // Only associate a WAL stamp with the snapshot if a fresh read after taking
 // that stamp still sees the same revision. Otherwise the next query reloads.
 func (s *Store) publishGraph(ctx context.Context, next *graphSnap) {
+	if next.viewRevision == 0 {
+		next.viewRevision = next.revision
+	}
 	if stamp, ok := s.shm.Stamp(); ok {
 		var rev int64
 		const revision = "SELECT coalesce((SELECT graph_revision FROM vaults WHERE id = 1), 0)"

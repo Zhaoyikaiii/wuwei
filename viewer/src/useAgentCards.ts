@@ -6,7 +6,7 @@ import {tr} from './i18n.ts'
 import {useView} from './store'
 import {useCallback, useEffect, useRef, useState} from 'react'
 import {
-  agentApi, errorText, onAgentEvent, onHerdrEvent, onIndexEvent,
+  agentApi, errorText, onAgentEvent, onHerdrEvent,
   type AddMachineRequest, type AgentProvider, type HerdrInfo, type HerdrTerminal, type SpawnHerdrRequest,
 } from './api'
 import type {Config, PermissionPolicy} from './mygo'
@@ -56,7 +56,7 @@ export function useExternalTerminals(controller: AgentController, enabled: boole
 const defaultConfig: Config = {default_provider: '', default_policy: 'ask'}
 const uid = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
 
-export function useAgentCards(root: string, groupId: string, onVaultRefresh: () => void): AgentController {
+export function useAgentCards(root: string, groupId: string): AgentController {
   const [allCards, setCards] = useState<AgentCardState[]>([]), [selectedId, setActiveId] = useState<string | null>(null)
   const scope = `${root}\0${groupId}`
   const cards = allCards.filter(card => card.workspaceScope === scope)
@@ -129,7 +129,6 @@ export function useAgentCards(root: string, groupId: string, onVaultRefresh: () 
     setCards((prev) => prev.map((card) => applyAgentEvent(card, ev)))
     if (ev.terminal && (ev.type === 'turn_done' || ev.status === 'blocked' || ev.status === 'running' || ev.status === 'ready')) void refreshHerdr()
   }), [refreshHerdr])
-  useEffect(() => (!root ? undefined : onIndexEvent((ev) => { if (ev.root === root && !ev.indexing) onVaultRefresh() })), [root, onVaultRefresh])
 
   useEffect(() => { if (panelOpen || hubOpen) void refreshHerdr() }, [panelOpen, hubOpen, refreshHerdr])
 

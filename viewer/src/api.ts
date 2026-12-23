@@ -25,6 +25,7 @@ export type AgentSessionInfo = Omit<SessionInfo, 'runtime' | 'terminal'> & {runt
 export type AgentStreamEvent = Omit<Event, 'runtime' | 'terminal'> & {runtime?: AgentRuntime; terminal?: string}
 
 export interface Status {
+  graph_view_revision: number
   root: string; name: string; indexing: boolean; revision: number; error?: string; watchError?: string
   has_workflows: boolean
   vectors: {enabled: boolean; indexed: number; total: number; busy: boolean; error?: string}

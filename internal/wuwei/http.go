@@ -42,7 +42,7 @@ var (
 )
 
 func emptyStatus() map[string]any {
-	return map[string]any{"root": "", "name": "", "indexing": false, "revision": 0, "graph_revision": 0, "vectors": semantic.Status{}, "has_workflows": false}
+	return map[string]any{"root": "", "name": "", "indexing": false, "revision": 0, "graph_revision": 0, "graph_view_revision": 0, "vectors": semantic.Status{}, "has_workflows": false}
 }
 
 func emptyGraph() index.Graph { return index.Graph{Nodes: []index.Node{}, Edges: []index.Edge{}} }
@@ -1177,7 +1177,8 @@ func (a *application) status(ctx context.Context) (any, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return map[string]any{"root": a.root, "name": filepath.Base(a.root), "indexing": a.indexing, "error": a.indexErr,
-		"revision": a.revision, "graph_revision": a.graphRevision, "vectors": vectors, "watchError": a.watchErr, "has_workflows": hasWorkflows}, nil
+		"revision": a.revision, "graph_revision": a.graphRevision, "graph_view_revision": a.store.GraphViewRevision(),
+		"vectors": vectors, "watchError": a.watchErr, "has_workflows": hasWorkflows}, nil
 }
 
 func parameter(q url.Values, name string, fallback int, allowEmpty bool) int {

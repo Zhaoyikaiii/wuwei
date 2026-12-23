@@ -309,7 +309,8 @@ function resizeSurface(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext, p:
 }
 
 function createGraphGL(canvas: HTMLCanvasElement, g: Geometry) {
-  const gl = canvas.getContext('webgl2', {alpha: true, premultipliedAlpha: true, antialias: false, depth: false})
+  // The cached 2D renderer is cheaper than rasterizing all edges in software on every pan.
+  const gl = canvas.getContext('webgl2', {alpha: true, premultipliedAlpha: true, antialias: false, depth: false, failIfMajorPerformanceCaveat: true})
   if (!gl || gl.isContextLost()) return null
   const grid = programFor(gl, gridVertex, gridFragment)
   const view = gl.getUniformLocation(grid, 'view'), dots = gl.getUniformLocation(grid, 'grid'), dotColor = gl.getUniformLocation(grid, 'dotColor')

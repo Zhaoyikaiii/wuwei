@@ -13,6 +13,37 @@ import (
 
 const parentSchema = "relations:\n  - name: parent\n    is_hierarchy: true\n"
 
+func TestGraphViewRevision(t *testing.T) {
+	s, root := fixture(t)
+	write(t, root, "A.md", "# A\n\nFirst")
+	write(t, root, "B.md", "# B")
+	syncNow(t, s, root)
+	for _, tc := range []struct {
+		name, content string
+		refresh       bool
+	}{
+		{"body", "# A\n\nSecond", false},
+		{"title", "# Revised\n\nSecond", true},
+		{"link", "# Revised\n\nSecond [[B]]", true},
+		{"body with link", "# Revised\n\nSecond [[B]] and more", false},
+		{"remove link", "# Revised\n\nSecond again", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before, view := s.GraphRevision(), s.GraphViewRevision()
+			write(t, root, "A.md", tc.content)
+			if err := s.SyncPaths(t.Context(), root, []string{"A.md"}); err != nil {
+				t.Fatal(err)
+			}
+			if s.GraphRevision() <= before {
+				t.Fatal("text index did not advance")
+			}
+			if got := s.GraphViewRevision(); view == 0 || (got != view) != tc.refresh {
+				t.Fatalf("view revision %d -> %d, want refresh=%t", view, got, tc.refresh)
+			}
+		})
+	}
+}
+
 func TestSubgraphCyclesAndScopedRelations(t *testing.T) {
 	s, root := fixture(t)
 	write(t, root, schemaFilename, parentSchema)

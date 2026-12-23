@@ -72,6 +72,7 @@ export default function App() {
   const {locale} = useLanguage()
   const [data, setData] = useState<GlobalData>(empty), [status, setStatus] = useState<Status | null>(null)
   const [loading, setLoading] = useState(true), [loadError, setLoadError] = useState(''), [revision, setRevision] = useState(0)
+  const [graphRetry, setGraphRetry] = useState(0)
   const [statusReady, setStatusReady] = useState(false), [statusError, setStatusError] = useState(''), [actionError, setActionError] = useState(''), [submitting, setSubmitting] = useState(false)
   const storeGen = useRef(0), switching = useRef<AbortController | null>(null), actionReq = useRef<AbortController | null>(null)
   const [switchBusy, setSwitchBusy] = useState(false), [libraryError, setLibraryError] = useState('')
@@ -170,9 +171,11 @@ export default function App() {
     finally { if (statusReq.current === ctl) statusReq.current = null; if (!ctl.signal.aborted) setStatusReady(true) }
   }, [workflowGuard, closeWorkflows])
 
-  useEffect(() => onIndexEvent(() => { void checkStatus() }), [checkStatus])
   useEffect(() => {
     void checkStatus()
+    return onIndexEvent(() => { void checkStatus() })
+  }, [checkStatus])
+  useEffect(() => {
     const timer = setInterval(() => { if (!statusReq.current) void checkStatus() }, status?.indexing || status?.vectors.busy || submitting ? 900 : 12000)
     return () => clearInterval(timer)
   }, [checkStatus, status?.indexing, status?.vectors.busy, submitting])
@@ -191,7 +194,7 @@ export default function App() {
       .catch((e) => { if (!ctl.signal.aborted && gen === storeGen.current) setLoadError(errorText(e)) })
       .finally(() => { if (!ctl.signal.aborted && gen === storeGen.current) setLoading(false) })
     return () => ctl.abort()
-  }, [revision, statusReady])
+  }, [statusReady, status?.root, status?.graph_view_revision, graphRetry])
 
   const cards = useMemo(() => new Map(data.nodes.map((n) => [n.path, n])), [data.nodes])
   const nodeTypes = useMemo(() => [...new Set(data.nodes.flatMap((n) => (n.node_type ? [n.node_type] : [])))].sort((a, b) => nodeTypeLabel(a).localeCompare(nodeTypeLabel(b), locale)), [data.nodes, locale])
@@ -226,7 +229,7 @@ export default function App() {
   const peekTimer = useRef<number | undefined>(undefined)
   const clearPeekTimer = useCallback(() => { window.clearTimeout(peekTimer.current); peekTimer.current = undefined }, [])
   useEffect(() => clearPeekTimer, [clearPeekTimer])
-  const agents = useAgentCards(walk.root, group.id, checkStatus)
+  const agents = useAgentCards(walk.root, group.id)
   const mcpTunnels = useMCPTunnels(walk.root)
   const terminals = terminalActivity(agents.herdr, agents.cards)
   const visibleRef = useRef(walk.visible); visibleRef.current = walk.visible
@@ -1409,6 +1412,7 @@ export default function App() {
 
   const gitBarQuery = useQuery<GitStatus>({
     queryKey: ['git-status-bar', desk.root, revision],
+    gcTime: 0,
     placeholderData: (previous, query) => query?.queryKey[1] === desk.root ? previous : undefined,
     queryFn: ({signal}) => gitApi.status(signal),
     enabled: !!desk.root,
@@ -1509,7 +1513,7 @@ export default function App() {
                     </section>
                   </div>
                 ) : loadError ? (
-                  <div className="plot-message" role="alert"><Icon name="network" /><p>{loadError}</p><button className="plain-button" onClick={() => setRevision((v) => v + 1)}>{tr('重新读取')}</button></div>
+                  <div className="plot-message" role="alert"><Icon name="network" /><p>{loadError}</p><button className="plain-button" onClick={() => setGraphRetry(v => v + 1)}>{tr('重新读取')}</button></div>
                 ) : (loading || status?.indexing) && !data.nodes.length ? (
                   <div className="plot-message" role="status">{status?.indexing ? tr('正在索引当前文件夹…') : tr('正在读取图谱…')}</div>
                 ) : (

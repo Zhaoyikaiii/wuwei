@@ -4,7 +4,6 @@ import {toAriaKeyShortcuts, withShortcutHint, type LeaderKey} from './commands'
 import {Icon} from './Icon'
 import {LauncherBadge} from './LauncherBadge'
 import {useLanguage} from './Language'
-import {onIndexEvent} from './api'
 import {tr} from './i18n.ts'
 import type {ScheduledJob, WorkflowRecord} from './mygo'
 import {buildTraces, describeCron, describeRun, extractTraceOutcome, formatDuration, formatUpcomingRun, latestRuns, liveRun, liveWorkflowRuns, parseAgentTrace, parseApprovalPrompt, type OpenDesignerTarget} from './workflows'
@@ -56,7 +55,6 @@ export function WorkflowStatusMenu({root, revision, panel, toggle, onOpenDesigne
     if (previousRevision.current !== revision) void refresh()
     previousRevision.current = revision
   }, [refresh, revision])
-  useEffect(() => onIndexEvent(() => { void refresh() }), [refresh])
 
   const [now, setNow] = useState(() => Date.now())
   const [doneToasts, setDoneToasts] = useState<WorkflowRecord[]>([])
@@ -66,8 +64,10 @@ export function WorkflowStatusMenu({root, revision, panel, toggle, onOpenDesigne
     if (open) { setNow(Date.now()); setError(''); void refresh() }
   }, [open, refresh])
 
-  const scheduled: ScheduledJob[] = view?.scheduled || []
-  const recent: WorkflowRecord[] = view?.recent || []
+  // These lists feed onSnapshot, which updates the parent. Keep their identity
+  // stable while loading or after a failed request to avoid a render loop.
+  const scheduled = useMemo<ScheduledJob[]>(() => view?.scheduled ?? [], [view?.scheduled])
+  const recent = useMemo<WorkflowRecord[]>(() => view?.recent ?? [], [view?.recent])
   const workflowNames = useMemo(() => new Map((view?.workflows || []).map(w => [w.id, w.name || w.id])), [view?.workflows])
   const armed = useMemo(() => scheduled.filter(j => j.enabled && j.next_run), [scheduled])
   const liveRecords = useMemo(() => liveWorkflowRuns(recent), [recent])
@@ -111,7 +111,7 @@ export function WorkflowStatusMenu({root, revision, panel, toggle, onOpenDesigne
     return () => clearInterval(timer)
   }, [open, liveRecords.length])
 
-  const nowDate = new Date(now)
+  const nowDate = useMemo(() => new Date(now), [now])
   const alert = loadError || error || view?.error
   const runningCount = liveRecords.filter(r => r.status === 'running').length
   const approvalCount = liveRecords.filter(r => r.status === 'blocked').length
@@ -171,7 +171,7 @@ export function WorkflowStatusMenu({root, revision, panel, toggle, onOpenDesigne
         if (job) void requestRunRef.current(job)
       },
     })
-  }, [onSnapshot, view?.workflows, scheduled, liveRecords, latestRecordByWorkflow, summary, tone, nextArmed, nowDate])
+  }, [onSnapshot, view?.workflows, scheduled, liveRecords, latestRecordByWorkflow, summary, tone, nextArmed, nowDate, locale])
 
   const title = withShortcutHint(tr('工作流状态与记录') + ' · ' + summary, shortcutCombo, leaderKey)
   const highlighted = useMemo(() => open && !loadError
