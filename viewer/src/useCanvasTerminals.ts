@@ -166,7 +166,22 @@ export function useCanvasTerminals(
   }, [])
 
   const items = switchingVault ? [] : byGroup[gKey] || []
+  // 卡片 ID 每次启动都会改变，只保存当前库和组内可见终端的地址。
   const activeId = switchingVault ? null : activeByGroup[gKey] ?? null
+  const loaded = !switchingVault && !!byGroup[gKey]
+  const activeAddress = items.find(c => c.id === activeId && !c.minimized)?.terminal
+  useEffect(() => {
+    if (!root || !loaded) return
+    const key = storageKey(root, groupId) + '.active'
+    try {
+      if (activeByGroup[gKey] === undefined) {
+        const address = storage().getItem(key)
+        const saved = byGroupRef.current[gKey]?.find(c => !c.minimized && c.terminal === address)
+        setActiveByGroup(prev => prev[gKey] === undefined ? {...prev, [gKey]: saved?.id || null} : prev)
+      } else if (activeAddress) storage().setItem(key, activeAddress)
+      else storage().removeItem(key)
+    } catch {}
+  }, [root, groupId, loaded, activeByGroup, gKey, activeAddress])
 
   const updateGroup = useCallback((targetGroup: string, updater: (prev: CanvasTerminalCard[]) => CanvasTerminalCard[]) => {
     setByGroup((prev) => {
@@ -306,15 +321,15 @@ export function useCanvasTerminals(
 
   const attachToTabGroup = useCallback((idOrAddress: string, tabGroup: string) => {
     if (!tabGroup) return
-    let targetId: string | null = null
+    const targetId = byGroupRef.current[gKey]?.find(c => c.id === idOrAddress || c.terminal === idOrAddress)?.id
+    if (!targetId) return
     updateGroup(gKey, (prev) => prev.map((c) => {
-      if (c.id !== idOrAddress && c.terminal !== idOrAddress) return c
-      targetId = c.id
+      if (c.id !== targetId) return c
       const {originalRect, ...rest} = c
       void originalRect
       return {...rest, minimized: false, tabGroup}
     }))
-    if (targetId) setActiveByGroup((prev) => ({...prev, [gKey]: targetId}))
+    setActiveByGroup((prev) => ({...prev, [gKey]: targetId}))
   }, [gKey, updateGroup])
 
   const rebindTabGroup = useCallback((fromGroup: string, toGroup: string) => {

@@ -175,7 +175,8 @@ function panelSize(t: Terminal, grid: HTMLElement, box: HTMLElement) {
   }
 }
 
-export function HerdrScreen({id, generation, save, autoFocus = true}: {
+export function HerdrScreen({id, generation, save, autoFocus = true, draft, dismissDraft}: {
+  draft?: string; dismissDraft?: () => void
   id: string; generation: number; live?: HerdrTerminal; save: (text: string) => void; autoFocus?: boolean
 }) {
   const host = useRef<HTMLDivElement>(null), viewport = useRef<HTMLDivElement>(null)
@@ -542,6 +543,20 @@ export function HerdrScreen({id, generation, save, autoFocus = true}: {
         onKeyDown={(e) => { e.stopPropagation() }}>
         <div className="herdr-size"><div className="herdr-grid" ref={host} /></div>
       </div>
+      {draft && <div className="terminal-preview">
+        <p>{draft}</p>
+        <div className="herdr-info">
+          <span>{tr('不会自动回车')}</span>
+          <button type="button" onClick={dismissDraft}>{tr('取消')}</button>
+          <button type="button" disabled={!size || !!issue} onClick={() => {
+            const term = terminal.current
+            if (!term) return
+            term.paste(draft)
+            dismissDraft?.()
+            term.focus()
+          }}>{tr('填入终端')}</button>
+        </div>
+      </div>}
       <div className="herdr-info">
         {issue ? <><span role="alert" title={issue}>{issue}</span><button onClick={() => setRetry((n) => n + 1)}><Icon name="refresh" />{tr('重新连接')}</button></>
           : selection ? <><span>{tr('已选中 {0} 字', selection.length)}</span><button onClick={() => void copyText(selection)}><Icon name="copy" />{tr('复制')}</button><button onClick={() => save(selection)}>{tr('存为笔记')}</button></>

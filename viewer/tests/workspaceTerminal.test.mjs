@@ -1,0 +1,57 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createGroup, current, restoreGroups, saveGroups, selectGroup, setLaunch, snapshotGroups} from '../src/groupState.ts'
+import {groupActivity, launchRequest, preferredTerminal, readProfile, terminalQuote} from '../src/workspaceTerminal.ts'
+
+const profile = {machine: 'workspace', command: 'codex', cwd: '/data/workspace/wuwei'}
+const root = 'D:/notes'
+
+test('启动设置随工作组恢复，不污染其他组或公开的工作区快照', () => {
+  const initial = restoreGroups(root)
+  const other = createGroup(initial, 'dev', '开发', 1)
+  const restored = restoreGroups(root, saveGroups(setLaunch(other, profile)))
+  assert.deepEqual(current(restored).launch, profile)
+  assert.equal(current(selectGroup(restored, initial.selected)).launch, undefined)
+  assert.equal(JSON.stringify(snapshotGroups(restored)).includes(profile.cwd), false)
+  for (const command of ['other', 'toString', '__proto__', 'codex --help', null]) {
+    const invalid = {...profile, command}
+    assert.equal(readProfile(invalid), undefined)
+    const saved = restoreGroups(root, saveGroups(setLaunch(other, invalid)))
+    assert.equal(current(saved).launch, undefined)
+    assert.equal(current(saved).id, 'dev')
+  }
+})
+
+test('快捷启动复用本组的机器和目录，Shell 不传命令', () => {
+  for (const command of ['codex', 'claude', 'shell']) {
+    assert.deepEqual(launchRequest(root, profile, command), {
+      vault_root: root, machine: profile.machine, cwd: profile.cwd, command: command === 'shell' ? undefined : command,
+    })
+  }
+  assert.equal(launchRequest(root, profile).command, 'codex')
+  assert.equal(launchRequest(root).cwd, undefined)
+  const term = {address: 't1', machine: profile.machine, cwd: profile.cwd, program: 'codex'}
+  const list = [{...term, machine: ''}, {...term, cwd: '/'}, term, {...term, program: 'bash'}]
+  assert.equal(preferredTerminal(list, profile), term)
+  assert.equal(preferredTerminal(list, profile, 'shell'), list[3])
+  assert.equal(preferredTerminal(list, profile, 'claude'), undefined)
+})
+
+test('后台工作组优先提示需要处理的终端，不把空闲误报为完成', () => {
+  for (const [statuses, expected] of [
+    [['idle', 'unknown'], undefined], [['running', 'done'], 'working'], [['done'], 'done'],
+    [['working', 'error'], 'error'], [['done', 'blocked', 'error', 'working'], 'blocked'],
+  ]) {
+    const terms = statuses.map(status => ({group_id: 'a', status}))
+    const map = groupActivity([...terms, {group_id: 'b', status: 'done'}, {status: 'blocked'}])
+    assert.equal(map.get('a'), expected)
+    assert.equal(map.get('b'), 'done')
+    assert.equal(map.has(undefined), false)
+  }
+})
+
+test('发送笔记时只生成单行引用，去除回车、制表、转义和其他控制字符', () => {
+  assert.equal(terminalQuote('笔记.md'), '[[笔记.md]]')
+  assert.equal(terminalQuote('a/b.md', '\r\n第一行\t 第二行\u001b\u0003\u0000\n'), '[[a/b.md]] “第一行 第二行”')
+  assert.equal(terminalQuote('a\nb', '\u009b\u2028 '), '[[a b]]')
+})

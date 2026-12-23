@@ -97,6 +97,7 @@ export function useWalk(root: string) {
       minimizeAll: () => walk((p) => minimize(p)),
       restoreAll: () => walk(restoreAll),
       setScope: (patch: Partial<Scope>) => update((p) => groups.setScope(p, patch)),
+      setLaunch: (launch: NonNullable<groups.Group['launch']>) => update((p) => groups.setLaunch(p, launch)),
       setDockCollapsed: (collapsed: boolean) => update((p) => groups.setDockCollapsed(p, collapsed)),
       selectGroup: (id: string) => update((p) => groups.selectGroup(p, id)),
       createGroup: (name: string, color: number, paths: string[], copy: boolean, sourceId: string) =>

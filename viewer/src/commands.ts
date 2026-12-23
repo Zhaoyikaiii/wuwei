@@ -557,7 +557,7 @@ export const COMMAND_DEFS: readonly CommandDefinition[] = [
     icon: 'terminal',
     keywords: ['terminal', 'canvas', 'pin', 'tc', 'zhongduan', '终端放到画布', '画布终端'],
     title: () => tr('将终端放到画布上（SPC t c）'),
-    description: () => tr('把当前工作区终端固定为画布卡片（无终端时自动新建 Shell 并放到画布）'),
+    description: () => tr('把当前工作区终端放到画布，无会话时按工作组设置启动'),
   },
   {
     id: 'terminal.escapeFocus',

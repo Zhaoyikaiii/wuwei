@@ -1,3 +1,7 @@
+import {useQuery} from '@tanstack/react-query'
+import {groupActivity} from './workspaceTerminal'
+import {agentApi, type HerdrInfo} from './api'
+import {terminalLabels} from './agentLabels'
 import {groupLabel} from './groupState'
 import {tr} from './i18n.ts'
 import {formatCombo} from './commands'
@@ -58,11 +62,22 @@ function GroupNotes({walk, cards, close}: GroupProps & {close: () => void}) {
   )
 }
 
-export function GroupBar({walk, cards, show, expanded, setExpanded, onDropTerminal}: GroupProps & {
+export function GroupBar({walk, live, cards, show, expanded, setExpanded, onDropTerminal}: GroupProps & {
+  live: HerdrInfo | null
   show: (action: GroupAction) => void; expanded: boolean; setExpanded: (open: boolean) => void
   onDropTerminal?: (address: string, targetGroupId: string, sourceGroupId?: string) => void
 }) {
   const {groups, group} = walk, list = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null)
+  // 用一次当前库的查询覆盖后台工作组，当前组沿用实时事件。
+  const {data} = useQuery({
+    queryKey: ['herdr-group-activity', walk.root],
+    queryFn: async () => groupActivity((await agentApi.herdr(walk.root)).terminals || []),
+    enabled: !!live?.available && groups.length > 1,
+    refetchInterval: 10000,
+    gcTime: 0,
+  })
+  const activity = groupActivity(live?.terminals || [])
+  const labels = {...terminalLabels(), done: tr('已完成')}
   const [overflow, setOverflow] = useState(false)
   const [dragOverId, setDragOverId] = useState<string | null>(null)
   const settingsHint = tr('右键打开工作组设置')
@@ -102,6 +117,8 @@ export function GroupBar({walk, cards, show, expanded, setExpanded, onDropTermin
         }}>
         {groups.map((item, i) => {
           const current = item.id === group.id, total = item.walk.items.length
+          const state = (current ? activity : data)?.get(item.id)
+          const hint = state ? labels[state] + ' · ' + settingsHint : settingsHint
           const edit = () => show({type: 'edit', groupId: item.id})
           const hasTerminalDrag = (types: readonly string[]) => types.includes('application/x-wuwei-terminal')
           return (
@@ -127,8 +144,8 @@ export function GroupBar({walk, cards, show, expanded, setExpanded, onDropTermin
               <button className="group-select" ref={current ? trigger : undefined}
                 aria-label={current ? tr('查看「{0}」组内笔记', groupLabel(item)) : tr('切换到工作组「{0}」', groupLabel(item))}
                 aria-current={current} aria-expanded={current ? expanded : undefined} aria-controls={current && expanded ? 'group-notes' : undefined}
-                title={tr('{0} · {1} 张卡片{2}', groupLabel(item), total, (current ? tr(' · 查看组内笔记') : i < 9 ? ' · ' + formatCombo(`Alt+Digit${i + 1}`, leaderKey) : '')) + '\n' + settingsHint}
-                aria-description={settingsHint} aria-keyshortcuts="Shift+F10"
+                title={tr('{0} · {1} 张卡片{2}', groupLabel(item), total, (current ? tr(' · 查看组内笔记') : i < 9 ? ' · ' + formatCombo(`Alt+Digit${i + 1}`, leaderKey) : '')) + '\n' + hint}
+                aria-description={hint} aria-keyshortcuts="Shift+F10"
                 onContextMenu={e => { e.preventDefault(); edit() }}
                 onKeyDown={e => {
                   if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
@@ -138,6 +155,7 @@ export function GroupBar({walk, cards, show, expanded, setExpanded, onDropTermin
                 onClick={() => (current ? setExpanded(!expanded) : selectGroup(item.id))} onDoubleClick={edit}>
                 <i style={{background: colors[item.color][1]}} />
                 <span>{groupLabel(item)}</span>
+                {state && <small data-activity={state}>{labels[state]}</small>}
               </button>
             </div>
           )

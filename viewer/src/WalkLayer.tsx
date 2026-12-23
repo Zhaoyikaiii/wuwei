@@ -408,18 +408,11 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
   const id = useId(), tabbed = tabs.length > 1 || !!card.tabHost || attachedTerminals.length > 0
   const [activeTerminalId, setActiveTerminalId] = useState<string | null>(null)
   const [termDragOver, setTermDragOver] = useState(false)
-  const prevTermIds = useRef<string[]>([])
+  const focused = terminals?.activeId
   useEffect(() => {
-    const ids = attachedTerminals.map((t) => t.id)
-    const added = ids.find((tid) => !prevTermIds.current.includes(tid))
-    prevTermIds.current = ids
-    if (added) {
-      setActiveTerminalId(added)
-      terminals?.activate(added)
-    } else if (activeTerminalId && !ids.includes(activeTerminalId)) {
-      setActiveTerminalId(null)
-    }
-  }, [attachedTerminals, activeTerminalId, terminals])
+    if (focused && attachedTerminals.some(t => t.id === focused)) setActiveTerminalId(focused)
+    else if (activeTerminalId && !attachedTerminals.some(t => t.id === activeTerminalId)) setActiveTerminalId(null)
+  }, [attachedTerminals, activeTerminalId, focused])
   const tabPaths = useMemo(() => tabs.map((t) => t.path), [tabs])
   const drop = useMemo<CardDropSpec>(() => ({
     find: (x, y) => {
@@ -523,6 +516,12 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
           <i className="note-dot" style={{background: note ? nodeColor(note) : 'var(--muted)'}} />
         )}
         <h2 title={activeTerm ? [headerTitle, activeTerm.terminal, activeTerm.cwd].filter(Boolean).join(' · ') : (note?.node_type ? nodeTypeLabel(note.node_type) + ' · ' : '') + path}>{headerTitle}</h2>
+        {!activeTerm && agents && note && <button className="icon-button" title={tr('发送笔记或选文到终端')} aria-label={tr('发送笔记或选文到终端')}
+          onMouseDown={e => e.preventDefault()} onClick={() => {
+            const sel = window.getSelection()
+            const inside = sel && sheetRef.current?.contains(sel.anchorNode) && sheetRef.current?.contains(sel.focusNode)
+            agents.shareNote(path, inside ? sel.toString() : '')
+          }}><Icon name="terminal" /></button>}
         {lockLabel && <button className="icon-button card-size-lock" aria-pressed="true" aria-label={lockLabel} title={lockLabel}
           onClick={() => walk.toggleSizeLock(path)}><Icon name="lock" /></button>}
         <button className="icon-button tab-host" aria-label={hostLabel} title={hostLabel} aria-pressed={!!card.tabHost}
@@ -549,7 +548,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
           <div key={term.id} className="card-tab-body card-tab-terminal" data-terminal-id={term.id} hidden={!selected}
             onPointerDownCapture={() => terminals?.activate(term.id)}>
             {term.status === 'ready' && term.generation ? (
-              <HerdrScreen key={term.generation} id={term.id} generation={term.generation} live={live} autoFocus={selected}
+              <HerdrScreen key={term.generation} id={term.id} generation={term.generation} live={live} autoFocus={selected && focused === term.id}
                 save={(body) => desk.saveAINote({body, provider: `${term.machine || tr('本机')} · ${title}`})} />
             ) : (
               <div className="terminal-placeholder">

@@ -1,10 +1,11 @@
+import {readProfile, type LaunchProfile} from './workspaceTerminal.ts'
 import {tr} from './i18n.ts'
 import {bounds, place} from './boardGeometry.ts'
 import {closeCards, closeUnpinned, dissolveSoloTabs, newTabGroup, openCard, restoreLayout, restoreWalk, show, togglePin, walkFields, type Card, type WalkState} from './walkState.ts'
 
 interface Filters { folder: string; query: string; kind: string; relation: string; connected: boolean }
 export interface Scope extends Filters { trail: (Filters & {path: string})[] }
-export interface Group { id: string; name: string; color: number; walk: WalkState; scope: Scope; dockCollapsed: boolean }
+export interface Group { id: string; name: string; color: number; walk: WalkState; scope: Scope; dockCollapsed: boolean; launch?: LaunchProfile }
 export interface GroupState { root: string; selected: string; groups: Group[] }
 
 // Localize the built-in label without changing saved names or MCP identifiers.
@@ -23,7 +24,8 @@ function restoreGroup(root: string, group: Group): Group | null {
     const {id, name, color, scope, dockCollapsed} = group
     if (typeof id !== 'string' || !id || !valid(name, color) || typeof dockCollapsed !== 'boolean' || !validFilters(scope) || !scope.trail.every((s) => typeof s.path === 'string' && validFilters(s))) return null
     const walk = restoreLayout(root, group.walk)
-    return walk && {id, name, color, scope, dockCollapsed, walk}
+    const launch = readProfile(group.launch)
+    return walk && {id, name, color, scope, dockCollapsed, walk, ...(launch && {launch})}
   } catch { return null }
 }
 
@@ -45,7 +47,7 @@ export function restoreGroups(root: string, raw?: string | null, legacy?: string
 }
 
 export const saveGroups = (state: GroupState) =>
-  JSON.stringify(state, ['groups', 'selected', 'id', 'name', 'color', 'walk', 'dockCollapsed', 'scope', 'folder', 'query', 'kind', 'relation', 'connected', 'trail', ...walkFields])
+  JSON.stringify(state, ['groups', 'selected', 'id', 'name', 'color', 'walk', 'launch', 'machine', 'cwd', 'command', 'dockCollapsed', 'scope', 'folder', 'query', 'kind', 'relation', 'connected', 'trail', ...walkFields])
 
 export const current = (state: GroupState) => state.groups.find((g) => g.id === state.selected)!
 const replace = (state: GroupState, next: Group): GroupState => ({...state, groups: state.groups.map((g) => (g.id === next.id ? next : g))})
@@ -61,6 +63,10 @@ export function updateWalk(state: GroupState, apply: (walk: WalkState) => WalkSt
 export function setScope(state: GroupState, patch: Partial<Scope>) {
   const group = current(state)
   return (Object.keys(patch) as (keyof Scope)[]).some((k) => patch[k] !== group.scope[k]) ? replace(state, {...group, scope: {...group.scope, ...patch}}) : state
+}
+
+export function setLaunch(state: GroupState, launch: LaunchProfile) {
+  return replace(state, {...current(state), launch})
 }
 
 export function setDockCollapsed(state: GroupState, dockCollapsed: boolean) {

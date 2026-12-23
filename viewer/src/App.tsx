@@ -1,3 +1,4 @@
+import {launchRequest, preferredTerminal} from './workspaceTerminal'
 import {useMutation, useQuery} from '@tanstack/react-query'
 import {useShallow} from 'zustand/react/shallow'
 import {useView, type SettingsTab, type Sidebar} from './store'
@@ -297,8 +298,36 @@ export default function App() {
     if (mode === 'terminal') agents.togglePanel()
     else toggleSidebar(mode)
   }
+  const openGroupTerminal = useCallback(async (shellOnly: boolean) => {
+    if (!desk.root) return
+    setMenu(null); clearPeekTimer(); setHoverPeek(false)
+    if (workflowsOpen && !workflowsMinimized) minimizeWorkflows()
+    const command = shellOnly ? 'shell' : group.launch?.command
+    const existing = preferredTerminal(agents.herdr?.terminals || [], group.launch, command)
+    if (existing) {
+      await agents.openTerminalInPanel(existing)
+      return
+    }
+    if (!agents.herdr?.available) {
+      agents.openHub()
+      return
+    }
+    try {
+      const term = await agents.spawnTerminal(launchRequest(desk.root, group.launch, command))
+      await agents.openTerminalInPanel(term)
+    } catch (e) {
+      desk.setIssue(tr('打开终端失败 · {0}', errorText(e)))
+    }
+  }, [desk, group.launch, clearPeekTimer, workflowsOpen, workflowsMinimized, minimizeWorkflows, agents])
+
+  const openShellTerminal = useCallback(() => openGroupTerminal(true), [openGroupTerminal])
+
   const openWorkspaceAgent = useCallback(() => {
     if (!desk.root) return
+    if (group.launch && group.launch.command !== 'shell') {
+      void openGroupTerminal(false)
+      return
+    }
     setMenu(null); clearPeekTimer(); setHoverPeek(false)
     if (workflowsOpen && !workflowsMinimized) minimizeWorkflows()
     if (agents.activeId) {
@@ -315,29 +344,7 @@ export default function App() {
       return
     }
     agents.togglePanel(true)
-  }, [desk.root, clearPeekTimer, workflowsOpen, workflowsMinimized, minimizeWorkflows, agents])
-
-  const openShellTerminal = useCallback(async () => {
-    if (!desk.root) return
-    setMenu(null); clearPeekTimer(); setHoverPeek(false)
-    if (workflowsOpen && !workflowsMinimized) minimizeWorkflows()
-    const isShell = (p?: string) => !p || /^(shell|pwsh|powershell|cmd|bash|zsh|sh|fish|nu|nushell)$/i.test(p)
-    const existing = agents.herdr?.terminals?.find(t => isShell(t.agent || t.program))
-    if (existing) {
-      await agents.openTerminalInPanel(existing)
-      return
-    }
-    if (!agents.herdr?.available) {
-      agents.openHub()
-      return
-    }
-    try {
-      const term = await agents.spawnTerminal({vault_root: desk.root, group_id: group.id, cwd: desk.root})
-      await agents.openTerminalInPanel(term)
-    } catch (e) {
-      desk.setIssue(tr('打开终端失败 · {0}', errorText(e)))
-    }
-  }, [desk, group.id, clearPeekTimer, workflowsOpen, workflowsMinimized, minimizeWorkflows, agents])
+  }, [desk.root, group.launch, openGroupTerminal, clearPeekTimer, workflowsOpen, workflowsMinimized, minimizeWorkflows, agents])
 
   const toggleWorkspaceTerminal = useCallback(async () => {
     if (!desk.root) return
@@ -348,9 +355,8 @@ export default function App() {
       return
     }
     if (workflowsOpen && !workflowsMinimized) minimizeWorkflows()
-    const isShell = (p?: string) => !p || /^(shell|pwsh|powershell|cmd|bash|zsh|sh|fish|nu|nushell)$/i.test(p)
     const workspaceTerms = agents.herdr?.terminals || []
-    const preferred = workspaceTerms.find(t => isShell(t.agent || t.program)) || workspaceTerms[0]
+    const preferred = preferredTerminal(workspaceTerms, group.launch) || workspaceTerms[0]
     if (preferred) {
       await agents.openTerminalInPanel(preferred)
       return
@@ -363,8 +369,8 @@ export default function App() {
       agents.activate(agents.cards[0].id)
       return
     }
-    await openShellTerminal()
-  }, [desk.root, clearPeekTimer, agents, workflowsOpen, workflowsMinimized, minimizeWorkflows, openShellTerminal])
+    await openGroupTerminal(false)
+  }, [desk.root, group.launch, clearPeekTimer, agents, workflowsOpen, workflowsMinimized, minimizeWorkflows, openGroupTerminal])
 
   const onTerminalToggleEvent = useEffectEvent(() => { void toggleWorkspaceTerminal() })
   useEffect(() => {
@@ -379,9 +385,8 @@ export default function App() {
     if (workflowsOpen && !workflowsMinimized) minimizeWorkflows()
     const workspaceTerms = agents.herdr?.terminals || []
     const activeTabTermAddr = agents.cards.find(c => c.id === agents.activeId)?.terminal
-    const isShell = (p?: string) => !p || /^(shell|pwsh|powershell|cmd|bash|zsh|sh|fish|nu|nushell)$/i.test(p)
     let target = (activeTabTermAddr ? workspaceTerms.find(t => t.address === activeTabTermAddr) : undefined)
-      || workspaceTerms.find(t => isShell(t.agent || t.program))
+      || preferredTerminal(workspaceTerms, group.launch)
       || workspaceTerms[0]
     if (!target) {
       if (!agents.herdr?.available) {
@@ -389,7 +394,7 @@ export default function App() {
         return
       }
       try {
-        target = await agents.spawnTerminal({vault_root: desk.root, group_id: group.id, cwd: desk.root})
+        target = await agents.spawnTerminal(launchRequest(desk.root, group.launch))
       } catch (e) {
         desk.setIssue(tr('打开终端失败 · {0}', errorText(e)))
         return
@@ -400,7 +405,7 @@ export default function App() {
     if (placedId) {
       window.requestAnimationFrame(() => focusCanvasTerminalById(placedId))
     }
-  }, [desk, group.id, clearPeekTimer, workflowsOpen, workflowsMinimized, minimizeWorkflows, agents, canvasTerminals, walk.viewportCenter])
+  }, [desk, group.launch, clearPeekTimer, workflowsOpen, workflowsMinimized, minimizeWorkflows, agents, canvasTerminals, walk.viewportCenter])
 
   const spatialFocusCanvas = useCallback((dir: SpatialDirection, from?: {fromTerminalId?: string; fromSidebar?: boolean}) => {
     const noteItems = walk.visible.map(c => ({path: 'note:' + c.path, x: c.x, y: c.y, w: c.w, h: c.h}))
@@ -1432,7 +1437,7 @@ export default function App() {
         <div className="layout">
           <main className="workspace">
             <header className="workspace-heading">
-              {!!walk.root && <GroupBar walk={walk} cards={cards} show={showGroup} expanded={menu === 'notes'} setExpanded={(o) => setMenu(o ? 'notes' : null)} onDropTerminal={moveTerminalToGroup} />}
+              {!!walk.root && <GroupBar live={agents.herdr} walk={walk} cards={cards} show={showGroup} expanded={menu === 'notes'} setExpanded={(o) => setMenu(o ? 'notes' : null)} onDropTerminal={moveTerminalToGroup} />}
             </header>
             <div className="workspace-body">
               <nav className="canvas-actions" aria-label={tr('画布导航')} onPointerEnter={keepPeek}>

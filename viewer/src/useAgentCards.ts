@@ -1,3 +1,4 @@
+import {terminalQuote} from './workspaceTerminal'
 import {useQuery} from '@tanstack/react-query'
 import {groupTerminals} from './agentLabels'
 import {defaultHerdrAgent, herdrAgents} from './agentModels'
@@ -17,11 +18,13 @@ export interface AgentController {
   panelOpen: boolean; hubOpen: boolean; hubMachine: string
   hide: () => void; togglePanel: (forceNew?: boolean) => void
   openHub: () => void; setHubOpen: (open: boolean) => void; setHubMachine: (machine: string) => void
+  shareNote: (path: string, selection?: string) => void
+  noteDraft?: string; terminalDraft?: string; dismissDraft: () => void
   askAboutNote: (path: string, selection?: string) => void; activate: (id: string) => void
   change: (id: string, patch: Partial<Pick<AgentCardState, 'sendContext' | 'selection'>>) => void
   close: (id: string) => void
   switchProvider: (id: string, provider: string) => void; attachTerminal: (id: string, term: HerdrTerminal) => Promise<void>
-  openTerminalInPanel: (term: HerdrTerminal) => Promise<void>
+  openTerminalInPanel: (term: HerdrTerminal, draft?: string) => Promise<void>
   spawnTerminal: (req: SpawnHerdrRequest) => Promise<HerdrTerminal>
   listExternalTerminals: () => Promise<HerdrTerminal[]>
   bindTerminal: (terminal: string, targetGroupId?: string) => Promise<HerdrTerminal>
@@ -64,6 +67,16 @@ export function useAgentCards(root: string, groupId: string, onVaultRefresh: () 
     if (useView.getState().sidebar === 'terminal') setSidebar(null)
   }, [setSidebar])
   const [hubOpen, setHubOpen] = useState(false), [hubMachine, setHubMachine] = useState('')
+  const [draft, setDraft] = useState<{scope: string; text: string; target?: string}>()
+  const shareNote = useCallback((path: string, selection?: string) => {
+    setDraft({scope, text: terminalQuote(path, selection)})
+    setHubOpen(true)
+  }, [scope])
+  const noteDraft = draft?.scope === scope && !draft.target && hubOpen ? draft.text : undefined
+  const terminalDraft = draft?.scope === scope && draft.target === activeId && panelOpen ? draft.text : undefined
+  useEffect(() => {
+    if (draft && !noteDraft && !terminalDraft) setDraft(undefined)
+  }, [draft, noteDraft, terminalDraft])
   const [providers, setProviders] = useState<AgentProvider[] | null>(null)
   const configRequest = useRef(0)
   const {data: herdr = null, refetch} = useQuery({
@@ -200,10 +213,11 @@ export function useAgentCards(root: string, groupId: string, onVaultRefresh: () 
     await startHerdrTab(next.id, prov, cur.policy, term, {provider: cur.provider, runtime: cur.runtime})
   }, [root, makeCard, activate, replaceOrAdd, startHerdrTab])
 
-  const openTerminalInPanel = useCallback(async (term: HerdrTerminal) => {
+  const openTerminalInPanel = useCallback(async (term: HerdrTerminal, text?: string) => {
     if (!root) return
     const existing = cardsRef.current.find((c) => c.terminal === term.address)
     if (existing) {
+      if (text) setDraft({scope, text, target: existing.id})
       activate(existing.id)
       if (!existing.sessionId) {
         await startHerdrTab(existing.id, existing.provider, existing.policy, term)
@@ -218,9 +232,10 @@ export function useAgentCards(root: string, groupId: string, onVaultRefresh: () 
       agentName: term.title || term.name || term.program || term.address,
       status: 'connecting',
     })
+    if (text) setDraft({scope, text, target: next.id})
     add(next)
     await startHerdrTab(next.id, prov, next.policy, term)
-  }, [root, makeCard, add, activate, startHerdrTab])
+  }, [root, scope, makeCard, add, activate, startHerdrTab])
 
   const spawnTerminal = useCallback(async (req: SpawnHerdrRequest) => {
     const term = await agentApi.spawnHerdr({...req, vault_root: root, group_id: groupId})
@@ -335,6 +350,7 @@ export function useAgentCards(root: string, groupId: string, onVaultRefresh: () 
 
   return {
     cards, activeId, providers: providers ?? [], herdr, herdrScope, config, configError, configLoaded: providers !== null, panelOpen, hubOpen, hubMachine,
+    shareNote, noteDraft, terminalDraft, dismissDraft: () => setDraft(undefined),
     hide, togglePanel, openHub, setHubOpen, setHubMachine, askAboutNote, activate, change, close,
     switchProvider, attachTerminal, openTerminalInPanel, spawnTerminal, listExternalTerminals, bindTerminal, unbindTerminal, killTerminal, clearIdleTerminals,
     addMachine, connectMachine, removeMachine,

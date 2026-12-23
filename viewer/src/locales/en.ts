@@ -1,5 +1,17 @@
 // Chinese source messages are the keys. Numbered placeholders may be reordered.
 export const english = {
+  "启动设置": "Launch settings",
+  "工作目录": "Working directory",
+  "默认启动项": "Default launcher",
+  "留空使用远端默认目录": "Leave blank for the remote default",
+  "保存到当前工作组": "Save for this group",
+  "目标机器不可用，请检查启动设置": "Machine unavailable. Check launch settings.",
+  "关联终端": "Link terminal",
+  "发送笔记或选文到终端": "Send note or selection to terminal",
+  "选择接收终端": "Choose a terminal",
+  "先预览，确认后填入，不自动回车": "Preview before pasting · No automatic Enter",
+  "不会自动回车": "No automatic Enter",
+  "填入终端": "Paste into terminal",
   // Workflow Designer
   "AI 设计": "AI Design",
   "{0} 步": "{0} steps",
@@ -2063,7 +2075,7 @@ export const english = {
   "向上切换画布卡片 / 终端": "Focus card / terminal above",
   "向下切换画布卡片 / 终端": "Focus card / terminal below",
   "将终端放到画布上（SPC t c）": "Place terminal on canvas (SPC t c)",
-  "把当前工作区终端固定为画布卡片（无终端时自动新建 Shell 并放到画布）": "Pin the workspace terminal onto the canvas (spawns a Shell if none exists)",
+  "把当前工作区终端放到画布，无会话时按工作组设置启动": "Place the workspace terminal on the canvas or start one using the group settings",
   "四方向切换画布卡片与终端": "2D directional focus (notes & terminals)",
   "打开终端 / 放到画布上": "Open terminal / place on canvas",
   "（无旧版本内容）": "(No previous version)",

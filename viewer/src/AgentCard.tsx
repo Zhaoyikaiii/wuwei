@@ -185,6 +185,7 @@ export function AgentCard({card, liveTerm, active, vaultRoot, controller, cards,
       )}
       {viewing && active && (
         <HerdrScreen key={card.generation} id={card.id} generation={card.generation!} live={liveTerm}
+          draft={controller.terminalDraft} dismissDraft={controller.dismissDraft}
           save={(body) => desk.saveAINote({body, sourcePath: card.messages.at(-1)?.sourcePath || card.sourcePath, provider: card.agentName || providerLabel})} />
       )}
       <div className={viewing ? 'agent-notices' : 'agent-feed'} ref={feedRef}>

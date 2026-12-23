@@ -72,7 +72,8 @@ function TerminalRow({term, title, status, active, current, disabled, sourceGrou
   )
 }
 
-export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, groupName, allGroups = [], onMoveTerminalToGroup, openSettings}: {
+export function HerdrHub({initialScope = 'workspace', controller, canvasTerminals, vaultRoot, groupId, groupName, allGroups = [], onMoveTerminalToGroup, openSettings}: {
+  initialScope?: 'workspace' | 'external'
   controller: AgentController
   canvasTerminals: CanvasTerminalsController
   vaultRoot: string
@@ -90,7 +91,10 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
   const otherGroups = useMemo(() => allGroups.filter((g) => g.id !== groupId), [allGroups, groupId])
   const groupNamesById = useMemo(() => new Map(allGroups.map((g) => [g.id, groupLabel(g)])), [allGroups])
 
-  const [scope, setScope] = useState<'workspace' | 'external'>('workspace')
+  const [scope, setScope] = useState<'workspace' | 'external'>(initialScope)
+  const [search, setSearch] = useState('')
+  const needle = search.trim().toLowerCase()
+  const profile = allGroups.find(g => g.id === groupId)?.launch
   const external = useExternalTerminals(controller, scope === 'external')
   const externalList = external.data || []
   const [idleExpanded, setIdleExpanded] = useState(false)
@@ -107,6 +111,8 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
 
   const filteredTerminals = useMemo(() => {
     const list = activeSource.filter((t) => {
+      if (needle && ![t.title, t.name, t.program, t.agent, t.address, t.machine, t.cwd, groupNamesById.get(t.group_id || '')]
+        .some(v => v?.toLowerCase().includes(needle))) return false
       if (!hubMachine) return true
       if (hubMachine === '__local__') return !t.machine
       return t.machine === hubMachine
@@ -120,7 +126,7 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
       if (!!a.machine !== !!b.machine) return Number(!!a.machine) - Number(!!b.machine)
       return Number(!!b.in_vault) - Number(!!a.in_vault)
     })
-  }, [activeSource, hubMachine, scope, canvasTerminals])
+  }, [activeSource, hubMachine, scope, canvasTerminals, needle, groupNamesById])
 
   const groups = groupTerminals(filteredTerminals, scope === 'workspace' ? controller.cards : [])
   const labels = terminalLabels()
@@ -279,7 +285,10 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
           </div>
           <div className="herdr-hub-actions">
             <button type="button" className="herdr-action-chip" data-active={showSpawn} onClick={() => {
-              setSpawnMachine(hubMachine || '__local__')
+              const machine = hubMachine || profile?.machine || '__local__'
+              setSpawnMachine(machine)
+              setSpawnCwd(machine === (profile?.machine || '__local__') ? profile?.cwd || '' : '')
+              setSpawnCmd(profile && profile.command !== 'shell' ? profile.command : '')
               setShowSpawn((v) => !v)
             }}>
               <Icon name="plus" /><span>{tr('新建')}</span>
@@ -322,11 +331,15 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
         </div>
       </div>
 
+      {!showSpawn && <input className="terminal-filter" type="search" placeholder={tr('搜索终端、机器或目录…')}
+        aria-label={tr('搜索终端、机器或目录…')} value={search} onChange={e => setSearch(e.target.value)} />}
       {showSpawn && (
         <div className="herdr-inline-form">
           <div className="herdr-form-title">{tr('在当前工作区启动新终端')}</div>
           <div className="herdr-form-row">
-            <select aria-label={tr('目标机器')} value={spawnMachine} onChange={(e) => setSpawnMachine(e.target.value)}>
+            <select aria-label={tr('目标机器')} value={spawnMachine} onChange={(e) => { setSpawnMachine(e.target.value); setSpawnCwd('') }}>
+              {spawnMachine !== '__local__' && !machines.some(m => m.name === spawnMachine) &&
+                <option value={spawnMachine} disabled>{spawnMachine} · {tr('不可用')}</option>}
               {machines.map((m) => (
                 <option key={m.local ? '__local__' : m.name} value={m.local ? '__local__' : m.name}>
                   {m.local ? tr('本机 ({0})', m.name) : `${m.name}${m.state ? ' · ' + m.state : ''}`}
@@ -405,7 +418,7 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
           return (
             <section className="herdr-term-group" key={group} data-group={group} aria-label={labels[group]}>
               <div className="herdr-group-head">
-                {idle ? (
+                {idle && !needle ? (
                   <button type="button" aria-expanded={idleExpanded} onClick={() => setIdleExpanded(v => !v)}>
                     <Icon name={idleExpanded ? 'down' : 'right'} />{labels[group]} <small>{items.length}</small>
                   </button>
@@ -415,7 +428,7 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
                     onClick={() => setConfirmation({kind: 'idle', terms: items})}>{tr('一键清理')}</button>
                 )}
               </div>
-              {(!idle || idleExpanded) && items.map(term => renderTerminal(term, group))}
+              {(!idle || needle || idleExpanded) && items.map(term => renderTerminal(term, group))}
             </section>
           )
         })}
