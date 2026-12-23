@@ -4,7 +4,7 @@ import {groupLabel} from './groupState'
 import type {Walk} from './useWalk'
 import {CapabilityPanel} from './CapabilityPanel'
 import {HostMonitorPanel} from './HostMonitorPanel'
-import {herdrSummary, providerName} from './agentLabels'
+import {herdrSummary} from './agentLabels'
 import {useView, type SettingsTab} from './store'
 import {tr} from './i18n.ts'
 import {
@@ -20,7 +20,6 @@ import {readNote, useDesk, type Job} from './desk'
 import {Desktop, Library, type ReplaceResult} from './mygo'
 import type {AgentController} from './useAgentCards'
 import {writingChange, writingLimits, type Preferences} from './writingPreferences'
-import {AgentModelPicker} from './AgentModelPicker'
 import {agentApi, errorText, native, openFolder, type HerdrInfo, type Status} from './api'
 import {tunnelStateLabel, tunnelTone, type MCPTunnelsController} from './useMCPTunnels'
 import {format, type GlobalData} from './globalTypes'
@@ -66,10 +65,8 @@ type SettingsProps = {
   walk: Walk
   tab: SettingsTab
   setTab: (tab: SettingsTab) => void
-  agents: Pick<AgentController, 'herdr' | 'providers' | 'configError' | 'configLoaded' | 'reloadConfig' | 'refreshHerdr'>
+  agents: Pick<AgentController, 'herdr' | 'providers' | 'config' | 'configError' | 'configLoaded' | 'reloadConfig' | 'refreshHerdr'>
   mcpTunnels?: MCPTunnelsController
-  provider: string
-  setProvider: (provider: string) => void
   appearance: ReactNode
   vault: VaultProps
 }
@@ -288,17 +285,16 @@ function WritingInput({field, label}: {field: keyof Preferences; label: string})
   </label>
 }
 
-export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, provider, setProvider, appearance, vault}: SettingsProps) {
+export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, appearance, vault}: SettingsProps) {
   const desk = useDesk()
   const tabs = settingsTabs()
   const active = tab === 'mcp' || tab === 'skill' || tab === 'agent-rules' ? 'agent' : tab
   const [ruleKind, setRuleKind] = useState<'mcp' | 'skill'>('mcp')
   const files = tab === 'mcp' || tab === 'skill'
   const {groups, group} = walk
-  const modelHint = tr('模型按知识库和智能体保存。留空使用智能体默认模型，已连接的终端保持原配置。')
   const bgeHint = tr('下载 tokenizer.json 和 onnx/model.onnx，选择模型目录后，在「索引管理」中建立向量。')
   const machineHint = tr('安装并启动 Herdr（hc）后，可管理本机和远端 SSH 终端。')
-  const {providers, configLoaded, configError, reloadConfig} = agents
+  const {reloadConfig} = agents
   const [model, setModel] = useState(''), [message, setMessage] = useState('')
   const [herdrInfo, setHerdrInfo] = useState<HerdrInfo | null>(null)
   const [herdrError, setHerdrError] = useState('')
@@ -440,29 +436,10 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, provider, 
                     {id === 'agent' ? tr('启动设置') : id === 'mcp' ? 'MCP' : id === 'skill' ? 'Skill' : tr('加载规则')}
                   </button>)}
               </div>
-              {tab === 'agent' && <>
-                {walk.root && <section className="settings-section">
-                  <h3>{tr('工作组 · {0}', groupLabel(group))}</h3>
-                  <LaunchSettings key={group.id} walk={walk} agents={agents} />
-                </section>}
-                <section className="settings-section">
-                  <h3>{tr('智能体与模型')}</h3>
-                  {configError || !configLoaded ? <p role="status">{configError || tr('正在读取设置…')}</p>
-                    : !providers.length ? <p role="status">{tr('未找到可用的 Herdr 智能体')}</p> : <>
-                      <div className="settings-grid two">
-                        <label>{tr('默认智能体')}
-                          <select value={provider} onChange={e => setProvider(e.target.value)}>
-                            {providers.map(p => <option key={p.id} value={p.id}>{providerName(p)}</option>)}
-                          </select>
-                        </label>
-                        <div className="herdr-settings-model" title={modelHint}>{tr('当前知识库的模型')}
-                          <AgentModelPicker root={desk.root || ''} provider={provider} hint={modelHint}
-                            onStorageError={() => desk.setIssue(tr('无法保存模型选择，仅在本次会话中生效'))} />
-                        </div>
-                      </div>
-                    </>}
-                </section>
-              </>}
+              {tab === 'agent' && <section className="settings-section">
+                {walk.root && <h3>{tr('工作组 · {0}', groupLabel(group))}</h3>}
+                <LaunchSettings key={group.id} walk={walk} agents={agents} />
+              </section>}
               {files && (native || tab === 'mcp') && <AgentFiles kind={tab} snapshot={mcpTunnels?.snapshot}
                 root={desk.root || ''} openVault={() => setTab('vault')} />}
               {tab === 'agent-rules' && <>

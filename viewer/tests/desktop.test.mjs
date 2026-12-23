@@ -91,7 +91,8 @@ async function vaultRenderer(desktop) {
           if (recent) return renderToStaticMarkup(<VaultControls recent={recent} root={recent[0] || ''} busy={false} />)
           return renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>
             <Desk value={{root: '/notes'}}>
-              <SettingsPanel tab={tab} agents={{}} walk={{root: '/notes', group: {id:'dev', name:'Dev'}, groups: []}} vault={{recent: []}} />
+              <SettingsPanel tab={tab} agents={{configLoaded:true, config:{default_provider:'herdr:agy'},
+                providers:[{id:'herdr:agy', name:'Antigravity'}]}} walk={{root: '/notes', group: {id:'dev', name:'Dev'}, groups: []}} vault={{recent: []}} />
             </Desk>
           </QueryClientProvider>)
         }
@@ -167,7 +168,14 @@ test('Agent settings group launch options, MCP and Skill under one top-level tab
     assert.match(html, /role="tab" aria-selected="true"[^>]*aria-label="Agent"/)
     assert.match(html, /启动设置.*MCP.*Skill/s)
     if (section === 'agent') {
-      assert.match(html, /YOLO 启动/)
+      // 终端可启动 Shell，同时 AI 对话使用 Antigravity，统一从表单底部保存。
+      const form = html.match(/<form class="terminal-settings".*?<\/form>/s)?.[0] || ''
+      for (const field of ['目标机器', '工作目录', '终端启动项', '默认智能体（全局）', '当前知识库的模型', 'YOLO 启动']) {
+        assert.ok(form.includes(field), field)
+      }
+      assert.match(form, /Shell.*Antigravity.*选择模型.*保存启动设置/s)
+      assert.equal(form.match(/type="submit"/g)?.length, 1)
+      assert.doesNotMatch(html, /智能体与模型/)
       assert.doesNotMatch(html, /type="checkbox" checked/)
     } else if (section === 'agent-rules') {
       assert.match(html, /新会话加载规则/)

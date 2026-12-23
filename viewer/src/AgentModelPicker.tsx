@@ -6,14 +6,15 @@ import {agentApi} from './api'
 import type {ModelChoice} from './mygo'
 
 // Herdr launches the selected CLI with --model. Opening the menu never starts a session.
-export function AgentModelPicker({root, provider, disabled, hint, onStorageError}: {
-  root: string; provider: string; disabled?: boolean; hint?: string; onStorageError?: () => void
+export function AgentModelPicker({root, provider, disabled, hint, value: pending, onSelect}: {
+  root: string; provider: string; disabled?: boolean; hint?: string; value?: string; onSelect?: (model: string) => void
 }) {
   const key = modelKey(root, provider)
   const id = useId()
   const anchor = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
-  const value = useSyncExternalStore(subscribeModels, () => selectedModel(root, provider))
+  const stored = useSyncExternalStore(subscribeModels, () => selectedModel(root, provider), () => '')
+  const value = pending ?? stored
   const [draft, setDraft] = useState(value)
   const [invalid, setInvalid] = useState(false)
   const [catalog, setCatalog] = useState<{key: string; models?: ModelChoice[]}>()
@@ -36,7 +37,9 @@ export function AgentModelPicker({root, provider, disabled, hint, onStorageError
       setInvalid(true)
       return
     }
-    if (!disabled && !chooseModel(key, model)) onStorageError?.()
+    if (disabled) return
+    if (onSelect) onSelect(model)
+    else chooseModel(key, model)
     menu.current?.hidePopover()
     anchor.current?.focus({preventScroll: true})
   }

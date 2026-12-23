@@ -1,5 +1,5 @@
 import {launchRequest, preferredTerminal} from './workspaceTerminal'
-import {useMutation, useQuery} from '@tanstack/react-query'
+import {useQuery} from '@tanstack/react-query'
 import {useShallow} from 'zustand/react/shallow'
 import {useView, type SettingsTab, type Sidebar} from './store'
 import {terminalActivity} from './agentLabels'
@@ -18,7 +18,7 @@ import {useWalk} from './useWalk'
 import type {Placement} from './walkState'
 import {GroupBar, GroupDialog, type GroupAction} from './Groups'
 import {nodeTypeLabel, normalizeGraph, type GlobalData} from './globalTypes'
-import {agentApi, api, consumeWorkspaceActions, copyText, errorText, gitApi, native, onIndexEvent, onMenuCommand, onWorkspaceAction, post, revealInFinder, type Status, type WorkspaceGroupEvent} from './api'
+import {api, consumeWorkspaceActions, copyText, errorText, gitApi, native, onIndexEvent, onMenuCommand, onWorkspaceAction, post, revealInFinder, type Status, type WorkspaceGroupEvent} from './api'
 import {Library, SidebarResize} from './Library'
 import {Icon} from './Icon'
 import {Search, type PaletteMode, type WorkflowBanner} from './Search'
@@ -259,18 +259,6 @@ export default function App() {
   const refresh = useCallback(() => setRevision(v => v + 1), [])
   const openCreated = useCallback((path: string, placement: Placement) => { setMenu(null); closeDrawer(); walk.created(path, placement) }, [closeDrawer, walk.created])
   const desk = useWorkspace(walk.root, group.id, revision, data.nodes, refresh, search, walk.open, openCreated, openSchema, openSettings)
-
-  // Keep writes ordered even when the settings sidebar closes between selections.
-  const defaultAgent = useMutation({
-    scope: {id: 'default-agent'},
-    networkMode: 'always',
-    mutationFn: async (provider: string) => {
-      const cfg = await agentApi.config()
-      await agentApi.saveConfig({...cfg, default_provider: provider})
-    },
-    onSuccess: agents.reloadConfig,
-    onError: e => desk.setIssue(tr('设置保存失败 · {0}', errorText(e))),
-  })
 
   useEffect(() => {
     const views = desk.info.views
@@ -1486,8 +1474,7 @@ export default function App() {
                   )}
                   {effectiveSidebar === 'settings' && (
                     <SettingsPanel key={'settings-' + desk.root} tab={settingsTab} setTab={setSettingsTab}
-                      walk={walk} agents={agents} mcpTunnels={mcpTunnels} provider={defaultAgent.isPending ? defaultAgent.variables : agents.config.default_provider ?? ''}
-                      setProvider={defaultAgent.mutate}
+                      walk={walk} agents={agents} mcpTunnels={mcpTunnels}
                       vault={{...indexProps, ...vaultControls, error: vaultError,
                         openSchema: () => openSchema(), openHelp: () => setDialog('help')}}
                       appearance={<Appearance />} />

@@ -1,53 +1,100 @@
+import {useMutation} from '@tanstack/react-query'
 import {useState} from 'react'
+import {providerName} from './agentLabels'
+import {AgentModelPicker} from './AgentModelPicker'
+import {chooseModel, modelKey} from './agentModels'
+import {agentApi, errorText} from './api'
 import {groupLabel} from './groupState'
 import {Icon} from './Icon'
 import {tr} from './i18n'
 import type {AgentController} from './useAgentCards'
 import type {Walk} from './useWalk'
-import {launchers, localShell, type Launcher} from './workspaceTerminal'
+import {launchers, localShell, type Launcher, type LaunchProfile} from './workspaceTerminal'
 
 export const commands = Object.keys(launchers) as Launcher[]
 
 export function LaunchSettings({walk, agents, back}: {
-  walk: Pick<Walk, 'group' | 'root' | 'setLaunch'>; agents: Pick<AgentController, 'herdr'>; back?: () => void
+  walk: Pick<Walk, 'group' | 'root' | 'setLaunch'>
+  agents: Pick<AgentController, 'herdr' | 'providers' | 'config' | 'configLoaded' | 'configError' | 'reloadConfig'>
+  back?: () => void
 }) {
-  const [saved, setSaved] = useState(false)
-  const [profile, setProfile] = useState(walk.group.launch || localShell)
+  const [message, setMessage] = useState('')
+  const [agent, setAgent] = useState<string>()
+  const [model, setModel] = useState<string>()
+  const {configLoaded, configError, providers} = agents
+  const provider = agent ?? agents.config.default_provider ?? ''
+  const modelHint = tr('模型按知识库和智能体保存。留空使用智能体默认模型，已连接的终端保持原配置。')
+  const saveAgent = useMutation({
+    scope: {id: 'default-agent'},
+    networkMode: 'always',
+    mutationFn: async (id: string) => {
+      const cfg = await agentApi.config()
+      await agentApi.saveConfig({...cfg, default_provider: id})
+      await agents.reloadConfig()
+    },
+  })
+  const [draft, setProfile] = useState<LaunchProfile>()
+  const profile = draft ?? walk.group.launch ?? localShell
   const remotes = agents.herdr?.machines?.filter(m => !m.local) || []
-  const missing = profile.machine && !remotes.some(m => m.name === profile.machine)
+  const missing = walk.root && profile.machine && !remotes.some(m => m.name === profile.machine)
   return <>
     {back && <div className="terminal-picker-head">
       <button type="button" onClick={back}><Icon name="left" />{tr('返回')}</button>
       <strong>{tr('启动设置')}</strong><span>{groupLabel(walk.group)}</span>
     </div>}
-    <form className="terminal-settings" onChange={() => setSaved(false)} onSubmit={e => {
+    <form className="terminal-settings" inert={saveAgent.isPending} onChange={() => setMessage('')} onSubmit={async e => {
       e.preventDefault()
-      walk.setLaunch({...profile, cwd: profile.cwd.trim()})
-      if (back) back()
-      else setSaved(true)
+      // 工作组终端和 AI 对话共用保存入口，只写入修改过的智能体偏好。
+      if (agent && agent !== agents.config.default_provider) {
+        try { await saveAgent.mutateAsync(agent) }
+        catch (err) { setMessage(tr('设置保存失败 · {0}', errorText(err))); return }
+      }
+      if (draft || back) walk.setLaunch({...profile, cwd: profile.cwd.trim()})
+      if (back) { back(); return }
+      const stored = model === undefined || chooseModel(modelKey(walk.root, provider), model)
+      setProfile(undefined)
+      setAgent(undefined)
+      setModel(undefined)
+      setMessage(stored ? tr('已保存，新启动的会话生效。') : tr('无法保存模型选择，仅在本次会话中生效'))
     }}>
-      <label>{tr('目标机器')}
-        <select autoFocus={!!back} value={profile.machine} onChange={e => setProfile({...profile, machine: e.target.value, cwd: '', yolo: false})}>
-          <option value="">{tr('本机')}</option>
-          {missing && <option disabled value={profile.machine}>{profile.machine} · {tr('不可用')}</option>}
-          {remotes.map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
-        </select>
-      </label>
-      <label>{tr('工作目录')}
-        <input value={profile.cwd} placeholder={profile.machine ? tr('留空使用远端默认目录') : walk.root}
-          onChange={e => setProfile({...profile, cwd: e.target.value})} />
-      </label>
-      <label>{tr('默认启动项')}
-        <select value={profile.command} onChange={e => setProfile({...profile, command: e.target.value as Launcher})}>
-          {commands.map(c => <option key={c} value={c}>{launchers[c]}</option>)}
-        </select>
-      </label>
-      <label className="terminal-yolo">
+      {walk.root && <>
+        <label>{tr('目标机器')}
+          <select autoFocus={!!back} value={profile.machine} onChange={e => setProfile({...profile, machine: e.target.value, cwd: '', yolo: false})}>
+            <option value="">{tr('本机')}</option>
+            {missing && <option disabled value={profile.machine}>{profile.machine} · {tr('不可用')}</option>}
+            {remotes.map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
+          </select>
+        </label>
+        <label>{tr('工作目录')}
+          <input value={profile.cwd} placeholder={profile.machine ? tr('留空使用远端默认目录') : walk.root}
+            onChange={e => setProfile({...profile, cwd: e.target.value})} />
+        </label>
+        <label>{tr('终端启动项')}
+          <select value={profile.command} onChange={e => setProfile({...profile, command: e.target.value as Launcher})}>
+            {commands.map(c => <option key={c} value={c}>{launchers[c]}</option>)}
+          </select>
+        </label>
+      </>}
+      {!back && (configError || !configLoaded ? <p role="status">{configError || tr('正在读取设置…')}</p>
+        : !providers.length ? <p role="status">{tr('未找到可用的 Herdr 智能体')}</p> : <>
+          <label>{tr('默认智能体（全局）')}
+            <select value={provider} onChange={e => { setAgent(e.target.value); setModel(undefined) }}>
+              {providers.map(p => <option key={p.id} value={p.id}>{providerName(p)}</option>)}
+            </select>
+          </label>
+          {walk.root && <div className="herdr-settings-model" title={modelHint}>{tr('当前知识库的模型')}
+            <AgentModelPicker root={walk.root} provider={provider} hint={modelHint} value={model}
+              onSelect={id => { setModel(id); setMessage('') }} />
+          </div>}
+        </>)}
+      {walk.root && <label className="terminal-yolo">
         <input type="checkbox" checked={!!profile.yolo} onChange={e => setProfile({...profile, yolo: e.target.checked})} />
         <span>{tr('YOLO 启动')}<small>{tr('新建 Codex 和 Claude 时跳过审批，Codex 同时关闭沙箱。')}</small></span>
-      </label>
-      <button type="submit" className="primary-button" disabled={!!missing}>{tr('保存到当前工作组')}</button>
-      {saved && <small role="status">{tr('已保存，新启动的会话生效。')}</small>}
+      </label>}
+      <button type="submit" className="primary-button" disabled={!!missing || saveAgent.isPending || (!walk.root && !agent)}>
+        {saveAgent.isPending ? tr('保存中…') : back ? tr('保存到当前工作组') : tr('保存启动设置')}
+      </button>
+      {message && <small role="status">{message}</small>}
     </form>
   </>
 }

@@ -343,7 +343,7 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .terminal-yolo small{display:block;color:var(--muted);line-height:1.5}
 .terminal-launch .terminal-yolo-mark,.herdr-form-actions .terminal-yolo-mark,.terminal-yolo:has(:checked) span{color:var(--warn)}
 .terminal-launch .terminal-yolo-mark{flex:none;font-size:10px}
-.terminal-settings button{align-self:flex-end}
+.terminal-settings>button{align-self:flex-end}
 .terminal-picker-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:5px;scroll-padding:5px}
 .terminal-picker [role=option]{min-height:34px;padding:7px 10px;gap:10px;cursor:pointer;border-radius:var(--r-sm);line-height:1.4}
 .terminal-picker [role=option][aria-selected=true]{background:var(--active);color:var(--accent)}
@@ -654,7 +654,7 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .agent-model-button{max-width:154px;border:1px solid var(--line);border-radius:var(--r-xs);padding:0 7px;height:24px;background:var(--soft);color:var(--ink);font-size:11.5px}
 .agent-model-button:hover{border-color:var(--accent)}
 .herdr-settings-model{display:grid;gap:4px;font-size:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
-.herdr-settings-model .agent-model-button{max-width:none;justify-content:space-between;height:30px;font:inherit;background:var(--paper)}
+.herdr-settings-model .agent-model-button{max-width:none;justify-content:space-between;height:30px;font-size:12.5px;background:var(--paper)}
 .agent-model-button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .agent-model-button .icon{width:11px;height:11px;flex:none;color:var(--muted)}
 .agent-model-menu{position:fixed;margin:0;inset:auto;width:min(310px,calc(100vw - 16px));border:1px solid var(--line);border-radius:10px;padding:6px;background:var(--raised);color:var(--ink);box-shadow:var(--shadow);overflow:auto;overscroll-behavior:contain;font-size:12px;text-align:left}
