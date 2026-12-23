@@ -2,6 +2,7 @@ package wuwei
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -16,7 +17,7 @@ import (
 	"github.com/pelletier/go-toml/v2/unstable"
 )
 
-func (dirs mcpConfigDirs) agentMCP(req AgentFileRequest, peer remoteFiles) (AgentFileResult, error) {
+func (dirs mcpConfigDirs) agentMCP(ctx context.Context, req AgentFileRequest, peer remoteFiles) (AgentFileResult, error) {
 	var result AgentFileResult
 	path, err := remoteMCPConfigRelPath(req.Client)
 	if err != nil {
@@ -137,13 +138,24 @@ func (dirs mcpConfigDirs) agentMCP(req AgentFileRequest, peer remoteFiles) (Agen
 		}
 	} else if !exists {
 		return result, errors.New("服务不存在，请刷新")
-	} else if req.Action == "preview" {
+	} else if req.Action == "preview" || req.Action == "probe" || req.Action == "probe-stdio" {
 		entry, ok := target[req.Name].(map[string]any)
 		if !ok {
 			return result, errors.New("无效的 MCP 服务配置")
 		}
 		if entry["enabled"] == false || entry["disabled"] == true {
 			result.Disabled = []string{req.Name}
+		}
+		_, result.Stdio = entry["command"]
+		if req.Action != "preview" {
+			if len(result.Disabled) > 0 {
+				return result, errors.New("服务已停用")
+			}
+			if result.Stdio != (req.Action == "probe-stdio") {
+				return result, errors.New("服务类型已变化，请重新预览")
+			}
+			result.Protocol, err = probeMCP(ctx, entry, peer)
+			return result, err
 		}
 		result.Preview, err = previewMCP(req.Client, req.Name, entry)
 		return result, err

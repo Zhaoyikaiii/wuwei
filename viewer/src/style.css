@@ -890,6 +890,9 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .vault-tools summary{cursor:pointer;padding:6px 0}
 .vault-tools pre,.vault-results{max-height:220px;overflow:auto;scrollbar-width:thin}
 .vault-tools pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:8px;background:var(--sidebar);font:12px/1.6 var(--mono)}
+.version-diff{max-height:290px;min-width:0}
+.version-diff code{overflow-wrap:anywhere}
+.version-diff pre{max-height:none}
 .vault-results button{display:block;width:100%;border:none;overflow-wrap:anywhere}
 .vault-results small{display:block;color:var(--muted)}
 .vault-results>div{border-bottom:1px solid var(--line)}

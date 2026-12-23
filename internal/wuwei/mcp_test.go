@@ -1,6 +1,7 @@
 package wuwei
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -69,6 +71,11 @@ relations:
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestMCPStdioChild$", "--", "mcp", "-root", root, "-data", data, "-model", filepath.Join(data, "absent"))
+	// 探测必须执行配置指定的程序并完成握手，不能把子进程启动成功当作连通。
+	entry := map[string]any{"command": cmd.Path, "args": cmd.Args[1:], "env": map[string]string{"WUWEI_TEST_MCP_CHILD": "1"}}
+	if protocol, err := probeMCP(ctx, entry, nil); err != nil || protocol == "" {
+		t.Fatalf("stdio probe failed: %s %v", protocol, err)
+	}
 	cmd.Env = append(os.Environ(), "WUWEI_TEST_MCP_CHILD=1")
 	cmd.Stderr = os.Stderr
 	client := mcp.NewClient(&mcp.Implementation{Name: "wuwei-tests", Version: "1"}, nil)
@@ -465,7 +472,30 @@ func TestMCPStreamableHTTP(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewTestServer(t, mcpHTTPHandler(a, tc.serverToken))
+			srv := httptest.NewServer(mcpHTTPHandler(a, tc.serverToken))
+			defer srv.Close()
+			// 用真实服务验证本机检测及 SSH Python 辅助程序，不向错误信息暴露令牌。
+			entry := map[string]any{"url": srv.URL + "/mcp", "http_headers": map[string]string{"Authorization": "Bearer " + tc.clientToken}}
+			peers := []remoteFiles{nil}
+			if _, err := exec.LookPath("python3"); err == nil && runtime.GOOS != "windows" {
+				peers = append(peers, func(op fileOp) (fileReply, error) {
+					cmd := exec.CommandContext(t.Context(), "python3", "-c", agentFileScript)
+					b, _ := json.Marshal(op)
+					cmd.Stdin = bytes.NewReader(b)
+					out, err := cmd.Output()
+					var r fileReply
+					if err == nil {
+						err = json.Unmarshal(out, &r)
+					}
+					return r, err
+				})
+			}
+			for i, peer := range peers {
+				protocol, err := probeMCP(t.Context(), entry, peer)
+				if (err == nil && protocol != "") != tc.wantConnect || (err != nil && strings.Contains(err.Error(), "token")) {
+					t.Fatalf("peer %d protocol=%q error=%v", i, protocol, err)
+				}
+			}
 			clientHTTP := srv.Client()
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()

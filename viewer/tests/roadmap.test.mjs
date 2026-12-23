@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {conflictParts, retryDelay, unmerged} from '../src/gitWorkflow.ts'
-import {checkEntry} from '../src/agentHealth.ts'
+import {checkEntry, skillVersion} from '../src/agentHealth.ts'
 import {sanitizePrefs, writingChange} from '../src/writingPreferences.ts'
 
 test('Git conflict choices preserve CRLF and exclude diff3 base lines', () => {
@@ -27,6 +27,12 @@ test('agent entry checks validate skill metadata and masked MCP entries', () => 
   assert.equal(checkEntry(true, '---\nname: test\ndescription: help\n---\nHow to use'), '')
   assert.equal(checkEntry(false, '[mcp_servers.test]\ncommand = "tool"'), '')
   assert.ok(checkEntry(false, '[mcp_servers.test]\nenabled = true'))
+})
+
+test('Skill versions use declared metadata without guessing from the title', () => {
+  for (const [source, version] of [['metadata:\n  version: "1.5.2"', '1.5.2'], ['version: 3', '3'], ['name: demo', ''], ['version: [', '']]) {
+    assert.equal(skillVersion('---\n' + source + '\n---\n# v7.0'), version)
+  }
 })
 
 test('reading preferences accept system font names and clamp line height', () => {

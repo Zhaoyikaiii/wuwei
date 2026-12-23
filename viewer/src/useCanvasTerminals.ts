@@ -47,6 +47,7 @@ export interface CanvasTerminalsController {
   visible: CanvasTerminalCard[]
   docked: CanvasTerminalCard[]
   activeId: string | null
+  reconnect: (card: CanvasTerminalCard, rebuild?: boolean) => void
   place: (term: HerdrTerminal, point?: Point, tabGroup?: string) => Promise<string | null>
   attachToTabGroup: (idOrAddress: string, tabGroup: string) => void
   rebindTabGroup: (fromGroup: string, toGroup: string) => void
@@ -199,13 +200,26 @@ export function useCanvasTerminals(
     })
   }, [vault])
 
-  const connectCard = useCallback(async (targetGroup: string, cardId: string, address: string) => {
+  const connectCard = useCallback(async (targetGroup: string, cardId: string, address: string, rebuild?: CanvasTerminalCard) => {
     if (!root || currentVault.current !== vault || connecting.current.has(cardId)) return
     connecting.current.add(cardId)
     updateGroup(targetGroup, (prev) => prev.map((c) => (c.id === cardId ? {...c, status: 'connecting', error: ''} : c)))
     try {
+      const present = () => currentVault.current === vault && byGroupRef.current[targetGroup]?.some(card => card.id === cardId)
+      if (rebuild) {
+        // 只重建已识别的启动程序，保留原机器和目录，不重放输入、命令行参数或审批策略。
+        const program = rebuild.program.toLowerCase().replace(/\.exe$/, '')
+        const command = program === 'codex' || program === 'claude' ? program : undefined
+        const fresh = await agentApi.spawnHerdr({vault_root: root, group_id: targetGroup, card_id: cardId,
+          machine: rebuild.machine || undefined, cwd: rebuild.cwd || undefined, command})
+        if (!present()) return
+        address = fresh.address
+        updateGroup(targetGroup, prev => prev.map(c => c.id !== cardId ? c : {...c, terminal: address,
+          title: fresh.title || fresh.name || address, program: fresh.program || command || 'shell',
+          cwd: fresh.cwd || c.cwd, machine: fresh.machine || c.machine, retries: 0, sessionId: undefined, generation: undefined}))
+      }
       const info = await agentApi.start({vault_root: root, group_id: targetGroup, card_id: cardId, provider: 'herdr:terminal', terminal: address})
-      if (currentVault.current !== vault) { await agentApi.close(cardId); return }
+      if (!present()) { await agentApi.close(cardId); return }
       updateGroup(targetGroup, (prev) =>
         prev.map((c) =>
           c.id === cardId
@@ -225,13 +239,18 @@ export function useCanvasTerminals(
         prev.map(c => {
           if (c.id !== cardId) return c
           const retries = (c.retries || 0) + 1
-          return {...c, status: 'error', error: errorText(e), retries, retryAt: Date.now() + 2000 * 2 ** Math.min(5, retries)}
+          return {...c, status: 'error', sessionId: undefined, generation: undefined, error: errorText(e), retries, retryAt: Date.now() + 2000 * 2 ** Math.min(5, retries)}
         }),
       )
     } finally {
       connecting.current.delete(cardId)
     }
   }, [root, vault, updateGroup])
+
+  const reconnect = useCallback((card: CanvasTerminalCard, rebuild = false) => {
+    if (!byGroupRef.current[gKey]?.some(c => c.id === card.id && c.terminal === card.terminal)) return
+    void connectCard(gKey, card.id, card.terminal, rebuild ? card : undefined)
+  }, [connectCard, gKey])
 
   // Auto-connect restored canvas terminals when matching scope Herdr info reports them live, and refresh metadata.
   useEffect(() => {
@@ -487,5 +506,5 @@ export function useCanvasTerminals(
   const visible = items.filter((c) => !c.minimized)
   const docked = items.filter((c) => c.minimized)
 
-  return {items, groups: switchingVault ? {} : byGroup, currentGroupId: gKey, visible, docked, activeId, place: placeCard, attachToTabGroup, rebindTabGroup, detachFromTabGroup, move, activate, deactivate, toggleFullscreen, minimize, restore, minimizeAll, restoreAll, remove, removeByAddress, transferToGroup, hasTerminal, isMinimized, hideByAddress}
+  return {items, groups: switchingVault ? {} : byGroup, currentGroupId: gKey, visible, docked, activeId, reconnect, place: placeCard, attachToTabGroup, rebindTabGroup, detachFromTabGroup, move, activate, deactivate, toggleFullscreen, minimize, restore, minimizeAll, restoreAll, remove, removeByAddress, transferToGroup, hasTerminal, isMinimized, hideByAddress}
 }

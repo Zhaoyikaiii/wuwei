@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -38,6 +39,9 @@ type AgentFileRequest struct {
 }
 
 type AgentFileResult struct {
+	Protocol    string              `json:"protocol,omitempty"`
+	Stdio       bool                `json:"stdio,omitempty"`
+	Fingerprint string              `json:"fingerprint,omitempty"`
 	History     []AgentBackup       `json:"history,omitempty"`
 	Changes     map[string][]string `json:"changes,omitempty"`
 	Unavailable []string            `json:"unavailable,omitempty"`
@@ -56,6 +60,7 @@ type skillFile struct {
 }
 
 type fileOp struct {
+	Probe   *mcpProbe    `json:"probe,omitempty"`
 	Entry   *AgentBackup `json:"entry,omitempty"`
 	Restore string       `json:"restore,omitempty"`
 	Compare bool         `json:"compare,omitempty"`
@@ -69,14 +74,15 @@ type fileOp struct {
 }
 
 type fileReply struct {
-	History []AgentBackup                `json:"history"`
-	Files   []skillFile                  `json:"files"`
-	Hashes  map[string]map[string]string `json:"hashes"`
-	Path    string                       `json:"path"`
-	Backup  string                       `json:"backup"`
-	Skills  []string                     `json:"skills"`
-	Data    []byte                       `json:"data"`
-	Version string                       `json:"version"`
+	Protocol string                       `json:"protocol"`
+	History  []AgentBackup                `json:"history"`
+	Files    []skillFile                  `json:"files"`
+	Hashes   map[string]map[string]string `json:"hashes"`
+	Path     string                       `json:"path"`
+	Backup   string                       `json:"backup"`
+	Skills   []string                     `json:"skills"`
+	Data     []byte                       `json:"data"`
+	Version  string                       `json:"version"`
 }
 
 type remoteFiles func(fileOp) (fileReply, error)
@@ -125,7 +131,7 @@ func ManageAgentFiles(ctx context.Context, l *Library, req AgentFileRequest) (Ag
 		if req.Machine != "" || req.Action == "install" {
 			return AgentFileResult{}, errors.New("无效的本机操作")
 		}
-		return dirs.agentFiles(req, nil)
+		return dirs.agentFiles(ctx, req, nil)
 	}
 	if req.Machine == "" {
 		return AgentFileResult{}, errors.New("缺少目标机器")
@@ -140,18 +146,22 @@ func ManageAgentFiles(ctx context.Context, l *Library, req AgentFileRequest) (Ag
 		if err != nil {
 			return AgentFileResult{}, err
 		}
-		return dirs.agentFiles(req, peer)
+		return dirs.agentFiles(ctx, req, peer)
 	}
 	return AgentFileResult{}, errors.New("请选择已配置的 SSH 机器")
 }
 
 var agentFileName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$`)
 
-func (dirs mcpConfigDirs) agentFiles(req AgentFileRequest, peer remoteFiles) (AgentFileResult, error) {
+func (dirs mcpConfigDirs) agentFiles(ctx context.Context, req AgentFileRequest, peer remoteFiles) (AgentFileResult, error) {
 	var result AgentFileResult
 	toggle := req.Kind == "mcp" && req.Client == "codex" && (req.Action == "enable" || req.Action == "disable")
 	switch req.Action {
 	case "list", "preview", "remove", "restore", "history":
+	case "probe", "probe-stdio":
+		if req.Kind != "mcp" {
+			return result, errors.New("仅 MCP 支持连接检测")
+		}
 	case "install-wuwei":
 		if req.Kind != "skill" || req.Name != "wuwei-skill" {
 			return result, errors.New("无效的内置 Skill")
@@ -169,7 +179,7 @@ func (dirs mcpConfigDirs) agentFiles(req AgentFileRequest, peer remoteFiles) (Ag
 		return dirs.history(req, peer)
 	}
 	if req.Kind == "mcp" {
-		return dirs.agentMCP(req, peer)
+		return dirs.agentMCP(ctx, req, peer)
 	}
 	if req.Kind != "skill" {
 		return result, errors.New("未知配置类型")
@@ -259,6 +269,7 @@ func (dirs mcpConfigDirs) agentFiles(req AgentFileRequest, peer remoteFiles) (Ag
 			return result, errors.New("仅支持预览不超过 1 MiB 的 UTF-8 文本")
 		}
 		result.Preview = string(data)
+		result.Fingerprint = fmt.Sprintf("%x", sha256.Sum256(data))[:10]
 		return result, nil
 	}
 	var restore string

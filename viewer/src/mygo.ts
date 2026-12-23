@@ -34,6 +34,9 @@ export interface AgentFileRequest {
 }
 
 export interface AgentFileResult {
+  protocol?: string;
+  stdio?: boolean;
+  fingerprint?: string;
   history?: AgentBackup[];
   changes?: Record<string, string[]>;
   unavailable?: string[];
@@ -225,6 +228,19 @@ export interface GitFileStatus {
   path: string;
   status: string;
   staged: boolean;
+}
+
+/** 空 Side 只预览。确认版本包含两端提交、索引阶段和当前工作树内容。 */
+export interface GitSideRequest {
+  path: string;
+  side?: string;
+  expected?: string;
+}
+
+export interface GitSides {
+  version: string;
+  current: string;
+  incoming: string;
 }
 
 /** GitStatus summarizes repository state for the active vault root. */
@@ -1125,6 +1141,7 @@ export const Library = {
   deleteSharedView: bind<[string, string], ViewRule[]>("Library.DeleteSharedView", (root: string, name: string) => [root, name]),
   editNote: bind<[string, EditRequest], SaveResult>("Library.EditNote", (root: string, req: EditRequest) => [root, req]),
   explainNote: bind<[string, string], NoteSchemaExplanation>("Library.ExplainNote", (root: string, path: string) => [root, path]),
+  gitSides: bind<[string, GitSideRequest], GitSides>("Library.GitSides", (root: string, req: GitSideRequest) => [root, req]),
   graph: bind<[], unknown>("Library.Graph", () => []),
   inspectSchema: bind<[string], SchemaOverview>("Library.InspectSchema", (root: string) => [root]),
   lintVault: bind<[string, LintRequest], LintIssue[]>("Library.LintVault", (root: string, req: LintRequest) => [root, req]),

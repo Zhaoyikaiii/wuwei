@@ -37,7 +37,7 @@ func TestLocalAgentFiles(t *testing.T) {
 			run := func(action string) AgentFileResult {
 				t.Helper()
 				req.Action = action
-				res, err := dirs.agentFiles(req, nil)
+				res, err := dirs.agentFiles(t.Context(), req, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -179,7 +179,7 @@ func TestAgentFileRoundtrip(t *testing.T) {
 			run := func(action string) AgentFileResult {
 				t.Helper()
 				req.Action = action
-				res, err := dirs.agentFiles(req, peer)
+				res, err := dirs.agentFiles(t.Context(), req, peer)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -213,7 +213,7 @@ func TestAgentFileRoundtrip(t *testing.T) {
 				t.Fatal(err)
 			}
 			req.Action = "install"
-			if _, err := dirs.agentFiles(req, peer); err == nil {
+			if _, err := dirs.agentFiles(t.Context(), req, peer); err == nil {
 				t.Fatal("overwrote existing item")
 			}
 			req.Replace = true
@@ -263,7 +263,7 @@ func TestAgentFileRoundtrip(t *testing.T) {
 			req.Sources = false
 			req.Replace = false
 			req.Action = "pull"
-			if _, err := dirs.agentFiles(req, peer); err == nil {
+			if _, err := dirs.agentFiles(t.Context(), req, peer); err == nil {
 				t.Fatal("overwrote local without replace")
 			}
 			req.Replace = true
@@ -297,7 +297,7 @@ func TestAgentFileRoundtrip(t *testing.T) {
 			}
 			req.Action = "restore"
 			req.BackupID = "../missing"
-			if _, err := dirs.agentFiles(req, peer); err == nil {
+			if _, err := dirs.agentFiles(t.Context(), req, peer); err == nil {
 				t.Fatal("accepted invalid backup")
 			}
 			req.BackupID = filepath.Base(filepath.Dir(backup))
@@ -316,13 +316,13 @@ func TestAgentFileRoundtrip(t *testing.T) {
 			// 先下发到远端，确保安装不依赖本机已有副本。
 			for _, localTarget := range []bool{false, true} {
 				req := AgentFileRequest{Kind: "skill", Client: tc.client, Local: localTarget, Name: "wuwei-skill", Action: "install-wuwei"}
-				if _, err := dirs.agentFiles(req, peer); err != nil {
+				if _, err := dirs.agentFiles(t.Context(), req, peer); err != nil {
 					t.Fatal(err)
 				}
 				preview := req
 				preview.Name, preview.Action = tc.path, "preview"
-				got, err := dirs.agentFiles(preview, peer)
-				if err != nil || !strings.Contains(got.Preview, "name: wuwei-skill\n") {
+				got, err := dirs.agentFiles(t.Context(), preview, peer)
+				if err != nil || len(got.Fingerprint) != 10 || !strings.Contains(got.Preview, "name: wuwei-skill\n") {
 					t.Fatalf("preview local=%t: %v", localTarget, err)
 				}
 				var files []skillFile
@@ -338,11 +338,11 @@ func TestAgentFileRoundtrip(t *testing.T) {
 				}) {
 					t.Fatalf("incomplete skill local=%t: %v", localTarget, err)
 				}
-				if _, err := dirs.agentFiles(req, peer); err == nil {
+				if _, err := dirs.agentFiles(t.Context(), req, peer); err == nil {
 					t.Fatal("overwrote skill without replace")
 				}
 				req.Replace = true
-				if update, err := dirs.agentFiles(req, peer); err != nil || update.Backup == "" {
+				if update, err := dirs.agentFiles(t.Context(), req, peer); err != nil || update.Backup == "" {
 					t.Fatalf("missing update backup local=%t: %v", localTarget, err)
 				}
 			}
@@ -353,7 +353,7 @@ func TestAgentFileRoundtrip(t *testing.T) {
 		{Kind: "mcp", Name: "wuwei-skill"},
 	} {
 		req.Local, req.Client, req.Action = true, "codex", "install-wuwei"
-		if _, err := dirs.agentFiles(req, nil); err == nil {
+		if _, err := dirs.agentFiles(t.Context(), req, nil); err == nil {
 			t.Fatal("accepted invalid built-in target")
 		}
 	}
@@ -405,7 +405,7 @@ func TestSkillPreviewLimits(t *testing.T) {
 				t.Fatal(err)
 			}
 			req := AgentFileRequest{Local: true, Kind: "skill", Client: "codex", Action: "preview", Name: tc.name}
-			if _, err := dirs.agentFiles(req, nil); err == nil {
+			if _, err := dirs.agentFiles(t.Context(), req, nil); err == nil {
 				t.Fatal("unexpected preview")
 			}
 		})

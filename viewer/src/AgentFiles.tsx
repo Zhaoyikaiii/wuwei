@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react'
-import {checkEntry} from './agentHealth'
+import {checkEntry, skillVersion} from './agentHealth'
 import {agentFileDiff} from './agentFileDiff'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
 import {Desktop, type MCPStatusSnapshot, type MCPTunnelStatus} from './mygo'
@@ -66,13 +66,15 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
   useEffect(() => () => { scan.current++ }, [])
   const health = useMutation({mutationFn: async (items: string[]) => {
     const token = ++scan.current
-    const report = new Map<string, string>()
+    const report = new Map<string, {issue: string; version?: string}>()
     for (const name of items) {
       if (scan.current !== token) break
       try {
         const item = await Desktop.manageAgentFiles({...request, action: 'preview', name})
-        report.set(name, checkEntry(kind === 'skill', item.preview || ''))
-      } catch { report.set(name, tr('无法读取配置')) }
+        const content = item.preview || ''
+        report.set(name, {issue: checkEntry(kind === 'skill', content),
+          version: kind === 'skill' ? skillVersion(content) || 'SKILL.md ' + item.fingerprint : undefined})
+      } catch { report.set(name, {issue: tr('无法读取配置')}) }
     }
     return report
   }})
@@ -211,6 +213,7 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
           const different = changes(name).length > 0
           const compare = sync && here && there && !blocked
           const state = blocked ? tr('无法比较') : !here ? tr('仅远端') : !there ? tr('仅本机') : different ? tr('内容不同') : tr('已同步')
+          const checked = health.data?.get(name)
           const hint = compare ? tr('对比 {0}', name) : tr('预览 {0}', name)
           return <div key={name} role="listitem">
             {sync && canSend(name) && <input type="checkbox" aria-label={tr('选择下发 {0}', name)} checked={selected.includes(name)}
@@ -220,8 +223,8 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
               <strong>{title}</strong>
               <Icon name="eye" />
               {path && <code>~/{path}</code>}
-              {!sync && health.data?.has(name) && <small data-changed={!!health.data.get(name)}>
-                {health.data.get(name) || tr('入口配置完整')}{disabled.has(name) && ' · ' + tr('已停用')}</small>}
+              {!sync && checked && <small data-changed={!!checked.issue}>
+                {[checked.issue || tr('入口配置完整'), checked.version, disabled.has(name) && tr('已停用')].filter(Boolean).join(' · ')}</small>}
               {sync && <small data-changed={different}>{state}{compare && different && ' · ' + tr('对比')}</small>}
             </button>
             {sync ? <>
@@ -260,6 +263,9 @@ function FilePreview({kind, machine, client, name, source, scope, close}: Target
     queryFn: () => Desktop.manageAgentFiles({action: 'preview', kind, machine, local: !machine, client, name}),
     gcTime: 0, retry: false, refetchOnWindowFocus: false,
   })
+  const probe = useMutation({mutationFn: () => Desktop.manageAgentFiles({
+    kind, machine, local: !machine, client, name, action: file.data?.stdio ? 'probe-stdio' : 'probe',
+  })})
   const content = file.data?.preview || ''
   const title = name.slice(name.lastIndexOf('/') + 1)
   return <Modal className="agent-file-preview" title={tr('预览 {0}', title)} close={close}>
@@ -273,6 +279,7 @@ function FilePreview({kind, machine, client, name, source, scope, close}: Target
     </header>
     <div className="agent-preview-location">
       <span>{target} · {clients[client]} · {skill ? 'Skill' : 'MCP'}</span>
+      {skill && file.data && <small>{skillVersion(content) || tr('未声明版本')} · SKILL.md {file.data.fingerprint}</small>}
       {file.data?.path && <code>{file.data.path}</code>}
     </div>
     {file.isPending ? <p role="status">{tr('读取中…')}</p> : file.isError ?
@@ -283,6 +290,12 @@ function FilePreview({kind, machine, client, name, source, scope, close}: Target
     {file.data?.disabled?.includes(name) ? <small>{tr('已停用')}</small> :
       file.isSuccess && scope.root && !source && client !== 'cursor' && (skill || name.toLowerCase() !== 'wuwei') &&
       <LoadCheck key={scope.group.id} {...scope} machine={machine} kind={kind} client={client} name={name} content={content} />}
+    {!skill && file.isSuccess && !file.data.disabled?.includes(name) && <div className="agent-file-feedback">
+      <button type="button" className="plain-button" disabled={probe.isPending} onClick={() => probe.mutate()}>
+        {probe.isPending ? tr('检查中…') : file.data.stdio ? tr('启动进程并检测') : tr('检测连接')}</button>
+      {probe.error ? <small role="alert">{errorText(probe.error)}</small>
+        : probe.data ? <small role="status">{tr('握手成功 · {0}', probe.data.protocol || '')}</small> : <small>{tr('只进行 MCP 握手，不调用工具')}</small>}
+    </div>}
     {!skill && file.isSuccess && <small>{tr('仅显示当前服务。参数、凭据及其他敏感值已隐藏。')}</small>}
   </Modal>
 }
@@ -319,6 +332,7 @@ function FileComparison({kind, machine, client, name, keys, close}: Target & {
       <div role="alert">{errorText(pair.error)} <button className="text-button" type="button" onClick={() => void pair.refetch()}>{tr('重试')}</button></div> : <>
       <div className="agent-columns">{pair.data.map((file, i) => <div className="agent-preview-location" key={i}>
         <strong>{i ? tr('远端 · {0}', machine) : tr('本机')}</strong><code>{file.path}</code>
+        {kind === 'skill' && <small>{skillVersion(file.preview || '') || tr('未声明版本')} · SKILL.md {file.fingerprint}</small>}
       </div>)}</div>
       <div className="agent-diff" tabIndex={0}>
         {large ? <div className="agent-columns"><pre>{left}</pre><pre>{right}</pre></div> :

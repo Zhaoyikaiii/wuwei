@@ -17,7 +17,7 @@ import {agentApi, type HerdrTerminal} from './api'
 import {useDesk} from './desk'
 import {machineAccent} from './HerdrHub'
 import {HerdrScreen} from './HerdrScreen'
-import {TerminalCanvasCard} from './TerminalCanvasCard'
+import {TerminalCanvasCard, RebuildTerminal} from './TerminalCanvasCard'
 
 export interface Board {
   walk: Walk; cards: Map<string, GlobalNode>; links: Connections; revision: number
@@ -548,13 +548,15 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
           <div key={term.id} className="card-tab-body card-tab-terminal" data-terminal-id={term.id} hidden={!selected}
             onPointerDownCapture={() => terminals?.activate(term.id)}>
             {term.status === 'ready' && term.generation ? (
-              <HerdrScreen key={term.generation} id={term.id} generation={term.generation} live={live} autoFocus={selected && focused === term.id}
+              <HerdrScreen key={term.generation} id={term.id} generation={term.generation} live={live}
+                reconnect={() => terminals?.reconnect(term)} rebuild={<RebuildTerminal card={term} reconnect={rebuild => terminals?.reconnect(term, rebuild)} />} autoFocus={selected && focused === term.id}
                 save={(body) => desk.saveAINote({body, provider: `${term.machine || tr('本机')} · ${title}`})} />
             ) : (
               <div className="terminal-placeholder">
                 <span>{term.status === 'connecting' ? tr('正在连接 Herdr 终端…') : term.error || tr('终端已断开')}</span>
+                {term.status !== 'connecting' && <RebuildTerminal card={term} reconnect={rebuild => terminals?.reconnect(term, rebuild)} />}
                 {term.status !== 'connecting' && (
-                  <button type="button" className="plain-button" onClick={() => void terminals?.place(live || {address: term.terminal, machine: term.machine, title: term.title, program: term.program, cwd: term.cwd}, undefined, term.tabGroup)}>
+                  <button type="button" className="plain-button" onClick={() => terminals?.reconnect(term)}>
                     <Icon name="refresh" />{tr('重新连接')}
                   </button>
                 )}
@@ -698,9 +700,7 @@ export const WalkLayer = memo(function WalkLayer({board, plane, overview = false
                   onOpenHerdr={board.agents?.herdr?.app_available === false ? undefined : () => {
                     void agentApi.focusHerdr(card.terminal, 'focus').catch(() => {})
                   }}
-                  onReconnect={() => {
-                    void board.terminals!.place(live || {address: card.terminal, machine: card.machine, title: card.title, program: card.program, cwd: card.cwd})
-                  }}
+                  onReconnect={rebuild => board.terminals!.reconnect(card, rebuild)}
                 />
               )
             })}

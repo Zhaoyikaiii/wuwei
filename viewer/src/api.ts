@@ -4,7 +4,7 @@ import {isMyGo} from 'mygo-runtime'
 import {
   Agent, Desktop, Library, events,
   type AddMachineRequest, type AgentUsageSnapshot, type BindHerdrRequest, type CanvasNoteRequest, type CapabilityCatalog, type Config, type CreateRequest, type EditRequest, type EditResult, type WorkflowPauseRequest, type WorkflowReviewRequest,
-  type Event, type GitActionResult, type GitDiffFile, type GitDiffResult, type GitFileStatus, type GitStatus, type GitSyncTarget, type HerdrFrame, type HerdrMachine, type HerdrStatus, type HerdrTemplate, type HerdrTerminal, type HerdrWatchRequest,
+  type Event, type GitSideRequest, type GitSides, type GitActionResult, type GitDiffFile, type GitDiffResult, type GitFileStatus, type GitStatus, type GitSyncTarget, type HerdrFrame, type HerdrMachine, type HerdrStatus, type HerdrTemplate, type HerdrTerminal, type HerdrWatchRequest,
   type IndexEvent, type KillIdleHerdrRequest, type LintIssue, type LintRequest, type MCPInfo, type MCPInstallResult, type MCPStatusSnapshot, type MCPTunnelStatus, type NoteSchemaExplanation,
   type ModelChoice, type PromptRequest, type ProviderInfo, type ProviderUsage, type QueryRequest, type SaveResult,
   type SchemaOverview, type SessionInfo, type SpawnHerdrRequest, type StartRequest, type UsageBucket, type ViewRequest, type ViewRule, type Workspace,
@@ -114,6 +114,7 @@ export async function openFolder(root: string, signal?: AbortSignal) {
 const canvasRpc = <T>(ep: string, root: string, note: object, desktopCall: () => Promise<T>, signal?: AbortSignal) =>
   native ? desktopCall() : webPost<T>('canvas/' + ep, {root, note}, signal)
 
+export const gitSides = (root: string, note: GitSideRequest) => canvasRpc<GitSides>('git-side', root, note, () => Library.gitSides(root, note))
 export const resolveConflict = (root: string, note: EditRequest) => canvasRpc<SaveResult>('resolve', root, note, () => Library.resolveConflict(root, note))
 export const editDocument = (root: string, note: EditRequest) => canvasRpc<SaveResult>('edit', root, note, () => Library.editNote(root, note))
 export const createDocument = (root: string, note: CreateRequest) => canvasRpc<EditResult>('create', root, note, () => Library.createNote(root, note))

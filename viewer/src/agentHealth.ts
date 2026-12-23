@@ -1,6 +1,14 @@
 import {frontmatter, yamlDoc} from './vault.ts'
 import {tr} from './i18n.ts'
 
+export function skillVersion(content: string) {
+  try {
+    const fields = yamlDoc(frontmatter(content).source)
+    const value = fields.getIn(['metadata', 'version']) ?? fields.get('version')
+    return typeof value === 'number' || typeof value === 'string' ? String(value).trim().slice(0, 64) : ''
+  } catch { return '' }
+}
+
 // 只读取已经脱敏的入口配置，检查时不执行第三方命令。
 export function checkEntry(skill: boolean, preview: string) {
   if (!skill) {

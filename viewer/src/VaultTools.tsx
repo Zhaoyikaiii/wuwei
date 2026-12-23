@@ -1,10 +1,11 @@
 import {useState} from 'react'
 import {useQuery, useMutation} from '@tanstack/react-query'
-import {createDocument, errorText, native, reviewVault} from './api'
-import {useDesk} from './desk'
+import {createDocument, editDocument, errorText, native, reviewVault} from './api'
+import {readNote, useDesk} from './desk'
 import {Library} from './mygo'
 import {tr} from './i18n'
-import {listHistory, readHistory, recoveryDrafts} from './noteHistory'
+import {agentFileDiff} from './agentFileDiff'
+import {listHistory, readHistory, recoveryDrafts, remember} from './noteHistory'
 
 type Source = 'draft' | 'history' | 'trash'
 type Entry = {path: string; time?: number; read: () => Promise<string | undefined>}
@@ -16,6 +17,18 @@ async function entries(root: string, source: Source): Promise<Entry[]> {
   return (await listHistory(root)).map(v => ({path: v.path, time: v.time, read: () => readHistory(root, v.id)}))
 }
 
+function VersionDiff({current, previous}: {current: string; previous: string}) {
+  const large = current.split('\n', 5001).length + previous.split('\n', 5001).length > 5000
+  return <>
+    <div className="agent-columns"><strong>{tr('当前版本')}</strong><strong>{tr('历史版本')}</strong></div>
+    <div className="agent-diff version-diff" tabIndex={0}>
+      {large ? <div className="agent-columns"><pre>{current}</pre><pre>{previous}</pre></div> :
+        agentFileDiff(current, previous).map((row, i) => <div className="agent-columns" key={i} data-change={row.changed}>
+          <code>{row.left}</code><code>{row.right}</code></div>)}
+    </div>
+  </>
+}
+
 function Recover({source}: {source: Source}) {
   const desk = useDesk()
   const {root} = desk
@@ -24,17 +37,31 @@ function Recover({source}: {source: Source}) {
   const preview = useMutation({mutationFn: async (entry: Entry) => {
     const content = await entry.read()
     if (content === undefined) throw Error(tr('请刷新列表'))
+    if (source === 'history') {
+      try { return {path: entry.path, content, current: await readNote(entry.path)} }
+      catch (e) { return {path: entry.path, content, issue: errorText(e)} }
+    }
     return {path: entry.path, content}
   }})
   const restore = useMutation({mutationFn: async (copy: boolean) => {
-    const {path, content} = preview.data!
+    const {path, content, current} = preview.data!
+    if (!copy && source === 'history') {
+      if (!current || !desk.clean()) throw Error(tr('请先处理未保存的笔记'))
+      // 先保留可撤回的版本，基于预览时的哈希写回，避免覆盖预览后的外部修改。
+      try { await remember(root, path, current.content) }
+      catch { throw Error(tr('本机未能保存笔记历史版本')) }
+      if (!desk.clean()) throw Error(tr('请先处理未保存的笔记'))
+      const res = await editDocument(root, {path, content, expected_hash: current.content_hash})
+      if (res.conflict) throw Error(tr('文件已变化，请重新读取'))
+      return {path}
+    }
     const dest = copy ? tr('{0} 副本 {1}.md', path.replace(/\.md$/i, ''), Date.now()) : path
     return createDocument(root, {path: dest, content})
-  }, onSuccess: result => { desk.refresh(); desk.canvasOpen(result.path) }})
+  }, onSuccess: result => { desk.refresh(); desk.canvasOpen(result.path); void list.refetch() }})
   const error = list.error || preview.error || restore.error
   const busy = preview.isPending || restore.isPending
   return <>
-    <p>{source === 'history' ? tr('本机最多保留 100 版，合计约 16 MiB，每篇最多 15 版。恢复为副本。')
+    <p>{source === 'history' ? tr('本机最多保留 100 版，合计约 16 MiB，每篇最多 15 版。回滚前会备份当前版本。')
       : source === 'draft' ? tr('包含未保存和异常退出的草稿。打开原笔记可以继续编辑。')
       : tr('恢复时保留回收站原件，不覆盖同名笔记。')}</p>
     <input type="search" placeholder={tr('搜索笔记路径')} value={search} onChange={e => setSearch(e.target.value)} />
@@ -45,8 +72,13 @@ function Recover({source}: {source: Source}) {
     </div>
     {preview.data && <>
       <strong>{preview.data.path}</strong>
-      <pre>{preview.data.content}</pre>
+      {preview.data.current && !restore.isSuccess
+        ? <VersionDiff current={preview.data.current.content} previous={preview.data.content} />
+        : <pre>{preview.data.content}</pre>}
+      {preview.data.issue && <p role="alert">{preview.data.issue}</p>}
       <div className="git-sync-row">
+        {preview.data.current && <button disabled={busy || restore.isSuccess || preview.data.current.content === preview.data.content}
+          onClick={() => restore.mutate(false)}>{tr('回滚到此版本')}</button>}
         {source === 'trash' ? <button disabled={busy || restore.isSuccess} onClick={() => restore.mutate(false)}>{tr('恢复到原路径')}</button>
           : <button onClick={() => desk.canvasOpen(preview.data.path)}>{tr('打开原笔记')}</button>}
         <button disabled={busy || restore.isSuccess} onClick={() => restore.mutate(true)}>{tr('恢复为副本')}</button>

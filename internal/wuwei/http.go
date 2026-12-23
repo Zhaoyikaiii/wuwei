@@ -749,6 +749,7 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	mux.HandleFunc("POST /api/canvas/review", h.using(post(canvasOperation(func(a *application, ctx context.Context, _ struct{}) (index.VaultReview, error) {
 		return a.store.ReviewVault(ctx, a.root)
 	}), noteBody, http.StatusOK)))
+	mux.HandleFunc("POST /api/canvas/git-side", h.using(post(canvasOperation(gitSides), noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/canvas/resolve", h.using(post(canvasOperation(resolveConflict), noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/canvas/edit", h.using(post(canvasOperation(canvasEdit), noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/canvas/create", h.using(post(canvasOperation(canvasCreate), noteBody, http.StatusCreated)))
@@ -1725,6 +1726,9 @@ func (l *Library) TrashList(ctx context.Context, root string) ([]index.TrashedNo
 }
 func (l *Library) TrashPreview(ctx context.Context, root, id string) (string, error) {
 	return workspaceCall(l, ctx, root, func(a *application, ctx context.Context) (string, error) { return index.TrashPreview(a.root, id) })
+}
+func (l *Library) GitSides(ctx context.Context, root string, req GitSideRequest) (GitSides, error) {
+	return workspaceCall(l, ctx, root, func(a *application, ctx context.Context) (GitSides, error) { return gitSides(a, ctx, req) })
 }
 func (l *Library) ResolveConflict(ctx context.Context, root string, req index.EditRequest) (SaveResult, error) {
 	return workspaceCall(l, ctx, root, func(a *application, ctx context.Context) (SaveResult, error) { return resolveConflict(a, ctx, req) })

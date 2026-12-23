@@ -137,6 +137,90 @@ func TestGitStatusCommitPushPullRoundTrip(t *testing.T) {
 	}
 }
 
+func TestGitConflictSides(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	for _, tc := range []struct{ name, ours, theirs, side, want string }{
+		{"binary current", "a\x00b", "c\x00d", "ours", "a\x00b"},
+		{"binary incoming", "a\x00b", "c\x00d", "theirs", "c\x00d"},
+		{"local deleted", "", "modified", "ours", ""},
+		{"keep incoming", "", "modified", "theirs", "modified"},
+		{"remote deleted", "modified", "", "theirs", ""},
+		{"keep current", "modified", "", "ours", "modified"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			ctx := t.Context()
+			git := func(args ...string) string {
+				t.Helper()
+				out, err := runGitCommand(ctx, root, 10*time.Second, args...)
+				if err != nil {
+					t.Fatal(args, err)
+				}
+				return out
+			}
+			git("init", "-b", "main")
+			git("config", "user.name", "Test")
+			git("config", "user.email", "test@example.org")
+			git("config", "commit.gpgsign", "false")
+			const name = "图 [1].bin"
+			path := filepath.Join(root, name)
+			commit := func(text string) {
+				var err error
+				if text == "" {
+					err = os.Remove(path)
+				} else {
+					err = os.WriteFile(path, []byte(text), 0600)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				git("add", "-A")
+				git("commit", "-m", "change")
+			}
+			commit("base")
+			git("checkout", "-b", "other")
+			commit(tc.theirs)
+			git("checkout", "main")
+			commit(tc.ours)
+			if _, err := runGitCommand(ctx, root, 10*time.Second, "merge", "other"); err == nil {
+				t.Fatal("expected conflict")
+			}
+			req := GitSideRequest{Path: name}
+			view, err := chooseGitSide(ctx, root, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// 模拟预览后外部编辑，过期操作必须保留工作树和未合并索引。
+			if err := os.WriteFile(path, []byte("edited"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := chooseGitSide(ctx, root, GitSideRequest{Path: name, Expected: view.Version, Side: tc.side}); err == nil || git("ls-files", "-u") == "" {
+				t.Fatal("stale selection")
+			}
+			view, err = chooseGitSide(ctx, root, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Side, req.Expected = tc.side, view.Version
+			if _, err := chooseGitSide(ctx, root, req); err != nil {
+				t.Fatal(err)
+			}
+			if git("ls-files", "-u") != "" {
+				t.Fatal("unresolved")
+			}
+			if tc.want == "" {
+				if _, err := os.Stat(path); !os.IsNotExist(err) || git("ls-files") != "" {
+					t.Fatal("deletion not staged")
+				}
+			} else if git("show", ":"+name) != tc.want {
+				t.Fatal("wrong blob")
+			}
+		})
+	}
+}
+
 func TestGitCommitSubject(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

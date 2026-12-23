@@ -182,8 +182,8 @@ export function GitCommitModal({
           <>
             {(merging || blocked) && <section className="git-sync">
               <strong>{status.error || (blocked ? tr('解决冲突后才能提交') : tr('完成合并将仅提交暂存区'))}</strong>
-              {conflicts.map(file => merging && /^(UU|AA)$/.test(file.status) && /\.md$/i.test(file.path)
-                ? <GitConflict key={file.path} path={file.path} busy={!!busy}
+              {conflicts.map(file => merging
+                ? <GitConflict key={file.path} path={file.path} editable={/^(UU|AA)$/.test(file.status) && /\.md$/i.test(file.path)} busy={!!busy}
                   lock={value => setBusy(value ? 'resolve' : null)} done={() => { void refetch() }} />
                 : <p key={file.path}>{tr('请在 Git 中处理 · {0}', file.path)}</p>)}
             </section>}

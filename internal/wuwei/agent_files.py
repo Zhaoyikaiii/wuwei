@@ -151,7 +151,82 @@ def update_skill():
             raise
 
 
-if action == "list":
+def probe_mcp(p):
+    import http.client
+    import signal
+    import subprocess
+    import urllib.parse
+
+    def timeout(*_):
+        raise TimeoutError()
+
+    signal.signal(signal.SIGALRM, timeout)
+    signal.alarm(8)
+    payload = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "wuwei-check", "version": "1"}}}).encode()
+
+    def protocol(data):
+        reply = json.loads(data)
+        if reply.get("jsonrpc") == "2.0" and reply.get("id") == 1:
+            info = reply["result"]
+            if "serverInfo" in info and "capabilities" in info:
+                return info["protocolVersion"]
+
+    if p["command"]:
+        proc = subprocess.Popen([p["command"], *(p["args"] or [])], env={**os.environ, **(p["env"] or {})},
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                start_new_session=True)
+        try:
+            proc.stdin.write(payload + b"\n")
+            proc.stdin.flush()
+            return protocol(proc.stdout.readline(1048576))
+        finally:
+            signal.alarm(0)
+            proc.stdin.close()
+            try:
+                proc.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.wait()
+
+    u = urllib.parse.urlsplit(p["url"])
+    conn = (http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection)(u.hostname, u.port, timeout=6)
+    headers = dict(p["headers"] or {})
+    if p["bearer_token_env_var"]:
+        headers["Authorization"] = "Bearer " + os.environ[p["bearer_token_env_var"]]
+    headers.update({"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+    route = (u.path or "/") + ("?" + u.query if u.query else "")
+    sid = None
+    try:
+        conn.request("POST", route, payload, headers)
+        response = conn.getresponse()
+        if response.status != 200:
+            return
+        sid = response.getheader("Mcp-Session-Id")
+        if response.getheader("Content-Type", "").startswith("text/event-stream"):
+            for line in iter(lambda: response.readline(1048576), b""):
+                if line.startswith(b"data:"):
+                    return protocol(line[5:])
+        else:
+            return protocol(response.read(1048576))
+    finally:
+        conn.close()
+        if sid:
+            headers["Mcp-Session-Id"] = sid
+            conn.request("DELETE", route, headers=headers)
+            conn.close()
+
+
+if action == "probe":
+    try:
+        result["protocol"] = probe_mcp(request["probe"])
+    except Exception:
+        result["protocol"] = ""
+elif action == "list":
     result["skills"] = [
         str(d.relative_to(home)) for root in request["roots"] for d in (home / root).glob("*")
         if not d.name.startswith(".") and (d / "SKILL.md").is_file()

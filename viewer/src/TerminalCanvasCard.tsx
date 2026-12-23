@@ -12,6 +12,15 @@ import type {CanvasTerminalCard} from './useCanvasTerminals'
 import {groupLabel} from './groupState'
 import type {Group} from './useWalk'
 
+export function RebuildTerminal({card, reconnect}: {card: CanvasTerminalCard; reconnect: (rebuild?: boolean) => void}) {
+  const program = card.program.toLowerCase().replace(/\.exe$/, '')
+  const label = program === 'codex' ? 'Codex' : program === 'claude' ? 'Claude' : 'Shell'
+  return <button type="button" className="plain-button" onClick={() => reconnect(true)}
+    title={tr('在 {0} 新建会话，保留目录，不重放历史命令', card.machine || tr('本机')) + ' · ' + card.cwd}>
+    {tr('重建 {0}', label)}
+  </button>
+}
+
 export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroups = [], tabHosts = [], onMove, onMoveToGroup, onAttachToTabGroup, onActivate, onToggleFullscreen, onMinimize, onRemove, onOpenPanel, onMoveToPanel, onOpenHerdr, onReconnect}: {
   card: CanvasTerminalCard
   liveTerm?: HerdrTerminal
@@ -29,7 +38,7 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
   onOpenPanel: () => void
   onMoveToPanel: () => void
   onOpenHerdr?: () => void
-  onReconnect: () => void
+  onReconnect: (rebuild?: boolean) => void
 }) {
   const desk = useDesk()
   const cardRef = useRef<HTMLElement>(null)
@@ -111,13 +120,15 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
           {cwd && <p>{cwd}</p>}
         </div>
       ) : card.status === 'ready' && card.generation ? (
-        <HerdrScreen key={card.generation} id={card.id} generation={card.generation} live={liveTerm} autoFocus={active}
+        <HerdrScreen key={card.generation} id={card.id} generation={card.generation} live={liveTerm}
+          reconnect={() => onReconnect()} rebuild={<RebuildTerminal card={card} reconnect={onReconnect} />} autoFocus={active}
           save={(body) => desk.saveAINote({body, provider: `${card.machine || tr('本机')} · ${title}`})} />
       ) : (
         <div className="terminal-placeholder">
           <span>{card.status === 'connecting' ? tr('正在连接 Herdr 终端…') : card.error || tr('终端已断开')}</span>
+          {card.status !== 'connecting' && <RebuildTerminal card={card} reconnect={onReconnect} />}
           {card.status !== 'connecting' && (
-            <button type="button" className="plain-button" onClick={onReconnect}>
+            <button type="button" className="plain-button" onClick={() => onReconnect()}>
               <Icon name="refresh" />{tr('重新连接')}
             </button>
           )}

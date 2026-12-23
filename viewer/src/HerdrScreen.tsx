@@ -1,5 +1,5 @@
 import {tr} from './i18n.ts'
-import {useEffect, useRef, useState} from 'react'
+import {useEffect, useRef, useState, type ReactNode} from 'react'
 import type {Terminal} from '@xterm/xterm'
 import {agentApi, copyText, errorText, type HerdrTerminal} from './api'
 import {eventToStroke, expandSequence, formatCombo, resolveShortcut, stepSequence} from './commands'
@@ -176,7 +176,8 @@ function panelSize(t: Terminal, grid: HTMLElement, box: HTMLElement) {
   }
 }
 
-export function HerdrScreen({id, generation, live, save, autoFocus = true, draft, dismissDraft}: {
+export function HerdrScreen({id, generation, live, save, reconnect, rebuild, autoFocus = true, draft, dismissDraft}: {
+  reconnect?: () => void; rebuild?: ReactNode
   draft?: string; dismissDraft?: () => void
   id: string; generation: number; live?: HerdrTerminal; save: (text: string) => void; autoFocus?: boolean
 }) {
@@ -591,7 +592,7 @@ export function HerdrScreen({id, generation, live, save, autoFocus = true, draft
         </div>
       </div>}
       <div className="herdr-info">
-        {issue ? <><span role="alert" title={issue}>{issue}</span><button onClick={() => { attempts.current = 0; setRetry((n) => n + 1) }}><Icon name="refresh" />{tr('重新连接')}</button></>
+        {issue ? <><span role="alert" title={issue}>{issue}</span><button onClick={() => { attempts.current = 0; if (reconnect) reconnect(); else setRetry((n) => n + 1) }}><Icon name="refresh" />{tr('重新连接')}</button>{rebuild}</>
           : selection ? <><span>{tr('已选中 {0} 字', selection.length)}</span><button onClick={() => void copyText(selection)}><Icon name="copy" />{tr('复制')}</button><button onClick={() => save(selection)}>{tr('存为笔记')}</button></>
           : <>
             <span>{size ? activity + ' · ' + size : tr('正在连接终端…')}</span>
