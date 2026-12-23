@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {chooseModel, modelKey} from '../src/agentModels.ts'
 import {createGroup, current, restoreGroups, saveGroups, selectGroup, setLaunch, snapshotGroups} from '../src/groupState.ts'
 import {groupActivity, launchRequest, preferredTerminal, readProfile, terminalQuote, yoloArgs} from '../src/workspaceTerminal.ts'
 
@@ -46,6 +47,17 @@ test('快捷启动复用本组的机器和目录，Shell 不传命令', () => {
   assert.equal(yoloArgs(enabled, profile.machine, 'codex --help'), undefined)
   assert.equal(launchRequest(root, profile).command, 'codex')
   assert.equal(launchRequest(root).cwd, undefined)
+  // 终端与 AI 对话共用同一知识库中对应 CLI 的模型，且独立于 YOLO。
+  for (const [command, model] of [['codex', 'gpt-demo'], ['claude', 'sonnet']]) {
+    const key = modelKey(root, 'herdr:' + command)
+    chooseModel(key, model)
+    try {
+      assert.deepEqual(launchRequest(root, profile, command).args, ['--model', model])
+      assert.deepEqual(launchRequest(root, enabled, command).args, [...yoloArgs(enabled, profile.machine, command), '--model', model])
+      assert.equal(launchRequest('another', profile, command).args, undefined)
+      assert.equal(launchRequest(root, enabled, 'shell').args, undefined)
+    } finally { chooseModel(key, '') }
+  }
   const term = {address: 't1', machine: profile.machine, cwd: profile.cwd, program: 'codex'}
   const list = [{...term, machine: ''}, {...term, cwd: '/'}, term, {...term, program: 'bash'}]
   assert.equal(preferredTerminal(list, profile), term)

@@ -1,4 +1,4 @@
-import {yoloArgs} from './workspaceTerminal'
+import {launchArgs, yoloArgs} from './workspaceTerminal'
 import {tr} from './i18n.ts'
 import {useMemo, useState} from 'react'
 import {errorText, type HerdrMachine, type HerdrTerminal} from './api'
@@ -188,7 +188,7 @@ export function HerdrHub({initialScope = 'workspace', controller, canvasTerminal
       const term = await controller.spawnTerminal({
         vault_root: vaultRoot,
         machine: targetMachine || undefined,
-        command: spawnCmd.trim() || undefined, args,
+        command: spawnCmd.trim() || undefined, args: launchArgs(vaultRoot, profile, targetMachine, spawnCmd.trim()),
         cwd: spawnCwd.trim() || undefined,
       })
       setShowSpawn(false); setSpawnCmd(''); setSpawnCwd(''); setScope('workspace')

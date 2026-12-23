@@ -1,3 +1,4 @@
+import {selectedModel} from './agentModels.ts'
 import type {HerdrTerminal} from './api'
 
 export const launchers = {shell: 'Shell', codex: 'Codex', claude: 'Claude'}
@@ -19,8 +20,16 @@ export function yoloArgs(profile: LaunchProfile | undefined, machine: string, co
   return undefined
 }
 
+// 模型按知识库和实际启动的 CLI 选择，Shell 和自定义命令不附加参数。
+export function launchArgs(root: string, profile: LaunchProfile | undefined, machine: string, command: string) {
+  const flags = yoloArgs(profile, machine, command)
+  if (command !== 'codex' && command !== 'claude') return
+  const model = selectedModel(root, 'herdr:' + command)
+  return model ? [...(flags || []), '--model', model] : flags
+}
+
 export function launchRequest(root: string, profile = localShell, command = profile.command) {
-  const args = yoloArgs(profile, profile.machine, command)
+  const args = launchArgs(root, profile, profile.machine, command)
   return {vault_root: root, machine: profile.machine || undefined, cwd: profile.cwd || undefined,
     command: command === 'shell' ? undefined : command, ...(args && {args})}
 }
