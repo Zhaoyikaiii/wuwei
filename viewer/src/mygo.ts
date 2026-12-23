@@ -228,6 +228,7 @@ export interface GitFileStatus {
   path: string;
   status: string;
   staged: boolean;
+  size?: number;
 }
 
 /** 空 Side 只预览。确认版本包含两端提交、索引阶段和当前工作树内容。 */
@@ -260,8 +261,16 @@ export interface GitStatus {
   error?: string;
 }
 
+/** GitSyncScope restricts new sync commits. Pull and push still operate on the branch. */
+export interface GitSyncScope {
+  include: string[];
+  exclude: string[];
+  max_mib: number;
+}
+
 /** GitSyncTarget pins a scheduled run to the vault and tracking pair selected in the UI. */
 export interface GitSyncTarget {
+  scope?: GitSyncScope;
   root: string;
   branch: string;
   upstream: string;

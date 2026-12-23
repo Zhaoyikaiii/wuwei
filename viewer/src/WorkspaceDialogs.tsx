@@ -8,8 +8,8 @@ import {herdrSummary} from './agentLabels'
 import {useView, type SettingsTab} from './store'
 import {tr} from './i18n.ts'
 import {
-  COMMAND_DEFS, LEADER_OPTIONS, LEADER_TOKEN, categoryLabel, eventToStroke,
-  expandSequence, findShortcutConflict, formatCombo, fuzzyScoreText, isModifiedStroke,
+  COMMAND_DEFS, DEFAULT_LEADER_KEY, LEADER_OPTIONS, LEADER_TOKEN, categoryLabel, eventToStroke,
+  expandSequence, planShortcuts, type ShortcutEdit, formatCombo, fuzzyScoreText, isModifiedStroke,
   resolveShortcut, type CommandCategory, type CommandId,
 } from './commands'
 import {shortcutKeys} from './shortcuts'
@@ -61,6 +61,53 @@ const settingsTabs = (): {id: SettingsTab; label: string; icon?: string}[] => [
   {id: 'machines', label: tr('机器与终端'), icon: 'terminal'},
   {id: 'agent', label: tr('Agent')},
 ]
+
+type SettingsTarget = SettingsTab | 'git' | 'recovery'
+
+function SettingsFinder({open, close, hasVault}: {
+  open: (target: SettingsTarget) => void
+  close: () => void
+  hasVault: boolean
+}) {
+  const [query, setQuery] = useState('')
+  const rows: [SettingsTarget, string, string, string][] = [
+    ['vault', tr('知识库'), tr('索引管理'), 'vault index schema 结构 最近打开'],
+    ['writing', tr('写作与搜索'), tr('字号、字体、行宽与行高'), 'font 自动保存 附件 搜索 语义 search autosave attachments'],
+    ['appearance', tr('外观'), tr('配色与画布'), 'theme dark 浅色 深色 主题 背景 脑图 language 语言'],
+    ['shortcuts', tr('快捷键'), tr('命令与 Leader 键'), 'keybindings keyboard 快捷'],
+    ['machines', tr('机器与终端'), tr('SSH 与终端'), 'herdr remote 远端 重连 主机 监控'],
+    ['agent', tr('启动设置'), tr('工作组、目录与 YOLO'), 'agent codex claude shell 模型 model'],
+    ['mcp', 'MCP', tr('Agent'), '服务 连接 下发 配置 server'],
+    ['skill', 'Skill', tr('Agent'), '技能 安装 下发 更新 wuwei'],
+    ['agent-rules', tr('加载规则'), 'MCP / Skill', 'agent rules'],
+  ]
+  if (hasVault) {
+    rows.unshift(['git', tr('Git 提交与同步'), tr('自动同步与提交范围'), 'push pull merge commit sync 排除 文件 推送 拉取 冲突'])
+    rows.splice(2, 0, ['recovery', tr('恢复与检查'), native ? tr('草稿、历史版本与回收站') : tr('历史版本'), 'draft history review 孤立 重复 失效 草稿 知识库检查'])
+  }
+  const results = rows.filter(row => query.trim().toLowerCase().split(/\s+/).every(word => row.join(' ').toLowerCase().includes(word)))
+  return <Modal title={tr('搜索设置')} close={close} className="settings-finder">
+    <div className="flex-row">
+      <Icon name="search" />
+      <input type="search" autoFocus placeholder={tr('搜索设置')} aria-label={tr('搜索设置')} value={query}
+        onChange={e => setQuery(e.target.value)}
+        onKeyDown={e => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            // 防止同一次 Enter 触发新页面默认按钮（例如 Git 提交）。
+            e.preventDefault()
+            if (results.length) open(results[0][0])
+          }
+        }} />
+      <button className="icon-button" type="button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>
+    </div>
+    <div className="settings-matches">
+      {results.map(([id, title, detail]) => <button key={id} type="button" onClick={() => open(id)}>
+        <span>{title}</span><small>{detail}</small>
+      </button>)}
+      {!results.length && <p role="status">{tr('没有匹配的设置')}</p>}
+    </div>
+  </Modal>
+}
 
 type SettingsProps = {
   walk: Walk
@@ -288,6 +335,7 @@ function WritingInput({field, label}: {field: keyof Preferences; label: string})
 
 export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, appearance, vault}: SettingsProps) {
   const desk = useDesk()
+  const [finding, setFinding] = useState(false)
   const tabs = settingsTabs()
   const active = tab === 'mcp' || tab === 'skill' || tab === 'agent-rules' ? 'agent' : tab
   const [ruleKind, setRuleKind] = useState<'mcp' | 'skill'>('mcp')
@@ -325,7 +373,7 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, appearance
 
   return (
     <aside id="settings-panel" className="settings-sidebar" aria-label={tr('设置')}>
-      <div className="settings-form">
+      <div className="settings-form" onKeyDown={e => { if (finding) e.stopPropagation() }}>
         <div key={files ? 'agent-files' : tab} className="settings-body" data-files={files || undefined}>
           {tab === 'vault' && <VaultSettings {...vault} />}
           {tab === 'appearance' && appearance}
@@ -458,24 +506,38 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, appearance
         </div>
         {tab === 'vault' && vault.error && <p className="inline-error" role="alert">{vault.error}</p>}
         {message && <div className="settings-status" role="status">{message}</div>}
-        <div className="settings-tabs" role="tablist" aria-label={tr('设置分组')}
-          onKeyDown={e => {
-            const index = tabs.findIndex(item => item.id === active)
-            const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1
-              : e.key === 'ArrowRight' ? (index + 1) % tabs.length
-              : e.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : -1
-            if (next < 0) return
-            e.preventDefault()
-            setTab(tabs[next].id)
-            e.currentTarget.querySelectorAll('button')[next].focus()
-          }}>
-          {tabs.map(item => (
-            <button key={item.id} type="button" role="tab" aria-selected={active === item.id}
-              className="settings-tab" title={item.label} aria-label={item.label}
-              aria-controls="settings-content" tabIndex={active === item.id ? 0 : -1} onClick={() => setTab(item.id)}>
-              {item.icon ? <Icon name={item.icon} /> : item.label}
-            </button>
-          ))}
+        {finding && <SettingsFinder close={() => setFinding(false)} hasVault={!!desk.root} open={id => {
+          setFinding(false)
+          if (id === 'git') return vault.openGit()
+          setTab(id === 'recovery' ? 'vault' : id)
+          requestAnimationFrame(() => {
+            const body = document.querySelector('#settings-panel .settings-body')
+            if (id === 'recovery') body?.querySelector('.vault-tools')?.scrollIntoView({block:'start'})
+            else body?.scrollTo(0, 0)
+          })
+        }} />}
+        <div className="settings-footer">
+          <button type="button" className="icon-button" title={tr('搜索设置')} aria-label={tr('搜索设置')}
+            onClick={() => setFinding(true)}><Icon name="search" /></button>
+          <div className="settings-tabs" role="tablist" aria-label={tr('设置分组')}
+            onKeyDown={e => {
+              const index = tabs.findIndex(item => item.id === active)
+              const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1
+                : e.key === 'ArrowRight' ? (index + 1) % tabs.length
+                : e.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : -1
+              if (next < 0) return
+              e.preventDefault()
+              setTab(tabs[next].id)
+              e.currentTarget.querySelectorAll('button')[next].focus()
+            }}>
+            {tabs.map(item => (
+              <button key={item.id} type="button" role="tab" aria-selected={active === item.id}
+                className="settings-tab" title={item.label} aria-label={item.label}
+                aria-controls="settings-content" tabIndex={active === item.id ? 0 : -1} onClick={() => setTab(item.id)}>
+                {item.icon ? <><Icon name={item.icon} /><span>{item.label}</span></> : item.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
     </aside>
@@ -491,6 +553,7 @@ type VaultControlProps = {
 
 type VaultProps = IndexProps & VaultControlProps & {
   error: string
+  openGit: () => void
   openSchema: () => void
   openHelp: () => void
 }
@@ -571,7 +634,7 @@ function IndexControls({status, data, submitting, indexBusy, issue, submit}: Ind
   )
 }
 
-function VaultSettings({openSchema, openHelp, choose, busy, recent, removeRecent, ...index}: VaultProps) {
+function VaultSettings({openGit, openSchema, openHelp, choose, busy, recent, removeRecent, ...index}: VaultProps) {
   const root = index.status?.root || ''
   return (
     <div id="settings-content" className="settings-pane" role="tabpanel" aria-label={tr('知识库')}>
@@ -583,6 +646,7 @@ function VaultSettings({openSchema, openHelp, choose, busy, recent, removeRecent
       {root && <VaultTools key={root} />}
       {!root && index.issue && <p className="inline-error" role="alert">{index.issue}</p>}
       <section className="vault-links">
+        {root && <button type="button" onClick={openGit}>{tr('Git 提交与同步')}<Icon name="right" /></button>}
         <button type="button" disabled={!index.status?.root} onClick={openSchema}>{tr('知识库结构（Schema）')}<Icon name="right" /></button>
         <button type="button" onClick={openHelp}>{tr('操作指南')}<kbd>?</kbd></button>
       </section>
@@ -604,33 +668,35 @@ const CATEGORY_ORDER: readonly CommandCategory[] = ['ui', 'canvas', 'workspace',
 
 function ShortcutsSettings() {
   const leaderKey = useView(s => s.leaderKey)
-  const setLeaderKey = useView(s => s.setLeaderKey)
   const keybindings = useView(s => s.keybindings)
-  const setKeybinding = useView(s => s.setKeybinding)
-  const resetKeybinding = useView(s => s.resetKeybinding)
-  const resetAllKeybindings = useView(s => s.resetAllKeybindings)
+  const applyShortcuts = useView(s => s.applyShortcuts)
+  const previous = useView(s => s.previousShortcuts)
   const [query, setQuery] = useState('')
   const [showDescriptions, setShowDescriptions] = useState(false)
   const [recording, setRecording] = useState<CommandId | null>(null)
   const [draft, setDraft] = useState<string[]>([])
   const [notice, setNotice] = useState('')
-  const hasCustom = Object.keys(keybindings).length > 0
+  const hasCustom = leaderKey !== DEFAULT_LEADER_KEY || Object.keys(keybindings).length > 0
 
-  const commitSequence = useCallback((id: CommandId, strokes: string[]) => {
-    const seq = strokes.join(' ')
-    const conflictId = findShortcutConflict(seq, id, keybindings, leaderKey)
-    setKeybinding(id, seq)
-    if (!seq) {
-      setNotice(tr('已清空快捷键'))
-    } else if (conflictId) {
-      const other = COMMAND_DEFS.find(d => d.id === conflictId)
-      setNotice(tr('已绑定 {0}（原「{1}」的快捷键已清空）', formatCombo(seq, leaderKey), other ? other.title() : conflictId))
-    } else {
-      setNotice(tr('已绑定 {0}', formatCombo(seq, leaderKey)))
-    }
+  const [pending, setPending] = useState<(ReturnType<typeof planShortcuts> & {label: string})>()
+  const change = useCallback((edit: ShortcutEdit) => {
     setRecording(null)
     setDraft([])
-  }, [keybindings, leaderKey, setKeybinding])
+    const plan = planShortcuts({keybindings, leaderKey}, edit)
+    const seq = 'id' in edit ? resolveShortcut(edit.id, plan.settings.keybindings) : ''
+    const label = 'id' in edit
+      ? COMMAND_DEFS.find(d => d.id === edit.id)!.title() + ' · ' + (formatCombo(seq, leaderKey) || tr('未设置'))
+      : tr('Leader 键') + ' · ' + LEADER_OPTIONS.find(o => o.id === edit.leader)!.label
+    if (plan.conflicts.length) {
+      setPending({...plan, label})
+      return
+    }
+    applyShortcuts(plan.settings)
+    setNotice('leader' in edit ? label : seq ? tr('已绑定 {0}', formatCombo(seq, leaderKey)) : tr('已清空快捷键'))
+  }, [applyShortcuts, keybindings, leaderKey])
+  const commitSequence = useCallback((id: CommandId, strokes: string[]) => {
+    change({id, sequence: strokes.join(' ')})
+  }, [change])
 
   useEffect(() => {
     if (!recording) return
@@ -683,16 +749,53 @@ function ShortcutsSettings() {
     }).filter(g => g.items.length > 0)
   }, [query, keybindings, leaderKey])
 
+  if (pending) return (
+    <div id="settings-content" className="settings-pane kb-pane" role="tabpanel" aria-label={tr('快捷键')}
+      onKeyDown={e => {
+        if (e.key === 'Escape') {
+          e.stopPropagation()
+          setPending(undefined)
+        }
+      }}>
+      <header className="kb-tools">
+        <h3>{pending.label}</h3>
+        <p role="alert">{tr('应用后，以下 {0} 个命令将失去快捷键。', pending.conflicts.length)}</p>
+        <div className="flex-row">
+          <button type="button" autoFocus className="plain-button" onClick={() => setPending(undefined)}>{tr('取消')}</button>
+          <button type="button" className="primary-button" onClick={() => {
+            applyShortcuts(pending.settings)
+            setNotice(tr('已解除 {0} 个冲突绑定', pending.conflicts.length))
+            setPending(undefined)
+          }}>{tr('替换冲突绑定')}</button>
+        </div>
+      </header>
+      <div className="kb-results">
+        {COMMAND_DEFS.filter(d => pending.conflicts.includes(d.id)).map(d =>
+          <div className="kb-row" key={d.id}>
+            <strong>{d.title()}</strong>
+            <kbd>{formatCombo(resolveShortcut(d.id, keybindings), leaderKey)}</kbd>
+          </div>)}
+      </div>
+    </div>
+  )
+
   return (
     <div id="settings-content" className="settings-pane kb-pane" role="tabpanel" aria-label={tr('快捷键')}>
       <header className="kb-tools">
         <div className="kb-head">
           <h3>{tr('命令与快捷键')}</h3>
-          {hasCustom && (
-            <button type="button" className="text-button" onClick={() => { resetAllKeybindings(); setNotice(tr('已恢复全部默认快捷键')) }}>
-              {tr('恢复全部默认')}
-            </button>
-          )}
+          <div className="flex-row">
+            {previous && <button type="button" className="text-button" onClick={() => {
+              applyShortcuts(previous, true)
+              setNotice(tr('已撤销上次修改'))
+            }}>{tr('撤销')}</button>}
+            {hasCustom && (
+              <button type="button" className="text-button" onClick={() => {
+                applyShortcuts({leaderKey: DEFAULT_LEADER_KEY, keybindings: {}})
+                setNotice(tr('已恢复全部默认快捷键'))
+              }}>{tr('恢复全部默认')}</button>
+            )}
+          </div>
         </div>
         <div className="kb-leader-row" role="group" aria-label={tr('Leader 引导键')}>
           <span>{tr('Leader 键')}</span>
@@ -704,7 +807,7 @@ function ShortcutsSettings() {
                 title={opt.label}
                 aria-label={opt.label}
                 aria-pressed={leaderKey === opt.id}
-                onClick={() => { setLeaderKey(opt.id); setNotice('') }}
+                onClick={() => { if (opt.id !== leaderKey) change({leader: opt.id}) }}
               >
                 {opt.short}
               </button>
@@ -794,7 +897,7 @@ function ShortcutsSettings() {
                           className="icon-button kb-reset-btn"
                           title={tr('恢复默认快捷键')}
                           aria-label={tr('恢复「{0}」的默认快捷键', def.title())}
-                          onClick={() => { resetKeybinding(def.id); setRecording(null); setDraft([]); setNotice('') }}
+                          onClick={() => change({id: def.id})}
                         >
                           <Icon name="refresh" />
                         </button>

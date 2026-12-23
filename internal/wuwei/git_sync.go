@@ -3,19 +3,57 @@ package wuwei
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
 
+// GitSyncScope restricts new sync commits. Pull and push still operate on the branch.
+type GitSyncScope struct {
+	Include []string `json:"include"`
+	Exclude []string `json:"exclude"`
+	MaxMiB  int      `json:"max_mib"`
+}
+
+func (s GitSyncScope) validate() error {
+	for _, list := range [][]string{s.Include, s.Exclude} {
+		for _, name := range list {
+			if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "\\:*?\r\n\x00") || strings.TrimSpace(name) != name {
+				return errors.New("请填写库内相对路径，每行一个文件或目录")
+			}
+		}
+	}
+	if s.MaxMiB < 0 || s.MaxMiB > 1024 {
+		return errors.New("文件大小上限应在 0 到 1024 MiB 之间")
+	}
+	return nil
+}
+
+func (s GitSyncScope) allows(file GitFileStatus) bool {
+	matches := func(paths []string) bool {
+		for _, p := range paths {
+			if file.Path == p || strings.HasPrefix(file.Path, p+"/") {
+				return true
+			}
+		}
+		return false
+	}
+	return (len(s.Include) == 0 || matches(s.Include)) && !matches(s.Exclude) &&
+		(s.MaxMiB == 0 || file.Size <= int64(s.MaxMiB)<<20)
+}
+
 // GitSyncTarget pins a scheduled run to the vault and tracking pair selected in the UI.
 type GitSyncTarget struct {
-	Root            string `json:"root"`
-	Branch          string `json:"branch"`
-	Upstream        string `json:"upstream"`
-	LocalOnly       bool   `json:"local_only,omitempty"`
-	ExpectedChanges string `json:"expected_changes,omitempty"`
+	Scope           GitSyncScope `json:"scope,omitempty"`
+	Root            string       `json:"root"`
+	Branch          string       `json:"branch"`
+	Upstream        string       `json:"upstream"`
+	LocalOnly       bool         `json:"local_only,omitempty"`
+	ExpectedChanges string       `json:"expected_changes,omitempty"`
 }
 
 func RunGitSync(ctx context.Context, root string, target GitSyncTarget) GitActionResult {
@@ -30,6 +68,9 @@ func RunGitSync(ctx context.Context, root string, target GitSyncTarget) GitActio
 	}
 	if root == "" || root != target.Root || target.Branch == "" || (!target.LocalOnly && target.Upstream == "") {
 		return fail("无法同步", errors.New("请在当前知识库选择已关联远端的分支"))
+	}
+	if err := target.Scope.validate(); err != nil {
+		return fail("同步范围无效", err)
 	}
 	git := func(args ...string) (string, error) {
 		return runGitCommand(ctx, root, 45*time.Second, args...)
@@ -102,20 +143,26 @@ func RunGitSync(ctx context.Context, root string, target GitSyncTarget) GitActio
 		res.OK, res.Summary = true, "检测到新改动，重新计时"
 		return res
 	}
+	total := len(st.Files)
+	st.Files = slices.DeleteFunc(st.Files, func(f GitFileStatus) bool { return !target.Scope.allows(f) })
+	skipped := total - len(st.Files)
 	var steps []string
 	if len(st.Files) > 0 {
-		var paths strings.Builder
-		for _, f := range st.Files {
-			paths.WriteString(f.Path)
-			paths.WriteByte(0)
+		paths := make([]string, len(st.Files))
+		for i, f := range st.Files {
+			paths[i] = f.Path
 		}
-		if _, err := gitOutput(ctx, root, 30*time.Second, paths.String(), "--literal-pathspecs", "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+		if err := stageGitFiles(ctx, root, paths, false); err != nil {
 			return fail("暂存失败", err)
 		}
+		st.SuggestedMessage = gitCommitSubject(st.Files)
 		if _, err := git("commit", "-m", st.SuggestedMessage); err != nil {
 			return fail("提交失败，请检查暂存区", err)
 		}
 		steps = append(steps, "已提交 "+st.SuggestedMessage)
+	}
+	if skipped > 0 {
+		steps = append(steps, fmt.Sprintf("范围外跳过 %d 项", skipped))
 	}
 	if target.LocalOnly {
 		res.OK, res.Action, res.Summary = true, "commit", "没有待提交的变更"

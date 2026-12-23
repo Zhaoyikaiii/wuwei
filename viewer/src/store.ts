@@ -1,8 +1,8 @@
 import {create} from 'zustand'
 import {
-  COMMAND_DEFS, DEFAULT_LEADER_KEY, KEYBINDINGS_STORAGE_KEY, LEADER_STORAGE_KEY,
-  findShortcutConflict, normalizeSequence, parseLeaderKey, parseStoredKeybindings,
-  type CommandId, type KeybindingOverrides, type LeaderKey,
+  DEFAULT_LEADER_KEY, KEYBINDINGS_STORAGE_KEY, LEADER_STORAGE_KEY,
+  parseLeaderKey, parseStoredKeybindings,
+  type ShortcutSettings, type KeybindingOverrides, type LeaderKey,
 } from './commands.ts'
 import type {FindDirection} from './noteFind.ts'
 import {parsePalette, type Palette, type Theme} from './palettes.ts'
@@ -48,11 +48,9 @@ interface ViewState extends Record<CanvasOption, boolean> {
   palette: Palette
   setPalette: (palette: Palette) => void
   leaderKey: LeaderKey
-  setLeaderKey: (leader: LeaderKey) => void
   keybindings: KeybindingOverrides
-  setKeybinding: (id: CommandId, combo: string) => void
-  resetKeybinding: (id: CommandId) => void
-  resetAllKeybindings: () => void
+  previousShortcuts?: ShortcutSettings
+  applyShortcuts: (next: ShortcutSettings, undo?: boolean) => void
   noteFind: NoteFindState | null
   openNoteFind: (path: string, direction: FindDirection) => void
   stepNoteFind: (delta: 1 | -1) => void
@@ -103,37 +101,11 @@ export const useView = create<ViewState>(set => ({
   palette: parsePalette(palette),
   setPalette: palette => set({palette}),
   leaderKey: readLeaderKey(),
-  setLeaderKey: leaderKey => set(() => {
-    saveLeaderKey(leaderKey)
-    return {leaderKey}
-  }),
   keybindings: readKeybindings(),
-  setKeybinding: (id, rawSeq) => set(state => {
-    const seq = normalizeSequence(rawSeq)
-    const def = COMMAND_DEFS.find(d => d.id === id)
-    const next: KeybindingOverrides = {...state.keybindings}
-    // Clear any conflicting command sharing a prefix with this sequence.
-    if (seq) {
-      let conflict = findShortcutConflict(seq, id, next, state.leaderKey)
-      while (conflict) {
-        next[conflict] = ''
-        conflict = findShortcutConflict(seq, id, next, state.leaderKey)
-      }
-    }
-    if (def && seq === def.defaultShortcut) delete next[id]
-    else next[id] = seq
-    saveKeybindings(next)
-    return {keybindings: next}
-  }),
-  resetKeybinding: id => set(state => {
-    const next: KeybindingOverrides = {...state.keybindings}
-    delete next[id]
-    saveKeybindings(next)
-    return {keybindings: next}
-  }),
-  resetAllKeybindings: () => set(() => {
-    saveKeybindings({})
-    return {keybindings: {}}
+  applyShortcuts: (next, undo) => set(({leaderKey, keybindings}) => {
+    saveKeybindings(next.keybindings)
+    saveLeaderKey(next.leaderKey)
+    return {...next, previousShortcuts: undo ? undefined : {leaderKey, keybindings}}
   }),
   noteFind: null,
   openNoteFind: (path, direction) => set(state => ({

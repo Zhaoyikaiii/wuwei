@@ -1492,7 +1492,7 @@ export default function App() {
                   {effectiveSidebar === 'settings' && (
                     <SettingsPanel key={'settings-' + desk.root} tab={settingsTab} setTab={setSettingsTab}
                       walk={walk} agents={agents} mcpTunnels={mcpTunnels}
-                      vault={{...indexProps, ...vaultControls, error: vaultError,
+                      vault={{...indexProps, ...vaultControls, error: vaultError, openGit: () => setDialog('git'),
                         openSchema: () => openSchema(), openHelp: () => setDialog('help')}}
                       appearance={<Appearance />} />
                   )}
@@ -1771,7 +1771,7 @@ export default function App() {
         )}
         {dialog === 'git' && desk.root && (
           <GitCommitModal
-            key={desk.root} sync={gitSync} query={gitBarQuery}
+            key={gitSync.key || desk.root} sync={gitSync} query={gitBarQuery}
             close={() => setDialog(null)}
             onPulled={refresh}
             onMessage={msg => desk.setIssue(msg)}

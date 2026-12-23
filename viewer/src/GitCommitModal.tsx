@@ -1,11 +1,11 @@
-import {useEffect, useMemo, useRef, useState} from 'react'
+import {useEffect, useRef, useState} from 'react'
 import type {UseQueryResult} from '@tanstack/react-query'
 import {Modal} from './Search'
 import {Icon} from './Icon'
 import {tr} from './i18n.ts'
 import {errorText, gitApi, type GitActionResult, type GitStatus} from './api'
 import {GitConflict} from './GitConflict'
-import {unmerged} from './gitWorkflow'
+import {inScope, scopePaths, unmerged, validScope} from './gitWorkflow'
 import {syncMinutes, type GitMode, type useGitSync} from './useGitSync'
 
 export function GitCommitModal({
@@ -26,7 +26,7 @@ export function GitCommitModal({
   const {data: status, error, isFetching, refetch} = query
   useEffect(() => { void refetch() }, [refetch])
   const [draft, setMessage] = useState<string>()
-  const [deselected, setDeselected] = useState<ReadonlySet<string>>(() => new Set())
+  const [selection, setSelection] = useState<ReadonlySet<string>>()
   const [action, setBusy] = useState<'commit' | 'commit-push' | 'pull' | 'push' | 'resolve' | null>(null)
   const busy = sync.busy ? 'sync' : action
   const ready = !!status?.upstream && !isFetching && !status.merging
@@ -34,13 +34,20 @@ export function GitCommitModal({
   const inputRef = useRef<HTMLInputElement>(null)
 
   const files = status?.files || []
-  const selectedFiles = useMemo(
-    () => files.filter(f => !deselected.has(f.path)).map(f => f.path),
-    [files, deselected],
-  )
+  const [scopeDraft, setScopeDraft] = useState<{include: string; exclude: string; max_mib: number}>()
+  const scopeInput = scopeDraft ?? {include: sync.scope.include.join('\n'), exclude: sync.scope.exclude.join('\n'), max_mib: sync.scope.max_mib}
+  const preview = scopeDraft ? {include: scopePaths(scopeDraft.include), exclude: scopePaths(scopeDraft.exclude), max_mib: scopeDraft.max_mib} : sync.scope
+  const valid = validScope(preview)
+  const restricted = !!(sync.scope.include.length || sync.scope.exclude.length || sync.scope.max_mib)
+  const eligible = files.filter(f => valid && inScope(preview, f))
+  const large = files.filter(f => (f.size || 0) > 10 * 1048576).length
+  const selectedFiles = (scopeDraft ? eligible
+    : selection ? files.filter(f => selection.has(f.path))
+    : sync.invalid ? [] : eligible).map(f => f.path)
+  const checkedPaths = new Set(selectedFiles)
   const conflicts = files.filter(f => unmerged(f.status))
   const merging = !!status?.merging
-  const blocked = !!conflicts.length || !!status?.error
+  const blocked = !!conflicts.length || !!status?.error || !!scopeDraft || !!sync.invalid
   const allSelected = merging || files.length > 0 && selectedFiles.length === files.length
   const message = draft ?? (merging ? 'chore(vault): 完成合并' : allSelected ? status?.suggested_message || '' : '')
 
@@ -50,18 +57,13 @@ export function GitCommitModal({
 
   const toggleFile = (path: string) => {
     if (merging) return
-    setDeselected(prev => {
-      const next = new Set(prev)
-      if (next.has(path)) next.delete(path)
-      else next.add(path)
-      return next
-    })
+    const next = new Set(selectedFiles)
+    if (next.has(path)) next.delete(path)
+    else next.add(path)
+    setSelection(next)
   }
 
-  const toggleAll = () => {
-    if (allSelected) setDeselected(new Set(files.map(f => f.path)))
-    else setDeselected(new Set())
-  }
+  const toggleAll = () => setSelection(new Set(allSelected ? [] : files.map(f => f.path)))
 
   const runCommit = async (andPush: boolean) => {
     const trimmed = message.trim()
@@ -69,14 +71,14 @@ export function GitCommitModal({
     setBusy(andPush ? 'commit-push' : 'commit')
     setResult(null)
     try {
-      const commitFiles = allSelected ? [] : selectedFiles
+      const commitFiles = merging || (allSelected && !restricted) ? [] : selectedFiles
       const res = await gitApi.commit(trimmed, commitFiles)
       if (!res.ok) {
         setResult(res)
         return
       }
       setMessage(undefined)
-      setDeselected(new Set())
+      setSelection(undefined)
       if (andPush) {
         const pushRes = await gitApi.push()
         if (!pushRes.ok) {
@@ -180,8 +182,8 @@ export function GitCommitModal({
           <p className="git-empty">{status?.error || tr('当前知识库目录不是 Git 仓库。')}</p>
         ) : (
           <>
-            {(merging || blocked) && <section className="git-sync">
-              <strong>{status.error || (blocked ? tr('解决冲突后才能提交') : tr('完成合并将仅提交暂存区'))}</strong>
+            {(merging || conflicts.length > 0 || status.error) && <section className="git-sync">
+              <strong>{status.error || (conflicts.length ? tr('解决冲突后才能提交') : tr('完成合并将仅提交暂存区'))}</strong>
               {conflicts.map(file => merging
                 ? <GitConflict key={file.path} path={file.path} editable={/^(UU|AA)$/.test(file.status) && /\.md$/i.test(file.path)} busy={!!busy}
                   lock={value => setBusy(value ? 'resolve' : null)} done={() => { void refetch() }} />
@@ -190,7 +192,7 @@ export function GitCommitModal({
             <section className="git-sync" aria-label={tr('Git 自动同步')}>
               <div className="git-sync-row">
                 <label>{tr('自动操作')}
-                  <select value={sync.mode} disabled={!sync.available || !!busy}
+                  <select value={sync.mode} disabled={!sync.available || !!busy || !!sync.invalid || !!scopeDraft}
                     onChange={e => sync.configure(e.currentTarget.value as GitMode)}>
                     <option value="off">{tr('已关闭')}</option>
                     <option value="local">{tr('静置后仅提交')}</option>
@@ -198,24 +200,59 @@ export function GitCommitModal({
                     <option value="periodic" disabled={!status.upstream}>{tr('定时同步')}</option>
                   </select>
                 </label>
-                {sync.enabled && <select aria-label={tr('等待时间')} disabled={!!busy}
+                {sync.enabled && <select aria-label={tr('等待时间')} disabled={!!busy || !!scopeDraft}
                   value={sync.minutes} onChange={e => sync.configure(sync.mode, Number(e.currentTarget.value))}>
                   {syncMinutes.map(n => <option key={n} value={n}>{tr('{0} 分钟', n)}</option>)}
                 </select>}
                 <code title={status.upstream}>{status.upstream}</code>
-                <button type="button" className="plain-button" disabled={!ready || blocked || !!busy || deselected.size > 0}
+                <button type="button" className="plain-button" disabled={!ready || blocked || !!busy || !!selection}
                   onClick={() => { setResult(null); void sync.run() }}>
                   <Icon name="refresh" />{sync.busy ? tr('同步中…') : sync.outcome?.error ? tr('重试同步') : tr('立即同步')}
                 </button>
               </div>
-              <p>{sync.mode === 'local' ? tr('每次保存重新计时。到时提交全部未忽略的改动，仅保存在本机。')
+              <p>{sync.mode === 'local' ? tr('每次保存重新计时，到时仅在本机提交范围内的变更。')
                 : sync.mode === 'idle' ? tr('每次保存重新计时。静置后提交、合并并推送，未修改时定时检查远端。')
                 : sync.mode === 'periodic' ? tr('按固定间隔拉取、提交、合并并推送。')
                 : tr('可在停止编辑一段时间后自动提交。提交说明根据文件名和改动类型生成。')}</p>
               {sync.enabled && <p>{status.has_staged || merging ? tr('已暂停，请先处理暂存文件或合并冲突。')
                 : tr('查看 Git 面板或有未保存笔记时暂停自动操作。')}</p>}
-              {!status.upstream ? <p>{tr('当前分支没有上游，可使用「静置后仅提交」。')}</p> : deselected.size > 0 &&
-                <p>{tr('同步会提交全部变更。要只提交勾选的文件，请使用下方提交按钮。')}</p>}
+              {!status.upstream ? <p>{tr('当前分支没有上游，可使用「静置后仅提交」。')}</p> : selection &&
+                <p>{tr('手动勾选只用于下方提交。恢复范围选择后可立即同步。')}</p>}
+              <details className="git-scope">
+                <summary>{tr('同步提交范围 · {0} / {1} 项', eligible.length, files.length)}
+                  {scopeDraft && <span> · {tr('未保存')}</span>}
+                </summary>
+                <p>{tr('按仓库相对路径填写，每行一个文件或目录。排除优先，区分大小写。')}</p>
+                <div className="git-paths">
+                  <label>{tr('仅包含 · 留空表示全部')}
+                    <textarea rows={3} disabled={!!busy} value={scopeInput.include} placeholder="notes/&#10;projects/"
+                      onChange={e => setScopeDraft({...scopeInput, include: e.target.value})} />
+                  </label>
+                  <label>{tr('排除')}
+                    <textarea rows={3} disabled={!!busy} value={scopeInput.exclude} placeholder="notes/private/&#10;draft.md"
+                      onChange={e => setScopeDraft({...scopeInput, exclude: e.target.value})} />
+                  </label>
+                </div>
+                <div className="git-sync-row">
+                  <label>{tr('单文件上限')}
+                    <select disabled={!!busy} value={scopeInput.max_mib} onChange={e => setScopeDraft({...scopeInput, max_mib: Number(e.target.value)})}>
+                      {[0,1,5,10,25,50,100].map(n => <option key={n} value={n}>{n ? n + ' MiB' : tr('不限')}</option>)}
+                    </select>
+                  </label>
+                  <button type="button" className="plain-button" disabled={!!busy || !sync.available || !valid || (!scopeDraft && !sync.invalid)}
+                    onClick={() => {
+                      if (sync.configure(sync.mode, sync.minutes, preview)) {
+                        setScopeDraft(undefined)
+                        setSelection(undefined)
+                      }
+                    }}>{tr('保存范围')}</button>
+                  {scopeDraft && <button type="button" className="text-button" onClick={() => setScopeDraft(undefined)}>{tr('取消')}</button>}
+                </div>
+                {!valid && <p role="alert">{tr('路径无效，请去掉绝对路径、通配符或上级目录。')}</p>}
+                <p>{tr('范围只限制同步时的新提交。拉取、合并和推送仍作用于整个分支。')}</p>
+              </details>
+              {sync.invalid && <p role="alert">{tr('已暂停同步，请重新保存有效的提交范围。')}</p>}
+              {large > 0 && <p className="git-large">{tr('有 {0} 个文件超过 10 MiB，可在提交范围中设置上限。', large)}</p>}
               {!sync.busy && sync.outcome && <p className="git-sync-result" role={sync.outcome.error ? 'alert' : 'status'}>
                 <time>{sync.outcome.at}</time> {sync.outcome.error || sync.outcome.summary}
               </p>}
@@ -241,10 +278,9 @@ export function GitCommitModal({
                 placeholder={tr('输入提交说明（Ctrl+Enter 提交）…')}
                 onChange={e => setMessage(e.currentTarget.value)}
                 onKeyDown={e => {
-                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                    e.preventDefault()
-                    void runCommit(e.shiftKey)
-                  }
+                  if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+                  e.preventDefault()
+                  if (e.ctrlKey || e.metaKey) void runCommit(e.shiftKey)
                 }}
               />
               <div className="git-form-actions">
@@ -275,7 +311,8 @@ export function GitCommitModal({
 
             <div className="git-files-head">
               <span>{tr('变更文件（{0}）', files.length)}</span>
-              {files.length > 0 && !merging && (
+              {selection && !scopeDraft && <button type="button" className="text-button" onClick={() => setSelection(undefined)}>{tr('恢复范围选择')}</button>}
+              {files.length > 0 && !merging && !scopeDraft && (
                 <button type="button" className="text-button" onClick={toggleAll}>
                   {allSelected ? tr('取消全选') : tr('全选')}
                 </button>
@@ -287,13 +324,15 @@ export function GitCommitModal({
             ) : (
               <ul className="git-files-list">
                 {files.map(f => {
-                  const checked = !deselected.has(f.path)
+                  const checked = checkedPaths.has(f.path)
                   return (
                     <li key={f.path}>
                       <label>
-                        <input type="checkbox" disabled={merging} checked={merging ? f.staged : checked} onChange={() => toggleFile(f.path)} />
+                        <input type="checkbox" disabled={merging || !!scopeDraft || !!busy} checked={merging ? f.staged : checked} onChange={() => toggleFile(f.path)} />
                         <code className="git-file-status" data-code={f.status}>{f.status}</code>
                         <span className="git-file-path" title={f.path}>{f.path}</span>
+                        {(f.size || 0) > 10 * 1048576 && <small className="git-large">{((f.size || 0) / 1048576).toFixed(1)} MiB</small>}
+                        {!inScope(preview, f) && <small>{tr('范围外')}</small>}
                       </label>
                     </li>
                   )

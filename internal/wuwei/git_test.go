@@ -121,6 +121,17 @@ func TestGitStatusCommitPushPullRoundTrip(t *testing.T) {
 		t.Fatalf("expected tracked and untracked diffs, got: %+v", diffRes.Files)
 	}
 
+	// 手动勾选不能捎带其他工具的暂存，也不能在拒绝时扩充原暂存区。
+	run(repo, "add", "README.md")
+	if res := RunGitCommit(ctx, repo, "partial", []string{"笔记 1.md"}); res.OK || !strings.Contains(res.Error, "未选择") {
+		t.Fatalf("unexpected partial commit: %+v", res)
+	}
+	if files, err := runGitCommand(ctx, repo, 5*time.Second, "diff", "--cached", "--name-only"); err != nil || files != "README.md" {
+		t.Fatalf("staged files changed: %q %v", files, err)
+	}
+	if res := RunGitCommit(ctx, repo, "selected", []string{"README.md", "笔记 1.md"}); !res.OK {
+		t.Fatal(res.Error)
+	}
 	commitRes := RunGitCommit(ctx, repo, "add note", nil)
 	if !commitRes.OK || commitRes.Commit == "" {
 		t.Fatalf("commit failed: %+v", commitRes)
@@ -267,6 +278,9 @@ func TestGitVaultSync(t *testing.T) {
 		{"offline", "a.md", "", "拉取失败"},
 		{"push rejected", "a.md", "", "推送失败"},
 		{"local only", "笔记.md", "", ""},
+		{"limited scope", "keep.md", "remote.md", ""},
+		{"excluded only", "", "remote.md", ""},
+		{"invalid scope", "keep.md", "", "同步范围无效"},
 		{"local staged", "a.md", "", "暂存"},
 		{"edited again", "base.md", "other.md", ""},
 		{"dirty after clean", "", "other.md", ""},
@@ -319,6 +333,18 @@ func TestGitVaultSync(t *testing.T) {
 			write(vault, "private.local.md", "private")
 			target := GitSyncTarget{Root: vault, Branch: "local", Upstream: "cloud/notes"}
 			switch tc.name {
+			case "invalid scope":
+				target.Scope.Exclude = []string{"../outside"}
+			case "limited scope", "excluded only":
+				// 同名目录前缀不能越界。排除和大小限制优先，跳过的文件保留在工作区。
+				target.Scope = GitSyncScope{Include: []string{"keep.md", "笔记"}, Exclude: []string{"笔记/草稿"}, MaxMiB: 1}
+				if err := os.MkdirAll(filepath.Join(vault, "笔记", "草稿"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				write(vault, "笔记/草稿/1.md", "draft")
+				write(vault, "笔记/附件.bin", strings.Repeat("a", 1<<20))
+				write(vault, "笔记本.md", "other")
+				write(vault, "base.md", "private")
 			case "local only", "local staged":
 				// 没有远端的知识库也可以静置提交；已暂存的内容由用户自行处理。
 				git(vault, "remote", "remove", "cloud")
@@ -428,6 +454,19 @@ func TestGitVaultSync(t *testing.T) {
 					t.Fatalf("new schedule failed: %+v", next)
 				}
 				return
+			}
+			if tc.name == "limited scope" || tc.name == "excluded only" {
+				st := InspectGitStatus(t.Context(), vault)
+				if len(st.Files) != 4 || st.HasStaged || !strings.Contains(result.Summary, "跳过 4 项") ||
+					git(origin, "show", "notes:base.md") != "initial" || git(origin, "ls-tree", "notes", "笔记", "笔记本.md") != "" {
+					t.Fatalf("unexpected scope: %+v %+v", result, st)
+				}
+				if tc.name == "limited scope" && !strings.Contains(result.Summary, "docs(vault): 新增 keep") {
+					t.Fatal(result.Summary)
+				}
+				if tc.name == "excluded only" && end != start {
+					t.Fatal("unexpected commit")
+				}
 			}
 			if end != git(vault, "rev-parse", "HEAD") || git(origin, "show", "notes:old.local.md") != "initial" || git(origin, "ls-tree", "notes", "private.local.md") != "" {
 				t.Fatal("unexpected remote tree")

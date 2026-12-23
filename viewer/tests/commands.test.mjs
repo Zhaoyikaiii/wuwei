@@ -7,7 +7,8 @@ import {
   eventToStroke,
   expandSequence,
   filterCommands,
-  findShortcutConflict,
+  findShortcutConflicts,
+  planShortcuts,
   formatCombo,
   matchesCombo,
   normalizeSequence,
@@ -92,10 +93,26 @@ test('stepSequence and buildWhichKeyHints drive multi-key Leader and Motion navi
 test('prefix conflict detection catches both exact and prefix collisions', () => {
   const parsed = parseStoredKeybindings(JSON.stringify({'sidebar.views': '<Leader> KeyX'}))
   assert.equal(resolveShortcut('sidebar.views', parsed), '<Leader> KeyX')
-  assert.equal(findShortcutConflict('<Leader> KeyA KeyS', 'sidebar.schema', parsed, 'Space'), 'sidebar.workflows')
-  assert.equal(findShortcutConflict('<Leader> KeyA', 'sidebar.schema', parsed, 'Space'), 'sidebar.workflows')
-  assert.equal(findShortcutConflict('<Leader> KeyX KeyY', 'sidebar.schema', parsed, 'Space'), 'sidebar.views')
-  assert.equal(findShortcutConflict('<Leader> KeyZ KeyZ', 'sidebar.schema', parsed, 'Space'), null)
+  for (const [seq, expected] of [
+    ['<Leader> KeyA KeyS', ['sidebar.workflows']],
+    ['<Leader> KeyA', ['sidebar.workflows', 'workflow.designer', 'workflow.runs']],
+    ['<Leader> KeyX KeyY', ['sidebar.views']],
+    ['<Leader> KeyZ KeyZ', []],
+  ]) assert.deepEqual(findShortcutConflicts(seq, 'sidebar.schema', parsed, 'Space'), expected, seq)
+
+  // 录制、恢复默认及切换 Leader 都必须先完整预览，取消时不改变原配置。
+  for (const [edit, overrides, expected] of [
+    [{id:'palette.open', sequence:'g'}, {}, ['note.relations','views.picker','note.openTarget','note.scrollTop','dock.focus','agent.workspace','help.shortcuts']],
+    [{id:'palette.open'}, {'palette.open':'', 'palette.commands':'<Leader> KeyF KeyF'}, ['palette.commands']],
+    [{leader:'Comma'}, {'palette.commands':'Comma KeyF'}, ['palette.commands']],
+    [{id:'palette.open', sequence:''}, {}, []],
+  ]) {
+    const before = {leaderKey:'Space', keybindings:Object.freeze(overrides)}
+    const {settings, conflicts} = planShortcuts(before, edit)
+    assert.deepEqual(conflicts, expected)
+    for (const id of conflicts) assert.equal(resolveShortcut(id, settings.keybindings), '')
+    assert.equal(before.leaderKey, 'Space')
+  }
   assert.ok(COMMAND_DEFS.length >= 40)
 })
 

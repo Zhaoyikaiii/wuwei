@@ -902,6 +902,18 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .merge-sides pre,.merge-note textarea{padding:8px;border:1px solid var(--line);border-radius:var(--r-xs);background:var(--sidebar);color:var(--ink);font:12px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 .merge-sides pre{max-height:150px;overflow:auto}
 .merge-note textarea{width:100%;resize:vertical;min-height:120px;margin:6px 0}
+.git-body>*{flex-shrink:0}
+.git-sync details{margin-top:8px}
+.git-sync summary{color:var(--ink);font-weight:500;line-height:1.6}
+.git-scope summary span,.git-sync .git-large,.git-large{color:var(--warn)}
+.git-sync .git-scope p[role=alert],.git-sync>p[role=alert]{color:var(--danger)}
+.git-paths{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:10px;margin:10px 0}
+.git-paths label{display:grid;gap:5px;min-width:0}
+.git-paths textarea{width:100%;resize:vertical;min-height:56px;padding:6px 8px;font:12px/1.45 var(--mono);color:var(--ink);background:var(--sidebar);border:1px solid var(--line);border-radius:var(--r-xs)}
+.git-scope .git-sync-row{gap:8px;flex-wrap:wrap}
+.git-scope .git-sync-row label{margin-right:auto}
+.git-files-list small{flex:none;font-size:11px}
+.git-files-list small:not(.git-large){color:var(--muted)}
 .git-sync{padding:12px 16px;border-bottom:1px solid var(--line);font-size:12px}
 .git-sync-row,.git-sync-row label{display:flex;align-items:center;gap:8px}
 .git-sync-row{flex-wrap:wrap}
@@ -1233,7 +1245,22 @@ mark.note-find-hit[data-current=true]{background:var(--accent);color:var(--paper
 .settings-sidebar{background:var(--sidebar);border-radius:var(--r-md);text-shadow:none;display:flex;flex:1;min-height:0;min-width:0;container:settings / inline-size}
 .settings-form{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
 .settings-body{flex:1;min-height:0;min-width:0;margin:0;padding:14px 12px;border:0;overflow:auto;overscroll-behavior:contain}
-.settings-tabs{display:flex;align-items:center;justify-content:space-evenly;gap:4px;padding:6px 8px 2px;border-top:1px solid var(--line);flex:none}
+.settings-footer{display:flex;align-items:center;gap:6px;padding:6px 8px 4px;border-top:1px solid var(--line);flex:none}
+.settings-tabs{display:flex;align-items:center;justify-content:space-evenly;gap:4px;flex:1;min-width:0}
+.settings-tab span{display:none}
+@container settings (min-width:340px){
+  .settings-tabs .settings-tab[aria-selected=true]:has(span){display:flex;justify-content:center;gap:5px;flex:0 1 auto;max-width:42%;padding-inline:8px;white-space:nowrap}
+  .settings-tab[aria-selected=true] span{display:block;min-width:0;text-overflow:ellipsis;overflow:hidden}
+}
+.modal.settings-finder{padding:12px;max-height:min(76dvh,520px)}
+.settings-finder[open]{display:flex;flex-direction:column;gap:8px}
+.settings-finder>.flex-row{color:var(--muted);padding-left:4px}
+.settings-matches{overflow:auto;overscroll-behavior:contain;border-top:1px solid var(--line);padding:5px 2px}
+.settings-matches button{width:100%;display:flex;align-items:center;justify-content:space-between;text-align:left;gap:12px;min-height:34px;padding:5px 8px;border-radius:var(--r-xs);font-size:12.5px}
+.settings-matches small{font-size:11.5px;color:var(--muted);text-align:right}
+.settings-matches button:is(:hover,:focus-visible),.settings-finder:has(input:focus) .settings-matches:not(:hover) button:first-child{background:var(--active);color:var(--accent)}
+.settings-matches p{padding:10px 6px}
+.kb-results>.kb-row kbd{max-width:40cqi;color:var(--muted);font:12px var(--mono)}
 .settings-tab{font-size:12px;font-weight:500;display:grid;place-items:center;flex:1;max-width:60px;height:30px;border-radius:var(--r-xs);color:var(--muted)}
 .settings-tab .icon{width:16px;height:16px}
 .settings-tab:hover{background:var(--hover);color:var(--ink)}

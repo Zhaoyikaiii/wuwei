@@ -1102,14 +1102,15 @@ export function withShortcutHint(
   return formatted ? `${label} (${formatted})` : label
 }
 
-export function findShortcutConflict(
+export function findShortcutConflicts(
   sequence: string,
   targetId: CommandId,
   overrides: KeybindingOverrides,
   leaderKey: LeaderKey = DEFAULT_LEADER_KEY,
-): CommandId | null {
+): CommandId[] {
+  const conflicts: CommandId[] = []
   const candidate = expandSequence(sequence, leaderKey)
-  if (!candidate.length) return null
+  if (!candidate.length) return []
   for (const def of COMMAND_DEFS) {
     if (def.id === targetId) continue
     const other = expandSequence(resolveShortcut(def.id, overrides), leaderKey)
@@ -1119,9 +1120,38 @@ export function findShortcutConflict(
     for (let i = 0; i < minLen; i++) {
       if (candidate[i] !== other[i]) { samePrefix = false; break }
     }
-    if (samePrefix) return def.id
+    if (samePrefix) conflicts.push(def.id)
   }
-  return null
+  return conflicts
+}
+
+export type ShortcutSettings = {leaderKey: LeaderKey; keybindings: KeybindingOverrides}
+export type ShortcutEdit = {id: CommandId; sequence?: string} | {leader: LeaderKey}
+
+// 录制和恢复单项默认都优先保留目标命令。更换 Leader 时只处理新前缀与固定按键的冲突。
+export function planShortcuts(current: ShortcutSettings, edit: ShortcutEdit) {
+  const leaderKey = 'leader' in edit ? edit.leader : current.leaderKey
+  const keybindings = {...current.keybindings}
+  const conflicts: CommandId[] = []
+  const clear = (id: CommandId) => {
+    conflicts.push(id)
+    keybindings[id] = ''
+  }
+  if ('id' in edit) {
+    const sequence = normalizeSequence(edit.sequence ?? resolveShortcut(edit.id, {}))
+    if (sequence === resolveShortcut(edit.id, {})) delete keybindings[edit.id]
+    else keybindings[edit.id] = sequence
+    for (const id of findShortcutConflicts(sequence, edit.id, keybindings, leaderKey)) clear(id)
+  } else if (leaderKey !== current.leaderKey) {
+    for (const {id} of COMMAND_DEFS) {
+      const seq = resolveShortcut(id, keybindings)
+      if (!seq.startsWith(LEADER_TOKEN)) continue
+      for (const other of findShortcutConflicts(seq, id, keybindings, leaderKey)) {
+        if (!resolveShortcut(other, keybindings).startsWith(LEADER_TOKEN)) clear(other)
+      }
+    }
+  }
+  return {settings: {leaderKey, keybindings}, conflicts}
 }
 
 export function parseStoredKeybindings(raw: string | null): KeybindingOverrides {

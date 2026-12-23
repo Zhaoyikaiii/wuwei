@@ -18,7 +18,7 @@ func gitChangeID(root string, files []GitFileStatus) (string, error) {
 		return "clean", nil
 	}
 	h := sha256.New()
-	for _, f := range files {
+	for i, f := range files {
 		fmt.Fprintf(h, "%s\x00%s\x00", f.Status, f.Path)
 		info, err := os.Lstat(filepath.Join(root, f.Path))
 		if errors.Is(err, os.ErrNotExist) && strings.Contains(f.Status, "D") {
@@ -27,6 +27,7 @@ func gitChangeID(root string, files []GitFileStatus) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		files[i].Size = info.Size()
 		fmt.Fprintf(h, "%d:%d:%d\x00", info.ModTime().UnixNano(), info.Size(), info.Mode())
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)), nil

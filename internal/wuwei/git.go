@@ -27,6 +27,7 @@ type GitFileStatus struct {
 	Path   string `json:"path"`
 	Status string `json:"status"`
 	Staged bool   `json:"staged"`
+	Size   int64  `json:"size,omitempty"`
 }
 
 // GitStatus summarizes repository state for the active vault root.
@@ -276,6 +277,35 @@ func RunGitPull(ctx context.Context, root string) GitActionResult {
 	return GitActionResult{OK: true, Action: "pull", Branch: st.Branch, Summary: summary, Output: out}
 }
 
+// 只按实际文件名暂存，校验索引以免把其他工具的暂存内容或目录下额外的文件带进提交。
+func stageGitFiles(ctx context.Context, root string, files []string, checkExisting bool) error {
+	allowed := make(map[string]bool, len(files))
+	for _, f := range files {
+		allowed[f] = true
+	}
+	check := func() error {
+		staged, err := gitOutput(ctx, root, 15*time.Second, "", "diff", "--cached", "--name-only", "--no-renames", "-z")
+		if err != nil {
+			return err
+		}
+		for _, name := range strings.Split(staged, "\x00") {
+			if name != "" && !allowed[name] {
+				return fmt.Errorf("暂存区存在未选择的文件，请先处理 · %s", name)
+			}
+		}
+		return nil
+	}
+	if checkExisting {
+		if err := check(); err != nil {
+			return err
+		}
+	}
+	if _, err := gitOutput(ctx, root, 30*time.Second, strings.Join(files, "\x00")+"\x00", "--literal-pathspecs", "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+		return err
+	}
+	return check()
+}
+
 // RunGitCommit stages the specified files (or all changes when files is empty) and commits them.
 func RunGitCommit(ctx context.Context, root, message string, files []string) GitActionResult {
 	if !gitWrite.TryLock() {
@@ -305,9 +335,8 @@ func RunGitCommit(ctx context.Context, root, message string, files []string) Git
 			return GitActionResult{OK: false, Action: "commit", Branch: st.Branch, Output: out, Error: err.Error()}
 		}
 	} else if !st.Merging {
-		args := append([]string{"--literal-pathspecs", "add", "--"}, files...)
-		if out, err := runGitCommand(ctx, st.RepoRoot, 15*time.Second, args...); err != nil {
-			return GitActionResult{OK: false, Action: "commit", Branch: st.Branch, Output: out, Error: err.Error()}
+		if err := stageGitFiles(ctx, st.RepoRoot, files, st.HasStaged); err != nil {
+			return GitActionResult{Action: "commit", Branch: st.Branch, Error: err.Error()}
 		}
 	}
 	out, err := runGitCommand(ctx, st.RepoRoot, 20*time.Second, "commit", "-m", msg)

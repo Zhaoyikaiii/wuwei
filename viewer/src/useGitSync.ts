@@ -2,23 +2,26 @@ import {useEffect, useEffectEvent, useMemo, useRef, useState} from 'react'
 import {useQueryClient} from '@tanstack/react-query'
 import {errorText, gitApi, readStorage, type GitStatus} from './api'
 import {tr} from './i18n'
-import {retryDelay} from './gitWorkflow'
+import type {GitSyncScope} from './mygo'
+import {allChanges, inScope, retryDelay, validScope} from './gitWorkflow'
 
 export const syncMinutes = [1, 5, 15, 30, 60]
 export type GitMode = 'off' | 'local' | 'idle' | 'periodic'
 type Outcome = {key: string; at: string; summary: string; error?: string}
-type Schedule = {mode: GitMode; minutes: number}
+type Schedule = {mode: GitMode; minutes: number; scope: GitSyncScope; invalid?: boolean}
 
 function readSchedule(key: string): Schedule {
   const saved = key && readStorage<unknown>(key, null)
   // 已经设置固定间隔的知识库继续沿用原计划。
-  if (typeof saved === 'number' && syncMinutes.includes(saved)) return {mode: 'periodic', minutes: saved}
+  if (typeof saved === 'number' && syncMinutes.includes(saved)) return {mode: 'periodic', minutes: saved, scope: allChanges}
   if (saved && typeof saved === 'object' && 'mode' in saved && 'minutes' in saved &&
-    (saved.mode === 'local' || saved.mode === 'idle' || saved.mode === 'periodic') &&
+    (saved.mode === 'off' || saved.mode === 'local' || saved.mode === 'idle' || saved.mode === 'periodic') &&
     typeof saved.minutes === 'number' && syncMinutes.includes(saved.minutes)) {
-    return {mode: saved.mode, minutes: saved.minutes}
+    const scope = 'scope' in saved ? saved.scope : allChanges
+    if (!validScope(scope)) return {mode:'off', minutes: saved.minutes, scope: allChanges, invalid: true}
+    return {mode: saved.mode, minutes: saved.minutes, scope}
   }
-  return {mode: 'off', minutes: 5}
+  return {mode: 'off', minutes: 5, scope: allChanges}
 }
 
 export function useGitSync(root: string, status: GitStatus | undefined, unsaved: () => string | undefined, paused: boolean, refresh: () => void) {
@@ -26,7 +29,7 @@ export function useGitSync(root: string, status: GitStatus | undefined, unsaved:
   const {branch, upstream, change_id: changeID} = status || {}
   const key = root && branch && !branch.startsWith('HEAD (') ? 'wuwei.gitSync.' + JSON.stringify([root, branch, upstream]) : ''
   const [version, setVersion] = useState(0)
-  const {mode, minutes} = useMemo(() => readSchedule(key), [key, version])
+  const {mode, minutes, scope, invalid} = useMemo(() => readSchedule(key), [key, version])
   const idle = mode === 'local' || mode === 'idle'
   const enabled = mode !== 'off'
   const [last, setLast] = useState<Outcome>()
@@ -46,20 +49,21 @@ export function useGitSync(root: string, status: GitStatus | undefined, unsaved:
   const running = useRef(false)
   const outcome = last?.key === key ? last : history[0]
 
-  function configure(nextMode: GitMode, value = minutes) {
-    if (!key) return
+  function configure(nextMode: GitMode, value = minutes, nextScope = scope) {
+    if (!key || !validScope(nextScope)) return false
     try {
-      if (nextMode === 'off') localStorage.removeItem(key)
-      else localStorage.setItem(key, JSON.stringify({mode: nextMode, minutes: value}))
+      localStorage.setItem(key, JSON.stringify({mode: nextMode, minutes: value, scope: nextScope}))
       setVersion(n => n + 1)
+      return true
     } catch (e) {
       setLast({key, at: '', summary: '', error: tr('设置保存失败 · {0}', errorText(e))})
+      return false
     }
   }
 
   async function run(automatic = false) {
     const localOnly = automatic && mode === 'local'
-    if (!key || !branch || (!localOnly && !upstream) || running.current) return
+    if (invalid || !key || !branch || (!localOnly && !upstream) || running.current) return
     const dirty = unsaved()
     if (dirty) {
       setLast({key, at: '', summary: '', error: tr('请先保存或处理未保存的笔记 · {0}', dirty)})
@@ -69,7 +73,7 @@ export function useGitSync(root: string, status: GitStatus | undefined, unsaved:
     setBusy(true)
     let failure = ''
     try {
-      const result = await gitApi.sync({root, branch, upstream: upstream || '', local_only: localOnly,
+      const result = await gitApi.sync({root, branch, scope, upstream: upstream || '', local_only: localOnly,
         expected_changes: automatic && idle ? changeID : undefined})
       failure = result.ok ? '' : result.error || tr('Git 操作失败')
       record(result.summary, failure)
@@ -106,7 +110,7 @@ export function useGitSync(root: string, status: GitStatus | undefined, unsaved:
     void run(true)
   })
   const revision = idle ? changeID : 'periodic'
-  const waiting = idle && !!status?.files?.length
+  const waiting = idle && !!status?.files?.some(file => inScope(scope, file))
   useEffect(() => {
     setPlan(prev => {
       if (!key || !enabled || !revision || (mode === 'local' && !waiting)) return
@@ -114,7 +118,7 @@ export function useGitSync(root: string, status: GitStatus | undefined, unsaved:
       if (prev?.key === key && prev.attempt && mode === 'idle' && !waiting) return prev
       return {key, at: Date.now() + minutes * 60_000, attempt: 0}
     })
-  }, [key, enabled, mode, minutes, revision, waiting])
+  }, [key, enabled, mode, minutes, revision, waiting, version])
   const schedule = enabled && plan?.key === key ? plan : undefined
   useEffect(() => {
     if (!schedule || busy) return
@@ -124,5 +128,5 @@ export function useGitSync(root: string, status: GitStatus | undefined, unsaved:
 
   const label = mode === 'local' ? tr('静置 {0} 分钟后提交', minutes)
     : mode === 'idle' ? tr('静置 {0} 分钟后同步', minutes) : enabled ? tr('每 {0} 分钟', minutes) : ''
-  return {mode, minutes, enabled, label, history, schedule, paused: paused || status?.has_staged || status?.merging, available: !!key, configure, busy, outcome, run}
+  return {key, scope, invalid, mode, minutes, enabled, label, history, schedule, paused: paused || status?.has_staged || status?.merging, available: !!key, configure, busy, outcome, run}
 }
