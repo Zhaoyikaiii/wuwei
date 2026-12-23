@@ -227,6 +227,10 @@ func (d *Desktop) GitDiff(ctx context.Context) wuwei.GitDiffResult {
 	return wuwei.InspectGitDiff(ctx, d.Preferences().Root)
 }
 
+func (d *Desktop) GitSync(ctx context.Context, target wuwei.GitSyncTarget) wuwei.GitActionResult {
+	return wuwei.RunGitSync(ctx, d.Preferences().Root, target)
+}
+
 func (d *Desktop) GitPull(ctx context.Context) wuwei.GitActionResult {
 	return wuwei.RunGitPull(ctx, d.Preferences().Root)
 }

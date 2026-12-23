@@ -18,7 +18,7 @@ import {useWalk} from './useWalk'
 import type {Placement} from './walkState'
 import {GroupBar, GroupDialog, type GroupAction} from './Groups'
 import {nodeTypeLabel, normalizeGraph, type GlobalData} from './globalTypes'
-import {api, consumeWorkspaceActions, copyText, errorText, gitApi, native, onIndexEvent, onMenuCommand, onWorkspaceAction, post, revealInFinder, type Status, type WorkspaceGroupEvent} from './api'
+import {api, consumeWorkspaceActions, copyText, errorText, gitApi, native, onIndexEvent, onMenuCommand, onWorkspaceAction, post, revealInFinder, type GitStatus, type Status, type WorkspaceGroupEvent} from './api'
 import {Library, SidebarResize} from './Library'
 import {Icon} from './Icon'
 import {Search, type PaletteMode, type WorkflowBanner} from './Search'
@@ -27,6 +27,7 @@ import {QuickViewPicker} from './QuickViewPicker'
 import {WorkspaceNotePicker} from './WorkspaceNotePicker'
 import {AgentUsageModal} from './AgentUsageModal'
 import {GitCommitModal} from './GitCommitModal'
+import {useGitSync} from './useGitSync'
 import {GitDiffModal} from './GitDiffModal'
 import {buildBreadcrumbSegments, joinVaultPath} from './diffView'
 import {focusActiveTerminal, focusCanvasFromTerminal, focusCanvasTerminalById, focusLeftSidebar} from './HerdrScreen'
@@ -1406,14 +1407,16 @@ export default function App() {
     [desk.root, vaultLabel, breadcrumbPath, breadcrumbIsFolder],
   )
 
-  const gitBarQuery = useQuery({
+  const gitBarQuery = useQuery<GitStatus>({
     queryKey: ['git-status-bar', desk.root, revision],
+    placeholderData: (previous, query) => query?.queryKey[1] === desk.root ? previous : undefined,
     queryFn: ({signal}) => gitApi.status(signal),
     enabled: !!desk.root,
     staleTime: 15_000,
     refetchOnWindowFocus: false,
   })
   const gitBar = gitBarQuery.data
+  const gitSync = useGitSync(desk.root, gitBar, desk.drafts.unsaved, switchBusy || !!desk.job || dialog === 'git' || dialog === 'gitDiff', refresh)
 
   const showGroup = useCallback((action: GroupAction) => { setMenu(null); setGroupAction(action) }, [])
   const organize = useCallback((path: string) => showGroup({type: 'transfer', path}), [showGroup])
@@ -1665,6 +1668,16 @@ export default function App() {
                       <span>{mcpTunnels.summary.label}</span>
                     </button>
                   )}
+                  {gitBar?.is_repo && (
+                    <button type="button" className="statusbar-btn statusbar-sync" aria-label={tr('Git 提交与同步')}
+                      aria-busy={gitSync.busy} data-error={!!gitSync.outcome?.error}
+                      title={[tr('Git 提交与同步'), gitSync.minutes ? tr('每 {0} 分钟', gitSync.minutes) : '',
+                        gitSync.outcome?.at, gitSync.outcome?.error || gitSync.outcome?.summary].filter(Boolean).join(' · ')}
+                      onClick={() => setDialog('git')}>
+                      <Icon name={gitSync.outcome?.error && !gitSync.busy ? 'alert' : 'refresh'} />
+                      {gitSync.busy ? tr('同步中…') : gitSync.minutes ? gitSync.minutes + 'm' : null}
+                    </button>
+                  )}
                   {gitBar?.is_repo && gitBar.branch && (
                     <button
                       type="button"
@@ -1744,6 +1757,7 @@ export default function App() {
         )}
         {dialog === 'git' && desk.root && (
           <GitCommitModal
+            key={desk.root} sync={gitSync} query={gitBarQuery}
             close={() => setDialog(null)}
             onPulled={refresh}
             onMessage={msg => desk.setIssue(msg)}

@@ -5,7 +5,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseGitPorcelainStatus(t *testing.T) {
@@ -81,7 +83,7 @@ func TestGitStatusCommitPushPullRoundTrip(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, ".obsidian", "workspace.json"), []byte("{\"changed\":true}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repo, "note.md"), []byte("hello\nworld\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "笔记 1.md"), []byte("hello\nworld\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("# Vault Updated\nnew line\n"), 0o644); err != nil {
@@ -109,7 +111,7 @@ func TestGitStatusCommitPushPullRoundTrip(t *testing.T) {
 		if df.Path == "README.md" && df.Additions >= 2 && df.Deletions >= 1 && df.Patch != "" {
 			sawReadme = true
 		}
-		if df.Path == "note.md" && df.Status == "??" && df.Additions == 2 {
+		if df.Path == "笔记 1.md" && df.Status == "??" && df.Additions == 2 {
 			sawNote = true
 		}
 	}
@@ -130,5 +132,144 @@ func TestGitStatusCommitPushPullRoundTrip(t *testing.T) {
 	pullRes := RunGitPull(ctx, repo)
 	if !pullRes.OK {
 		t.Fatalf("pull failed: %+v", pullRes)
+	}
+}
+
+func TestGitVaultSync(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	// 两个克隆和真实裸仓库。使用不同的本地和远端分支名，避免测试只覆盖 origin/main。
+	for _, tc := range []struct {
+		name          string
+		local, remote string
+		wantError     string
+	}{
+		{"noop", "", "", ""},
+		{"pull", "", "other.md", ""},
+		{"publish", "笔记 [1].md", "", ""},
+		{"merge", "a.md", "b.md", ""},
+		{"conflict", "base.md", "base.md", "合并未完成"},
+		{"staged", "a.md", "", "暂存"},
+		{"wrong vault", "a.md", "", "当前知识库"},
+		{"wrong upstream", "a.md", "", "上游"},
+		{"subfolder", "a.md", "", "根目录"},
+		{"ignored", "old.local.md", "", ""},
+		{"delete", "base.md", "", ""},
+		{"offline", "a.md", "", "拉取失败"},
+		{"push rejected", "a.md", "", "推送失败"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			origin, vault, other := filepath.Join(dir, "upstream.git"), filepath.Join(dir, "vault"), filepath.Join(dir, "other")
+			git := func(root string, args ...string) string {
+				t.Helper()
+				out, err := runGitCommand(t.Context(), root, 15*time.Second, args...)
+				if err != nil {
+					t.Fatalf("git %v: %v", args, err)
+				}
+				return out
+			}
+			write := func(root, name, value string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(root, name), []byte(value+"\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			git(dir, "init", "--bare", "-b", "notes", origin)
+			for _, root := range []string{vault, other} {
+				git(dir, "clone", "-o", "cloud", origin, root)
+				git(root, "config", "user.name", "Vault")
+				git(root, "config", "user.email", "vault@example.org")
+				git(root, "config", "commit.gpgsign", "false")
+			}
+			write(vault, "base.md", "initial")
+			write(vault, "old.local.md", "initial")
+			git(vault, "add", ".")
+			git(vault, "commit", "-m", "initial")
+			write(vault, ".gitignore", "*.local.md")
+			git(vault, "add", ".gitignore")
+			git(vault, "commit", "-m", "ignore private files")
+			git(vault, "push", "-u", "cloud", "HEAD:refs/heads/notes")
+			git(vault, "branch", "-m", "local")
+			git(vault, "config", "push.default", "nothing")
+			git(other, "pull", "cloud", "notes")
+			if tc.remote != "" {
+				write(other, tc.remote, "remote")
+				git(other, "add", ".")
+				git(other, "commit", "-m", "remote")
+				git(other, "push", "cloud", "HEAD:notes")
+			}
+			start := git(origin, "rev-parse", "notes")
+			if tc.local != "" {
+				write(vault, tc.local, "local")
+			}
+			write(vault, "private.local.md", "private")
+			target := GitSyncTarget{Root: vault, Branch: "local", Upstream: "cloud/notes"}
+			switch tc.name {
+			case "delete":
+				if err := os.Remove(filepath.Join(vault, tc.local)); err != nil {
+					t.Fatal(err)
+				}
+			case "staged":
+				git(vault, "add", tc.local)
+			case "wrong vault":
+				target.Root = other
+			case "wrong upstream":
+				target.Upstream = "cloud/other"
+			case "subfolder":
+				vault = filepath.Join(vault, "subfolder")
+				if err := os.Mkdir(vault, 0700); err != nil {
+					t.Fatal(err)
+				}
+				target.Root = vault
+			case "offline":
+				git(vault, "remote", "set-url", "cloud", filepath.Join(dir, "missing.git"))
+			case "push rejected":
+				git(vault, "remote", "set-url", "--push", "cloud", filepath.Join(dir, "unavailable.git"))
+			}
+			result := RunGitSync(t.Context(), vault, target)
+			if result.OK != (tc.wantError == "") || !strings.Contains(result.Error, tc.wantError) {
+				t.Fatalf("sync: %+v", result)
+			}
+			end := git(origin, "rev-parse", "notes")
+			if !result.OK {
+				if end != start {
+					t.Fatal("pushed despite failure")
+				}
+				if tc.name == "push rejected" {
+					// 网络恢复后只需推送原提交，不应重复提交或丢掉本地文件。
+					pending := git(vault, "rev-parse", "HEAD")
+					git(vault, "remote", "set-url", "--push", "cloud", origin)
+					if next := RunGitSync(t.Context(), vault, target); pending == start || !next.OK || git(origin, "rev-parse", "notes") != pending {
+						t.Fatalf("retry failed: %+v", next)
+					}
+				}
+				if tc.name == "conflict" {
+					// 再次自动同步也不能把冲突标记当作普通笔记推送。
+					next := RunGitSync(t.Context(), vault, target)
+					if next.OK || !strings.Contains(next.Error, "MERGE_HEAD") || git(origin, "rev-parse", "notes") != start {
+						t.Fatalf("conflict not preserved: %+v", next)
+					}
+				}
+				return
+			}
+			if end != git(vault, "rev-parse", "HEAD") || git(origin, "show", "notes:old.local.md") != "initial" || git(origin, "ls-tree", "notes", "private.local.md") != "" {
+				t.Fatal("unexpected remote tree")
+			}
+			if tc.remote != "" && git(vault, "show", "HEAD:"+tc.remote) != "remote" {
+				t.Fatal("remote change missing")
+			}
+			if tc.name == "delete" {
+				if git(origin, "ls-tree", "notes", tc.local) != "" {
+					t.Fatal("deletion missing")
+				}
+			} else if tc.local != "" && tc.name != "ignored" && git(origin, "show", "notes:"+tc.local) != "local" {
+				t.Fatal("local change missing")
+			}
+			if next := RunGitSync(t.Context(), vault, target); !next.OK || end != git(origin, "rev-parse", "notes") {
+				t.Fatalf("not idempotent: %+v", next)
+			}
+		})
 	}
 }

@@ -191,7 +191,7 @@ export interface Evidence {
 /** GitActionResult reports the outcome of a git pull, commit, or push operation. */
 export interface GitActionResult {
   ok: boolean;
-  /** "pull" | "commit" | "push" */
+  /** "pull" | "commit" | "push" | "sync" */
   action: string;
   branch?: string;
   commit?: string;
@@ -238,6 +238,13 @@ export interface GitStatus {
   behind: number;
   files?: GitFileStatus[];
   error?: string;
+}
+
+/** GitSyncTarget pins a scheduled run to the vault and tracking pair selected in the UI. */
+export interface GitSyncTarget {
+  root: string;
+  branch: string;
+  upstream: string;
 }
 
 export interface HerdrFrame {
@@ -1127,6 +1134,7 @@ export const Desktop = {
   gitPull: bind<[], GitActionResult>("Desktop.GitPull", () => []),
   gitPush: bind<[], GitActionResult>("Desktop.GitPush", () => []),
   gitStatus: bind<[], GitStatus>("Desktop.GitStatus", () => []),
+  gitSync: bind<[GitSyncTarget], GitActionResult>("Desktop.GitSync", (target: GitSyncTarget) => [target]),
   installHTTPMCP: bind<[string, string, string], MCPInstallResult>("Desktop.InstallHTTPMCP", (clientID: string, machine: string, target: string) => [clientID, machine, target]),
   installMCP: bind<[string, string], MCPInstallResult>("Desktop.InstallMCP", (clientID: string, cli: string) => [clientID, cli]),
   /**

@@ -1,31 +1,33 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
-import {useQuery} from '@tanstack/react-query'
+import type {UseQueryResult} from '@tanstack/react-query'
 import {Modal} from './Search'
 import {Icon} from './Icon'
 import {tr} from './i18n.ts'
-import {errorText, gitApi, type GitActionResult} from './api'
+import {errorText, gitApi, type GitActionResult, type GitStatus} from './api'
+import {syncMinutes, type useGitSync} from './useGitSync'
 
 export function GitCommitModal({
+  sync,
+  query,
   close,
   onPulled,
   onMessage,
   onOpenDiff,
 }: {
+  sync: ReturnType<typeof useGitSync>
+  query: UseQueryResult<GitStatus>
   close: () => void
   onPulled?: () => void
   onMessage?: (msg: string) => void
   onOpenDiff?: () => void
 }) {
-  const {data: status, error, isFetching, refetch} = useQuery({
-    queryKey: ['git-status'],
-    queryFn: ({signal}) => gitApi.status(signal),
-    staleTime: 0,
-    gcTime: 0,
-    refetchOnWindowFocus: false,
-  })
+  const {data: status, error, isFetching, refetch} = query
+  useEffect(() => { void refetch() }, [refetch])
   const [message, setMessage] = useState('')
   const [deselected, setDeselected] = useState<ReadonlySet<string>>(() => new Set())
-  const [busy, setBusy] = useState<'commit' | 'commit-push' | 'pull' | 'push' | null>(null)
+  const [action, setBusy] = useState<'commit' | 'commit-push' | 'pull' | 'push' | null>(null)
+  const busy = sync.busy ? 'sync' : action
+  const ready = !!status?.upstream && !isFetching
   const [result, setResult] = useState<GitActionResult | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -171,6 +173,28 @@ export function GitCommitModal({
           <p className="git-empty">{status?.error || tr('当前知识库目录不是 Git 仓库。')}</p>
         ) : (
           <>
+            <section className="git-sync" aria-label={tr('Git 自动同步')}>
+              <div className="git-sync-row">
+                <label>{tr('自动同步')}
+                  <select value={sync.minutes} disabled={!ready || !!busy}
+                    onChange={e => sync.configure(Number(e.currentTarget.value))}>
+                    <option value={0}>{tr('已关闭')}</option>
+                    {syncMinutes.map(n => <option key={n} value={n}>{tr('每 {0} 分钟', n)}</option>)}
+                  </select>
+                </label>
+                <code title={status.upstream}>{status.upstream}</code>
+                <button type="button" className="plain-button" disabled={!ready || !!busy || deselected.size > 0}
+                  onClick={() => { setResult(null); void sync.run() }}>
+                  <Icon name="refresh" />{sync.busy ? tr('同步中…') : tr('立即同步')}
+                </button>
+              </div>
+              <p>{!status.upstream ? tr('请先为当前分支设置 Git 上游。')
+                : deselected.size ? tr('同步会提交全部变更。要只提交勾选的文件，请使用下方提交按钮。')
+                : tr('拉取远端，提交全部未忽略的变更，合并后推送。查看 Git 面板或有未保存笔记时暂停定时同步。')}</p>
+              {!sync.busy && sync.outcome && <p className="git-sync-result" role={sync.outcome.error ? 'alert' : 'status'}>
+                <time>{sync.outcome.at}</time> {sync.outcome.error || sync.outcome.summary}
+              </p>}
+            </section>
             <form
               className="git-form"
               onSubmit={e => {

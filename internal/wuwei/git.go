@@ -11,8 +11,16 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
+
+// 手动 Git 操作与定时同步共用同一个工作树，不能交错写入索引。
+var gitWrite sync.Mutex
+
+func gitBusy(action string) GitActionResult {
+	return GitActionResult{Action: action, Error: "Git 操作正在进行，请稍后重试"}
+}
 
 // GitFileStatus describes one modified, staged, or untracked path in the vault repository.
 type GitFileStatus struct {
@@ -37,7 +45,7 @@ type GitStatus struct {
 // GitActionResult reports the outcome of a git pull, commit, or push operation.
 type GitActionResult struct {
 	OK      bool   `json:"ok"`
-	Action  string `json:"action"` // "pull" | "commit" | "push"
+	Action  string `json:"action"` // "pull" | "commit" | "push" | "sync"
 	Branch  string `json:"branch,omitempty"`
 	Commit  string `json:"commit,omitempty"`
 	Summary string `json:"summary"`
@@ -66,6 +74,12 @@ type GitDiffResult struct {
 }
 
 func runGitCommand(ctx context.Context, dir string, timeout time.Duration, args ...string) (string, error) {
+	out, err := gitOutput(ctx, dir, timeout, "", args...)
+	return strings.TrimSpace(out), err
+}
+
+// 机器可读的 -z 输出保留空格、换行和 NUL，避免 Git 的提示信息被解析为文件名。
+func gitOutput(ctx context.Context, dir string, timeout time.Duration, input string, args ...string) (string, error) {
 	gitBin, err := exec.LookPath("git")
 	if err != nil {
 		return "", errors.New("未检测到 git 可执行文件")
@@ -75,15 +89,17 @@ func runGitCommand(ctx context.Context, dir string, timeout time.Duration, args 
 
 	cmd := exec.CommandContext(tctx, gitBin, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "LC_ALL=C")
+	cmd.Stdin = strings.NewReader(input)
 	hideGitWindow(cmd)
 
-	var buf bytes.Buffer
+	var buf, stderr bytes.Buffer
 	cmd.Stdout = &buf
-	cmd.Stderr = &buf
+	cmd.Stderr = &stderr
+	cmd.WaitDelay = 2 * time.Second
 	err = cmd.Run()
-	out := strings.TrimSpace(buf.String())
 	if err != nil {
+		out := strings.TrimSpace(buf.String() + "\n" + stderr.String())
 		if tctx.Err() == context.DeadlineExceeded {
 			return out, errors.New("git 命令执行超时")
 		}
@@ -92,7 +108,7 @@ func runGitCommand(ctx context.Context, dir string, timeout time.Duration, args 
 		}
 		return out, err
 	}
-	return out, nil
+	return buf.String(), nil
 }
 
 func parseGitPorcelainStatus(raw string) (branch, upstream string, ahead, behind int, files []GitFileStatus) {
@@ -163,9 +179,9 @@ func filterGitIgnored(ctx context.Context, repoRoot string, files []GitFileStatu
 	var stdin bytes.Buffer
 	for _, f := range files {
 		stdin.WriteString(f.Path)
-		stdin.WriteByte('\n')
+		stdin.WriteByte(0)
 	}
-	cmd := exec.CommandContext(tctx, gitBin, "check-ignore", "--no-index", "--stdin")
+	cmd := exec.CommandContext(tctx, gitBin, "check-ignore", "--no-index", "--stdin", "-z")
 	cmd.Dir = repoRoot
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	cmd.Stdin = &stdin
@@ -176,8 +192,7 @@ func filterGitIgnored(ctx context.Context, repoRoot string, files []GitFileStatu
 		return files
 	}
 	ignored := make(map[string]struct{})
-	for _, line := range strings.Split(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n") {
-		p := strings.Trim(strings.TrimSpace(line), `"`)
+	for _, p := range strings.Split(string(out), "\x00") {
 		if p != "" {
 			ignored[filepath.ToSlash(p)] = struct{}{}
 		}
@@ -230,7 +245,7 @@ func InspectGitStatus(ctx context.Context, root string) GitStatus {
 	if err != nil {
 		return GitStatus{Available: true, IsRepo: false, Error: "当前知识库目录不是 Git 仓库"}
 	}
-	raw, err := runGitCommand(ctx, top, 8*time.Second, "status", "--porcelain=v1", "-b", "-uall")
+	raw, err := runGitCommand(ctx, top, 8*time.Second, "-c", "core.quotepath=false", "status", "--porcelain=v1", "-b", "-uall")
 	if err != nil {
 		return GitStatus{Available: true, IsRepo: true, RepoRoot: top, Error: err.Error()}
 	}
@@ -251,6 +266,10 @@ func InspectGitStatus(ctx context.Context, root string) GitStatus {
 
 // RunGitPull executes `git pull` in the vault's git repository.
 func RunGitPull(ctx context.Context, root string) GitActionResult {
+	if !gitWrite.TryLock() {
+		return gitBusy("pull")
+	}
+	defer gitWrite.Unlock()
 	st := InspectGitStatus(ctx, root)
 	if !st.IsRepo {
 		return GitActionResult{OK: false, Action: "pull", Error: st.Error}
@@ -270,6 +289,10 @@ func RunGitPull(ctx context.Context, root string) GitActionResult {
 
 // RunGitCommit stages the specified files (or all changes when files is empty) and commits them.
 func RunGitCommit(ctx context.Context, root, message string, files []string) GitActionResult {
+	if !gitWrite.TryLock() {
+		return gitBusy("commit")
+	}
+	defer gitWrite.Unlock()
 	msg := strings.TrimSpace(message)
 	if msg == "" {
 		return GitActionResult{OK: false, Action: "commit", Error: "提交说明不能为空"}
@@ -302,11 +325,15 @@ func RunGitCommit(ctx context.Context, root, message string, files []string) Git
 
 // RunGitPush executes `git push` in the vault's git repository.
 func RunGitPush(ctx context.Context, root string) GitActionResult {
+	if !gitWrite.TryLock() {
+		return gitBusy("push")
+	}
+	defer gitWrite.Unlock()
 	st := InspectGitStatus(ctx, root)
 	if !st.IsRepo {
 		return GitActionResult{OK: false, Action: "push", Error: st.Error}
 	}
-	out, err := runGitCommand(ctx, st.RepoRoot, 30*time.Second, "push")
+	out, err := runGitCommand(ctx, st.RepoRoot, 30*time.Second, "push", "--porcelain")
 	if err != nil {
 		return GitActionResult{OK: false, Action: "push", Branch: st.Branch, Output: out, Error: err.Error()}
 	}

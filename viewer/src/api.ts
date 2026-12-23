@@ -4,7 +4,7 @@ import {isMyGo} from 'mygo-runtime'
 import {
   Agent, Desktop, Library, events,
   type AddMachineRequest, type AgentUsageSnapshot, type BindHerdrRequest, type CanvasNoteRequest, type CapabilityCatalog, type Config, type CreateRequest, type EditRequest, type EditResult, type WorkflowPauseRequest, type WorkflowReviewRequest,
-  type Event, type GitActionResult, type GitDiffFile, type GitDiffResult, type GitFileStatus, type GitStatus, type HerdrFrame, type HerdrMachine, type HerdrStatus, type HerdrTemplate, type HerdrTerminal, type HerdrWatchRequest,
+  type Event, type GitActionResult, type GitDiffFile, type GitDiffResult, type GitFileStatus, type GitStatus, type GitSyncTarget, type HerdrFrame, type HerdrMachine, type HerdrStatus, type HerdrTemplate, type HerdrTerminal, type HerdrWatchRequest,
   type IndexEvent, type KillIdleHerdrRequest, type LintIssue, type LintRequest, type MCPInfo, type MCPInstallResult, type MCPStatusSnapshot, type MCPTunnelStatus, type NoteSchemaExplanation,
   type ModelChoice, type PromptRequest, type ProviderInfo, type ProviderUsage, type QueryRequest, type SaveResult,
   type SchemaOverview, type SessionInfo, type SpawnHerdrRequest, type StartRequest, type UsageBucket, type ViewRequest, type ViewRule, type Workspace,
@@ -209,6 +209,7 @@ export const agentApi = {
 }
 
 export const gitApi = {
+  sync: (target: GitSyncTarget) => native ? Desktop.gitSync(target) : webPost<GitActionResult>('git/sync', target),
   status: (signal?: AbortSignal) => (native ? Desktop.gitStatus.with({signal})() : request<GitStatus>('/api/git/status', {signal})),
   diff: (signal?: AbortSignal) => (native ? Desktop.gitDiff.with({signal})() : request<GitDiffResult>('/api/git/diff', {signal})),
   pull: () => (native ? Desktop.gitPull() : webPost<GitActionResult>('git/pull', {})),

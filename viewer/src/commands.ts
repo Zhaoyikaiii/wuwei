@@ -600,8 +600,8 @@ export const COMMAND_DEFS: readonly CommandDefinition[] = [
     category: 'workspace',
     defaultShortcut: '<Leader> KeyG KeyC',
     icon: 'check',
-    keywords: ['git', 'commit', 'status', 'stage', 'gc', '提交', '变更'],
-    title: () => tr('Git Commit（查看变更并提交）'),
+    keywords: ['git', 'commit', 'status', 'stage', 'gc', '提交', '变更', '同步', 'sync'],
+    title: () => tr('Git 提交与同步'),
     description: () => tr('查看当前仓库修改文件、填写提交说明并一键提交或推送'),
   },
   {
