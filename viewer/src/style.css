@@ -231,6 +231,34 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .workspace-heading .popover{text-shadow:none}
 .workspace:has(.global-plot[data-reading=true]) .workspace-heading{background:color-mix(in srgb,var(--graph) 82%,transparent)}
 .group-bar{min-width:0;flex:1;gap:4px;white-space:nowrap;color:var(--muted);font-size:13px}
+.workspace-history-button{margin-left:6px}
+.modal.workspace-history{width:min(560px,calc(100% - 24px));padding:14px;max-height:min(82dvh,610px)}
+.workspace-history[open]{display:flex;flex-direction:column;gap:12px}
+.workspace-history .modal-head{margin:0}
+.workspace-history .modal-head span{flex:1;min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:var(--muted);font-size:12px}
+.history-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:3px;background:var(--soft);border-radius:var(--r-sm)}
+.history-tabs button{font-size:12px;line-height:1.35;min-height:28px;color:var(--muted);border-radius:var(--r-xs)}
+.history-tabs button[aria-pressed=true]{color:var(--ink);background:var(--raised);font-weight:600}
+.history-save{display:flex;gap:8px;align-items:center}
+.history-save input{flex:1}
+.workspace-history input,.resume-agent input{min-width:0;height:31px;padding:4px 8px;border:1px solid var(--line);border-radius:var(--r-xs);background:var(--paper);color:var(--ink);font-size:12.5px}
+.workspace-history p,.resume-agent p{font-size:12px;line-height:1.55;color:var(--muted)}
+.history-items{overflow:auto;overscroll-behavior:contain;min-height:68px;scrollbar-width:thin}
+.history-items>p{padding:16px 6px;text-align:center}
+.history-items>button,.history-items>section{display:flex;align-items:center;gap:10px;width:100%;padding:9px 6px;border-bottom:1px solid var(--hairline);text-align:left}
+.history-items>button:is(:hover,:focus-visible){background:var(--hover)}
+.history-items>button:focus-visible{outline-offset:-2px}
+.history-info{display:grid;flex:1;min-width:0;gap:4px}
+.history-info strong{font-size:13px;font-weight:500;overflow-wrap:anywhere}
+.history-info code,.history-info small,.history-items time,.resume-agent code{font-size:11.5px;line-height:1.45;color:var(--muted)}
+.history-info code{font-family:var(--mono);white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.history-items time{font-variant-numeric:tabular-nums;max-width:34%;text-align:right}
+.history-info .history-missing{color:var(--warn)}
+.workspace-history [role=alert],.resume-agent [role=alert]{color:var(--danger);overflow-wrap:anywhere}
+.resume-agent{display:grid;gap:12px;padding:12px;overflow:auto}
+.resume-agent code{overflow-wrap:anywhere}
+.resume-agent label{display:grid;gap:6px;font-size:12px}
+.resume-agent .flex-row{flex-wrap:wrap}
 .group-tabs{min-width:0;gap:4px;overflow-x:auto;overscroll-behavior:contain;scrollbar-width:none;padding:2px}.group-tabs::-webkit-scrollbar{display:none}
 .group-tab{flex:none;border-radius:var(--r-xs);max-width:180px;height:28px;transition:background .12s ease-out,box-shadow .12s ease-out}
 .group-tab[data-current=true]{background:var(--selected);color:var(--ink)}.group-tab:not([data-current=true]):hover{background:var(--hover)}
@@ -365,8 +393,9 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .terminal-picker-list code{max-width:36%}
 .terminal-picker-list p,.terminal-picker>p{color:var(--muted);padding:14px;text-align:center;font-size:12px;overflow-wrap:anywhere}
 .terminal-picker>p[role=alert]{color:var(--danger);max-height:64px;overflow:auto;padding:6px 12px}
-.terminal-picker-foot{white-space:nowrap;overflow-x:auto;scrollbar-width:thin;padding:5px 12px 5px 6px;gap:5px;border-top:1px solid var(--hairline);font-size:11.5px;color:var(--muted)}
+.terminal-picker-foot{flex-wrap:wrap;white-space:nowrap;overflow-x:auto;scrollbar-width:thin;padding:5px 12px 5px 6px;gap:5px;border-top:1px solid var(--hairline);font-size:11.5px;color:var(--muted)}
 .terminal-picker-foot button:last-of-type{margin-right:auto}
+.terminal-hints{display:flex;align-items:center;gap:4px;margin-left:auto}
 @media (width <= 400px){
   .terminal-picker-foot{gap:3px;padding-inline:5px}
   .terminal-picker-foot button{padding-inline:4px}

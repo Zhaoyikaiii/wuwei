@@ -195,6 +195,7 @@ export default function GlobalCanvas(props: Props) {
     function render() {
       frame = 0
       const {showGraph, grid, hasVisibleCards, labels} = live.current, hovered = showGraph && hover >= 0
+      walk.camera.current = {id, cam}
       walk.viewportCenter.current = canvasViewport(cam, p.width, p.height)
       renderMini()
       renderer.draw(p, cam, palette, {
@@ -276,7 +277,11 @@ export default function GlobalCanvas(props: Props) {
     }
     function update() {
       const w = live.current.board.walk
-      if (w.visible.length && w.jump !== lastJump) {
+      const restore = w.restoreCamera.current
+      if (restore?.id === id && w.group.id === id) {
+        w.restoreCamera.current = undefined
+        move(restore.cam, false)
+      } else if (w.visible.length && w.jump !== lastJump) {
         hover = -1
         frameCards('jump')
       } else if (w.docked.length > docked && w.visible.length === 1) frameCards('locate')

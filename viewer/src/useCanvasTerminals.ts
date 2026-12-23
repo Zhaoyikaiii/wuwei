@@ -1,5 +1,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {agentApi, errorText, native, type HerdrInfo, type HerdrTerminal} from './api'
+import {terminalLayout, type StoredTerminal} from './workspaceHistory'
+import {resumeAgent, resumeArgs} from './workspaceTerminal'
 import {place, type Rect} from './boardGeometry'
 import type {Point} from './graphDrawing'
 
@@ -25,21 +27,6 @@ export interface CanvasTerminalCard {
   error?: string
 }
 
-interface StoredTerminalCard {
-  terminal: string
-  machine: string
-  title: string
-  program: string
-  cwd: string
-  x: number
-  y: number
-  w: number
-  h: number
-  tabGroup?: string
-  originalRect?: Rect
-  minimized?: boolean
-}
-
 export interface CanvasTerminalsController {
   items: CanvasTerminalCard[]
   groups: Record<string, CanvasTerminalCard[]>
@@ -47,7 +34,8 @@ export interface CanvasTerminalsController {
   visible: CanvasTerminalCard[]
   docked: CanvasTerminalCard[]
   activeId: string | null
-  reconnect: (card: CanvasTerminalCard, rebuild?: boolean) => void
+  reconnect: (card: CanvasTerminalCard, mode?: 'new' | 'resume') => void
+  restoreLayout: (saved: StoredTerminal[], active?: string) => void
   place: (term: HerdrTerminal, point?: Point, tabGroup?: string) => Promise<string | null>
   attachToTabGroup: (idOrAddress: string, tabGroup: string) => void
   rebindTabGroup: (fromGroup: string, toGroup: string) => void
@@ -78,7 +66,7 @@ function loadStored(root: string, groupId: string): CanvasTerminalCard[] {
   try {
     const raw = storage().getItem(storageKey(root, groupId))
     if (!raw) return []
-    const parsed = JSON.parse(raw) as StoredTerminalCard[]
+    const parsed = JSON.parse(raw) as StoredTerminal[]
     if (!Array.isArray(parsed)) return []
     return parsed
       .filter((item) => item && typeof item.terminal === 'string' && item.terminal.trim() !== '')
@@ -107,21 +95,7 @@ function loadStored(root: string, groupId: string): CanvasTerminalCard[] {
 function saveStored(root: string, groupId: string, items: CanvasTerminalCard[]) {
   if (!root) return
   try {
-    const compact: StoredTerminalCard[] = items.map((c) => ({
-      terminal: c.terminal,
-      machine: c.machine,
-      title: c.title,
-      program: c.program,
-      cwd: c.cwd,
-      x: c.x,
-      y: c.y,
-      w: c.w,
-      h: c.h,
-      tabGroup: c.tabGroup || undefined,
-      originalRect: c.originalRect,
-      minimized: c.minimized || undefined,
-    }))
-    storage().setItem(storageKey(root, groupId), JSON.stringify(compact))
+    storage().setItem(storageKey(root, groupId), JSON.stringify(terminalLayout(items)))
   } catch {}
 }
 
@@ -200,7 +174,7 @@ export function useCanvasTerminals(
     })
   }, [vault])
 
-  const connectCard = useCallback(async (targetGroup: string, cardId: string, address: string, rebuild?: CanvasTerminalCard) => {
+  const connectCard = useCallback(async (targetGroup: string, cardId: string, address: string, rebuild?: CanvasTerminalCard, resume = false) => {
     if (!root || currentVault.current !== vault || connecting.current.has(cardId)) return
     connecting.current.add(cardId)
     updateGroup(targetGroup, (prev) => prev.map((c) => (c.id === cardId ? {...c, status: 'connecting', error: ''} : c)))
@@ -208,10 +182,10 @@ export function useCanvasTerminals(
       const present = () => currentVault.current === vault && byGroupRef.current[targetGroup]?.some(card => card.id === cardId)
       if (rebuild) {
         // 只重建已识别的启动程序，保留原机器和目录，不重放输入、命令行参数或审批策略。
-        const program = rebuild.program.toLowerCase().replace(/\.exe$/, '')
-        const command = program === 'codex' || program === 'claude' ? program : undefined
+        const command = resumeAgent(rebuild.program)
+        const args = resume && command ? resumeArgs(command) : undefined
         const fresh = await agentApi.spawnHerdr({vault_root: root, group_id: targetGroup, card_id: cardId,
-          machine: rebuild.machine || undefined, cwd: rebuild.cwd || undefined, command})
+          machine: rebuild.machine || undefined, cwd: rebuild.cwd || undefined, command, args})
         if (!present()) return
         address = fresh.address
         updateGroup(targetGroup, prev => prev.map(c => c.id !== cardId ? c : {...c, terminal: address,
@@ -247,11 +221,30 @@ export function useCanvasTerminals(
     }
   }, [root, vault, updateGroup])
 
-  const reconnect = useCallback((card: CanvasTerminalCard, rebuild = false) => {
+  const restoreLayout = useCallback((saved: StoredTerminal[], active?: string) => {
+    const previous = byGroupRef.current[gKey] || []
+    const restored = saved.map((layout): CanvasTerminalCard => {
+      const live = previous.find(c => c.terminal === layout.terminal && c.machine === layout.machine)
+      return live
+        ? {...live, x: layout.x, y: layout.y, w: layout.w, h: layout.h, minimized: layout.minimized,
+          tabGroup: layout.tabGroup, originalRect: layout.originalRect}
+        : {...layout, id: uid(), status: 'disconnected'}
+    })
+    updateGroup(gKey, () => restored)
+    const focused = restored.find(c => c.terminal === active && !c.minimized)
+    setActiveByGroup(prev => ({...prev, [gKey]: focused?.id || null}))
+    // 仅解除旧画布卡片的观察，不终止 Herdr 进程。新卡片沿用相同机器、工作组和地址的重连检查。
+    for (const c of previous) {
+      if (!restored.some(next => next.id === c.id)) void agentApi.close(c.id).catch(() => {})
+    }
+  }, [gKey, updateGroup])
+
+  const reconnect = useCallback((card: CanvasTerminalCard, mode?: 'new' | 'resume') => {
     if (!byGroupRef.current[gKey]?.some(c => c.id === card.id && c.terminal === card.terminal)) return
-    void connectCard(gKey, card.id, card.terminal, rebuild ? card : undefined)
+    void connectCard(gKey, card.id, card.terminal, mode ? card : undefined, mode === 'resume')
   }, [connectCard, gKey])
 
+  const addresses = items.map(c => c.id).join(',')
   // Auto-connect restored canvas terminals when matching scope Herdr info reports them live, and refresh metadata.
   useEffect(() => {
     if (!root || switchingVault || !herdr?.terminals || herdrScope !== scopeKey) return
@@ -290,7 +283,7 @@ export function useCanvasTerminals(
     for (const card of toConnect) {
       void connectCard(gKey, card.id, card.terminal)
     }
-  }, [herdr, herdrScope, scopeKey, switchingVault, root, gKey, items.length, updateGroup, connectCard])
+  }, [herdr, herdrScope, scopeKey, switchingVault, root, gKey, addresses, updateGroup, connectCard])
 
   const placeCard = useCallback(async (term: HerdrTerminal, point?: Point, tabGroup?: string): Promise<string | null> => {
     if (!root || currentVault.current !== vault || (term.group_id && term.group_id !== gKey)) return null
@@ -506,5 +499,5 @@ export function useCanvasTerminals(
   const visible = items.filter((c) => !c.minimized)
   const docked = items.filter((c) => c.minimized)
 
-  return {items, groups: switchingVault ? {} : byGroup, currentGroupId: gKey, visible, docked, activeId, reconnect, place: placeCard, attachToTabGroup, rebindTabGroup, detachFromTabGroup, move, activate, deactivate, toggleFullscreen, minimize, restore, minimizeAll, restoreAll, remove, removeByAddress, transferToGroup, hasTerminal, isMinimized, hideByAddress}
+  return {items, groups: switchingVault ? {} : byGroup, currentGroupId: gKey, visible, docked, activeId, reconnect, restoreLayout, place: placeCard, attachToTabGroup, rebindTabGroup, detachFromTabGroup, move, activate, deactivate, toggleFullscreen, minimize, restore, minimizeAll, restoreAll, remove, removeByAddress, transferToGroup, hasTerminal, isMinimized, hideByAddress}
 }

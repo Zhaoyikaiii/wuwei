@@ -34,6 +34,21 @@ export function launchRequest(root: string, profile = localShell, command = prof
     command: command === 'shell' ? undefined : command, ...(args && {args})}
 }
 
+export type ResumeAgent = 'codex' | 'claude'
+
+export function resumeAgent(program: string): ResumeAgent | undefined {
+  const name = program.split(/[\\/]/).pop()?.toLowerCase().replace(/\.(exe|cmd)$/, '')
+  return name === 'codex' || name === 'claude' ? name : undefined
+}
+
+// 保持 CLI 自己的会话选择和授权行为，不猜测最近一条记录，也不重放启动参数。
+export function resumeArgs(agent: ResumeAgent, session = '') {
+  const id = session.trim()
+  if (id && !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) return
+  const flag = agent === 'codex' ? 'resume' : '--resume'
+  return id ? [flag, id] : [flag]
+}
+
 export function preferredTerminal(terms: HerdrTerminal[], profile?: LaunchProfile, command = profile?.command || 'shell') {
   return terms.find(t => {
     if (profile && ((t.machine || '') !== profile.machine || (profile.cwd && t.cwd !== profile.cwd))) return false

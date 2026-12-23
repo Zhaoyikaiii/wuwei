@@ -16,6 +16,8 @@ import GlobalCanvas from './GlobalCanvas'
 import {resizeFocusedNote, tileVisibleNotes, toggleFullscreenNote, toggleFullscreenTerminal} from './WalkLayer'
 import {useWalk} from './useWalk'
 import type {Placement} from './walkState'
+import {readVisits, visitsKey} from './workspaceHistory'
+import {WorkspaceHistory} from './HistoryDialog'
 import {GroupBar, GroupDialog, type GroupAction} from './Groups'
 import {nodeTypeLabel, normalizeGraph, type GlobalData} from './globalTypes'
 import {api, consumeWorkspaceActions, copyText, errorText, gitApi, native, onIndexEvent, onMenuCommand, onWorkspaceAction, post, revealInFinder, type GitStatus, type Status, type WorkspaceGroupEvent} from './api'
@@ -88,7 +90,7 @@ export default function App() {
   const hasFilter = !!(query || kind || relation || connected)
   const clear = useCallback(() => setScope(resetFilters), [setScope]), setKind = useCallback((k: string) => setScope({kind: k}), [setScope])
 
-  const [dialog, setDialog] = useState<'search' | 'index' | 'help' | 'relations' | 'views' | 'workspaceNotes' | 'usage' | 'git' | 'gitDiff' | null>(null)
+  const [dialog, setDialog] = useState<'search' | 'index' | 'help' | 'relations' | 'views' | 'workspaceNotes' | 'workspaceHistory' | 'usage' | 'git' | 'gitDiff' | null>(null)
   const [relationAnchorOverride, setRelationAnchorOverride] = useState('')
   const [workflowPanel, setWorkflowPanel] = useState<HTMLElement | null>(null)
   const [workflowSnap, setWorkflowSnap] = useState<WorkflowLiveSnapshot | null>(null)
@@ -1286,6 +1288,14 @@ export default function App() {
       make('canvas.forward', () => walk.step(1), {disabled: !desk.root || walk.index >= walk.history.length - 1}),
       make('canvas.searchReplace', () => desk.file('replace', ''), {disabled: !desk.root || !native}),
       make('group.new', () => setGroupAction({type: 'new'}), {disabled: !desk.root}),
+      make('workspace.reopen', () => {
+        try {
+          const entry = readVisits(localStorage.getItem(visitsKey(desk.root))).closed.find(e => cards.has(e.path))
+          if (entry) addCard(entry.path)
+          else desk.setIssue(tr('没有可重新打开的笔记'))
+        } catch (e) { desk.setIssue(errorText(e)) }
+      }, {disabled: !desk.root}),
+      make('workspace.history', () => { setMenu(null); setDialog('workspaceHistory') }, {disabled: !desk.root}),
       make('workspace.notes', () => { setMenu(null); setDialog('workspaceNotes') }, {disabled: !desk.root}),
       make('group.prev', () => cycleGroup(-1), {disabled: !desk.root || groups.length < 2}),
       make('group.next', () => cycleGroup(1), {disabled: !desk.root || groups.length < 2}),
@@ -1365,7 +1375,7 @@ export default function App() {
 
     return items
   }, [
-    keybindings, desk, workflowSnap, terminals.summary, terminals.running, terminals.pending,
+    keybindings, desk, cards, addCard, workflowSnap, terminals.summary, terminals.running, terminals.pending,
     runTileCommand, walk, canvasTerminals, agents.panelOpen, graph, folder, submitting, theme, toggleThemeMode,
     groups, group.id, selectGroup, cycleGroup, moveFocusedToAdjacentGroup, recent, openWorkflowDesigner, openSettings, setCanvasOption, search,
     noteFind, openNoteFind, stepNoteFind, dispatchNoteMotion, breadcrumbPath, copyCurrentPath, revealCurrentPath, locale,
@@ -1443,6 +1453,10 @@ export default function App() {
           <main className="workspace">
             <header className="workspace-heading">
               {!!walk.root && <GroupBar live={agents.herdr} walk={walk} cards={cards} show={showGroup} expanded={menu === 'notes'} setExpanded={(o) => setMenu(o ? 'notes' : null)} onDropTerminal={moveTerminalToGroup} />}
+              {!!walk.root && <button type="button" className="icon-button workspace-history-button"
+                aria-label={tr('工作区历史')} title={tr('工作区历史')} onClick={() => { setMenu(null); setDialog('workspaceHistory') }}>
+                <Icon name="clock" />
+              </button>}
             </header>
             <div className="workspace-body">
               <nav className="canvas-actions" aria-label={tr('画布导航')} onPointerEnter={keepPeek}>
@@ -1749,6 +1763,10 @@ export default function App() {
             onCreateView={() => search('', true, 'search')}
             close={() => setDialog(null)}
           />
+        )}
+        {dialog === 'workspaceHistory' && desk.root && (
+          <WorkspaceHistory key={JSON.stringify([walk.root, group.id])} walk={walk} terminals={canvasTerminals}
+            cards={cards} close={() => setDialog(null)} />
         )}
         {dialog === 'workspaceNotes' && desk.root && (
           <WorkspaceNotePicker

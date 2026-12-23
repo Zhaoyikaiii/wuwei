@@ -1,7 +1,8 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {native, syncWorkspaceState, type HerdrMachine, type WorkspaceTerminalSnapshot} from './api.ts'
 import {place, placeInView, type Rect} from './boardGeometry.ts'
-import type {Point} from './graphDrawing'
+import {readVisits, recordVisits, visitChanges, visitsKey} from './workspaceHistory.ts'
+import type {Camera, Point} from './graphDrawing'
 import * as groups from './groupState.ts'
 import type {GroupState, Scope, WorkspaceActionRequest} from './groupState'
 import {activate, canvasLayout, change, closeCard, closeUnpinned, detachTab, locateCard, mergeIntoTabs, minimize, openCard, resizeFocused, restoreAll, step, switchTab, tileCards, togglePin, toggleSize, toggleSizeLock, toggleTabHost, type Placement, type WalkState} from './walkState.ts'
@@ -22,6 +23,19 @@ export function useWalk(root: string) {
   const group = groups.current(state), {history, index} = group.walk
   const cards = useMemo(() => canvasLayout(group.walk), [group.walk])
   const active = cards.visible.length ? history[index] : null
+  const previous = useRef<groups.Group | undefined>(undefined)
+  const camera = useRef<{id: string; cam: Camera} | undefined>(undefined)
+  const restoreCamera = useRef<{id: string; cam: Camera} | undefined>(undefined)
+  useEffect(() => {
+    const change = visitChanges(previous.current, group, active)
+    previous.current = group
+    if (!root || (!change.opened && !change.closed.length)) return
+    const key = visitsKey(root)
+    try {
+      const history = readVisits(localStorage.getItem(key))
+      localStorage.setItem(key, JSON.stringify(recordVisits(history, change, Date.now())))
+    } catch { /* 浏览器禁用本地记录时仍可正常浏览。 */ }
+  }, [root, group, active])
   const pending = useRef<GroupState | null>(null), syncNow = useRef(false)
   const viewportCenter = useRef({x: 0, y: 0, width: window.innerWidth, height: window.innerHeight})
   const runtimeMeta = useRef<{machines?: HerdrMachine[]; terminals?: WorkspaceTerminalSnapshot[]}>({})
@@ -71,7 +85,13 @@ export function useWalk(root: string) {
       }, reverse, !!point))
     }
     return {
-      viewportCenter,
+      viewportCenter, camera, restoreCamera,
+      restoreSnapshot: (snapshot: groups.Group, cam?: Camera) => {
+        if (snapshot.id !== selected || snapshot.walk.root !== root) return
+        restoreCamera.current = cam && {id: selected, cam}
+        syncNow.current = true
+        update(state => groups.replace(state, snapshot))
+      },
       open: (path: string, from?: string, anchor?: Point) => reveal(path, {from}, anchor),
       created: (path: string, placement: Placement) => reveal(path, placement),
       locate: (path: string) => walk((p) => locateCard(p, path)),

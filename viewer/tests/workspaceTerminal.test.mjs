@@ -2,10 +2,23 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {chooseModel, modelKey} from '../src/agentModels.ts'
 import {createGroup, current, restoreGroups, saveGroups, selectGroup, setLaunch, snapshotGroups} from '../src/groupState.ts'
-import {groupActivity, launchRequest, preferredTerminal, readProfile, terminalQuote, yoloArgs} from '../src/workspaceTerminal.ts'
+import {groupActivity, launchRequest, preferredTerminal, readProfile, resumeAgent, resumeArgs, terminalQuote, yoloArgs} from '../src/workspaceTerminal.ts'
 
 const profile = {machine: 'workspace', command: 'codex', cwd: '/data/workspace/wuwei'}
 const root = 'D:/notes'
+
+test('恢复会话只使用指定 CLI 的原生参数，不重放脚本、提示词或 YOLO', () => {
+  const id = '12345678-1111-2222-3333-abcdefabcdef'
+  for (const [program, name, flag] of [
+    ['C:\\bin\\Codex.exe','codex','resume'],['/usr/bin/claude','claude','--resume'],
+  ]) {
+    assert.equal(resumeAgent(program),name)
+    assert.deepEqual(resumeArgs(name),[flag])
+    assert.deepEqual(resumeArgs(name,' '+id+' '),[flag,id])
+    for (const value of ['--last','-p','run a command',id+'\ncmd']) assert.equal(resumeArgs(name,value),undefined)
+  }
+  for (const program of ['bash','codex --help','not-claude']) assert.equal(resumeAgent(program),undefined)
+})
 
 test('启动设置随工作组恢复，不污染其他组或公开的工作区快照', () => {
   const initial = restoreGroups(root)

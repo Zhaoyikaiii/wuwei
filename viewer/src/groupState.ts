@@ -19,7 +19,7 @@ const emptyGroup = (root: string, id: string, name: string, color: number): Grou
 const valid = (name: string, color: number) => !!name && name === name.trim() && [...name].length <= 32 && Number.isInteger(color) && color >= 0 && color < 6
 const validFilters = (f: Filters) => [f.folder, f.query, f.kind, f.relation].every((v) => typeof v === 'string') && typeof f.connected === 'boolean'
 
-function restoreGroup(root: string, group: Group): Group | null {
+export function restoreGroup(root: string, group: Group): Group | null {
   try {
     const {id, name, color, scope, dockCollapsed} = group
     if (typeof id !== 'string' || !id || !valid(name, color) || typeof dockCollapsed !== 'boolean' || !validFilters(scope) || !scope.trail.every((s) => typeof s.path === 'string' && validFilters(s))) return null
@@ -50,7 +50,7 @@ export const saveGroups = (state: GroupState) =>
   JSON.stringify(state, ['groups', 'selected', 'id', 'name', 'color', 'walk', 'launch', 'machine', 'cwd', 'command', 'yolo', 'dockCollapsed', 'scope', 'folder', 'query', 'kind', 'relation', 'connected', 'trail', ...walkFields])
 
 export const current = (state: GroupState) => state.groups.find((g) => g.id === state.selected)!
-const replace = (state: GroupState, next: Group): GroupState => ({...state, groups: state.groups.map((g) => (g.id === next.id ? next : g))})
+export const replace = (state: GroupState, next: Group): GroupState => ({...state, groups: state.groups.map((g) => (g.id === next.id ? next : g))})
 
 export const groupUpdate = (root: string, selected: string, apply: (state: GroupState) => GroupState) =>
   (prev: GroupState) => (prev.root === root && prev.selected === selected ? apply(prev) : prev)

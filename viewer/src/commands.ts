@@ -86,6 +86,8 @@ export type CommandId =
   | 'canvas.forward'
   | 'canvas.searchReplace'
   | 'group.new'
+  | 'workspace.reopen'
+  | 'workspace.history'
   | 'workspace.notes'
   | 'group.prev'
   | 'group.next'
@@ -754,6 +756,23 @@ export const COMMAND_DEFS: readonly CommandDefinition[] = [
     icon: 'plus',
     keywords: ['group', 'workspace', 'tab', 'new', 'gongzuozu', '新建工作组', '工作区'],
     title: () => tr('新建工作组'),
+  },
+  {
+    id: 'workspace.reopen',
+    category: 'workspace',
+    defaultShortcut: '<Leader> KeyW KeyU',
+    icon: 'undo',
+    keywords: ['reopen', 'undo', 'closed', '最近关闭'],
+    title: () => tr('重新打开最近关闭的笔记'),
+  },
+  {
+    id: 'workspace.history',
+    category: 'workspace',
+    defaultShortcut: '<Leader> KeyW KeyH',
+    icon: 'clock',
+    keywords: ['history', 'recent', 'snapshot', 'closed', '最近访问', '最近编辑', '最近关闭', '快照'],
+    title: () => tr('工作区历史'),
+    description: () => tr('重新打开最近的笔记，保存或恢复工作区快照'),
   },
   {
     id: 'workspace.notes',

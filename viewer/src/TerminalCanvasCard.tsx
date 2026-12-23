@@ -1,3 +1,4 @@
+import {resumeAgent} from './workspaceTerminal'
 import {tr} from './i18n.ts'
 import {useMemo, useRef, useState, type MouseEvent} from 'react'
 import {TerminalMenu, type MenuPoint} from './TerminalMenu'
@@ -12,13 +13,18 @@ import type {CanvasTerminalCard} from './useCanvasTerminals'
 import {groupLabel} from './groupState'
 import type {Group} from './useWalk'
 
-export function RebuildTerminal({card, reconnect}: {card: CanvasTerminalCard; reconnect: (rebuild?: boolean) => void}) {
-  const program = card.program.toLowerCase().replace(/\.exe$/, '')
+export function RebuildTerminal({card, reconnect}: {card: CanvasTerminalCard; reconnect: (mode?: 'new' | 'resume') => void}) {
+  const program = resumeAgent(card.program)
   const label = program === 'codex' ? 'Codex' : program === 'claude' ? 'Claude' : 'Shell'
-  return <button type="button" className="plain-button" onClick={() => reconnect(true)}
-    title={tr('在 {0} 新建会话，保留目录，不重放历史命令', card.machine || tr('本机')) + ' · ' + card.cwd}>
-    {tr('重建 {0}', label)}
-  </button>
+  const target = (card.machine || tr('本机')) + ' · ' + card.cwd
+  return <>
+    {program && <button type="button" className="plain-button" onClick={() => reconnect('resume')}
+      title={tr('在原目录选择历史会话') + ' · ' + target}>{tr('恢复 {0} 会话', label)}</button>}
+    <button type="button" className="plain-button" onClick={() => reconnect('new')}
+      title={tr('在 {0} 新建会话，保留目录，不重放历史命令', card.machine || tr('本机')) + ' · ' + card.cwd}>
+      {tr('重建 {0}', label)}
+    </button>
+  </>
 }
 
 export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroups = [], tabHosts = [], onMove, onMoveToGroup, onAttachToTabGroup, onActivate, onToggleFullscreen, onMinimize, onRemove, onOpenPanel, onMoveToPanel, onOpenHerdr, onReconnect}: {
@@ -38,7 +44,7 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
   onOpenPanel: () => void
   onMoveToPanel: () => void
   onOpenHerdr?: () => void
-  onReconnect: (rebuild?: boolean) => void
+  onReconnect: (mode?: 'new' | 'resume') => void
 }) {
   const desk = useDesk()
   const cardRef = useRef<HTMLElement>(null)

@@ -1,5 +1,5 @@
 import {LaunchSettings, commands} from './LaunchSettings'
-import {launchers, launchRequest, localShell, type LaunchProfile} from './workspaceTerminal'
+import {launchers, launchRequest, localShell, resumeArgs, type LaunchProfile} from './workspaceTerminal'
 import {useId, useLayoutEffect, useRef, useState} from 'react'
 import {groupTerminals, herdrSummary, terminalActivity, terminalLabels, terminalOrder} from './agentLabels'
 import {errorText, type HerdrTerminal} from './api'
@@ -65,14 +65,15 @@ export function TerminalPicker(props: Props) {
   </>
 }
 
-type Choice = {key: string; title: string; detail?: string; hint?: string; status?: typeof terminalOrder[number]; group?: string; term?: HerdrTerminal; launch?: LaunchProfile}
+type Choice = {key: string; title: string; detail?: string; hint?: string; status?: typeof terminalOrder[number]; group?: string; term?: HerdrTerminal; launch?: LaunchProfile; resume?: string[]}
 
 function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & {close: () => void}) {
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const desk = useDesk()
-  const [page, setPage] = useState<'list' | 'settings' | 'manage' | 'external'>('list')
+  const [page, setPage] = useState<'list' | 'settings' | 'manage' | 'external' | 'resume'>('list')
+  const [session, setSession] = useState('')
   const profile = walk.group.launch || localShell
   const destination = [profile.machine || tr('本机'), profile.cwd].filter(Boolean).join(' · ')
   const [groups, setGroups] = useState(false)
@@ -130,7 +131,9 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
       if (row.launch?.machine && !herdr?.machines?.some(m => !m.local && m.name === row.launch?.machine)) {
         throw new Error(tr('目标机器不可用，请检查启动设置'))
       }
-      const term = row.term || await agents.spawnTerminal(launchRequest(walk.root, row.launch))
+      const term = row.term || await agents.spawnTerminal(row.resume
+        ? {machine: profile.machine || undefined, cwd: profile.cwd || undefined, command: row.launch!.command, args: row.resume}
+        : launchRequest(walk.root, row.launch))
       if (!input.current) return
       if (sidebar || noteDraft) {
         await agents.openTerminalInPanel(term, noteDraft)
@@ -147,6 +150,34 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
     } finally { setBusy(false) }
   }
 
+  if (page === 'resume') {
+    const invalid = !resumeArgs('codex', session)
+    return <>
+      <div className="terminal-picker-head">
+        <button type="button" disabled={busy} onClick={() => { setError(''); setPage('list') }}><Icon name="left" />{tr('返回')}</button>
+        <strong>{tr('恢复历史会话')}</strong><span>{groupLabel(walk.group)}</span>
+      </div>
+      <div className="resume-agent">
+        <code title={destination}>{destination}</code>
+        <label>{tr('会话 ID（可选）')}
+          <input ref={input} autoFocus value={session} disabled={busy} placeholder={tr('留空，在终端中选择历史会话')}
+            onChange={e => { setSession(e.target.value); setError('') }} aria-invalid={invalid} />
+        </label>
+        <p>{tr('使用目标机器的 CLI 历史记录。不会自动开启 YOLO。')}</p>
+        <div className="flex-row">
+          {(['codex', 'claude'] as const).map(command =>
+            <button key={command} className="plain-button" type="button" disabled={busy || invalid}
+              onClick={e => void choose({key:command, title:launchers[command], launch:{...profile, command},
+                resume:resumeArgs(command, session)}, e.shiftKey)}>
+              {tr('恢复 {0} 会话', launchers[command])}
+            </button>)}
+        </div>
+        {invalid && <p role="alert">{tr('请输入完整的 UUID 格式会话 ID')}</p>}
+        {error && <p role="alert">{error}</p>}
+        {busy && <p role="status">{tr('正在连接终端…')}</p>}
+      </div>
+    </>
+  }
   if (page === 'settings') return <LaunchSettings walk={walk} agents={agents} back={() => setPage('list')} />
   if (page === 'manage' || page === 'external') {
     const conversations = agents.cards.filter(c => !c.terminal)
@@ -233,12 +264,14 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
     {noteDraft ? <div className="terminal-picker-foot">
       <button type="button" onClick={close}>{tr('取消')}</button>{tr('先预览，确认后填入，不自动回车')}
     </div> : <div className="terminal-picker-foot">
+      {!groups && <button type="button" disabled={busy || !herdr?.available} title={tr('恢复历史会话')}
+        onClick={() => { setError(''); setPage('resume') }}><Icon name="clock" />{tr('恢复会话')}</button>}
       {!groups && <button type="button" disabled={busy} onClick={() => { agents.setHubMachine(''); setPage('external') }}>{tr('关联终端')}</button>}
       <button type="button" disabled={busy} onClick={() => setPage('manage')}>{tr('终端管理')}<Icon name="right" /></button>
-      {busy ? tr('正在连接终端…') : <>
+      {busy ? tr('正在连接终端…') : <span className="terminal-hints">
         <kbd>↵</kbd>{groups ? tr('切换工作组') : tr('放到画布')}
         {!groups && <><kbd>⇧ ↵</kbd>{tr('侧栏打开')}</>}
-      </>}
+      </span>}
     </div>}
   </>
 }

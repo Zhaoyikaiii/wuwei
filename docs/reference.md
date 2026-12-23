@@ -51,7 +51,15 @@ Use the magnifier at the bottom of Settings to find a page. When recording a sho
 - **Cards, Dock, and workspace groups.** Move spatially across note cards and canvas terminals with `Shift+Arrow` (or `h`/`l` between adjacent cards/tabs), cycle open notes and terminals with `Ctrl+Tab` or `Alt+Tab`, tile visible cards and canvas terminals with `SPC f m`, toggle fullscreen with `Ctrl+Enter` (`⌘Enter`), resize with `Ctrl++`/`Ctrl+-`, minimize/restore via the Dock with `Ctrl+↓`/`Ctrl+↑` (`g m` focuses the Dock), close with `Ctrl+W` (`SPC b d`), and switch workspace groups with `Alt+1`–`9`.
 - **Paths and schema map.** Use bottom-left breadcrumbs or `SPC y p` (copy absolute path), `SPC y r` (copy relative path), and `SPC f o` (reveal in Finder / Explorer). Press `SPC s m` to open the non-modal visual Schema ER diagram and rule inspector—even vaults without `schema.yaml` display an inferred folder graph.
 
+### Workspace history and snapshots
+
+Click the clock in the group bar or press `SPC w h` to browse recent, edited and closed notes in this vault. Press `SPC w u` to reopen the last closed note. Edited notes come from local version history.
+
+Use **Snapshots** to save the current group's cards, tabs, camera, terminal layout and launch target. Each group holds up to 12 snapshots plus one automatic backup before a restore. Restoring skips notes missing from the index and leaves their content untouched. Local snapshots omit terminal input, session credentials and the YOLO switch.
+
 ### Terminals, Git, and Agent Tools
+
+Choose **Resume** in the terminal picker. Check the machine and directory, then choose Codex or Claude. Leave the ID blank to open the native `codex resume` or `claude --resume` picker, or supply a full session UUID. Reconnect to a live terminal first. After a process exits, available conversations depend on the CLI history for that account on the target machine.
 
 - **Workspace and canvas terminals.** Press `Ctrl+/` to toggle the current vault and workspace terminal, `SPC g t` to open a shell, or `SPC t c` to place the terminal onto the infinite canvas so it tiles alongside notes with `SPC f m`. Press `Ctrl+\` to switch focus between the canvas and sidebar/terminal, `Shift+Arrow` to escape terminal focus in any direction, `Ctrl+Enter` for fullscreen, and `Ctrl++`/`Ctrl+-` to zoom terminal font size.
 - **Built-in Git workflow.** Inspect working-tree changes in a split Bezier diff view with `SPC g d` (respecting `.gitignore`), review and commit with `SPC g c`, pull and reindex with `SPC g p`, and push with `SPC g P`.
