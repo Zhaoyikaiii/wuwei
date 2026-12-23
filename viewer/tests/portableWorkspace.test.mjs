@@ -1,0 +1,51 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {current, restoreGroups} from '../src/groupState.ts'
+import {encodePortable, decodePortable, installPortable} from '../src/portableWorkspace.ts'
+import {encodeSnapshots, snapshotsKey, readSnapshots} from '../src/workspaceHistory.ts'
+
+const storage = () => {
+  const m = new Map()
+  return {getItem: key => m.get(key) ?? null, setItem: (key, value) => m.set(key, value)}
+}
+const source = 'D:/private', target = '/home/reader/vault'
+const group = current(restoreGroups(source))
+const card = {path:'one.md', x:0, y:20, w:320, h:420, tabGroup:'private.local.md'}
+const local = {...group, launch:{machine:'host', cwd:source, command:'codex', yolo:true},
+  walk:{...group.walk, items:[card,{...card,path:'private.local.md'},{...card,path:'.local/memo.md'},{...card,path:'../outside.md'}],
+    hops:[{from:card.path,to:'private.local.md'}], history:['private.local.md'], index:0}}
+
+test('portable layouts allow only relative notes, named layouts and explicit preferences', () => {
+  const from = storage()
+  const snapshot = {group:local, name:'Reading', time:10, terminals:[{terminal:'secret',cwd:source,machine:'host',title:'Chat',program:'codex',x:1,y:1,w:10,h:10}]}
+  from.setItem(snapshotsKey(source,group.id), encodeSnapshots([snapshot, {...snapshot,name:'backup',backup:true}, {...snapshot,name:''}]))
+  const raw = encodePortable([local], from, {theme:'dark',palette:'github',leaderKey:'Comma',keybindings:{},writing:{font:17,folder:source,delay:400}})
+  assert.doesNotMatch(raw, /secret|private|outside|\.local|launch|terminal|machine|host|cwd|yolo|history|backup|folder|delay/)
+  const restored = decodePortable(target,raw)
+  assert.equal(restored.preferences.writing.font,17)
+  const to = storage()
+  const [next] = installPortable(target, restored, [current(restoreGroups(target))], to)
+  assert.equal(next.walk.root,target)
+  assert.deepEqual(next.walk.history,['one.md'])
+  assert.equal(next.launch,undefined)
+  installPortable(target, restored, [next], to)
+  const snapshots = readSnapshots(target,group.id,to.getItem(snapshotsKey(target,group.id)))
+  assert.equal(snapshots.length,1)
+  assert(snapshots[0].notesOnly)
+  assert.equal(snapshots[0].name,'Reading')
+})
+
+test('invalid portable files cannot inject startup settings or unsafe paths', () => {
+  const file = JSON.parse(encodePortable([local],storage()))
+  assert(!file.preferences)
+  const g = file.groups[0]
+  g.launch = local.launch
+  assert.equal(decodePortable(target,JSON.stringify(file)).groups[0].group.launch,undefined)
+  for (const path of ['/tmp/n.md','../n.md','D:/n.md','a.local.md','a/.local/n.md']) {
+    g.items[0].path = path
+    assert.throws(() => decodePortable(target,JSON.stringify(file)))
+  }
+  g.items[0].path = 'a.md'
+  file.groups.push(g)
+  assert.throws(() => decodePortable(target,JSON.stringify(file)))
+})

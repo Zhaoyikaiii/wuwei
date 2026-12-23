@@ -36,7 +36,7 @@ func TestLibraryBindingsAndEmptyState(t *testing.T) {
 	for i := range typ.NumMethod() {
 		methods = append(methods, typ.Method(i).Name)
 	}
-	if !slices.Equal(methods, []string{"ArchiveNote", "CreateCanvasNote", "CreateFolder", "CreateNote", "DeleteSharedView", "EditNote", "ExplainNote", "GitSides", "Graph", "InspectSchema", "LintVault", "MoveNote", "Note", "Query", "ReadAsset", "Reindex", "RenameFolder", "RenameNote", "Replace", "ResolveConflict", "ReviewVault", "RunWorkflow", "SaveAsset", "SaveSharedView", "SaveWorkflows", "SetWorkflowAcknowledged", "SetWorkflowPaused", "SimulateWorkflow", "Status", "TrashList", "TrashNote", "TrashPreview", "Vectors", "ViewPaths", "WorkflowFollowUp", "Workflows", "Workspace"}) {
+	if !slices.Equal(methods, []string{"ArchiveNote", "CreateCanvasNote", "CreateFolder", "CreateNote", "DeleteSharedView", "EditNote", "ExplainNote", "GitSides", "Graph", "InspectSchema", "LintVault", "MoveNote", "Note", "PortableWorkspace", "Query", "ReadAsset", "Reindex", "RenameFolder", "RenameNote", "Replace", "ResolveConflict", "ReviewVault", "RunWorkflow", "SaveAsset", "SaveSharedView", "SaveWorkflows", "SetWorkflowAcknowledged", "SetWorkflowPaused", "SimulateWorkflow", "Status", "TrashList", "TrashNote", "TrashPreview", "Vectors", "ViewPaths", "WorkflowFollowUp", "Workflows", "Workspace"}) {
 		t.Fatal(methods)
 	}
 

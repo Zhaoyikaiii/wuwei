@@ -53,7 +53,12 @@ export function canvasDrafts(root: string, services: Services) {
     if (sessions.get(path)?.pending()) throw Error(tr('请先在源卡片中处理未保存的修改或冲突'))
     return disk.content_hash
   }
-  return {get, unsaved, sourceHash, reloadOpen: (path: string) => sessions.get(path)?.load()}
+  async function flush() {
+    for (const draft of [...sessions.values()]) if (draft.pending()) await draft.save()
+    const path = unsaved()
+    if (path) throw Error(tr('请先保存或处理未保存的笔记 · {0}', path))
+  }
+  return {get, unsaved, flush, sourceHash, reloadOpen: (path: string) => sessions.get(path)?.load()}
 }
 
 export type CanvasDraft = ReturnType<typeof createSession>

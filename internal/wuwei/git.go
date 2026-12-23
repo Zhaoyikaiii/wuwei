@@ -37,6 +37,7 @@ type GitStatus struct {
 	RepoRoot         string          `json:"repo_root,omitempty"`
 	Branch           string          `json:"branch,omitempty"`
 	Upstream         string          `json:"upstream,omitempty"`
+	PushOnClose      bool            `json:"push_on_close,omitempty"`
 	Ahead            int             `json:"ahead"`
 	Behind           int             `json:"behind"`
 	Files            []GitFileStatus `json:"files,omitempty"`
@@ -250,6 +251,11 @@ func InspectGitStatus(ctx context.Context, root string) GitStatus {
 	st, err := gitWorkingTree(ctx, top)
 	if err != nil {
 		return GitStatus{Available: true, IsRepo: true, RepoRoot: top, Error: err.Error()}
+	}
+	// Only this clone can opt in. Never take permission to push from a tracked file.
+	if st.Upstream != "" {
+		upstream, err := runGitCommand(ctx, top, 5*time.Second, "config", "--local", "--get", "branch."+st.Branch+".wuweiPushOnClose")
+		st.PushOnClose = err == nil && upstream == st.Upstream
 	}
 	return st
 }

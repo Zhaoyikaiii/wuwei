@@ -12,13 +12,51 @@ import type {GlobalNode} from './globalTypes'
 import type {Walk} from './useWalk'
 import type {CanvasTerminalsController} from './useCanvasTerminals'
 
-type Props = {walk: Walk; terminals: CanvasTerminalsController; cards: Map<string, GlobalNode>; close: () => void}
-type Tab = 'opened' | 'edited' | 'closed' | 'snapshots'
+import type {usePortableWorkspace} from './usePortableWorkspace'
 
-export function WorkspaceHistory({walk, terminals, cards, close}: Props) {
+type Portable = ReturnType<typeof usePortableWorkspace>
+type Props = {walk: Walk; terminals: CanvasTerminalsController; cards: Map<string, GlobalNode>; close: () => void; portable: Portable}
+type Tab = 'opened' | 'edited' | 'closed' | 'snapshots' | 'portable'
+
+function PortablePanel({portable: p, changed}: {portable: Portable; changed: () => void}) {
+  const [include, setInclude] = useState<boolean>()
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const busy = p.saving || p.pull.isFetching || p.file.isFetching
+  const prefs = include ?? !!p.saved?.preferences
+  async function run(action: () => unknown, success: string) {
+    setError(''); setMessage('')
+    try { await action(); setMessage(success); changed() } catch (e) { setError(errorText(e)) }
+  }
+  const problem = p.pull.error || p.file.error
+  return <section className="portable-panel">
+    <strong>{tr('跨设备工作区')}</strong>
+    <p>{tr('将所有工作组的笔记布局和命名快照写入 .wuwei/workspace.json，按 Git 同步范围提交。终端、启动配置、草稿和访问历史留在本机。')}</p>
+    <label className="vault-close-sync"><input type="checkbox" checked={prefs} disabled={busy} onChange={e => setInclude(e.currentTarget.checked)} />
+      {tr('包含主题、阅读偏好和快捷键')}</label>
+    <div>
+      <button className="primary-button" disabled={busy || !p.file.data || !!problem} onClick={() => void run(() => p.save(prefs), tr('已写入知识库，等待 Git 同步'))}>{tr('写入知识库')}</button>
+      <button className="plain-button" disabled={busy} onClick={() => void run(() => p.pull.refetch(), '')}>{tr('拉取并刷新')}</button>
+    </div>
+    <p>{busy ? tr('处理中…') : p.pull.data}</p>
+    {p.saved && <>
+      <strong>{tr('库中工作组 · {0}', p.saved.groups.length)}</strong>
+      <p>{p.saved.groups.map(g => g.group.name).join(' · ')}</p>
+      <p>{tr('首次打开空白工作区时自动恢复。手动导入会更新同一工作组的笔记布局，保留本机启动配置，并备份原有非空布局。')}</p>
+      <div>
+        <button className="plain-button" disabled={busy || !!problem} onClick={() => void run(p.restore, tr('已导入布局'))}>{tr('导入布局')}</button>
+        {p.saved.preferences && <button className="plain-button" disabled={busy || !!problem} onClick={() => void run(p.applyPreferences, tr('已应用偏好'))}>{tr('应用偏好')}</button>}
+      </div>
+    </>}
+    {message && <p role="status">{message}</p>}
+    {(problem || error) && <p role="alert">{problem ? errorText(problem) : error}</p>}
+  </section>
+}
+
+export function WorkspaceHistory({walk, terminals, cards, close, portable}: Props) {
   const desk = useDesk()
   const {root, group} = walk
-  const tabs = {opened: tr('最近访问'), edited: tr('最近编辑'), closed: tr('最近关闭'), snapshots: tr('工作区快照')}
+  const tabs = {opened: tr('最近访问'), edited: tr('最近编辑'), closed: tr('最近关闭'), snapshots: tr('工作区快照'), portable: tr('跨设备')}
   const [tab, setTab] = useState<Tab>('opened')
   const [query, setQuery] = useState('')
   const [name, setName] = useState('')
@@ -33,7 +71,7 @@ export function WorkspaceHistory({walk, terminals, cards, close}: Props) {
   }, [key, root, group.id, version])
   const edits = useQuery({queryKey: ['workspace-edits', root], queryFn: () => listHistory(root), enabled: tab === 'edited', gcTime: 0, retry: false})
   const snapshots = history.snapshots || []
-  const entries = (tab === 'edited' ? edits.data : tab === 'snapshots' ? [] : history.visits?.[tab]) || []
+  const entries = (tab === 'edited' ? edits.data : tab === 'snapshots' || tab === 'portable' ? [] : history.visits?.[tab]) || []
   const seen = new Set<string>()
   const matches = entries.filter(({path}) => {
     if (seen.has(path) || !cards.has(path)) return false
@@ -59,9 +97,10 @@ export function WorkspaceHistory({walk, terminals, cards, close}: Props) {
   function restore(entry: Snapshot, missing: Set<string>) {
     if (!desk.clean()) { close(); return }
     if (!save([capture(true), ...snapshots.filter(s => !s.backup)])) return
-    const next = snapshotGroup(group, entry.group, missing)
+    const next: typeof group = snapshotGroup(group, entry.group, missing)
     const stacks = new Set(next.walk.items.map(c => c.tabGroup))
-    terminals.restoreLayout(entry.terminals.map(t => t.tabGroup && !stacks.has(t.tabGroup) ? {...t, tabGroup: undefined} : t), entry.active)
+    if (entry.notesOnly) { next.launch = group.launch; next.scope = group.scope; next.dockCollapsed = group.dockCollapsed }
+    else terminals.restoreLayout(entry.terminals.map(t => t.tabGroup && !stacks.has(t.tabGroup) ? {...t, tabGroup: undefined} : t), entry.active)
     walk.restoreSnapshot(next, entry.camera)
     close()
   }
@@ -77,7 +116,7 @@ export function WorkspaceHistory({walk, terminals, cards, close}: Props) {
         onClick={() => { setTab(id); setQuery(''); setError('') }}>{tabs[id]}</button>)}
     </div>
     {(history.error || error) && <p role="alert">{history.error || error}</p>}
-    {tab === 'snapshots' ? <>
+    {tab === 'portable' ? <PortablePanel portable={portable} changed={() => setVersion(v => v + 1)} /> : tab === 'snapshots' ? <>
       <form className="history-save" onSubmit={e => {
         e.preventDefault()
         if (!full && !busy && !history.error && save([capture(), ...snapshots])) setName('')

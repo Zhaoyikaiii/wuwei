@@ -738,6 +738,7 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, view)
 	}))
+	mux.HandleFunc("POST /api/workspace/portable", h.using(post(portableWorkspace, noteBody, http.StatusOK)))
 	mux.HandleFunc("PUT /api/workflows", h.using(post(saveWorkflows, noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/workflows/simulate", h.using(post(simulateWorkflow, noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/workflows/run", workflowPost(h, runScheduledWorkflow))
@@ -1767,6 +1768,19 @@ func (l *Library) DeleteSharedView(ctx context.Context, root, name string) ([]in
 		return deleteSharedView(a, ctx, sharedViewDelete{Root: root, Name: name})
 	})
 }
+func portableWorkspace(a *application, _ context.Context, req index.PortableRequest) (index.PortableFile, error) {
+	if req.Root != a.root {
+		return index.PortableFile{}, errLibraryChanged
+	}
+	return a.store.PortableWorkspace(a.root, req)
+}
+
+func (l *Library) PortableWorkspace(ctx context.Context, req index.PortableRequest) (index.PortableFile, error) {
+	return workspaceCall(l, ctx, req.Root, func(a *application, ctx context.Context) (index.PortableFile, error) {
+		return portableWorkspace(a, ctx, req)
+	})
+}
+
 func (l *Library) Workflows(ctx context.Context, root string) (index.WorkflowView, error) {
 	return workspaceCall(l, ctx, root, func(a *application, _ context.Context) (index.WorkflowView, error) { return a.store.Workflows(a.root) })
 }

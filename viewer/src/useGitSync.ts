@@ -8,7 +8,7 @@ import {allChanges, inScope, retryDelay, validScope} from './gitWorkflow'
 export const syncMinutes = [1, 5, 15, 30, 60]
 export type GitMode = 'off' | 'local' | 'idle' | 'periodic'
 type Outcome = {key: string; at: string; summary: string; error?: string}
-type Schedule = {mode: GitMode; minutes: number; scope: GitSyncScope; invalid?: boolean}
+type Schedule = {mode: GitMode; minutes: number; scope: GitSyncScope; invalid?: boolean; onClose?: boolean}
 
 function readSchedule(key: string): Schedule {
   const saved = key && readStorage<unknown>(key, null)
@@ -19,7 +19,8 @@ function readSchedule(key: string): Schedule {
     typeof saved.minutes === 'number' && syncMinutes.includes(saved.minutes)) {
     const scope = 'scope' in saved ? saved.scope : allChanges
     if (!validScope(scope)) return {mode:'off', minutes: saved.minutes, scope: allChanges, invalid: true}
-    return {mode: saved.mode, minutes: saved.minutes, scope}
+    return {mode: saved.mode, minutes: saved.minutes, scope,
+      onClose: 'onClose' in saved && typeof saved.onClose === 'boolean' ? saved.onClose : undefined}
   }
   return {mode: 'off', minutes: 5, scope: allChanges}
 }
@@ -29,7 +30,8 @@ export function useGitSync(root: string, status: GitStatus | undefined, unsaved:
   const {branch, upstream, change_id: changeID} = status || {}
   const key = root && branch && !branch.startsWith('HEAD (') ? 'wuwei.gitSync.' + JSON.stringify([root, branch, upstream]) : ''
   const [version, setVersion] = useState(0)
-  const {mode, minutes, scope, invalid} = useMemo(() => readSchedule(key), [key, version])
+  const {mode, minutes, scope, invalid, onClose} = useMemo(() => readSchedule(key), [key, version])
+  const closePush = !!key && !!upstream && mode !== 'local' && (onClose ?? (status?.push_on_close || mode === 'periodic' || mode === 'idle'))
   const idle = mode === 'local' || mode === 'idle'
   const enabled = mode !== 'off'
   const [last, setLast] = useState<Outcome>()
@@ -49,15 +51,34 @@ export function useGitSync(root: string, status: GitStatus | undefined, unsaved:
   const running = useRef(false)
   const outcome = last?.key === key ? last : history[0]
 
-  function configure(nextMode: GitMode, value = minutes, nextScope = scope) {
+  function configure(nextMode: GitMode, value = minutes, nextScope = scope, close = nextMode === mode ? onClose : undefined) {
     if (!key || !validScope(nextScope)) return false
     try {
-      localStorage.setItem(key, JSON.stringify({mode: nextMode, minutes: value, scope: nextScope}))
+      localStorage.setItem(key, JSON.stringify({mode: nextMode, minutes: value, scope: nextScope, onClose: close}))
       setVersion(n => n + 1)
       return true
     } catch (e) {
       setLast({key, at: '', summary: '', error: tr('设置保存失败 · {0}', errorText(e))})
       return false
+    }
+  }
+
+  async function finish() {
+    if (!closePush || !branch || !upstream) return
+    if (running.current || invalid || unsaved()) throw Error(tr('同步尚未就绪，请稍后重试'))
+    running.current = true
+    setBusy(true)
+    try {
+      const result = await gitApi.sync({root, branch, scope, upstream, commit_and_push: true})
+      if (!result.ok) throw Error(result.error || tr('Git 操作失败'))
+      record(result.summary)
+    } catch (e) {
+      record('', errorText(e))
+      throw e
+    } finally {
+      running.current = false
+      setBusy(false)
+      void cache.invalidateQueries({queryKey: ['git-status-bar', root]})
     }
   }
 
@@ -128,5 +149,5 @@ export function useGitSync(root: string, status: GitStatus | undefined, unsaved:
 
   const label = mode === 'local' ? tr('静置 {0} 分钟后提交', minutes)
     : mode === 'idle' ? tr('静置 {0} 分钟后同步', minutes) : enabled ? tr('每 {0} 分钟', minutes) : ''
-  return {key, scope, invalid, mode, minutes, enabled, label, history, schedule, paused: paused || status?.has_staged || status?.merging, available: !!key, configure, busy, outcome, run}
+  return {key, scope, invalid, mode, minutes, enabled, label, history, schedule, paused: paused || status?.has_staged || status?.merging, available: !!key, configure, busy, outcome, run, closePush, finish}
 }

@@ -251,6 +251,7 @@ export interface GitStatus {
   repo_root?: string;
   branch?: string;
   upstream?: string;
+  push_on_close?: boolean;
   ahead: number;
   behind: number;
   files?: GitFileStatus[];
@@ -275,6 +276,8 @@ export interface GitSyncTarget {
   branch: string;
   upstream: string;
   local_only?: boolean;
+  pull_only?: boolean;
+  commit_and_push?: boolean;
   expected_changes?: string;
 }
 
@@ -510,6 +513,17 @@ export interface PermissionRequest {
   is_wuwei_mcp: boolean;
   input?: string;
   options: PermissionOption[];
+}
+
+export interface PortableFile {
+  content: string;
+  content_hash: string;
+}
+
+export interface PortableRequest {
+  root: string;
+  content?: string;
+  expected_hash?: string;
 }
 
 export interface PromptRequest {
@@ -1156,6 +1170,7 @@ export const Library = {
   lintVault: bind<[string, LintRequest], LintIssue[]>("Library.LintVault", (root: string, req: LintRequest) => [root, req]),
   moveNote: bind<[string, ArchiveRequest], ArchiveResult>("Library.MoveNote", (root: string, req: ArchiveRequest) => [root, req]),
   note: bind<[string], unknown>("Library.Note", (path: string) => [path]),
+  portableWorkspace: bind<[PortableRequest], PortableFile>("Library.PortableWorkspace", (req: PortableRequest) => [req]),
   query: bind<[QueryRequest], QueryResult>("Library.Query", (req: QueryRequest) => [req]),
   readAsset: bind<[string, string, string, boolean], string>("Library.ReadAsset", (root: string, origin: string, target: string, wiki: boolean) => [root, origin, target, wiki]),
   reindex: bind<[], void>("Library.Reindex", () => []),
@@ -1193,12 +1208,15 @@ export const Desktop = {
    * confirmations, and keeps the path in the vault that opened the menu.
    */
   fileMenu: bind<[boolean], string>("Desktop.FileMenu", (folder: boolean) => [folder]),
+  finishClose: bind<[boolean], void>("Desktop.FinishClose", (allow: boolean) => [allow]),
   gitCommit: bind<[string, string[]], GitActionResult>("Desktop.GitCommit", (message: string, files: string[]) => [message, files]),
   gitDiff: bind<[], GitDiffResult>("Desktop.GitDiff", () => []),
   gitPull: bind<[], GitActionResult>("Desktop.GitPull", () => []),
   gitPush: bind<[], GitActionResult>("Desktop.GitPush", () => []),
   gitStatus: bind<[], GitStatus>("Desktop.GitStatus", () => []),
   gitSync: bind<[GitSyncTarget], GitActionResult>("Desktop.GitSync", (target: GitSyncTarget) => [target]),
+  /** A desktop close must wait for the renderer to save drafts and finish Git I/O. */
+  guardClose: bind<[boolean], void>("Desktop.GuardClose", (ready: boolean) => [ready]),
   installHTTPMCP: bind<[string, string, string], MCPInstallResult>("Desktop.InstallHTTPMCP", (clientID: string, machine: string, target: string) => [clientID, machine, target]),
   installMCP: bind<[string, string], MCPInstallResult>("Desktop.InstallMCP", (clientID: string, cli: string) => [clientID, cli]),
   /**

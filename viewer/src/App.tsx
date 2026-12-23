@@ -31,6 +31,7 @@ import {AgentUsageModal} from './AgentUsageModal'
 import {GitCommitModal} from './GitCommitModal'
 import {SyncCountdown} from './SyncCountdown'
 import {useGitSync} from './useGitSync'
+import {usePortableWorkspace} from './usePortableWorkspace'
 import {GitDiffModal} from './GitDiffModal'
 import {buildBreadcrumbSegments, joinVaultPath} from './diffView'
 import {focusActiveTerminal, focusCanvasFromTerminal, focusCanvasTerminalById, focusLeftSidebar} from './HerdrScreen'
@@ -1030,15 +1031,45 @@ export default function App() {
     setDialog(null)
     openSettings('vault')
   }
+  const [closing, setClosing] = useState(false)
+  async function finishVault() {
+    if (!desk.root) return
+    if (portable.saving || gitSync.busy || !gitBar || portable.pull.isFetching) throw Error(tr('同步尚未就绪，请稍后重试'))
+    await desk.drafts.flush()
+    await gitSync.finish()
+    if (desk.drafts.unsaved()) throw Error(tr('同步尚未就绪，请稍后重试'))
+  }
+  async function closeWindow() {
+    if (switching.current || closing || desk.job || !workflowGuard.canDiscard()) {
+      await Desktop.finishClose(false)
+      return
+    }
+    setClosing(true)
+    let allow = false
+    try {
+      await finishVault()
+      allow = true
+    } catch (e) {
+      desk.setIssue(errorText(e))
+      allow = !desk.drafts.unsaved() && window.confirm(tr('未完成同步 · {0}。仍要关闭窗口吗？取消后可重试。', errorText(e)))
+    } finally {
+      if (!allow) setClosing(false)
+      await Desktop.finishClose(allow)
+    }
+  }
   async function changeLibrary(pick: (signal: AbortSignal) => Promise<string>, removing?: string) {
     if (switching.current) return
     const changesRoot = removing === undefined || removing === desk.root
-    if (changesRoot && (!desk.clean() || !workflowGuard.canDiscard())) return
+    if (closing || (changesRoot && !workflowGuard.canDiscard())) return
     const approvedRevision = changesRoot ? workflowGuard.revision : undefined
     if (changesRoot) statusReq.current?.abort()
     const ctl = (switching.current = new AbortController())
     setSwitchBusy(true); setLibraryError('')
     try {
+      if (changesRoot) {
+        setClosing(true)
+        try { await finishVault() } finally { setClosing(false) }
+      }
       const root = await pick(ctl.signal)
       // An empty result means cancellation for pickers, but a closed vault for removal.
       if (!ctl.signal.aborted && (removing === undefined ? root : root !== desk.root)) await checkStatus(true, approvedRevision)
@@ -1051,6 +1082,7 @@ export default function App() {
   }
 
   const handleMenuCommand = useEffectEvent((action: string) => {
+    if (action === 'close-vault' && native) { void closeWindow(); return }
     if (switching.current || groupAction || desk.job) return
     if (action === 'open') showLibrary()
     else if (action === 'search') search()
@@ -1059,7 +1091,11 @@ export default function App() {
     else if (action === 'new' && desk.root && !dialog) desk.file('create', folder)
     else if (action === 'agent' && desk.root && !dialog) { agents.togglePanel() }
   })
-  useEffect(() => onMenuCommand(handleMenuCommand), [])
+  useEffect(() => {
+    const off = onMenuCommand(handleMenuCommand)
+    if (native) void Desktop.guardClose(true)
+    return () => { off?.(); if (native) void Desktop.guardClose(false) }
+  }, [])
 
   const handleWorkspaceAction = useEffectEvent((act: WorkspaceGroupEvent) => {
     if (!walk.root) return
@@ -1432,6 +1468,7 @@ export default function App() {
 
   const gitBarQuery = useQuery<GitStatus>({
     queryKey: ['git-status-bar', desk.root, revision],
+    networkMode: 'always',
     gcTime: 0,
     placeholderData: (previous, query) => query?.queryKey[1] === desk.root ? previous : undefined,
     queryFn: ({signal}) => gitApi.status(signal),
@@ -1440,7 +1477,8 @@ export default function App() {
     refetchOnWindowFocus: false,
   })
   const gitBar = gitBarQuery.data
-  const gitSync = useGitSync(desk.root, gitBar, desk.drafts.unsaved, switchBusy || !!desk.job || dialog === 'git' || dialog === 'gitDiff', refresh)
+  const portable = usePortableWorkspace(walk, desk, gitBar)
+  const gitSync = useGitSync(desk.root, gitBar, desk.drafts.unsaved, closing || portable.pull.isFetching || portable.saving || switchBusy || !!desk.job || dialog === 'git' || dialog === 'gitDiff', refresh)
 
   const showGroup = useCallback((action: GroupAction) => { setMenu(null); setGroupAction(action) }, [])
   const organize = useCallback((path: string) => showGroup({type: 'transfer', path}), [showGroup])
@@ -1448,7 +1486,8 @@ export default function App() {
 
   return (
     <Desk value={desk}>
-      <div className="app" data-sidebar={sidebar || 'closed'}>
+      {closing && <div className="vault-transition" role="status"><span>{tr('正在保存并结束当前工作区…')}</span></div>}
+      <div className="app" data-sidebar={sidebar || 'closed'} inert={closing}>
         <div className="layout">
           <main className="workspace">
             <header className="workspace-heading">
@@ -1696,6 +1735,11 @@ export default function App() {
                       <span>{mcpTunnels.summary.label}</span>
                     </button>
                   )}
+                  {portable.file.error && <button className="text-button" title={errorText(portable.file.error)}
+                    onClick={() => setDialog('workspaceHistory')}>{tr('跨设备工作区读取失败')}</button>}
+                  {gitBar?.is_repo && portable.pull.isFetching ? <span role="status">{tr('正在拉取…')}</span> : (portable.pull.error || gitBarQuery.error) ?
+                    <button className="text-button" title={errorText(portable.pull.error || gitBarQuery.error)}
+                      onClick={() => void (gitBarQuery.error ? gitBarQuery.refetch() : portable.pull.refetch())}>{tr('拉取失败 · 重试')}</button> : null}
                   {gitBar?.is_repo && (
                     <button type="button" className="statusbar-btn statusbar-sync" aria-label={tr('Git 提交与同步')}
                       aria-busy={gitSync.busy} data-error={!!gitSync.outcome?.error}
@@ -1765,7 +1809,7 @@ export default function App() {
           />
         )}
         {dialog === 'workspaceHistory' && desk.root && (
-          <WorkspaceHistory key={JSON.stringify([walk.root, group.id])} walk={walk} terminals={canvasTerminals}
+          <WorkspaceHistory key={JSON.stringify([walk.root, group.id])} walk={walk} terminals={canvasTerminals} portable={portable}
             cards={cards} close={() => setDialog(null)} />
         )}
         {dialog === 'workspaceNotes' && desk.root && (

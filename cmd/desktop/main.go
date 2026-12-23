@@ -201,6 +201,47 @@ type Desktop struct {
 	uiMu           sync.Mutex
 	window         *mygo.Window
 	workspaceReady bool
+	guardClose     bool
+	closePending   bool
+}
+
+// A desktop close must wait for the renderer to save drafts and finish Git I/O.
+func (d *Desktop) GuardClose(ready bool) {
+	d.uiMu.Lock()
+	defer d.uiMu.Unlock()
+	d.guardClose = ready
+}
+
+func (d *Desktop) requestClose(e *mygo.CloseEvent) {
+	d.uiMu.Lock()
+	defer d.uiMu.Unlock()
+	if !d.guardClose || d.window != e.Window {
+		return
+	}
+	if !d.closePending {
+		if err := commands.Emit(e.Window, "close-vault"); err != nil {
+			return
+		}
+		d.closePending = true
+	}
+	e.PreventDefault()
+}
+
+func (d *Desktop) FinishClose(allow bool) {
+	d.uiMu.Lock()
+	if !d.closePending {
+		d.uiMu.Unlock()
+		return
+	}
+	d.closePending = false
+	w := d.window
+	if allow {
+		d.guardClose = false
+	}
+	d.uiMu.Unlock()
+	if allow && w != nil {
+		w.Close()
+	}
 }
 
 func (d *Desktop) SyncWorkspaceState(snap wuwei.WorkspaceStateSnapshot) error {
@@ -766,6 +807,7 @@ func run() error {
 		awaitingFirstShow = true
 		window.OnShow(func() { awaitingFirstShow = false })
 		window.OnReadyToShow(window.Show)
+		window.OnClose(d.requestClose)
 		d.uiMu.Lock()
 		d.window = window
 		d.uiMu.Unlock()

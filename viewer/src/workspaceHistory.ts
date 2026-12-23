@@ -45,11 +45,11 @@ export function terminalLayout(items: StoredTerminal[]): StoredTerminal[] {
     ({terminal, machine, title, program, cwd, x, y, w, h, tabGroup, originalRect, minimized}))
 }
 
-export type Snapshot = {name: string; time: number; group: Group; terminals: StoredTerminal[]; active?: string; camera?: Camera; backup?: boolean}
+export type Snapshot = {name: string; time: number; group: Group; terminals: StoredTerminal[]; active?: string; camera?: Camera; backup?: boolean; notesOnly?: boolean}
 
 // 仅持久化布局和启动目标。会话凭据、终端输入、运行时 ID 和审批模式不随快照保存。
 export function encodeSnapshots(items: Snapshot[]) {
-  return JSON.stringify(items, ['name', 'time', 'group', 'terminals', 'active', 'camera', 'zoom', 'backup',
+  return JSON.stringify(items, ['name', 'time', 'group', 'terminals', 'active', 'camera', 'zoom', 'backup', 'notesOnly',
     'id', 'color', 'walk', 'scope', 'dockCollapsed', 'launch', 'machine', 'cwd', 'command',
     'folder', 'query', 'kind', 'relation', 'connected', 'trail', 'terminal', 'title', 'program', 'originalRect', ...walkFields])
 }

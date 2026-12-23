@@ -53,6 +53,8 @@ type GitSyncTarget struct {
 	Branch          string       `json:"branch"`
 	Upstream        string       `json:"upstream"`
 	LocalOnly       bool         `json:"local_only,omitempty"`
+	PullOnly        bool         `json:"pull_only,omitempty"`
+	CommitAndPush   bool         `json:"commit_and_push,omitempty"`
 	ExpectedChanges string       `json:"expected_changes,omitempty"`
 }
 
@@ -65,6 +67,9 @@ func RunGitSync(ctx context.Context, root string, target GitSyncTarget) GitActio
 	fail := func(step string, err error) GitActionResult {
 		res.Error = step + " · " + err.Error()
 		return res
+	}
+	if (target.PullOnly && target.CommitAndPush) || (target.LocalOnly && (target.PullOnly || target.CommitAndPush)) {
+		return fail("无法同步", errors.New("同步模式冲突"))
 	}
 	if root == "" || root != target.Root || target.Branch == "" || (!target.LocalOnly && target.Upstream == "") {
 		return fail("无法同步", errors.New("请在当前知识库选择已关联远端的分支"))
@@ -113,12 +118,15 @@ func RunGitSync(ctx context.Context, root string, target GitSyncTarget) GitActio
 			return fail("无法同步", errors.New("上游分支缺失或已变更，请检查分支跟踪设置"))
 		}
 		remote, dest = refs[1], refs[2]
-		if _, err := git("fetch", "--no-tags", "--no-recurse-submodules", "--", remote, dest+":"+refs[3]); err != nil {
-			return fail("拉取失败", err)
-		}
-		incoming, err = git("rev-parse", "--verify", refs[3])
-		if err != nil {
-			return fail("读取远端提交", err)
+		// 关闭时先落本地提交，即使离线也不依赖 fetch。远端前进由普通 push 拒绝。
+		if !target.CommitAndPush {
+			if _, err := git("fetch", "--no-tags", "--no-recurse-submodules", "--", remote, dest+":"+refs[3]); err != nil {
+				return fail("拉取失败", err)
+			}
+			incoming, err = git("rev-parse", "--verify", refs[3])
+			if err != nil {
+				return fail("读取远端提交", err)
+			}
 		}
 	}
 	checkBranch := func() error {
@@ -130,6 +138,25 @@ func RunGitSync(ctx context.Context, root string, target GitSyncTarget) GitActio
 	}
 	if err := checkBranch(); err != nil {
 		return fail("同步暂停", err)
+	}
+	if target.PullOnly {
+		res.Action = "pull"
+		before, err := git("rev-parse", "--verify", "HEAD")
+		if err != nil {
+			return fail("读取本地提交", err)
+		}
+		if _, err := git("merge", "--ff-only", "--no-edit", "--no-autostash", "--no-overwrite-ignore", incoming); err != nil {
+			return fail("无法快进拉取，请检查本地改动或分叉", err)
+		}
+		head, err := git("rev-parse", "--verify", "HEAD")
+		if err != nil {
+			return fail("读取本地提交", err)
+		}
+		res.OK, res.Summary = true, "已是最新"
+		if head != before {
+			res.Commit, res.Summary = head, "已拉取远端更新"
+		}
+		return res
 	}
 	// 网络请求期间可能又有保存。定时提交只处理已经完整等待过的那批文件。
 	st, err := gitWorkingTree(ctx, root)
@@ -171,19 +198,21 @@ func RunGitSync(ctx context.Context, root string, target GitSyncTarget) GitActio
 		}
 		return res
 	}
-	behind, err := git("rev-list", "--count", "HEAD.."+incoming)
-	if err != nil {
-		return fail("比较提交", err)
-	}
-	if behind != "0" {
-		if err := checkBranch(); err != nil {
-			return fail("同步暂停", err)
+	if !target.CommitAndPush {
+		behind, err := git("rev-list", "--count", "HEAD.."+incoming)
+		if err != nil {
+			return fail("比较提交", err)
 		}
-		// 保留标准 Git 冲突现场，下一轮由 MERGE_HEAD 拦截，绝不自动选择任一方。
-		if _, err := git("merge", "--ff", "--no-edit", "--no-autostash", "--no-overwrite-ignore", "-m", "chore(vault): 合并 "+target.Upstream+" 的变更", incoming); err != nil {
-			return fail("合并未完成，未推送。请检查冲突并完成合并", err)
+		if behind != "0" {
+			if err := checkBranch(); err != nil {
+				return fail("同步暂停", err)
+			}
+			// 保留标准 Git 冲突现场，下一轮由 MERGE_HEAD 拦截，绝不自动选择任一方。
+			if _, err := git("merge", "--ff", "--no-edit", "--no-autostash", "--no-overwrite-ignore", "-m", "chore(vault): 合并 "+target.Upstream+" 的变更", incoming); err != nil {
+				return fail("合并未完成，未推送。请检查冲突并完成合并", err)
+			}
+			steps = append(steps, "已合并远端变更")
 		}
-		steps = append(steps, "已合并远端变更")
 	}
 	if err := checkBranch(); err != nil {
 		return fail("同步暂停", err)

@@ -284,6 +284,11 @@ func TestGitVaultSync(t *testing.T) {
 		{"local staged", "a.md", "", "暂存"},
 		{"edited again", "base.md", "other.md", ""},
 		{"dirty after clean", "", "other.md", ""},
+		{"open", "a.md", "remote.md", ""},
+		{"open overlap", "base.md", "base.md", "无法快进"},
+		{"close", "a.md", "", ""},
+		{"close offline", "a.md", "", "推送失败"},
+		{"close diverged", "a.md", "remote.md", "推送失败"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -333,6 +338,20 @@ func TestGitVaultSync(t *testing.T) {
 			write(vault, "private.local.md", "private")
 			target := GitSyncTarget{Root: vault, Branch: "local", Upstream: "cloud/notes"}
 			switch tc.name {
+			case "open", "open overlap":
+				target.PullOnly = true
+			case "close", "close offline", "close diverged":
+				target.CommitAndPush = true
+				// 关闭推送只授权当前克隆中指定的分支和上游，换目标后不应沿用。
+				for _, upstream := range []string{"cloud/other", "cloud/notes"} {
+					git(vault, "config", "--local", "branch.local.wuweiPushOnClose", upstream)
+					if InspectGitStatus(t.Context(), vault).PushOnClose != (upstream == target.Upstream) {
+						t.Fatal("unexpected close default", upstream)
+					}
+				}
+				if tc.name == "close offline" {
+					git(vault, "remote", "set-url", "cloud", filepath.Join(dir, "missing.git"))
+				}
 			case "invalid scope":
 				target.Scope.Exclude = []string{"../outside"}
 			case "limited scope", "excluded only":
@@ -387,6 +406,19 @@ func TestGitVaultSync(t *testing.T) {
 				t.Fatalf("sync: %+v", result)
 			}
 			end := git(origin, "rev-parse", "notes")
+			if target.PullOnly {
+				data, err := os.ReadFile(filepath.Join(vault, tc.local))
+				if err != nil || string(data) != "local\n" || end != start || (git(vault, "rev-parse", "HEAD") == start) != result.OK || git(vault, "diff", "--cached", "--name-only") != "" {
+					t.Fatal("unsafe open pull")
+				}
+				return
+			}
+			if target.CommitAndPush {
+				if git(vault, "show", "HEAD:a.md") != "local" || (git(vault, "rev-parse", "HEAD") == end) != result.OK || (!result.OK && start != end) {
+					t.Fatal("lost close commit or overwrote remote")
+				}
+				return
+			}
 			if !result.OK {
 				if end != start {
 					t.Fatal("pushed despite failure")

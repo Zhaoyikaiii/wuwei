@@ -57,6 +57,16 @@ Click the clock in the group bar or press `SPC w h` to browse recent, edited and
 
 Use **Snapshots** to save the current group's cards, tabs, camera, terminal layout and launch target. Each group holds up to 12 snapshots plus one automatic backup before a restore. Restoring skips notes missing from the index and leaves their content untouched. Local snapshots omit terminal input, session credentials and the YOLO switch.
 
+### Switching devices and closing a vault
+
+Opening or switching to a vault at a Git repository root triggers a fast-forward-only pull from the tracked upstream. Retry from the status bar if local changes or divergence block the update. Branches without an upstream skip the pull.
+
+Choose **Workspace history → Devices → Save to vault** to write note layouts and named snapshots to `.wuwei/workspace.json`. Optionally include theme, reading preferences and shortcuts. Include the file in the Git sync scope. A fresh empty workspace restores layouts automatically. Use **Import layouts** on an existing device and **Apply preferences** for global preferences. Terminals, launch profiles, drafts and recent activity stay local. Moving a card does not rewrite this file.
+
+Under `SPC g c`, enable **Commit and push on desktop close or vault switch**. Idle and periodic sync enable it by default. Local-only mode disables it. Normal desktop close waits for saves, commits scoped files and pushes all pending branch commits to the upstream. Failed pushes leave local commits intact. Resolve existing staged changes or conflicts first. Forced termination, power loss and closing a browser tab cannot guarantee a sync.
+
+To default to pushing on close in one clone, run `git config --local branch.main.wuweiPushOnClose origin/main` with the intended branch and upstream. An explicit checkbox choice takes precedence.
+
 ### Terminals, Git, and Agent Tools
 
 Choose **Resume** in the terminal picker. Check the machine and directory, then choose Codex or Claude. Leave the ID blank to open the native `codex resume` or `claude --resume` picker, or supply a full session UUID. Reconnect to a live terminal first. After a process exits, available conversations depend on the CLI history for that account on the target machine.

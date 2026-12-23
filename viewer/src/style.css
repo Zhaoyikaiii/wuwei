@@ -236,7 +236,12 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .workspace-history[open]{display:flex;flex-direction:column;gap:12px}
 .workspace-history .modal-head{margin:0}
 .workspace-history .modal-head span{flex:1;min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:var(--muted);font-size:12px}
-.history-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:3px;background:var(--soft);border-radius:var(--r-sm)}
+.history-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;padding:3px;background:var(--soft);border-radius:var(--r-sm)}
+.portable-panel{display:grid;gap:10px;overflow:auto;overflow-wrap:anywhere;padding:4px;font-size:13px}
+.portable-panel>div,.vault-close-sync{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
+.vault-close-sync input[type=checkbox]{width:15px;height:15px;accent-color:var(--accent);margin:0}
+.vault-transition{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:rgb(0 0 0 / 35%)}
+.vault-transition span{background:var(--raised);color:var(--ink);padding:12px 16px;border-radius:var(--r-sm);font-size:13px}
 .history-tabs button{font-size:12px;line-height:1.35;min-height:28px;color:var(--muted);border-radius:var(--r-xs)}
 .history-tabs button[aria-pressed=true]{color:var(--ink);background:var(--raised);font-weight:600}
 .history-save{display:flex;gap:8px;align-items:center}

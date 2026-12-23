@@ -191,7 +191,7 @@ export function GitCommitModal({
             </section>}
             <section className="git-sync" aria-label={tr('Git 自动同步')}>
               <div className="git-sync-row">
-                <label>{tr('自动操作')}
+                <label>{tr('编辑期间自动操作')}
                   <select value={sync.mode} disabled={!sync.available || !!busy || !!sync.invalid || !!scopeDraft}
                     onChange={e => sync.configure(e.currentTarget.value as GitMode)}>
                     <option value="off">{tr('已关闭')}</option>
@@ -210,6 +210,12 @@ export function GitCommitModal({
                   <Icon name="refresh" />{sync.busy ? tr('同步中…') : sync.outcome?.error ? tr('重试同步') : tr('立即同步')}
                 </button>
               </div>
+              {status.upstream && <label className="vault-close-sync">
+                <input type="checkbox" checked={sync.closePush} disabled={!!busy || !!scopeDraft || !sync.available || !!sync.invalid || sync.mode === 'local'}
+                  onChange={e => sync.configure(sync.mode, sync.minutes, sync.scope, e.currentTarget.checked)} />
+                {tr('关闭桌面窗口或切换知识库时提交并推送')}
+              </label>}
+              {status.upstream && <p>{tr('打开时自动快进拉取。关闭时按范围提交，推送当前分支全部未推送的提交。')}</p>}
               <p>{sync.mode === 'local' ? tr('每次保存重新计时，到时仅在本机提交范围内的变更。')
                 : sync.mode === 'idle' ? tr('每次保存重新计时。静置后提交、合并并推送，未修改时定时检查远端。')
                 : sync.mode === 'periodic' ? tr('按固定间隔拉取、提交、合并并推送。')

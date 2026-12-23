@@ -86,6 +86,14 @@ export function useWalk(root: string) {
     }
     return {
       viewportCenter, camera, restoreCamera,
+      importGroups: (incoming: groups.Group[]) => update(prev => {
+        const merged = incoming.map(next => {
+          const local = prev.groups.find(g => g.id === next.id)
+          return local ? {...local, name: next.name, color: next.color, walk: next.walk} : next
+        })
+        const other = prev.groups.filter(g => !incoming.some(next => next.id === g.id))
+        return {...prev, groups: [...merged, ...other]}
+      }),
       restoreSnapshot: (snapshot: groups.Group, cam?: Camera) => {
         if (snapshot.id !== selected || snapshot.walk.root !== root) return
         restoreCamera.current = cam && {id: selected, cam}
