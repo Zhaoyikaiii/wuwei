@@ -11,6 +11,7 @@ updates:
     groups:
       go-dependencies:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: "cargo"
     directory: "/hostd"
@@ -23,6 +24,7 @@ updates:
     groups:
       hostd-dependencies:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: "npm"
     directory: "/viewer"
@@ -35,6 +37,7 @@ updates:
     groups:
       viewer-dependencies:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -47,3 +50,4 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
