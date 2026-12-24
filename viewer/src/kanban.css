@@ -35,10 +35,16 @@
 .kb-lanes header button{margin-left:auto;color:var(--muted);width:25px;height:25px}
 .kb-lanes .icon{width:14px;height:14px}
 .kb-stack{flex:1;min-height:0;padding:1px 2px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
-.kb-item{position:relative;align-items:flex-start;background:var(--paper);border:1px solid var(--hairline);border-radius:6px;margin-bottom:7px}
+.kb-item{position:relative;flex-direction:column;align-items:stretch;background:var(--paper);border:1px solid var(--hairline);border-radius:6px;margin-bottom:7px}
 .kb-item:is(:hover,:focus-within){border-color:var(--accent)}
 .kb-item[data-moving=true]{opacity:.48}
-.kb-item>button{flex:1;min-width:0;text-align:left;padding:10px 9px}
+.kb-item>button{min-width:0;text-align:left;padding:10px 9px}
+.kb-groups{display:flex;flex-wrap:wrap;gap:4px;padding:0 8px 8px}
+.kb-groups button{display:flex;align-items:center;gap:5px;max-width:100%;height:23px;padding:0 6px;border-radius:var(--r-xs);background:var(--soft);color:var(--text);font-size:11.5px}
+.kb-groups button[data-current=true]{color:var(--ink);font-weight:600}
+.kb-groups button:is(:hover,:focus-visible){color:var(--accent);background:var(--active)}
+.kb-groups i{flex:none;width:7px;height:7px;border-radius:50%}
+.kb-groups span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kb-item[draggable=true]>button{cursor:grab}
 .kb-item strong{display:block;overflow-wrap:anywhere;margin-right:18px;font-size:13px;font-weight:550;line-height:1.48;letter-spacing:-.01em}
 .kb-item small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:7px;line-height:1.45}

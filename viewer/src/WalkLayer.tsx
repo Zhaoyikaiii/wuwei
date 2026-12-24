@@ -160,6 +160,7 @@ export function CardPin({walk, card, title}: {walk: Pick<Walk, 'togglePin'>; car
 }
 
 type SheetProps = Pick<Board, 'links' | 'revision' | 'cards' | 'organize' | 'local' | 'search' | 'moveTerminalToGroup'> & {
+  jump: Walk['jump']
   walk: Walk['commands']; groupId: string; groupItems: Card[]; sheetTabGroup: string; card: Card; tabs: Card[]; canMerge: boolean; active: boolean; onLive: (path: string, rect: Rect | null) => void; onFocusNote?: () => void
   attachedTerminals: CanvasTerminalCard[]; liveTerminals: Map<string, HerdrTerminal>; terminals?: CanvasTerminalsController; agents?: AgentController
 }
@@ -405,7 +406,7 @@ const TabBody = memo(function TabBody({walk, links, revision, cards, search, act
   )
 })
 
-const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, links, revision, cards, organize, local, search, card, tabs, canMerge, active, onLive, onFocusNote, attachedTerminals, liveTerminals, terminals, agents, moveTerminalToGroup}: SheetProps) {
+const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, links, revision, cards, organize, local, search, card, tabs, canMerge, active, onLive, onFocusNote, attachedTerminals, liveTerminals, terminals, agents, moveTerminalToGroup, jump}: SheetProps) {
   useLanguage()
   const desk = useDesk()
   const {path} = card, note = cards.get(path)
@@ -414,10 +415,20 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
   const [activeTerminalId, setActiveTerminalId] = useState<string | null>(null)
   const [termDragOver, setTermDragOver] = useState(false)
   const focused = terminals?.activeId
+  const lastJump = useRef<Walk['jump']>(null)
   useEffect(() => {
+    // 定位已有笔记时切回正文，即使标签区之前显示的是终端。
+    const locating = active && jump?.focusNote && jump.to === path && jump !== lastJump.current
+    lastJump.current = jump
+    if (locating) {
+      setActiveTerminalId(null)
+      onFocusNote?.()
+      sheetRef.current?.focus({preventScroll: true})
+      return
+    }
     if (focused && attachedTerminals.some(t => t.id === focused)) setActiveTerminalId(focused)
     else if (activeTerminalId && !attachedTerminals.some(t => t.id === activeTerminalId)) setActiveTerminalId(null)
-  }, [attachedTerminals, activeTerminalId, focused])
+  }, [attachedTerminals, activeTerminalId, focused, active, path, jump, onFocusNote])
   const tabPaths = useMemo(() => tabs.map((t) => t.path), [tabs])
   const drop = useMemo<CardDropSpec>(() => ({
     find: (x, y) => {
@@ -483,6 +494,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
 
   return (
     <article ref={sheetRef} className="walk-card" data-note-path={path} data-tab-host={tabbed || undefined} data-tab-group={sheetTabGroup}
+      tabIndex={active && jump?.focusNote ? -1 : undefined}
       data-tab-drop-target={termDragOver || undefined}
       aria-label={headerTitle} data-active={active || !!activeTerm} data-expanded={!!card.originalSize} hidden={!!card.minimized}
       style={frame.style} onPointerDownCapture={(e) => selectCard(e.target)} onFocusCapture={(e) => selectCard(e.target)}
@@ -590,7 +602,7 @@ const GroupSheets = memo(
         : []
       return (
         <Sheet key={key} groupId={group.id} groupItems={group.walk.items} sheetTabGroup={sheetGroup} card={card} tabs={tabs} active={current && walk.active === card.path} onLive={onLive}
-          onFocusNote={terminals?.deactivate}
+          jump={group.walk.jump} onFocusNote={terminals?.deactivate}
           attachedTerminals={attached} liveTerminals={liveTerminals} terminals={terminals} agents={agents} moveTerminalToGroup={moveTerminalToGroup}
           canMerge={unpinned > tabs.filter(c => !c.pinned).length}
           walk={walk.commands} cards={cards} links={links} revision={revision} organize={organize} local={local} search={search} />

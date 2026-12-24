@@ -129,6 +129,7 @@ export function useWalk(root: string) {
       open: (path: string, from?: string, anchor?: Point) => reveal(path, {from}, anchor),
       created: (path: string, placement: Placement) => reveal(path, placement),
       locate: (path: string) => walk((p) => locateCard(p, path)),
+      locateInGroup: (id: string, path: string) => update(s => groups.locateInGroup(s, id, path)),
       relocate: (from: string, to: string) => update((p) => groups.relocate(p, from, to)),
       close: (path: string) => walk((p) => closeCard(p, path)),
       closeUnpinned: (id = selected) => update(p => {

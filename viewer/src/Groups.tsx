@@ -3,7 +3,7 @@ import {groupSummary} from './HistoryDialog'
 import {groupActivity} from './workspaceTerminal'
 import type {HerdrInfo, HerdrTerminal} from './api'
 import {terminalLabels} from './agentLabels'
-import {archiveLimit, archivedGroups, groupLabel} from './groupState'
+import {archiveLimit, archivedGroups, groupColors as colors, groupLabel} from './groupState'
 import {TerminalMenu as ContextMenu, type MenuPoint} from './TerminalMenu'
 import type {HistoryTab} from './HistoryDialog'
 import {tr} from './i18n.ts'
@@ -17,7 +17,6 @@ import {nodeColor, type GlobalNode} from './globalTypes'
 import type {Group, Walk} from './useWalk'
 
 export type GroupAction = {type: 'new'} | {type: 'edit' | 'delete'; groupId: string} | {type: 'transfer'; path?: string}
-const colors = [['松绿', '#0d9488'], ['蓝色', '#3b82f6'], ['紫色', '#8b5cf6'], ['琥珀', '#d97706'], ['玫红', '#e11d48'], ['青色', '#0284c7']] as const
 interface GroupProps { walk: Walk; cards: Map<string, GlobalNode> }
 
 function GroupNotes({walk, cards, close}: GroupProps & {close: () => void}) {

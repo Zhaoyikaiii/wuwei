@@ -1,5 +1,8 @@
 // Chinese source messages are the keys. Numbered placeholders may be reordered.
 export const english = {
+  "定位到工作组「{0}」": "Go to workgroup “{0}”",
+  "在当前工作组打开": "Open in the current workgroup",
+  "在工作组「{0}」中定位「{1}」": "Go to “{1}” in workgroup “{0}”",
   "打开默认看板": "Open default board",
   "打开看板 · {0}": "Open board · {0}",
   "暂无可用的看板视图": "No board views available",

@@ -3,6 +3,7 @@ import {useQuery} from '@tanstack/react-query'
 import {boardItems, errorText, readStorage, saveSharedView} from './api'
 import {CardResizeHandles, useCardDrag} from './WalkLayer'
 import {useDesk} from './desk'
+import {groupColors, groupLabel, noteGroups} from './groupState'
 import {Icon} from './Icon'
 import {tr} from './i18n'
 import {boardColumns, boardDefaults, boardEdit, boardFields, boardParents, canMove, defaultBoard} from './kanban'
@@ -85,7 +86,7 @@ function KanbanCard({sheet, view, data, walk, change, days, docked, focus, minim
   const desk = useDesk()
   const root = useRef<HTMLElement>(null)
   const frame = useCardDrag(root, sheet.rect, limits, rect => change({...sheet, rect, restore: undefined}))
-  const [raised, raise] = useState(true)
+  const [raised, raise] = useState(() => !walk.jump?.focusNote || !!focus)
   const [search, setSearch] = useState('')
   const [parent, setParent] = useState('')
   const [all, setAll] = useState(false)
@@ -109,6 +110,7 @@ function KanbanCard({sheet, view, data, walk, change, days, docked, focus, minim
     networkMode: 'always', retry: false, gcTime: 0,
   })
   const items = query.data
+  const groupsByPath = useMemo(() => noteGroups(walk.groups, walk.group.id), [walk.groups, walk.group.id])
   const parents = useMemo(() => {
     const {byNote, byRelation} = boardParents(items || [], data.edges, view.tree_scope)
     const titles = new Map(data.nodes.map(n => [n.path, n.title]))
@@ -145,8 +147,12 @@ function KanbanCard({sheet, view, data, walk, change, days, docked, focus, minim
       entity: view.entity, values: boardDefaults(desk.schema, view, field, value, folder), title: tr('新建 · {0}', label(value)), relation, reverse: !!relation,
     })
   }
-  function openNote(path: string) {
+  function openNote(path: string, group = groupsByPath.get(path)?.[0]) {
     raise(false)
+    if (group) {
+      walk.locateInGroup(group.id, path)
+      return
+    }
     walk.open(path, undefined, {x: sheet.rect.x + sheet.rect.w, y: sheet.rect.y + sheet.rect.h / 2})
   }
   useEffect(() => {
@@ -257,15 +263,27 @@ function KanbanCard({sheet, view, data, walk, change, days, docked, focus, minim
                 return path ? parents.titles.get(path) || path : item.fields?.[key] && fieldName(key) + ' · ' + item.fields[key]
               }) : [parentPath && parents.names.get(parentPath)]).filter(Boolean)
               const targets = moves.get(item) || []
+              const groups = groupsByPath.get(item.path)
+              const hint = groups ? tr('定位到工作组「{0}」', groupLabel(groups[0])) : tr('在当前工作组打开')
               return <div className="kb-item" key={item.path} data-moving={moving === item.path} draggable={!disabled && targets.length > 0}
                 onDragStart={e => {
                   e.stopPropagation(); e.dataTransfer.setData(dragType, item.path); e.dataTransfer.effectAllowed = 'move'
                   setMoving(item.path)
                 }} onDragEnd={resetDrag}>
-                <button title={item.path} onClick={() => openNote(item.path)}>
+                <button title={hint + '\n' + item.path} onClick={() => openNote(item.path)}>
                   <strong>{item.title || item.path}</strong>
                   <small>{meta.length ? meta.join(' · ') : item.path}</small>
                 </button>
+                {groups && <div className="kb-groups">
+                  {groups.map(group => {
+                    const name = groupLabel(group)
+                    return <button key={group.id} type="button" data-current={group.id === walk.group.id}
+                      title={tr('定位到工作组「{0}」', name)} aria-label={tr('在工作组「{0}」中定位「{1}」', name, item.title || item.path)}
+                      onClick={() => openNote(item.path, group)}>
+                      <i style={{background: groupColors[group.color][1]}} /><span>{name}</span>
+                    </button>
+                  })}
+                </div>}
                 {targets.length > 0 && <label className="kb-move"><Icon name="more" />
                   <select aria-label={tr('移动「{0}」', item.title || item.path)} title={tr('移动到其他列')} disabled={disabled}
                     value="" onChange={e => void move(item, e.target.value)}>
