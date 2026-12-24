@@ -1444,8 +1444,13 @@ export default function App() {
     [paletteCommands],
   )
 
-  const filterControls = (
+  const canvasControls = (
     <>
+      <HerdrInbox inbox={inbox} walk={walk} terminals={canvasTerminals} agents={agents}
+        open={dialog === 'inbox'} onOpenChange={open => {
+          if (open) setMenu(null)
+          setDialog(current => open ? 'inbox' : current === 'inbox' ? null : current)
+        }} />
       <button className="icon-button filter-button" aria-label={tr('筛选')} aria-expanded={menu === 'filter'} data-active={hasFilter}
         aria-keyshortcuts={toAriaKeyShortcuts(filterCombo, leaderKey)}
         title={withShortcutHint(tr('筛选'), filterCombo, leaderKey)} onClick={() => setMenu(menu === 'filter' ? null : 'filter')}><Icon name="funnel" /></button>
@@ -1499,12 +1504,6 @@ export default function App() {
           <main className="workspace">
             <header className="workspace-heading">
               {!!walk.root && <GroupBar live={agents.herdr} background={inbox.background} walk={walk} cards={cards} show={showGroup} expanded={menu === 'notes'} setExpanded={(o) => setMenu(o ? 'notes' : null)} onDropTerminal={moveTerminalToGroup} />}
-              {!!walk.root && <button type="button" className="inbox-trigger" aria-haspopup="dialog"
-                aria-label={inbox.count ? tr('Herdr 收件箱，{0} 项待处理', inbox.count) : tr('Herdr 收件箱')}
-                title={withShortcutHint(tr('Herdr 收件箱'), shortcutOf('workspace.inbox'), leaderKey)}
-                onClick={() => { setMenu(null); setDialog('inbox') }}>
-                <Icon name="inbox" /><span>Inbox</span>{inbox.count > 0 && <b>{inbox.count}</b>}
-              </button>}
               {!!walk.root && <button type="button" className="icon-button workspace-history-button"
                 aria-label={tr('工作区历史')} title={tr('工作区历史')} onClick={() => { setMenu(null); setDialog('workspaceHistory') }}>
                 <Icon name="clock" />
@@ -1594,7 +1593,7 @@ export default function App() {
                   <div className="plot-message" role="status">{status?.indexing ? tr('正在索引当前文件夹…') : tr('正在读取图谱…')}</div>
                 ) : (
                   <>
-                    <GlobalCanvas key={walk.root} {...visible} center={center} board={board} filterControls={filterControls} motion={motion} showGraph={graph} labels={labels} minimap={minimap} grid={grid} />
+                    <GlobalCanvas key={walk.root} {...visible} center={center} board={board} canvasControls={canvasControls} motion={motion} showGraph={graph} labels={labels} minimap={minimap} grid={grid} />
                     {!visible.nodes.length && !walk.items.length && (
                       <div className="plot-message">
                         <Icon name="network" /><h2>{data.nodes.length ? tr('没有匹配的笔记') : tr('还没有已索引的笔记')}</h2>
@@ -1824,9 +1823,6 @@ export default function App() {
             onCreateView={() => search('', true, 'search')}
             close={() => setDialog(null)}
           />
-        )}
-        {dialog === 'inbox' && desk.root && (
-          <HerdrInbox key={desk.root} inbox={inbox} walk={walk} terminals={canvasTerminals} agents={agents} close={() => setDialog(null)} />
         )}
         {dialog === 'workspaceHistory' && desk.root && (
           <WorkspaceHistory key={JSON.stringify([walk.root, group.id])} walk={walk} terminals={canvasTerminals} portable={portable} git={gitBar} live={agents.herdr}

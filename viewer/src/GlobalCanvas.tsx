@@ -16,7 +16,7 @@ import {stepCameraZoom, wheelZoom, zoomAround} from './cameraZoom'
 import {useView} from './store'
 
 interface Props extends GlobalData {
-  filterControls: ReactNode
+  canvasControls: ReactNode
   board: Board; center: string | null; showGraph?: boolean; labels: boolean; minimap: boolean; grid?: boolean; motion: boolean
 }
 type Action = 'in' | 'out' | 'fit' | 'locate' | 'reset'
@@ -493,7 +493,7 @@ export default function GlobalCanvas(props: Props) {
           {props.board.agents && props.board.terminals && (
             <TerminalPicker walk={walk} notes={cards} move={props.board.moveTerminalToGroup} agents={props.board.agents} terminals={props.board.terminals} />
           )}
-          {props.filterControls}
+          {props.canvasControls}
           <WalkBar board={props.board} />
         </div>
         {hasDockedCards && <WalkDock board={props.board} />}

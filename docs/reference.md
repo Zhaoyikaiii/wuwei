@@ -53,7 +53,7 @@ Use the magnifier at the bottom of Settings to find a page. When recording a sho
 
 ### Herdr inbox
 
-Open **Inbox** in the workgroup bar or press **Space w i**. The count includes sessions waiting for approval and errors across all machines reported by Herdr. Filter by machine, status or search text. **Done** means a turn completed. Exited processes appear under **Other** or **Attention** for failures. This view shows the current Herdr list and keeps no separate session history.
+Click the **Inbox** icon next to the terminal in the bottom center toolbar or press **Space w i**. The popover opens above the button. Press Esc or click outside to close it. The count includes sessions waiting for approval and errors across all machines reported by Herdr. Filter by machine, status or search text. **Done** means a turn completed. Exited processes appear under **Other** or **Attention** for failures. This view shows the current Herdr list and keeps no separate session history.
 
 Select a live session linked to a group in this vault to switch groups and open it. For other entries, clicking copies the terminal address without changing its binding.
 

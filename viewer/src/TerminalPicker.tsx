@@ -1,3 +1,4 @@
+import {useToolbarBubble} from './useToolbarBubble'
 import {LaunchSettings, commands} from './LaunchSettings'
 import {launchers, launchRequest, localShell, resumeArgs, type LaunchProfile} from './workspaceTerminal'
 import {useId, useLayoutEffect, useRef, useState} from 'react'
@@ -28,27 +29,7 @@ export function TerminalPicker(props: Props) {
   const combo = resolveShortcut('sidebar.terminal', useView(s => s.keybindings))
   const leader = useView(s => s.leaderKey)
   const title = [tr('工作区终端'), activity.summary, herdrSummary(agents.herdr)].filter(Boolean).join(' · ')
-  const anchor = useRef<HTMLButtonElement>(null)
-  const bubble = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const panel = bubble.current!
-    if (!open) { panel.hidePopover(); return }
-    if (!panel.matches(':popover-open')) {
-      panel.showPopover()
-      panel.querySelector('input')?.focus({preventScroll: true})
-    }
-    const position = () => {
-      const rect = anchor.current!.getBoundingClientRect()
-      const center = rect.left + rect.width / 2
-      const left = Math.max(8, Math.min(center - panel.offsetWidth / 2, innerWidth - panel.offsetWidth - 8))
-      panel.style.left = left + 'px'
-      panel.style.bottom = innerHeight - rect.top + 13 + 'px'
-      panel.style.setProperty('--tip', center - left + 'px')
-    }
-    position()
-    window.addEventListener('resize', position)
-    return () => window.removeEventListener('resize', position)
-  }, [open])
+  const {anchor, bubble} = useToolbarBubble(open)
   return <>
     <button type="button" className="icon-button herdr-launch" ref={anchor} popoverTarget="workspace-terminal-picker" aria-haspopup="dialog"
       aria-expanded={open} data-active={open} title={withShortcutHint(title, combo, leader)}
@@ -56,7 +37,7 @@ export function TerminalPicker(props: Props) {
       <Icon name="terminal" />
       <LauncherBadge summary={activity.summary} running={activity.running} pending={activity.pending > 0} />
     </button>
-    <div popover="auto" id="workspace-terminal-picker" ref={bubble} className="terminal-picker" role="dialog" aria-label={tr('工作区终端')}
+    <div popover="auto" id="workspace-terminal-picker" ref={bubble} className="toolbar-bubble terminal-picker" role="dialog" aria-label={tr('工作区终端')}
       onKeyDown={e => {
         if ((e.ctrlKey || e.metaKey) && e.code === 'KeyJ') return
         e.stopPropagation()

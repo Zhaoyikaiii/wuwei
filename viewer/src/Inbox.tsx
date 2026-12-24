@@ -6,7 +6,9 @@ import {groupLabel} from './groupState'
 import {tr} from './i18n.ts'
 import {canVisit, inboxRows, matchTerminal, type InboxFilter, type InboxRow} from './inboxModel'
 import {Icon} from './Icon'
-import {Modal} from './Search'
+import {resolveShortcut, toAriaKeyShortcuts, withShortcutHint} from './commands'
+import {useView} from './store'
+import {useToolbarBubble} from './useToolbarBubble'
 import type {AgentController} from './useAgentCards'
 import type {CanvasTerminalsController} from './useCanvasTerminals'
 import {focusCanvasTerminalById} from './HerdrScreen'
@@ -43,10 +45,36 @@ interface Props {
   walk: Walk
   terminals: CanvasTerminalsController
   agents: AgentController
-  close: () => void
 }
 
-export function HerdrInbox({inbox: {rows, query}, walk, terminals, agents, close}: Props) {
+export function HerdrInbox({open, onOpenChange, ...props}: Props & {open: boolean; onOpenChange: (open: boolean) => void}) {
+  const {anchor, bubble} = useToolbarBubble(open)
+  const combo = resolveShortcut('workspace.inbox', useView(s => s.keybindings))
+  const leader = useView(s => s.leaderKey)
+  const {count} = props.inbox
+  const label = count ? tr('Herdr 收件箱，{0} 项待处理', count) : tr('Herdr 收件箱')
+  return <>
+    <button type="button" className="icon-button inbox-trigger" ref={anchor} popoverTarget="herdr-inbox"
+      aria-haspopup="dialog" aria-expanded={open} data-active={open} aria-label={label}
+      title={withShortcutHint(label, combo, leader)} aria-keyshortcuts={toAriaKeyShortcuts(combo, leader)}>
+      <Icon name="inbox" />{count > 0 && <b className="launcher-count" aria-hidden="true">{count > 99 ? '99+' : count}</b>}
+    </button>
+    <div popover="auto" id="herdr-inbox" ref={bubble} className="toolbar-bubble herdr-inbox"
+      role="dialog" aria-label={tr('Herdr 收件箱')} onToggle={e => onOpenChange(e.newState === 'open')}
+      onKeyDown={e => {
+        e.stopPropagation()
+        if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+          e.preventDefault()
+          onOpenChange(false)
+          anchor.current?.focus({preventScroll: true})
+        }
+      }}>
+      {open && <InboxContents {...props} close={() => onOpenChange(false)} />}
+    </div>
+  </>
+}
+
+function InboxContents({inbox: {rows, query}, walk, terminals, agents, close}: Props & {close: () => void}) {
   const [filter, setFilter] = useState<InboxFilter>('all')
   const [machine, setMachine] = useState('*')
   const [search, setSearch] = useState('')
@@ -129,18 +157,23 @@ export function HerdrInbox({inbox: {rows, query}, walk, terminals, agents, close
   }
   const unavailable = agents.herdr && !agents.herdr.available
   const stale = query.isError && !!query.dataUpdatedAt
-  const title = tr('Herdr 收件箱')
-  return <Modal title={title} close={close} className="herdr-inbox">
+  return <>
     <header>
-      <Icon name="inbox" /><strong>Inbox</strong><span>Herdr</span>
-      <small>{query.dataUpdatedAt > 0 && new Date(query.dataUpdatedAt).toLocaleTimeString()}</small>
+      <strong>Inbox</strong><span>Herdr</span>
+      <time>{query.dataUpdatedAt > 0 && new Date(query.dataUpdatedAt).toLocaleTimeString()}</time>
       <button className="icon-button" title={tr('刷新列表')} aria-label={tr('刷新列表')} disabled={query.isFetching} onClick={refresh}><Icon name="refresh" /></button>
       <button className="icon-button" title={tr('关闭')} aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>
     </header>
     <div className="inbox-search">
+      <Icon name="search" />
       <input autoFocus type="search" placeholder={tr('搜索终端、工作组或目录')} aria-label={tr('搜索终端、工作组或目录')}
         value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => {
-          if (e.key === 'Enter' && !e.nativeEvent.isComposing && visible.length === 1) visit(visible[0])
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'ArrowDown') {
+            e.preventDefault()
+            e.currentTarget.closest('.herdr-inbox')!.querySelector<HTMLButtonElement>('.inbox-row')?.focus()
+          }
+          if (e.key === 'Enter' && visible.length === 1) visit(visible[0])
         }} />
       <select aria-label={tr('目标机器')} value={machine} onChange={e => setMachine(e.target.value)}>
         <option value="*">{tr('全部机器')}</option>
@@ -156,24 +189,33 @@ export function HerdrInbox({inbox: {rows, query}, walk, terminals, agents, close
       {stale ? tr('刷新失败，以下为上次结果') : unavailable ? herdrSummary(agents.herdr) : tr('无法读取 Herdr 终端')}
       <button className="text-button" disabled={query.isFetching} onClick={refresh}>{tr('重试')}</button>
     </div>}
-    <div className="inbox-list" aria-busy={query.isFetching}>
+    <div className="inbox-list" aria-busy={query.isFetching} onKeyDown={e => {
+      if (!(e.target instanceof HTMLButtonElement) || !['ArrowUp', 'ArrowDown'].includes(e.key)) return
+      e.preventDefault()
+      const next = e.key === 'ArrowDown' ? e.target.nextElementSibling : e.target.previousElementSibling
+      if (next instanceof HTMLButtonElement) next.focus()
+      else if (e.key === 'ArrowUp') e.currentTarget.closest('.herdr-inbox')!.querySelector('input')?.focus()
+    }}>
       {!visible.length && (!query.isError || stale) && <p>{query.isPending ? tr('正在读取终端…') : rows.length ? tr('没有匹配的终端') : tr('Herdr 暂无终端')}</p>}
       {visible.map(row => {
         const t = row.terminal, jump = canVisit(row, groups)
         const name = t.title || t.name || t.agent || t.program || t.address
-        const detail = [t.machine || tr('本机'), scope(row), t.agent || t.program, t.cwd].filter(Boolean).join(' · ')
+        const detail = [t.machine || tr('本机'), scope(row), t.agent || t.program].filter(Boolean).join(' · ')
         const action = jump ? tr('打开终端') : tr('复制终端地址')
         return <button className="inbox-row" key={t.address} data-status={row.status}
-          title={[action, t.address, detail, row.message].filter(Boolean).join('\n')}
+          title={[action, t.address, detail, t.cwd, row.message].filter(Boolean).join('\n')}
           disabled={!!pending} onClick={() => jump ? visit(row) : void copy(t.address)}>
-          <span className="inbox-state">{labels[row.status]}{row.exit_code != null && ' (' + row.exit_code + ')'}</span>
-          <span className="inbox-detail"><strong>{name}</strong><small>{detail}</small>
-            {row.message && row.message !== name && <span>{row.message}</span>}
+          <strong>{name}</strong>
+          <span className="inbox-state">
+            {row.status === 'done' ? <Icon name="check" /> : <i />}
+            {labels[row.status]}{row.exit_code != null && ' (' + row.exit_code + ')'}
           </span>
+          <small>{detail}{t.cwd && <code> · {t.cwd}</code>}</small>
+          {row.message && row.message !== name && <span className="inbox-message">{row.message}</span>}
           <span className="inbox-action" aria-label={action}><Icon name={jump ? 'terminal' : 'copy'} /></span>
         </button>
       })}
     </div>
     <footer role="status">{pending ? tr('正在打开终端…') : notice || tr('当前库已关联的会话可直接打开，其他条目可复制地址')}</footer>
-  </Modal>
+  </>
 }
