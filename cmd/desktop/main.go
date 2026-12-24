@@ -46,8 +46,8 @@ type Agent struct {
 	window  *mygo.Window
 }
 
-func newAgent(d *Desktop, mcpInfo *acp.MCPInfo) *Agent {
-	a := &Agent{desktop: d, mcpInfo: mcpInfo}
+func newAgent(d *Desktop) *Agent {
+	a := &Agent{desktop: d}
 	a.manager = acp.NewManager(acp.Options{
 		Workspace: wuwei.WorkspaceAccess(d.library),
 		HerdrOnly: true,
@@ -711,12 +711,18 @@ func run() error {
 	flag.StringVar(&d.config.Model, "model", d.config.Model, "Local BGE model directory")
 	flag.Parse()
 	appCtx, cancelApp := context.WithCancel(context.Background())
+	defer cancelApp()
 	d.library = wuwei.NewLibrary(appCtx, dataDir, d.config.Model)
-	mcpInfo, mcpErr := wuwei.StartDynamicMCP(appCtx, d.library)
-	if mcpErr != nil {
-		log.Printf("Wuwei: 无法启动内置 HTTP MCP: %v", mcpErr)
+	d.agent = newAgent(d)
+	mygo.Bind(d.library, d, d.agent)
+	// 生成绑定时 Run 直接返回，不执行 OnQuit。此路径不启动任何后台服务。
+	if os.Getenv("MYGO_GENERATE") != "" {
+		return app.Run()
 	}
-	d.agent = newAgent(d, mcpInfo)
+	d.agent.mcpInfo, err = wuwei.StartDynamicMCP(appCtx, d.library)
+	if err != nil {
+		log.Printf("Wuwei: 无法启动内置 HTTP MCP: %v", err)
+	}
 	wuwei.ObserveMCPTunnels(d.library, func(snap wuwei.MCPStatusSnapshot) {
 		d.uiMu.Lock()
 		w := d.window
@@ -735,8 +741,7 @@ func run() error {
 		}
 	}()
 	wuwei.SetAgentConfigSource(d.library, d.agent.Config)
-	mygo.Bind(d.library, d, d.agent)
-	app.OnQuit(func() { cancelApp(); d.agent.CloseAll(); wuwei.CloseLibrary(d.library) })
+	app.OnQuit(func() { cancelApp(); d.agent.manager.Retire(); wuwei.CloseLibrary(d.library) })
 	_ = wuwei.WatchWorkspaceActions(appCtx, dataDir, d.flushWorkspaceActions)
 	var window *mygo.Window
 	var awaitingFirstShow bool

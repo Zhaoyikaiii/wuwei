@@ -162,7 +162,7 @@ func TestDesktopRemoveRecent(t *testing.T) {
 			lib := wuwei.NewLibrary(t.Context(), filepath.Join(dir, "cache"), "")
 			defer wuwei.CloseLibrary(lib)
 			d := Desktop{library: lib, configPath: filepath.Join(dir, "desktop.json"), config: settings{Model: "model", Recent: tc.recent}}
-			d.agent = newAgent(&d, nil)
+			d.agent = newAgent(&d)
 			if _, err := d.open(first); err != nil {
 				t.Fatal(err)
 			}

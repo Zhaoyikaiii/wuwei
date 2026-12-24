@@ -268,7 +268,7 @@ func TestFindBinary(t *testing.T) {
 // on both Windows and Unix without requiring wuwei-hostd on PATH.
 func TestMain(m *testing.M) {
 	if mode := os.Getenv("WUWEI_TEST_HOSTD_CHILD"); mode != "" && len(os.Args) > 1 && os.Args[1] == "daemon" {
-		if !slices.Equal(os.Args[1:], []string{"daemon", "--listen", "127.0.0.1:0"}) {
+		if !slices.Equal(os.Args[1:], []string{"daemon", "--listen", "127.0.0.1:0"}) || os.Getenv("WUWEI_HOSTD_EXIT_ON_EOF") != "1" {
 			os.Exit(2)
 		}
 		switch mode {
@@ -278,11 +278,16 @@ func TestMain(m *testing.M) {
 		case "exit":
 			fmt.Fprintln(os.Stderr, "test startup error")
 			os.Exit(2)
+		case "unresponsive":
+			time.Sleep(time.Minute)
+			os.Exit(3)
 		default:
 			fmt.Printf(`{"addr":%q,"hook_url":"http://127.0.0.1:1234","pid":%d}`+"\n", mode, os.Getpid())
 			fmt.Println(strings.Repeat("log", 65536))
 		}
-		time.Sleep(time.Minute)
+		if n, err := io.Copy(io.Discard, os.Stdin); err != nil || n != 0 {
+			os.Exit(4)
+		}
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
@@ -297,12 +302,28 @@ func TestChildDaemon(t *testing.T) {
 	dial := func(mode string, timeout time.Duration) (*Client, error) {
 		return Dial(t.Context(), Options{Binary: exe, Env: append(os.Environ(), "WUWEI_TEST_HOSTD_CHILD="+mode), DialTimeout: timeout})
 	}
-	c, err := dial(serveHost(t), 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Close(); err != nil || c.HookURL() != "http://127.0.0.1:1234" || c.child.cmd.ProcessState == nil {
-		t.Fatalf("daemon not reaped or unexpected hook URL: %s %v", c.HookURL(), err)
+	for _, mode := range []string{"normal", "owner gone"} {
+		t.Run(mode, func(t *testing.T) {
+			c, err := dial(serveHost(t), 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			if mode == "owner gone" {
+				// 模拟父进程退出时内核关闭写端，不发送任何进程信号。
+				if err := c.child.stdin.Close(); err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case <-c.child.done:
+				case <-time.After(4 * time.Second):
+					t.Fatal("hostd did not exit on EOF")
+				}
+			}
+			if err := c.Close(); err != nil || c.HookURL() != "http://127.0.0.1:1234" || !c.child.cmd.ProcessState.Success() {
+				t.Fatalf("expected clean EOF exit, got %v, %v", c.child.cmd.ProcessState, err)
+			}
+		})
 	}
 	if _, err := dial("invalid", 0); err == nil || !strings.Contains(err.Error(), "ready") {
 		t.Fatalf("malformed readiness: %v", err)
@@ -310,7 +331,9 @@ func TestChildDaemon(t *testing.T) {
 	if _, err := dial("exit", 0); err == nil || !strings.Contains(err.Error(), "test startup error") {
 		t.Fatalf("early exit: %v", err)
 	}
-	if _, err := dial("timeout", 150*time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("startup timeout: %v", err)
+	for _, mode := range []string{"timeout", "unresponsive"} {
+		if _, err := dial(mode, 150*time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("%s: startup timeout: %v", mode, err)
+		}
 	}
 }

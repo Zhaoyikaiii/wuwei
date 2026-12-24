@@ -123,6 +123,7 @@ func Dial(ctx context.Context, opts Options) (*Client, error) {
 
 type daemon struct {
 	cmd    *exec.Cmd
+	stdin  io.WriteCloser
 	stdout io.ReadCloser
 	done   chan struct{}
 }
@@ -139,17 +140,25 @@ func (c *Client) start(ctx context.Context, opts Options) error {
 	cmd := exec.Command(opts.Binary, "daemon", "--listen", "127.0.0.1:0")
 	hideWindow(cmd)
 	cmd.Env = opts.Env
+	// 私有 hostd 和 SSH 启动的实例共用 EOF 退出协议。父进程崩溃时，
+	// 操作系统也会关闭管道写端，外部地址连接不经过这里。
+	cmd.Env = append(cmd.Environ(), "WUWEI_HOSTD_EXIT_ON_EOF=1")
 	cmd.WaitDelay = time.Second
 	var stderr startupLog
 	cmd.Stderr = &stderr
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
+		_ = in.Close()
 		return err
 	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	d := &daemon{cmd: cmd, stdout: out, done: make(chan struct{})}
+	d := &daemon{cmd: cmd, stdin: in, stdout: out, done: make(chan struct{})}
 	c.child = d
 	ready := make(chan string, 1)
 	go func() {
@@ -186,15 +195,13 @@ func (d *daemon) stop() error {
 		return nil
 	default:
 	}
-	if err := d.cmd.Process.Signal(os.Interrupt); err == nil {
-		select {
-		case <-d.done:
-			return nil
-		case <-time.After(time.Second):
-		}
+	_ = d.stdin.Close()
+	select {
+	case <-d.done:
+		return nil
+	case <-time.After(time.Second):
 	}
-	// Windows doesn't support os.Interrupt. Also handle children ignoring it
-	// and descendants that inherited the stdout pipe.
+	// 对不支持 EOF 的旧版本和无响应进程保留有界强制退出。
 	err := d.cmd.Process.Kill()
 	_ = d.stdout.Close()
 	<-d.done
