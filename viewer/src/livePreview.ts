@@ -1,4 +1,4 @@
-import {EditorSelection, StateEffect, StateField, Transaction, findClusterBreak, Text, type EditorState} from '@codemirror/state'
+import {EditorSelection, EditorState, StateEffect, StateField, Transaction, findClusterBreak, Text} from '@codemirror/state'
 import {Decoration, keymap, type EditorView, type ViewUpdate} from '@codemirror/view'
 import {invertedEffects} from '@codemirror/commands'
 import {blockSpans, lex} from './markdown.ts'
@@ -54,7 +54,10 @@ export const pendingGap = StateField.define<number>({
 })
 
 export function draftBody(state: EditorState) {
-  return state.sliceDoc(0, state.doc.length - (state.field(pendingGap, false) || 0))
+  const end = state.doc.length - (state.field(pendingGap, false) || 0)
+  const slot = emptySlot(state)
+  if (slot) return state.sliceDoc(0, slot.at - slot.before) + state.sliceDoc(slot.at + slot.after, end)
+  return state.sliceDoc(0, end)
 }
 
 export function appendParagraph(view: EditorView) {
@@ -68,8 +71,79 @@ export function appendParagraph(view: EditorView) {
   view.focus()
 }
 
+// Put separators in the editor before typing. Changing the DOM around the
+// first composition update would interrupt an IME. Keep an empty slot out
+// of the saved draft, including after undo or a cancelled composition.
+interface Slot {at: number; before: number; after: number}
+const setSlot = StateEffect.define<Slot>({
+  map: (slot, changes) => ({...slot, at: changes.mapPos(slot.at)}),
+})
+function emptySlot(state: EditorState): Slot | undefined {
+  const slot = state.field(betweenParagraphs, false)
+  if (!slot || slot.at < slot.before || slot.at + slot.after > state.doc.length) return
+  if (state.doc.lineAt(slot.at).length) return
+  return slot
+}
+
+export function draftPosition(state: EditorState) {
+  const slot = emptySlot(state)
+  return slot ? slot.at - slot.before : state.selection.main.head
+}
+
+export const betweenParagraphs = StateField.define<Slot | undefined>({
+  create: () => undefined,
+  update(slot, tr) {
+    for (const effect of tr.effects) if (effect.is(setSlot)) return effect.value
+    if (!slot) return
+    const at = tr.changes.mapPos(slot.at)
+    const line = tr.newDoc.lineAt(tr.newSelection.main.head)
+    if (line.from !== at || !tr.newSelection.main.empty) return
+    return {...slot, at}
+  },
+  provide: field => [
+    invertedEffects.of(tr => {
+      const slot = tr.startState.field(field)
+      return slot && tr.docChanged && (emptySlot(tr.startState) || !tr.state.field(field)) ? [setSlot.of(slot)] : []
+    }),
+    EditorState.transactionFilter.of(tr => {
+      const slot = emptySlot(tr.startState)
+      if (!slot || !tr.selection || tr.changes.touchesRange(slot.at)) return tr
+      const at = tr.changes.mapPos(slot.at)
+      if (tr.newSelection.main.empty && tr.newSelection.main.head === at) return tr
+      // Moving away without typing should also restore the original source
+      // for subsequent edits, selections and copy.
+      return [tr, {
+        changes: {from: at - slot.before, to: at + slot.after}, sequential: true,
+        annotations: Transaction.addToHistory.of(false),
+      }]
+    }),
+  ],
+})
+
+export function openGap(view: EditorView) {
+  const {doc, selection} = view.state, pos = selection.main.head
+  if (!pos || pos >= doc.length || doc.lineAt(pos).length) return
+  const block = view.state.field(liveBlock)
+  if (block.from !== block.to) return
+  const before = doc.lineAt(pos - 1).length ? 1 : 0, after = doc.lineAt(pos + 1).length ? 1 : 0
+  if (!before && !after) return
+  const at = pos + before
+  view.dispatch({
+    changes: {from: pos, insert: '\n'.repeat(before + after)},
+    selection: {anchor: at}, effects: setSlot.of({at, before, after}),
+    annotations: Transaction.addToHistory.of(false), scrollIntoView: true,
+  })
+}
+
 function backFromGap(view: EditorView) {
   const {state} = view, gap = state.field(pendingGap), sel = state.selection.main
+  const slot = emptySlot(state)
+  if (slot && !view.composing) {
+    const prev = adjacentLine(state.doc, slot.at, -1)
+    if (prev === undefined) return false
+    view.dispatch({selection: {anchor: state.doc.lineAt(prev).to}, userEvent: 'select', scrollIntoView: true})
+    return true
+  }
   const end = state.doc.length - gap
   if (!gap || view.composing || !sel.empty || sel.head <= end) return false
   const anchor = end && state.sliceDoc(end - 1, end) === '\n' ? end - 1 : end
@@ -89,6 +163,8 @@ function parsePreview(doc: Text) {
     if (!span || tokens[i].type === 'space') return
     const block: ActiveBlock = {from: span.start, to: span.end}
     if (tokens[i].type === 'heading') block.heading = tokens[i].depth
+    // Marked may put a new item's trailing spaces in a separate space token.
+    if (tokens[i].type === 'list') block.to = doc.lineAt(block.to).to
     blocks.push(block)
   })
   return {text, tokens, blocks}

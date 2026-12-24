@@ -2,7 +2,7 @@ import {Lexer, type Token} from 'marked'
 
 const inline = /^(?:!?\[\[[^\]\n]+\]\]|\$\$[\s\S]+?\$\$|\$(?!\s)(?:\\.|[^$\n\\])+?\$)/
 export function lex(source: string) {
-  return new Lexer({
+  const tokens = new Lexer({
     gfm: true,
     extensions: {
       inline: [(src: string) => {
@@ -19,6 +19,13 @@ export function lex(source: string) {
       childTokens: {},
     },
   }).lex(source)
+  // Marked folds a single trailing space after a list into a synthetic LF.
+  // Keep the original character so source spans and task offsets still match.
+  const last = tokens.at(-1)
+  if (last?.type === 'list' && last.raw.endsWith('\n') && /[ \t]$/.test(source)) {
+    last.raw = last.raw.slice(0, -1) + source.slice(-1)
+  }
+  return tokens
 }
 
 export function taskOffsets(source: string, tokens: Token[]) {

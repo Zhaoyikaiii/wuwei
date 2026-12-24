@@ -25,7 +25,11 @@ Choose **Use system language** (the default), **简体中文** or **English** fr
 
 Open **Quick views** at the lower left and choose a quick view to see matching notes in the sidebar. Press `⌘K` (`Ctrl+K` on Windows/Linux) to search by text, property or folder (**Entities**) or follow a hierarchy or relation from a note (**Relations**). Follow a link, backlink, or **Related notes → Relation query** result to open the next note on the canvas. The standalone app embeds Wuwei Viewer and calls the Go index directly.
 
-Click a paragraph to edit it, or click below the last paragraph to continue writing. Live preview shows Markdown for the blocks containing the caret or selection. Moving to another block renders the previous one immediately. Use the up and down arrow keys to move between paragraphs. Press `Esc` to stop editing. Reopening the note restores your reading position. With the note body focused, press `Enter` to resume at the last caret position.
+Click a paragraph to edit it. Click an empty line between paragraphs to insert a new paragraph, or click below the last paragraph to continue writing. Leaving the empty line without typing keeps the file unchanged.
+
+Live preview reveals the Markdown for bold, italic, strikethrough, inline code and links as the caret or selection reaches them. In lists, only the current or selected lines show their markers. You can check off other tasks without moving the caret. Press `Enter` to continue a list or quote. A new bullet task starts unchecked. Press `Enter` on an empty list item to move up a level or return to the body text.
+
+Use the up and down arrow keys to move between paragraphs. Press `Esc` to stop editing. Reopening the note restores your reading position. With the note body focused, press `Enter` to resume at the last caret position.
 
 Use **Source** to edit the entire note. The **Properties** tab edits frontmatter. Both editors and the property form share autosave, local draft recovery, and disk conflict handling. Double-click the card header to expand it for longer writing sessions. Reading cards also render KaTeX formulas, syntax-highlighted code blocks, Mermaid diagrams, callouts, interactive task checkboxes, clickable `#tags`, note/heading embeds, and local image or PDF assets.
 

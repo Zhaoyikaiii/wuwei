@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {EditorState, Text} from '@codemirror/state'
 import {history, redo, undo} from '@codemirror/commands'
 import {
-  activeBlock, adjacentLine, draftBody, liveBlock, pendingGap, previewChanged, previewDecorations, previewDocument, writingBody,
+  activeBlock, adjacentLine, betweenParagraphs, draftBody, draftPosition, liveBlock, openGap, pendingGap, previewChanged, previewDecorations, previewDocument, writingBody,
 } from '../src/livePreview.ts'
 
 test('live preview excludes frontmatter and preserves the original BOM and line endings', () => {
@@ -114,4 +114,52 @@ test('active block lookup handles repeated paragraphs and a selection starting i
   assert.deepEqual(activeBlock(doc, 4, 11), {from: 4, to: 13})
   assert.deepEqual(activeBlock(doc, 7, 9), {from: 5, to: 9})
   assert.deepEqual(activeBlock(doc, 13, 13), {from: 10, to: 13})
+})
+
+function atGap(doc, anchor) {
+  const view = {
+    state: EditorState.create({doc, selection: {anchor}, extensions: [history(), liveBlock, pendingGap, betweenParagraphs]}),
+    dispatch: spec => { view.state = spec.state ?? view.state.update(spec).state },
+  }
+  openGap(view)
+  return view
+}
+
+test('opening a gap keeps the source and caret intact until text is inserted', () => {
+  for (const doc of ['甲\n\n乙', '甲\n\n\n乙', '甲\n\n\n\n乙']) {
+    const anchor = Math.min(3, doc.lastIndexOf('\n')), view = atGap(doc, anchor)
+    assert.equal(draftBody(view.state), doc)
+    assert.equal(draftPosition(view.state), anchor)
+    const initial = view.state.doc.toString()
+    view.dispatch(view.state.replaceSelection('正文'))
+    assert.equal(draftBody(view.state), '甲\n\n正文\n\n乙')
+    view.dispatch({selection: {anchor: 0}})
+    assert.ok(undo(view))
+    assert.equal(draftBody(view.state), doc)
+    assert.ok(redo(view))
+    assert.equal(draftBody(view.state), '甲\n\n正文\n\n乙')
+    assert.ok(undo(view))
+    assert.equal(view.state.doc.toString(), initial)
+    view.dispatch({selection: {anchor: initial.length}})
+    assert.equal(view.state.doc.toString(), doc)
+    assert.equal(view.state.selection.main.head, doc.length)
+    view.dispatch(view.state.replaceSelection('。'))
+    assert.equal(draftBody(view.state), doc + '。')
+  }
+})
+
+test('composition can replace provisional text or cancel it without leaving extra separators', () => {
+  const doc = '甲\n\n乙', view = atGap(doc, 2)
+  const at = view.state.selection.main.head
+  for (const [before, after] of [['', 'pin'], ['pin', '拼'], ['拼', '']]) {
+    view.dispatch({
+      changes: {from: at, to: at + before.length, insert: after},
+      selection: {anchor: at + after.length}, userEvent: 'input.type.compose',
+    })
+    assert.equal(draftBody(view.state), after ? '甲\n\n' + after + '\n\n乙' : doc)
+  }
+  view.dispatch({selection: {anchor: 0, head: view.state.doc.length}})
+  assert.equal(view.state.sliceDoc(0, view.state.selection.main.to), doc)
+  const fence = '~~~\n\n~~~'
+  assert.equal(atGap(fence, 4).state.doc.toString(), fence)
 })

@@ -10,7 +10,7 @@ import {CardRelationQuery, Modal} from './Search'
 import {projectTaskFolder} from './queryBuilder'
 import {Properties} from './Properties'
 import type {CanvasDraft} from './canvasDraft'
-import {activeBlock, appendParagraph, cursorKey, deferParagraphs, liveBlock, normalize, previewDocument, revealCaret, writingBody, type ActiveBlock} from './livePreview'
+import {activeBlock, appendParagraph, cursorKey, deferParagraphs, liveBlock, normalize, openGap, previewDocument, revealCaret, writingBody, type ActiveBlock} from './livePreview'
 import type {EditorView} from '@codemirror/view'
 import type {BlockSpan} from './markdown'
 import {Reading} from './Reading'
@@ -38,12 +38,32 @@ function clickedOffset(e: MouseEvent<HTMLElement>, raw: string) {
   const node = point?.offsetNode ?? (range ? range.startContainer : null)
   const offset = point?.offset ?? (range ? range.startOffset : 0)
   if (!node || node.nodeType !== Node.TEXT_NODE || !block.contains(node)) return raw.length
-  const prefix = document.createRange()
-  prefix.selectNodeContents(block)
-  prefix.setEnd(node, 0)
-  const start = prefix.toString().length
-  const at = raw.indexOf(node.textContent || '', start)
-  return Math.min(raw.length, (at < 0 ? start : at) + offset)
+  // Match visible runs in order. Counting visible characters alone can put
+  // the caret in an earlier copy of the same label after hidden markup.
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+  let start = 0
+  for (let run = walker.nextNode(); run; run = walker.nextNode()) {
+    const text = run.textContent || ''
+    const at = raw.indexOf(text, start)
+    if (run === node) return Math.min(raw.length, (at < 0 ? start : at) + offset)
+    if (at >= 0) start = at + text.length
+  }
+  return raw.length
+}
+
+function blockAfterGap(article: HTMLElement, y: number) {
+  // Avoid forcing layout for every deferred paragraph in a long note.
+  const children = article.children
+  let low = 0, high = children.length
+  while (low < high) {
+    const mid = (low + high) >>> 1
+    if (children[mid].getBoundingClientRect().top <= y) low = mid + 1
+    else high = mid
+  }
+  const prev = children[low - 1], next = children[low]
+  const block = '.inline-block,.inline-source'
+  if (prev?.matches(block) && next?.matches(block) && prev.getBoundingClientRect().bottom <= y) return next
+  return undefined
 }
 
 interface Preview extends ActiveBlock {page: Document; tokens: ReturnType<typeof previewDocument>['tokens']}
@@ -168,6 +188,26 @@ const CanvasReading = memo(function CanvasReading({session, current, blocked, op
     return deferParagraphs(bodyRef.current!)
   }, [editing, visible, preview?.tokens])
   const content = page.content
+  function startBetween(event: MouseEvent<HTMLDivElement>) {
+    const article = event.currentTarget.firstElementChild
+    if (blocked || event.button !== 0 || event.target !== article || !(article instanceof HTMLElement)) return
+    const next = blockAfterGap(article, event.clientY)
+    if (!next) return
+    const cm = view.current, body = editing?.body ?? writingBody(content, false)
+    const doc = cm?.state.doc ?? body.doc
+    const line = cm && next === cm.dom.parentElement
+      ? doc.lineAt(cm.state.field(liveBlock).from).number
+      : Number(next.getAttribute('data-source-line')) - body.prefix.split('\n').length + 1
+    if (!(line > 1 && line <= doc.lines)) return
+    if (doc.line(line - 1).length) return
+    const spare = line > 3 && !doc.line(line - 2).length && !doc.line(line - 3).length
+    const gap = doc.line(line - (spare ? 2 : 1))
+    event.preventDefault()
+    if (!cm) return begin(body.offset + gap.from)
+    cm.dispatch({selection: {anchor: gap.from}, scrollIntoView: true})
+    openGap(cm)
+    cm.focus()
+  }
   const handlers = useMemo(() => {
     function bodyPosition(cm: EditorView, at: number) {
       const prefix = editing!.body.offset
@@ -218,7 +258,7 @@ const CanvasReading = memo(function CanvasReading({session, current, blocked, op
       </button>}
     </>
   }, [asleep, page, preview, editing, session, open, cursor, finish, handlers, blocked, begin, count, showLinks, locale])
-  return <div className="live-reading" ref={bodyRef} onBlur={event => {
+  return <div className="live-reading" ref={bodyRef} onMouseDown={startBetween} onBlur={event => {
     const body = event.currentTarget, editor = view.current
     if (!editor || body.contains(event.relatedTarget)) return
     requestAnimationFrame(() => {

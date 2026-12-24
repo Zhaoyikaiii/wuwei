@@ -9,13 +9,15 @@ import {SearchQuery, search, searchKeymap, setSearchQuery} from '@codemirror/sea
 import {isCaseSensitiveQuery} from './noteFind'
 import {editorHighlight} from './editorHighlight.ts'
 import {markdown} from '@codemirror/lang-markdown'
+import {syntaxTree} from '@codemirror/language'
+import {inlinePreview, previewMarkdown} from './inlinePreview'
 import {yamlFrontmatter} from '@codemirror/lang-yaml'
 import {lintGutter, openLintPanel, setDiagnostics} from '@codemirror/lint'
 import {errorText, uploadAsset} from './api'
 import type {CanvasDraft} from './canvasDraft'
 import {useDesk, type useWorkspace} from './desk'
 import {resolveWiki, suggestions} from './vault'
-import {cursorKey, draftBody, liveBlock, normalize, pendingGap, previewChanged, previewDecorations, previewKeys, type ActiveBlock, type writingBody} from './livePreview'
+import {betweenParagraphs, cursorKey, draftBody, draftPosition, liveBlock, normalize, openGap, pendingGap, previewChanged, previewDecorations, previewKeys, type ActiveBlock, type writingBody} from './livePreview'
 
 function completions(get: () => ReturnType<typeof useWorkspace>) {
   return autocompletion({
@@ -129,7 +131,8 @@ export function CardEditor({session, open, edit, heading, finish, changed, curso
         extensions: [
           EditorView.lineWrapping, history(),
           edit ? [
-            markdown(), liveBlock, pendingGap.init(() => edit.body.gap),
+            previewMarkdown, liveBlock, inlinePreview, pendingGap.init(() => edit.body.gap),
+            betweenParagraphs,
             EditorView.decorations.compute([liveBlock, 'doc'], previewDecorations),
             EditorView.scrollMargins.of(() => ({top: 24, bottom: 32})), previewKeys,
           ]
@@ -146,7 +149,10 @@ export function CardEditor({session, open, edit, heading, finish, changed, curso
               const line = v.state.doc.lineAt(pos), task = line.text.match(/^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\](?:\s|$)/)
               if (task) {
                 const at = line.from + task[0].indexOf('[') + 1
-                if (Math.abs(pos - at) <= 1) { v.dispatch({changes: {from: at, to: at + 1, insert: task[1] === ' ' ? 'x' : ' '}}); return true }
+                if (Math.abs(pos - at) <= 1 && (!edit || syntaxTree(v.state).resolveInner(at).name === 'TaskMarker')) {
+                  v.dispatch({changes: {from: at, to: at + 1, insert: task[1] === ' ' ? 'x' : ' '}})
+                  return true
+                }
               }
               if (!e.metaKey && !e.ctrlKey) return false
               for (const m of line.text.matchAll(/\[\[([^\]\n]+)\]\]/g)) {
@@ -161,7 +167,7 @@ export function CardEditor({session, open, edit, heading, finish, changed, curso
             },
           })),
           EditorView.updateListener.of((u) => {
-            cursor.current = offset + u.state.selection.main.head
+            cursor.current = offset + draftPosition(u.state)
             if (edit && previewChanged(u)) edit.preview(u.state.doc, u.state.field(liveBlock))
             if (!u.docChanged) return
             for (const up of uploads) up.at = u.changes.mapPos(up.at, 1)
@@ -173,8 +179,10 @@ export function CardEditor({session, open, edit, heading, finish, changed, curso
       }),
     })
     cm.current = view; cursor.current = offset + view.state.selection.main.head
-    if (edit) edit.view.current = view
-    else session.check()
+    if (edit) {
+      edit.view.current = view
+      openGap(view)
+    } else session.check()
     let prev = content
     const unsub = session.subscribe(() => {
       if (edit) return
