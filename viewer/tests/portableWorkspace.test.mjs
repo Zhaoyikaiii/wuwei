@@ -1,3 +1,6 @@
+import {layoutIndex, layoutChanges} from '../src/portableWorkspace.ts'
+import {fromTemplate} from '../src/groupState.ts'
+import {launchRequest} from '../src/workspaceTerminal.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {current, restoreGroups} from '../src/groupState.ts'
@@ -5,6 +8,32 @@ import {encodePortable, decodePortable, installPortable} from '../src/portableWo
 import {encodeSnapshots, snapshotsKey, readSnapshots} from '../src/workspaceHistory.ts'
 import {saveGroups} from '../src/groupState.ts'
 import {handoffTerminals} from '../src/handoff.ts'
+
+test('双端分别修改时保留各自布局，同组改动和删除冲突可识别', () => {
+  const index = groups => layoutIndex(decodePortable(target, encodePortable(groups, storage())))
+  const b = {...group, name:'B', id:'b'}
+  const base = index([local,b])
+  const ours = index([{...local, name:'A1'},b])
+  const theirs = index([local,{...b, name:'B2'}])
+  assert.deepEqual(layoutChanges(ours,theirs,base).map(d => [d.localOnly,d.conflict]), [[true,false],[false,false]])
+  assert.equal(layoutChanges(ours,index([b]),base)[0].conflict,true)
+  assert.equal(layoutChanges(ours,index([{...local,name:'A2'},b]),base)[0].conflict,true)
+  assert.deepEqual(layoutChanges(ours,ours,base),[])
+})
+
+test('损坏布局从上一次本机记录恢复，工作组模板隔离启动权限和机器路径', () => {
+  const launch = {machine:'m',command:'codex',cwd:'',repository:'/private/git',yolo:true}
+  const g = {...group, launch, plan:{goal:'test',archived:true,tasks:[{text:'go',done:true}]}}
+  const backup = saveGroups({root:source, groups:[g],selected:g.id})
+  const state = restoreGroups(source, '{', null, backup)
+  assert.equal(launchRequest(source,current(state).launch).cwd,launch.repository)
+  assert.ok(!encodePortable(state.groups,storage()).includes(launch.repository))
+  const copy = current(fromTemplate(state,g.id,'copy'))
+  assert.equal(copy.launch, undefined)
+  assert.equal(copy.plan.tasks[0].done, false)
+  assert.equal(copy.plan.archived, false)
+  assert.equal(current(state).plan.tasks[0].done,true)
+})
 
 const storage = () => {
   const m = new Map()

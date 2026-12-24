@@ -4,7 +4,7 @@ import {groupTerminals} from './agentLabels'
 import {defaultHerdrAgent, herdrAgents} from './agentModels'
 import {tr} from './i18n.ts'
 import {useView} from './store'
-import {useCallback, useEffect, useRef, useState} from 'react'
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {
   agentApi, errorText, onAgentEvent, onHerdrEvent,
   type AddMachineRequest, type AgentProvider, type HerdrInfo, type HerdrTerminal, type SpawnHerdrRequest,
@@ -59,7 +59,7 @@ const uid = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.ran
 export function useAgentCards(root: string, groupId: string): AgentController {
   const [allCards, setCards] = useState<AgentCardState[]>([]), [selectedId, setActiveId] = useState<string | null>(null)
   const scope = `${root}\0${groupId}`
-  const cards = allCards.filter(card => card.workspaceScope === scope)
+  const cards = useMemo(() => allCards.filter(card => card.workspaceScope === scope), [allCards, scope])
   const activeId = cards.some(card => card.id === selectedId) ? selectedId : null
   const panelOpen = useView(state => state.sidebar === 'terminal')
   const setSidebar = useView(state => state.setSidebar)

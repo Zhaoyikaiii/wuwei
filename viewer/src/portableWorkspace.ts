@@ -98,6 +98,30 @@ export function decodePortable(root: string, content: string) {
     preferences: file.preferences && settings(file.preferences)}
 }
 
+// 仅比较可同步的结构。当前阅读位置和缩放在两台设备上可以不同。
+export function layoutIndex(data: ReturnType<typeof decodePortable>) {
+  return data.groups.map(({group, snapshots}) => {
+    const {id, name, color, archivedAt, plan, walk} = group
+    const cards = layout(walk)
+    const saved = snapshots.map(s => ({name: s.name, time: s.time, ...layout(s.group.walk)}))
+    return {id, name, paths: cards.items.map(c => c.path), archived: !!archivedAt,
+      value: JSON.stringify([name, color, archivedAt, plan, cards, saved])}
+  })
+}
+
+export type LayoutIndex = ReturnType<typeof layoutIndex>
+export function layoutChanges(local: LayoutIndex, remote: LayoutIndex, base?: LayoutIndex) {
+  const index = (rows: LayoutIndex) => new Map(rows.map(row => [row.id, row]))
+  const a = index(local), b = index(remote), old = index(base || [])
+  return [...new Set([...a.keys(), ...b.keys()])].flatMap(id => {
+    const left = a.get(id), right = b.get(id), prior = old.get(id)
+    if (left?.value === right?.value) return []
+    const localOnly = base ? prior?.value === right?.value : !right
+    const conflict = !!base && !localOnly && left?.value !== prior?.value
+    return [{id, left, right, localOnly, conflict}]
+  })
+}
+
 export function installPortable(root: string, data: ReturnType<typeof decodePortable>, local: Group[], storage: Storage) {
   const groups = data.groups.map(g => g.group)
   const extra = local.filter(g => !groups.some(next => next.id === g.id))

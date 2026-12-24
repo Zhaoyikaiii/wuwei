@@ -207,7 +207,32 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
   const [following, setFollowing] = useState(true), [pending, setPending] = useState(false)
   const autoFocusRef = useRef(autoFocus); autoFocusRef.current = autoFocus
 
+  // 后台只释放屏幕订阅和渲染器，不结束 Herdr 进程。保留正在阅读的滚动历史和选区。
+  const [suspended, suspend] = useState(false)
   useEffect(() => {
+    const box = viewport.current!
+    let timer: number | undefined
+    const check = () => {
+      clearTimeout(timer)
+      if (!document.hidden && box.clientWidth >= 40 && box.clientHeight >= 40) {
+        suspend(false)
+      } else if (!suspended && following && !selection) {
+        timer = window.setTimeout(() => { if (!finished.current) suspend(true) }, 60000)
+      }
+    }
+    const observer = new ResizeObserver(check)
+    observer.observe(box)
+    document.addEventListener('visibilitychange', check)
+    check()
+    return () => {
+      clearTimeout(timer)
+      observer.disconnect()
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [suspended, following, selection])
+
+  useEffect(() => {
+    if (suspended) return
     const ctl = new AbortController(), {signal} = ctl
     const request = {card_id: id, generation, watch_id: crypto.getRandomValues(new Uint32Array(4)).join('-')}
     const grid = host.current!, box = viewport.current!
@@ -500,7 +525,7 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
       view.current?.dispose(); view.current = null
       t?.dispose(); terminal.current = null; grid.replaceChildren()
     }
-  }, [id, generation, retry])
+  }, [id, generation, retry, suspended])
 
   return (
     <div

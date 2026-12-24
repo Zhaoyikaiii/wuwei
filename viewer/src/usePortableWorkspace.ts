@@ -2,7 +2,7 @@ import {useEffect, useEffectEvent, useRef, useState} from 'react'
 import {useQuery, useQueryClient} from '@tanstack/react-query'
 import {errorText, gitApi, native, webPost, type GitStatus} from './api'
 import {Library, type PortableFile, type PortableRequest} from './mygo'
-import {decodePortable, encodePortable, installPortable, readingKey} from './portableWorkspace'
+import {decodePortable, encodePortable, installPortable, readingKey, layoutIndex, layoutChanges, type LayoutIndex} from './portableWorkspace'
 import {retryDelay} from './gitWorkflow'
 import {tr} from './i18n'
 import {useView} from './store'
@@ -24,8 +24,21 @@ export function usePortableWorkspace(walk: Walk, desk: ReturnType<typeof useWork
   // 浏览器标签有各自的画布，不能让后台空白标签沿用另一个标签的写权限。
   const preference = root && views.getItem(autoKey)
   const autoHash = preference === 'off' ? '' : preference
+  const localKey = 'wuwei.keep-group.' + root
+  const keepGroup = views.getItem(localKey) !== 'off'
+  function toggleKeepGroup() {
+    views.setItem(localKey, keepGroup ? 'off' : 'on')
+    bump(v => v + 1)
+  }
   const shared = () => JSON.parse(views.getItem(sharedKey) || 'null') as {hash: string; ids: string[]} | null
-  function remember(hash: string, ids: string[]) {
+  const baseKey = 'wuwei.layout-base.' + root
+  function baseline(): LayoutIndex | undefined {
+    const base = JSON.parse(views.getItem(baseKey) || 'null')
+    return base && base.hash === shared()?.hash ? base.index : undefined
+  }
+  function remember(hash: string, data: ReturnType<typeof decodePortable>) {
+    const ids = data.groups.map(g => g.group.id)
+    views.setItem(baseKey, JSON.stringify({hash, index: layoutIndex(data)}))
     views.setItem(sharedKey, JSON.stringify({hash, ids}))
   }
   const pull = useQuery({
@@ -65,14 +78,29 @@ export function usePortableWorkspace(walk: Walk, desk: ReturnType<typeof useWork
     },
   })
   const saved = file.data?.data
-  function restore(fresh = false) {
+  function changes(base = baseline()) {
+    if (!saved) return []
+    const local = decodePortable(root, encodePortable(walk.allGroups, localStorage, undefined, walk.group.id, views))
+    return layoutChanges(layoutIndex(local), layoutIndex(saved), base)
+  }
+  function restore(fresh = false, merge?: 'local' | 'remote' | 'auto') {
     if (!saved || desk.drafts.unsaved()) throw Error(tr('同步尚未就绪，请稍后重试'))
+    const base = !fresh && merge ? baseline() : undefined
+    const diff = base ? changes(base) : []
+    if (merge === 'auto' && diff.some(d => d.conflict)) throw Error(tr('两端修改了同一工作组，请在跨设备页面选择要保留的布局'))
+    const keep = new Set(diff.filter(d => d.localOnly || (merge === 'local' && d.conflict)).map(d => d.id))
+    const incoming = {...saved, groups: saved.groups.filter(g => !keep.has(g.group.id))}
     // 已同步后从库中移除的组不再带回。第一次导入时保留仅在本机创建的其他组。
     const removed = new Set(fresh ? [walk.group.id] : shared()?.ids || [])
-    const groups = installPortable(root, saved, walk.allGroups.filter(g => !removed.has(g.id) ||
-      saved.groups.some(next => next.group.id === g.id)), localStorage)
+    for (const id of keep) removed.delete(id)
+    const remaining = walk.allGroups.filter(g => !removed.has(g.id) || incoming.groups.some(next => next.group.id === g.id))
+    const available = [...incoming.groups.map(g => g.group), ...remaining.filter(g => !incoming.groups.some(next => next.group.id === g.id))].filter(g => !g.archivedAt)
+    const preferred = keepGroup && !fresh ? walk.group.id : saved.selected
+    const active = available.find(g => g.id === preferred) || available.find(g => g.id === saved.selected) || available[0]
+    if (!active) throw Error(tr('请至少保留一个未归档的工作组'))
+    const groups = installPortable(root, incoming, remaining, localStorage)
     const cameras = JSON.parse(views.getItem('wuwei.camera.v1.' + root) || '{}')
-    for (const {group, camera, reading} of saved.groups) {
+    for (const {group, camera, reading} of incoming.groups) {
       if (camera) {
         walk.importedViews.set(group.id, camera)
         cameras[group.id] = {cam: camera}
@@ -80,8 +108,8 @@ export function usePortableWorkspace(walk: Walk, desk: ReturnType<typeof useWork
       views.setItem(readingKey(root, group.id), JSON.stringify(reading.map(r => [r.path, r.top])))
     }
     views.setItem('wuwei.camera.v1.' + root, JSON.stringify(cameras))
-    walk.importGroups(groups, saved.selected, removed)
-    remember(file.data!.hash, groups.map(g => g.id))
+    walk.importGroups(groups, active.id, removed)
+    remember(file.data!.hash, saved)
     if (autoHash && file.data) { views.setItem(autoKey, file.data.hash); bump(v => v + 1) }
   }
   useEffect(() => {
@@ -89,11 +117,12 @@ export function usePortableWorkspace(walk: Walk, desk: ReturnType<typeof useWork
     if (applied.current === root || !file.isSuccess || !pull.isSuccess || pull.isFetching) return
     applied.current = root
     const g = walk.group
-    const fresh = walk.allGroups.length === 1 && g.id === 'default' && g.name === '默认' &&
+    const fresh = !shared() && walk.allGroups.length === 1 && g.id === 'default' && g.name === '默认' &&
       !g.launch && !g.plan && !g.walk.items.length && !g.scope.trail.length
     try {
       const hash = file.data.hash
-      if (saved && (shared()?.hash ?? autoHash) !== hash) restore(fresh)
+      if (saved && (shared()?.hash ?? autoHash) !== hash) restore(fresh, 'auto')
+      else if (saved && !baseline()) remember(hash, saved)
       if (preference === null && native && git?.push_on_close) {
         views.setItem(autoKey, hash)
         bump(v => v + 1)
@@ -101,7 +130,8 @@ export function usePortableWorkspace(walk: Walk, desk: ReturnType<typeof useWork
     } catch (e) { desk.setIssue(errorText(e)) }
   }, [root, file.isSuccess, saved, walk, desk, pull.isSuccess, pull.isFetching])
 
-  const changedElsewhere = !!autoHash && !!file.data && autoHash !== file.data.hash
+  const lastHash = autoHash || shared()?.hash
+  const changedElsewhere = !!file.data && !!lastHash && lastHash !== file.data.hash
   async function save(include: boolean, automatic = false, enable = !!autoHash) {
     if (pending.current) await pending.current
     const previous = cache.getQueryData<typeof file.data>(key)
@@ -115,7 +145,7 @@ export function usePortableWorkspace(walk: Walk, desk: ReturnType<typeof useWork
     setSaving(true)
     pending.current = request({root, content, expected_hash: previous.hash}).then(result => {
       cache.setQueryData(key, {hash: result.content_hash, data, content})
-      remember(result.content_hash, data.groups.map(g => g.group.id))
+      remember(result.content_hash, data)
       if (enable) views.setItem(autoKey, result.content_hash)
       void cache.invalidateQueries({queryKey: ['git-status-bar', root]})
     })
@@ -155,5 +185,5 @@ export function usePortableWorkspace(walk: Walk, desk: ReturnType<typeof useWork
     view.setPalette(p.palette)
     desk.savePrefs(p.writing)
   }
-  return {pull, file, saving, saved, save, restore, applyPreferences, toggleAuto, auto: !!autoHash, changedElsewhere, flush}
+  return {pull, file, saving, saved, save, restore, changes, keepGroup, toggleKeepGroup, applyPreferences, toggleAuto, auto: !!autoHash, changedElsewhere, flush}
 }

@@ -1,9 +1,39 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {canVisit, inboxRows, matchTerminal} from '../src/inboxModel.ts'
+import {canVisit, canLink, sameCandidate, inboxRows, matchTerminal, emptyInbox, observeInbox, markInboxRead} from '../src/inboxModel.ts'
 
 const term = {address:'m/t1', pid:42, machine:'m', group_id:'g', state:'live'}
 const item = (status, changes = {}, extra = {}) => ({current_vault:true, terminal:{...term, status, ...changes}, ...extra})
+
+test('只允许给在线且没有有效归属的终端关联工作组，拒绝跨库或进程变化', () => {
+  const names = new Map([['g', 'archived']])
+  const row = item('running', {group_id:'', cwd:'/a'}, {current_vault:false})
+  assert.ok(canLink(row, names))
+  assert.ok(!canLink(item('done'), names))
+  assert.ok(!canLink(item('done', {state:'finished', group_id:''}), names))
+  assert.ok(!canLink(item('running', {vault:'foreign', group_id:''}, {current_vault:false}), names))
+  assert.ok(sameCandidate(row, row))
+  for (const change of [{pid:3},{cwd:'/b'},{vault:'foreign'},{group_id:'g'},{machine:'m2'}])
+    assert.ok(!sameCandidate(row, {...row, terminal:{...row.terminal, ...change}}))
+})
+
+test('完成不补发，去重，已读和静音仅作用于当前知识库，通知数量有上限', () => {
+  const tick = (log, status, turn) => observeInbox(log, inboxRows([item(status, {turn}, {message:'private'}),
+    item('blocked',{address:'other'}, {current_vault:false})], 'g', []), turn)
+  let log = tick(emptyInbox(), 'done', 1)
+  assert.equal(log.events.length, 0)
+  log = tick(log, 'blocked', 2)
+  assert.equal(tick(log, 'blocked', 2), log)
+  log = tick(log, 'done', 2)
+  assert.equal(log.events.length, 2)
+  assert.ok(!JSON.stringify(log).includes('private'))
+  log = markInboxRead(log, e => e.status === 'done')
+  assert.deepEqual(log.events.map(e => e.read), [true,false])
+  assert.equal(tick({...log, muted:['g']}, 'error', 3).events.length, 2)
+  for (let i=3; i<120; i++) log = tick(log, 'done', i)
+  assert.equal(log.events.length, 100)
+  assert.equal(log.events[0].turn, 119)
+})
 
 test('Inbox 按待处理优先排列，区分任务完成、进程退出和未知状态', () => {
   const rows = inboxRows([item('idle'), item('running'), item('done'), item('blocked'),

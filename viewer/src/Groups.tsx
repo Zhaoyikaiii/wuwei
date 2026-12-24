@@ -1,3 +1,5 @@
+import {useDesk} from './desk'
+import {groupSummary} from './HistoryDialog'
 import {groupActivity} from './workspaceTerminal'
 import type {HerdrInfo, HerdrTerminal} from './api'
 import {terminalLabels} from './agentLabels'
@@ -72,6 +74,7 @@ export function GroupBar({walk, live, background, cards, show, history, saveSnap
   onDropTerminal?: (address: string, targetGroupId: string, sourceGroupId?: string) => void
 }) {
   const {groups, group} = walk, list = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null)
+  const desk = useDesk()
   const data = groupActivity(background)
   const activity = groupActivity(live?.terminals || [])
   const labels = {...terminalLabels(), done: tr('已完成')}
@@ -178,6 +181,8 @@ export function GroupBar({walk, live, background, cards, show, history, saveSnap
       {expanded && <GroupNotes walk={walk} cards={cards} close={closeNotes} />}
       {menu && target && <ContextMenu point={menu} dismiss={setMenu} label={groupLabel(target)} actions={[
         {label: tr('工作组设置'), icon: 'settings', run: () => show({type: 'edit', groupId: target.id})},
+        {label: tr('以此为模板新建'), icon: 'plus', run: () => walk.fromTemplate(target.id),
+          hint: tr('复制笔记布局，重置任务，不带入终端或启动授权')},
         {label: tr('工作组任务'), icon: 'list', run: () => openHistory('tasks')},
         {label: tr('最近关闭'), icon: 'clock', divider: true, run: () => openHistory('closed')},
         {label: tr('保存工作区快照'), icon: 'layoutGrid', run: () => saveSnapshot(target)},
@@ -187,6 +192,9 @@ export function GroupBar({walk, live, background, cards, show, history, saveSnap
         {label: tr('归档工作组'), icon: 'folder', divider: true, run: () => walk.archiveGroup(target.id),
           detail: archived.length >= archiveLimit ? tr('归档后将移出最早的记录「{0}」', groupLabel(archived[archived.length - 1])) : undefined,
           hint: archived.length >= archiveLimit ? tr('归档后将移出最早的记录「{0}」', groupLabel(archived[archived.length - 1])) : tr('隐藏工作组，保留卡片和任务')},
+        {label: tr('生成总结并归档…'), icon: 'list', run: () => desk.saveAINote({
+          ...groupSummary(target, cards, background), title: tr('保存总结后归档工作组'), onSaved: () => walk.archiveGroup(target.id),
+        })},
         {label: tr('已归档工作组（{0}）', archived.length), icon: 'folderOpen', run: () => openHistory('archives')},
         {label: tr('跨设备工作区'), icon: 'link', run: () => openHistory('portable')},
         {label: tr('永久删除工作组'), icon: 'trash', danger: true, divider: true, disabled: groups.length < 2,
@@ -246,10 +254,14 @@ function GroupForm({action, walk, group, cards, close}: GroupDialogProps & {grou
   const submitLabel = removing ? tr('删除工作组') : editing ? tr('保存') : creating ? (paths.size ? (copy ? tr('创建并复制') : tr('创建并移动')) : tr('创建并切换')) : copy ? tr('复制并切换') : tr('移动并切换')
   const chosen = items.filter((c) => paths.has(c.path)).map((c) => c.path)
 
+  const [failure, setFailure] = useState('')
   function submit(e: FormEvent) {
     e.preventDefault()
     if (disabled) return
-    if (removing) walk.removeGroup(group.id)
+    if (removing) {
+      try { walk.removeGroup(group) }
+      catch { setFailure(tr('本机无法保存恢复副本，工作组尚未删除')); return }
+    }
     else if (editing) walk.editGroup(group.id, trimmed === groupLabel(group) ? group.name : trimmed, color)
     else if (creating) walk.createGroup(trimmed, color, chosen, copy, group.id)
     else walk.transfer(chosen, target, copy, group.id)
@@ -259,9 +271,10 @@ function GroupForm({action, walk, group, cards, close}: GroupDialogProps & {grou
     <Modal title={title} close={close} className="group-modal">
       <form onSubmit={submit} onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault() }}>
         <div className="modal-head"><h2>{title}</h2><button type="button" className="icon-button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button></div>
-        {removing ? (
-          <p className="group-warning">{tr('永久删除「{0}」会移除该组的 {1} 张卡片、任务清单和快照。笔记文件和其他工作组都会保留。', groupLabel(group), items.length)}</p>
-        ) : (
+        {removing ? (<>
+          <p className="group-warning">{tr('移除「{0}」的 {1} 张卡片、任务和快照。笔记文件保留，本机可在归档页撤销最近一次删除。', groupLabel(group), items.length)}</p>
+          {failure && <p role="alert">{failure}</p>}
+        </>) : (
           <>
             {mode === 'transfer' && others.length > 0 && (
               <label className="group-target">{tr('目标工作组')}

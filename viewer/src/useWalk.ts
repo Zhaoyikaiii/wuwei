@@ -15,7 +15,7 @@ const store = () => (native ? localStorage : sessionStorage)
 const keyOf = (root: string) => 'wuwei.walk.v2.' + root
 const newId = () => crypto.randomUUID?.() ?? Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)
 const restore = (root: string) => {
-  try { if (root) return groups.restoreGroups(root, store().getItem(keyOf(root)), store().getItem('wuwei.walk.v1.' + root)) } catch {}
+  try { if (root) return groups.restoreGroups(root, store().getItem(keyOf(root)), store().getItem('wuwei.walk.v1.' + root), store().getItem(keyOf(root) + '.previous')) } catch {}
   return groups.restoreGroups(root)
 }
 
@@ -64,7 +64,13 @@ export function useWalk(root: string) {
     const v = pending.current
     if (!v) return
     pending.current = null
-    try { store().setItem(keyOf(v.root), groups.saveGroups(v)) } catch {}
+    const key = keyOf(v.root)
+    try {
+      const prev = store().getItem(key), next = groups.saveGroups(v)
+      if (prev === next) return
+      store().setItem(key, next)
+      if (prev && JSON.parse(prev)?.groups?.length) store().setItem(key + '.previous', prev)
+    } catch { /* 保留最后一次成功保存的布局。 */ }
   }, [])
   const syncRuntimeMeta = useCallback((machines?: HerdrMachine[], terminals?: WorkspaceTerminalSnapshot[]) => {
     runtimeMeta.current = {machines, terminals}
@@ -166,7 +172,33 @@ export function useWalk(root: string) {
         setState((prev) => (prev.root === root ? groups.applyWorkspaceAction(prev, id, req, {w, h}) : prev))
       },
       editGroup: (id: string, name: string, color: number) => update((p) => groups.editGroup(p, id, name, color)),
-      removeGroup: (id: string) => update((p) => groups.removeGroup(p, id)),
+      fromTemplate: (id: string) => {
+        const next = newId()
+        update(p => groups.fromTemplate(p, id, next))
+      },
+      removeGroup: (item: groups.Group) => {
+        const {id} = item
+        const data = {item, snapshots: localStorage.getItem(snapshotsKey(root, id)), reading: store().getItem(readingKey(root, id))}
+        store().setItem(keyOf(root) + '.deleted', JSON.stringify(data))
+        update(p => groups.removeGroup(p, id))
+      },
+      lastDeleted: () => {
+        try {
+          const data = JSON.parse(store().getItem(keyOf(root) + '.deleted') || 'null')
+          return data ? groups.restoreGroup(root, data.item) : null
+        } catch { return null }
+      },
+      undoDeletion: (item: groups.Group) => {
+        const key = keyOf(root) + '.deleted'
+        const data = JSON.parse(store().getItem(key) || 'null')
+        if (!data || data.item.id !== item.id) return
+        if (data.snapshots) localStorage.setItem(snapshotsKey(root, item.id), data.snapshots)
+        if (data.reading) store().setItem(readingKey(root, item.id), data.reading)
+        syncNow.current = true
+        update(p => p.groups.some(g => g.id === item.id || g.name === item.name) ? p :
+          {...p, groups: [...p.groups, {...item, archivedAt: undefined}], selected: item.id})
+        store().removeItem(key)
+      },
       transfer: (paths: string[], targetId: string, copy: boolean, sourceId: string) => update((p) => groups.transfer(p, paths, targetId, copy, sourceId)),
     }
   }, [root, selected, importedViews, flush])

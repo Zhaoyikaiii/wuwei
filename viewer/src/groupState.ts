@@ -49,7 +49,7 @@ export function restoreGroup(root: string, group: Group): Group | null {
   } catch { return null }
 }
 
-export function restoreGroups(root: string, raw?: string | null, legacy?: string | null): GroupState {
+export function restoreGroups(root: string, raw?: string | null, legacy?: string | null, backup?: string | null): GroupState {
   if (root && raw) {
     try {
       const saved: GroupState = JSON.parse(raw), ids = new Set<string>(), names = new Set<string>(), groups: Group[] = []
@@ -62,13 +62,14 @@ export function restoreGroups(root: string, raw?: string | null, legacy?: string
       if (active) return {root, groups: retainGroups(groups), selected: active.id}
     } catch {}
   }
+  if (backup) return restoreGroups(root, backup, legacy)
   const group = emptyGroup(root, 'default', '默认', 0)
   if (legacy) group.walk = restoreWalk(root, legacy)
   return {root, groups: [group], selected: group.id}
 }
 
 export const saveGroups = (state: GroupState) =>
-  JSON.stringify(state, ['groups', 'selected', 'id', 'name', 'color', 'plan', 'goal', 'tasks', 'text', 'done', 'archived', 'archivedAt', 'walk', 'launch', 'machine', 'cwd', 'command', 'yolo', 'dockCollapsed', 'scope', 'folder', 'query', 'kind', 'relation', 'connected', 'trail', ...walkFields])
+  JSON.stringify(state, ['groups', 'selected', 'id', 'name', 'color', 'plan', 'goal', 'tasks', 'text', 'done', 'archived', 'archivedAt', 'walk', 'launch', 'machine', 'cwd', 'repository', 'command', 'yolo', 'dockCollapsed', 'scope', 'folder', 'query', 'kind', 'relation', 'connected', 'trail', ...walkFields])
 
 export const current = (state: GroupState) => state.groups.find((g) => g.id === state.selected)!
 export const replace = (state: GroupState, next: Group): GroupState => ({...state, groups: state.groups.map((g) => (g.id === next.id ? next : g))})
@@ -121,6 +122,19 @@ export function editGroup(state: GroupState, id: string, name: string, color: nu
   const group = state.groups.find((g) => g.id === id)
   name = name.trim()
   return !group || !valid(name, color) || state.groups.some((g) => g.id !== id && g.name === name) ? state : replace(state, {...group, name, color})
+}
+
+export function fromTemplate(state: GroupState, source: string, id: string) {
+  const template = state.groups.find(g => g.id === source)
+  if (!template) return state
+  const base = [...groupLabel(template)].slice(0, 24).join('').trim()
+  let name = base + ' 2'
+  for (let n = 3; state.groups.some(g => g.name === name); n++) name = base + ' ' + n
+  const next = createGroup(state, id, name, template.color)
+  if (next === state) return state
+  const plan = template.plan
+  return replace(next, {...current(next), walk: {...template.walk, jump: null},
+    plan: plan && {...plan, archived: false, tasks: plan.tasks.map(task => ({...task, done: false}))}})
 }
 
 export function removeGroup(state: GroupState, id: string) {

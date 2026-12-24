@@ -1,3 +1,5 @@
+import {inboxKey} from './inboxModel'
+import {groupLabel} from './groupState'
 import {launchRequest, preferredTerminal} from './workspaceTerminal'
 import {useQuery} from '@tanstack/react-query'
 import {useShallow} from 'zustand/react/shallow'
@@ -1375,6 +1377,25 @@ export default function App() {
       })
     }
 
+    if (desk.root) {
+      const names = new Map(walk.allGroups.map(g => [g.id, groupLabel(g)]))
+      for (const g of walk.allGroups) if (g.archivedAt) items.push({
+        id: 'archive.restore:' + g.id, category: 'workspace', title: tr('恢复工作组') + ' · ' + groupLabel(g),
+        description: tr('已归档'), keywords: ['archive', '归档', '工作区'], icon: 'groups',
+        run: () => walk.restoreArchivedGroup(g.id),
+      })
+      for (const row of inbox.rows) {
+        const t = row.terminal
+        items.push({
+          id: 'inbox.select:' + inboxKey(t), category: 'workspace', icon: 'terminal',
+          title: tr('终端') + ' · ' + (t.title || t.name || t.agent || t.program || t.address),
+          description: [t.machine || tr('本机'), row.current_vault && t.group_id ? names.get(t.group_id) : t.vault, t.cwd].filter(Boolean).join(' · '),
+          keywords: ['terminal', 'herdr', 'inbox', t.agent || ''],
+          run: () => { inbox.setHistory(false); inbox.setTarget(inboxKey(t)); setDialog('inbox') },
+        })
+      }
+    }
+
     if (native && recent.length > 1) {
       for (const p of recent) {
         if (!p || p === desk.root) continue
@@ -1422,7 +1443,7 @@ export default function App() {
 
     return items
   }, [
-    keybindings, desk, cards, addCard, workflowSnap, terminals.summary, terminals.running, terminals.pending,
+    keybindings, desk, cards, addCard, workflowSnap, terminals.summary, terminals.running, terminals.pending, inbox.rows, inbox.setHistory, inbox.setTarget,
     runTileCommand, walk, canvasTerminals, agents.panelOpen, graph, folder, submitting, theme, toggleThemeMode,
     groups, group.id, selectGroup, cycleGroup, moveFocusedToAdjacentGroup, recent, openWorkflowDesigner, openSettings, setCanvasOption, search, openHistory,
     noteFind, openNoteFind, stepNoteFind, dispatchNoteMotion, breadcrumbPath, copyCurrentPath, revealCurrentPath, locale,
@@ -1452,8 +1473,9 @@ export default function App() {
 
   const canvasControls = (
     <>
-      <HerdrInbox inbox={inbox} walk={walk} terminals={canvasTerminals} agents={agents}
+      <HerdrInbox inbox={inbox} walk={walk} terminals={canvasTerminals} agents={agents} onUsage={() => setDialog('usage')}
         open={dialog === 'inbox'} onOpenChange={open => {
+          if (!open) inbox.setTarget('')
           if (open) setMenu(null)
           setDialog(current => open ? 'inbox' : current === 'inbox' ? null : current)
         }} />

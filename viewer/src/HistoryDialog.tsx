@@ -1,3 +1,5 @@
+import {readStorage, type HerdrTerminal} from './api'
+import {emptyInbox, type InboxLog} from './inboxModel'
 import {useMemo, useState} from 'react'
 import {useQuery} from '@tanstack/react-query'
 import {Modal} from './Search'
@@ -42,6 +44,22 @@ export function quickSnapshot(walk: Walk, terminals: CanvasTerminalsController, 
   writeSnapshots(key, [captureGroup(walk, terminals, group, name), ...previous])
 }
 
+export function groupSummary(group: Group, cards: Map<string, GlobalNode>, live: HerdrTerminal[] = []) {
+  const log = readStorage<InboxLog>('wuwei.inbox.v1.' + group.walk.root, emptyInbox())
+  const notes = group.walk.items.filter(n => cards.has(n.path) && !/(^|\/)\.local\/|\.local\.md$/i.test(n.path))
+  const labels = {...terminalLabels(), done: tr('已完成'), finished: tr('已退出')}
+  const sessions = new Set<string>()
+  for (const t of live) if (t.group_id === group.id) sessions.add([t.agent || t.program, t.title || t.name].filter(Boolean).join(' · '))
+  for (const e of log.events.filter(e => e.group === group.id).slice(0, 8)) sessions.add(labels[e.status] + ' · ' + e.title)
+  const section = (title: string, lines: string[]) => lines.length ? '## ' + title + '\n\n' + lines.map(s => '- ' + s).join('\n') : ''
+  const body = ['# ' + groupLabel(group), group.plan?.goal,
+    section(tr('工作组任务'), group.plan?.tasks.map(t => '[' + (t.done ? 'x' : ' ') + '] ' + t.text) || []),
+    section(tr('笔记'), notes.map(n => '[[/' + n.path + ']]')),
+    section(tr('会话'), [...sessions].filter(Boolean).map(s => s.replace(/[\r\n]/g, ' ').replace(/[<>[\]]/g, ''))),
+  ].filter(Boolean).join('\n\n')
+  return {body, title: tr('预览工作组总结'), suggestedPath: tr('工作组总结') + '-' + new Date().toISOString().slice(0, 10) + '.md'}
+}
+
 function TaskPanel({walk, live, git, cards, close}: Pick<Props, 'walk' | 'live' | 'git' | 'cards' | 'close'>) {
   const desk = useDesk()
   const [text, setText] = useState('')
@@ -52,18 +70,17 @@ function TaskPanel({walk, live, git, cards, close}: Pick<Props, 'walk' | 'live' 
   const running = groupTerminals(live?.terminals || [], [])
   const notes = walk.items.filter(c => cards.get(c.path)?.node_type === 'task')
   function summarize() {
-    const body = ['# ' + groupLabel(group), plan.goal, tasks.map(t => '- [' + (t.done ? 'x' : ' ') + '] ' + t.text).join('\n'),
-      notes.map(n => '- [[/' + n.path + ']]').join('\n')].filter(Boolean).join('\n\n')
     close()
-    desk.saveAINote({body, title: tr('预览工作组总结'), suggestedPath: tr('工作组总结') + '-' + new Date().toISOString().slice(0, 10) + '.md'})
+    desk.saveAINote(groupSummary(group, cards, live?.terminals))
   }
   return <section className="portable-panel task-panel">
     <div><strong>{groupLabel(group)} · {done}/{tasks.length}</strong>
       <button className="text-button" onClick={() => setPlan({...plan, archived: !archived})}>{archived ? tr('解锁清单') : tr('锁定清单')}</button>
-      <button className="text-button" disabled={!plan.goal && !notes.length && !tasks.length} onClick={summarize}>{tr('预览工作组总结')}</button>
+      <button className="text-button" onClick={summarize}>{tr('预览工作组总结')}</button>
     </div>
     <p>{[group.launch?.machine || tr('本机'), group.launch?.cwd, git?.branch && git.branch + ' ↑' + git.ahead + ' ↓' + git.behind,
       tr('知识库变更 · {0}', git?.files?.length || 0)].filter(Boolean).join(' · ')}</p>
+    {group.launch?.repository && <p>Git · {group.launch.repository}</p>}
     {terminalOrder.map(s => running[s].length ? <p key={s}>{terminalLabels()[s]} · {running[s].map(t => t.title || t.program || t.address).join('、')}</p> : null)}
     <input aria-label={tr('工作目标')} placeholder={tr('工作目标')} disabled={archived} maxLength={240} value={plan.goal}
       onChange={e => setPlan({...plan, goal: e.currentTarget.value})} />
@@ -93,6 +110,7 @@ function PortablePanel({portable: p, changed}: {portable: Portable; changed: () 
   const [error, setError] = useState('')
   const busy = p.saving || p.pull.isFetching || p.file.isFetching
   const prefs = include ?? !!p.saved?.preferences
+  const differences = p.changes()
   async function run(action: () => unknown, success: string) {
     setError(''); setMessage('')
     try { await action(); setMessage(success); changed() } catch (e) { setError(errorText(e)) }
@@ -105,6 +123,8 @@ function PortablePanel({portable: p, changed}: {portable: Portable; changed: () 
       onChange={() => void run(() => p.toggleAuto(!p.auto, prefs), '')} />
       {tr('本机自动写入 · 静置 5 秒或关闭时')}</label>
     <p>{tr('启用时立即写入，包含当前工作组、阅读位置和画布视角。')}</p>
+    <label className="vault-close-sync"><input type="checkbox" checked={p.keepGroup} onChange={p.toggleKeepGroup} />
+      {tr('导入时保留本机上次打开的工作组')}</label>
     {p.changedElsewhere && <p role="alert">{tr('工作区版本已变化，请先导入或手动写入')}</p>}
     <label className="vault-close-sync"><input type="checkbox" checked={prefs} disabled={busy} onChange={e => setInclude(e.currentTarget.checked)} />
       {tr('包含主题、阅读偏好和快捷键')}</label>
@@ -115,7 +135,22 @@ function PortablePanel({portable: p, changed}: {portable: Portable; changed: () 
     <p>{busy ? tr('处理中…') : p.pull.data}</p>
     {p.saved && <>
       <strong>{tr('库中工作组 · {0}', p.saved.groups.length)}</strong>
-      <p>{p.saved.groups.map(g => g.group.name).join(' · ')}</p>
+      {differences.length ? <details open={p.changedElsewhere}>
+        <summary>{tr('布局差异 · 本机 → 知识库（{0}）', differences.length)}</summary>
+        {differences.map(({id, left, right, conflict, localOnly}) => {
+          const describe = (side: typeof left) => side ? [side.name, side.archived && tr('已归档'), tr('{0} 张卡片', side.paths.length)].filter(Boolean).join(' · ') : tr('无')
+          return <p key={id}>
+            <strong>{conflict ? tr('双方已修改') : localOnly ? tr('本机修改') : tr('库中修改')}</strong> · {describe(left)} → {describe(right)}
+            {left?.paths.filter(path => !right?.paths.includes(path)).map(path => <span key={path}> − {path}</span>)}
+            {right?.paths.filter(path => !left?.paths.includes(path)).map(path => <span key={path}> + {path}</span>)}
+          </p>
+        })}
+      </details> : <p>{p.saved.groups.map(g => g.group.name).join(' · ')}</p>}
+      {p.changedElsewhere && <div>
+        {(['local','remote'] as const).map(side => <button key={side} className="plain-button" disabled={busy || !!problem}
+          onClick={() => void run(() => p.restore(false, side), tr('已导入布局'))}>
+          {side === 'local' ? tr('合并，冲突保留本机') : tr('合并，冲突保留库中')}</button>)}
+      </div>}
       <p>{tr('打开知识库时自动导入更新的布局。保留本机启动配置，覆盖前备份同组的非空卡片布局。')}</p>
       <div>
         <button className="plain-button" disabled={busy || !!problem} onClick={() => void run(p.restore, tr('已导入布局'))}>{tr('导入布局')}</button>
@@ -135,6 +170,7 @@ export function WorkspaceHistory({walk, terminals, cards, close, portable, live,
   const tabs = {opened: tr('最近访问'), edited: tr('最近编辑'), closed: tr('最近关闭'), tasks: tr('工作组任务'), snapshots: tr('工作区快照'), archives: tr('已归档'), portable: tr('跨设备')}
   const [tab, setTab] = useState<HistoryTab>(initialTab)
   const archived = archivedGroups(walk.allGroups)
+  const deleted = tab === 'archives' ? walk.lastDeleted() : null
   const [query, setQuery] = useState('')
   const [name, setName] = useState('')
   const [error, setError] = useState('')
@@ -192,6 +228,11 @@ export function WorkspaceHistory({walk, terminals, cards, close, portable, live,
     {(history.error || error) && <p role="alert">{history.error || error}</p>}
     {tab === 'tasks' ? <TaskPanel walk={walk} live={live} git={git} cards={cards} close={close} />
       : tab === 'archives' ? <>
+        {deleted && <button className="text-button" disabled={walk.allGroups.some(g => g.id === deleted.id || g.name === deleted.name)}
+          onClick={() => { try { walk.undoDeletion(deleted); close() } catch (e) { setError(errorText(e)) } }}>
+          {tr('撤销本机删除 · {0}', groupLabel(deleted))}
+        </button>}
+        {error && <p role="alert">{error}</p>}
         <p>{tr('保留最近 {0} 个归档工作组。移出记录会保留笔记文件。', archiveLimit)}</p>
         <div className="history-items">
           {!archived.length && <p>{tr('暂无记录')}</p>}

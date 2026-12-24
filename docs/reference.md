@@ -53,9 +53,9 @@ Use the magnifier at the bottom of Settings to find a page. When recording a sho
 
 ### Herdr inbox
 
-Click the **Inbox** icon next to the terminal in the bottom center toolbar or press **Space w i**. The popover opens above the button. Press Esc or click outside to close it. The count includes sessions waiting for approval and errors across all machines reported by Herdr. Filter by machine, status or search text. **Done** means a turn completed. Exited processes appear under **Other** or **Attention** for failures. This view shows the current Herdr list and keeps no separate session history.
+Click **Inbox** next to the terminal or press **Space w i**. Search by title, directory or group and filter by machine, group or status. **Done** marks a completed turn. Exited sessions appear under **Other** or **Attention** for failures. Notifications for the current vault stay on this device. The badge counts unread notifications, then outstanding requests and errors. Mute individual groups on each device. The newest 100 notifications include titles and status changes. Terminal output stays out of the log.
 
-Select a live session linked to a group in this vault to switch groups and open it. For other entries, clicking copies the terminal address without changing its binding.
+Each row shows the binding reported by Herdr. **Open** switches to the group and focuses the terminal. For an unlinked session choose **Link**, select a group and use **Link only** or **Link & open**. View the original vault for sessions linked elsewhere. A shared directory alone does not establish ownership. **Usage** shows provider metrics when available. Running time starts when Wuwei first observes the turn.
 
 ### Workspace history and snapshots
 
@@ -64,6 +64,8 @@ Click the clock in the group bar or press `SPC w h` to browse recent, edited and
 Right-click a group tab for its actions, or right-click the clock for the current group. Double-click a tab for settings. Closing unpinned cards keeps pinned notes, files and terminals. Quick snapshots use the group name and time. For a background group whose terminals have yet to load, quick snapshots save only the note layout.
 
 Archiving hides the tab and retains the cards and tasks without creating a note or closing terminals. Archiving the last open group creates a blank group. Restore or permanently delete groups under **Archived**. The latest 20 archived groups are retained. Expiration removes the oldest group and its snapshots. Note files remain intact.
+
+**Create from this template** copies the layout and resets tasks. **Summarize and archive** opens an editable draft with note links, tasks and observed session titles. Check it for private information, optionally link a task and save to archive. Cancel to keep the group open. The most recently deleted group and its snapshots can be recovered under **Archived** on this device. A Git checkout in launch settings serves as the fallback working directory. Vault sync only acts on the vault.
 
 Use **Snapshots** to save the current group's cards, tabs, camera, terminal layout and launch target. Each group holds up to 12 snapshots plus one automatic backup before a restore. Restoring skips notes missing from the index and leaves their content untouched. Local snapshots omit terminal input, session credentials and the YOLO switch.
 
@@ -74,6 +76,8 @@ Opening or switching to a vault at a Git repository root triggers a fast-forward
 Choose **Workspace history → Devices → Save to vault** for a single export. Auto-save writes immediately when enabled, then after five idle seconds and before normal desktop close or vault switch. Browser tabs opt in separately. Git follows its own schedule. Include `.wuwei/workspace.json` in the sync scope.
 
 Desktop auto-save defaults to on for branches explicitly configured with `wuweiPushOnClose` for the current upstream. Turn it off under **Devices**. After a successful pull on open, updated layouts replace matching local layouts. Existing nonempty card layouts are backed up before replacement. Local launch profiles are preserved. A change during use pauses auto-save until you import or explicitly save.
+
+After the first sync, opening the vault keeps the last active group on this device when available. Changes to different groups merge. If both sides change one group, open **Devices**, compare the layouts and choose which side wins conflicts. Choosing **Notes only** in session recovery leaves the remote work untouched.
 
 The file includes the selected group, open and archived groups, archive times, relative note paths, pins, geometry, tabs, links, active cards, camera, reading positions, named snapshots and task lists. Use a named snapshot to preserve earlier layouts. Theme, reading preferences and shortcuts are optional. Keep secrets out of names and task text. Note bodies stay in their original files. Private note paths, terminals, launch profiles, drafts and recent activity stay local. Update all devices before sharing layouts.
 

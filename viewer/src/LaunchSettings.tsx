@@ -49,7 +49,7 @@ export function LaunchSettings({walk, agents, back}: {
         try { await saveAgent.mutateAsync(agent) }
         catch (err) { setMessage(tr('设置保存失败 · {0}', errorText(err))); return }
       }
-      if (draft || back) walk.setLaunch({...profile, cwd: profile.cwd.trim()})
+      if (draft || back) walk.setLaunch({...profile, cwd: profile.cwd.trim(), repository: profile.repository?.trim() || undefined})
       if (back) { back(); return }
       const stored = model === undefined || chooseModel(modelKey(walk.root, provider), model)
       setProfile(undefined)
@@ -59,14 +59,18 @@ export function LaunchSettings({walk, agents, back}: {
     }}>
       {walk.root && <>
         <label>{tr('目标机器')}
-          <select autoFocus={!!back} value={profile.machine} onChange={e => setProfile({...profile, machine: e.target.value, cwd: '', yolo: false})}>
+          <select autoFocus={!!back} value={profile.machine} onChange={e => setProfile({...profile, machine: e.target.value, cwd: '', repository: undefined, yolo: false})}>
             <option value="">{tr('本机')}</option>
             {missing && <option disabled value={profile.machine}>{profile.machine} · {tr('不可用')}</option>}
             {remotes.map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
           </select>
         </label>
+        <label>{tr('Git 仓库目录（仅本机配置）')}
+          <input value={profile.repository || ''} placeholder={tr('工作目录留空时在此启动，不参与知识库同步')}
+            onChange={e => setProfile({...profile, repository: e.target.value})} />
+        </label>
         <label>{tr('工作目录')}
-          <input value={profile.cwd} placeholder={profile.machine ? tr('留空使用远端默认目录') : walk.root}
+          <input value={profile.cwd} placeholder={profile.repository || (profile.machine ? tr('留空使用远端默认目录') : walk.root)}
             onChange={e => setProfile({...profile, cwd: e.target.value})} />
         </label>
         <label>{tr('终端启动项')}

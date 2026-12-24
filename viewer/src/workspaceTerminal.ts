@@ -3,13 +3,14 @@ import type {HerdrTerminal} from './api'
 
 export const launchers = {shell: 'Shell', codex: 'Codex', claude: 'Claude'}
 export type Launcher = keyof typeof launchers
-export interface LaunchProfile { machine: string; cwd: string; command: Launcher; yolo?: boolean }
+export interface LaunchProfile { machine: string; cwd: string; command: Launcher; yolo?: boolean; repository?: string }
 export const localShell: LaunchProfile = {machine: '', cwd: '', command: 'shell'}
 
 export function readProfile(raw?: LaunchProfile): LaunchProfile | undefined {
   if (!raw || typeof raw.machine !== 'string' || typeof raw.cwd !== 'string' ||
       typeof raw.command !== 'string' || !Object.hasOwn(launchers, raw.command)) return
-  return {machine: raw.machine.trim(), cwd: raw.cwd.trim(), command: raw.command, ...(raw.yolo === true && {yolo: true})}
+  const repository = typeof raw.repository === 'string' ? raw.repository.trim() : ''
+  return {machine: raw.machine.trim(), cwd: raw.cwd.trim(), command: raw.command, ...(raw.yolo === true && {yolo: true}), ...(repository && {repository})}
 }
 
 // 只给明确选择的 CLI 传独立参数，不改写 Shell 或用户输入的命令行。
@@ -30,7 +31,7 @@ export function launchArgs(root: string, profile: LaunchProfile | undefined, mac
 
 export function launchRequest(root: string, profile = localShell, command = profile.command) {
   const args = launchArgs(root, profile, profile.machine, command)
-  return {vault_root: root, machine: profile.machine || undefined, cwd: profile.cwd || undefined,
+  return {vault_root: root, machine: profile.machine || undefined, cwd: profile.cwd || profile.repository || undefined,
     command: command === 'shell' ? undefined : command, ...(args && {args})}
 }
 
@@ -51,7 +52,8 @@ export function resumeArgs(agent: ResumeAgent, session = '') {
 
 export function preferredTerminal(terms: HerdrTerminal[], profile?: LaunchProfile, command = profile?.command || 'shell') {
   return terms.find(t => {
-    if (profile && ((t.machine || '') !== profile.machine || (profile.cwd && t.cwd !== profile.cwd))) return false
+    const cwd = profile?.cwd || profile?.repository
+    if (profile && ((t.machine || '') !== profile.machine || (cwd && t.cwd !== cwd))) return false
     const program = (t.agent || t.program || '').toLowerCase().replace(/\.exe$/, '')
     return command === 'shell' ? !program || /^(shell|pwsh|powershell|cmd|bash|zsh|sh|fish|nu|nushell)$/.test(program) : program === command
   })

@@ -237,7 +237,20 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .history-items>section .history-info{min-width:0;overflow:hidden}
 .inbox-trigger{position:relative}
 .inbox-trigger .launcher-count{background:var(--accent);color:var(--paper)}
-.herdr-inbox{width:min(492px,calc(100vw - 16px));max-height:min(464px,calc(100dvh - 128px))}
+.herdr-inbox{width:min(528px,calc(100vw - 16px));max-height:min(512px,calc(100dvh - 128px))}
+.inbox-banner{position:absolute;bottom:calc(100% + 12px);right:0;max-width:min(400px,80vw);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:8px 12px;color:var(--ink);background:var(--raised);box-shadow:var(--float);border-radius:var(--r-sm);border:1px solid var(--line)}
+.inbox-scopes,.inbox-link{display:flex;align-items:center;gap:6px;flex:none;padding:8px 12px 0;font-size:12px}
+.inbox-scopes select,.inbox-link select{width:auto;max-width:50%;min-width:0;height:28px;padding:0 6px;font-size:12px;background:var(--soft);border:1px solid var(--line);border-radius:var(--r-xs);color:var(--text)}
+.inbox-scopes select{margin-left:auto}
+.inbox-scopes button,.inbox-link button{height:28px;padding:0 6px;white-space:nowrap}
+.inbox-scopes button[aria-pressed=true]{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px var(--accent)}
+.inbox-scopes button[aria-pressed=false]{color:var(--muted)}
+.inbox-row:hover{background:var(--soft)}
+.inbox-link{flex-wrap:wrap;padding:4px 10px 10px;color:var(--muted)}
+.inbox-link select{flex:1}
+.inbox-link>div{width:100%;overflow-wrap:anywhere}
+.inbox-list [data-match=true]{background:var(--soft);border-radius:var(--r-sm)}
+.inbox-row[data-unread=true]{box-shadow:inset 2px 0 var(--accent)}
 .herdr-inbox>header,.inbox-search,.inbox-filters,.inbox-alert{display:flex;align-items:center;gap:8px;flex:none}
 .herdr-inbox>header{padding:8px 8px 6px 16px;gap:4px;color:var(--muted);font-size:12px}
 .herdr-inbox>header strong{color:var(--ink);font-size:15px;font-weight:600;letter-spacing:-.02em;margin-right:4px}
@@ -257,7 +270,7 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .inbox-filters small{font:11px var(--mono);font-variant-numeric:tabular-nums;margin-left:2px}
 .inbox-list{border-top:1px solid var(--hairline);padding:4px 6px;min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding:5px}
 .inbox-list p{padding:26px 12px;text-align:center;color:var(--muted)}
-.inbox-row{display:grid;align-items:center;width:100%;grid-template-columns:minmax(0,1fr) auto 16px;gap:3px 10px;padding:9px 10px;border-radius:var(--r-sm);text-align:left;line-height:1.4}
+.inbox-row{display:grid;align-items:center;width:100%;grid-template-columns:minmax(0,1fr) auto auto;gap:3px 10px;padding:9px 10px;border-radius:var(--r-sm);text-align:left;line-height:1.4}
 .inbox-row:focus-visible{outline-offset:-2px;background:var(--soft)}
 .inbox-row :is(strong,small,.inbox-message){white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .inbox-row strong{font-size:13px;font-weight:600}
@@ -270,12 +283,12 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .inbox-state .icon{width:13px;height:13px}
 .inbox-row[data-status=working] .inbox-state{color:var(--text)}
 .inbox-row[data-status=working] .inbox-state i{width:9px;height:9px;background:transparent;border:1.5px solid currentColor;border-right-color:var(--line)}
-.inbox-action{grid-row:1/3;grid-column:3}
+.inbox-action{grid-row:1/3;grid-column:3;color:var(--accent);font-size:12px;white-space:nowrap}
 .inbox-action .icon{height:14px;width:14px}
 .inbox-row[data-status=blocked] .inbox-state{color:var(--warn)}
 .inbox-row[data-status=error] .inbox-state,.inbox-alert{color:var(--danger)}
 .inbox-row:is(:hover,:focus-visible) .inbox-action{color:var(--accent)}
-.herdr-inbox>footer{padding:9px 16px;border-top:1px solid var(--hairline);overflow-wrap:anywhere;max-height:68px;overflow:auto;font-size:11.5px}
+.herdr-inbox>footer{flex:none;padding:8px 16px;border-top:1px solid var(--hairline);overflow-wrap:anywhere;max-height:68px;overflow:auto;font-size:11.5px}
 .inbox-alert{font-size:12px;padding:0 12px 8px}
 @media (width < 460px){
   .inbox-filters{gap:0;padding-inline:6px}

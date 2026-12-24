@@ -56,7 +56,8 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
   const desk = useDesk()
   const [page, setPage] = useState<'list' | 'settings' | 'manage' | 'external' | 'resume'>('list')
   const [session, setSession] = useState('')
-  const profile = walk.group.launch || localShell
+  const saved = walk.group.launch || localShell
+  const profile = {...saved, cwd: saved.cwd || saved.repository || ''}
   const destination = [profile.machine || tr('本机'), profile.cwd].filter(Boolean).join(' · ')
   const [groups, setGroups] = useState(false)
   const [query, setQuery] = useState('')
@@ -179,6 +180,8 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
           try { await agents.connectMachine(target); await external.refetch() }
           catch (e) { setError(errorText(e)) } finally { setBusy(false) }
         }}>{tr('重新连接 {0}', target)}</button>}
+        {!matches.length && !external.isFetching && !external.error && <p>{tr('没有匹配的远程会话。可以只使用笔记，稍后再接续。')}</p>}
+        <button type="button" className="text-button" disabled={busy} onClick={close}>{tr('只使用笔记')}</button>
         {matches.length > 0 && <section className="handoff-list">
           <strong>{tr('可接续的远程终端')}</strong>
           <p>{tr('接续会改绑到当前工作组，原工作区授权将失效。')}</p>
@@ -195,7 +198,7 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
         <p>{tr('使用目标机器的 CLI 历史记录。不会自动开启 YOLO。')}</p>
         <div className="flex-row">
           {(['codex', 'claude'] as const).map(command =>
-            <button key={command} className="plain-button" type="button" disabled={busy || invalid}
+            <button key={command} className="plain-button" type="button" disabled={busy || invalid || (!!target && !remote)}
               onClick={e => void choose({key:command, title:launchers[command], launch:{machine: target, cwd: cwd.trim(), command},
                 resume:resumeArgs(command, session)}, e.shiftKey)}>
               {tr('恢复 {0} 会话', launchers[command])}
