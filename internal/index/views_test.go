@@ -42,7 +42,7 @@ entities:
 		{"跟随原筛选", "status", false, 1}, {"展开状态", "status", true, 2}, {"展开优先级", "priority", true, 2}, {"非法分组", "unknown", true, -1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rows, err := s.BoardItems(t.Context(), root, BoardRequest{View: ViewRequest{Name: "任务"}, Field: tc.field, AllValues: tc.all, Fields: rule.CardFields})
+			rows, err := s.BoardItems(t.Context(), root, BoardRequest{View: ViewRequest{Name: "任务"}, Field: tc.field, AllValues: tc.all, Fields: []string{" Priority ", "STATUS"}})
 			if tc.want < 0 {
 				if err == nil {
 					t.Fatal("unknown field accepted")
@@ -59,10 +59,43 @@ entities:
 			}
 		})
 	}
-	for _, bad := range []ViewRule{{Name: "bad", Layout: "unknown"}, {Name: "bad", Layout: "kanban", GroupBy: "kind"}} {
+	for _, bad := range []ViewRule{{Name: "bad", Layout: "unknown"}, {Name: "bad", Layout: "kanban", GroupBy: "kind"}, {Name: "bad", Layout: "kanban", GroupBy: "missing"}} {
 		if _, err := s.SaveSharedView(root, bad); err == nil {
 			t.Fatal("invalid board saved")
 		}
+	}
+}
+
+func TestBoardLegacyScalar(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{{"false", "false"}, {"3", "3"}, {"old", "old"}, {"", ""}, {"[todo]", ""}} {
+		d := docNode{content: "---\nStatus: " + tc.raw + "\n---\n# A"}
+		prepDocText(&d)
+		if got := boardValue(&d, "status"); got != tc.want {
+			t.Errorf("%q: got %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+}
+
+func TestBoardScopedEnum(t *testing.T) {
+	s, root := fixture(t)
+	write(t, root, schemaFilename, "properties: {priority: {type: enum, values: [high, low]}}\n")
+	write(t, root, "docs/schema.yaml", "properties: {phase: {type: enum, values: [draft, final]}}\n")
+	write(t, root, "docs/A.md", "---\nPhase: draft\nPriority: high\n---\n# A")
+	syncNow(t, s, root)
+	view := ViewRule{Name: "文档", Layout: "kanban", GroupBy: "phase"}
+	if _, err := s.SaveSharedView(root, view); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ field, want string }{{" PHASE ", "draft"}, {"Priority", "high"}} {
+		rows, err := s.BoardItems(t.Context(), root, BoardRequest{View: ViewRequest{Name: view.Name}, Field: tc.field})
+		if err != nil || len(rows) != 1 || rows[0].Value != tc.want {
+			t.Fatalf("%s: %+v %v", tc.field, rows, err)
+		}
+	}
+	write(t, root, "docs/schema.yaml", "properties: {}\n")
+	syncNow(t, s, root)
+	if _, err := loadViews(root); err != nil {
+		t.Fatal(err)
 	}
 }
 

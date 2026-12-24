@@ -130,6 +130,31 @@ type BoardItem struct {
 	Fields map[string]string `json:"fields,omitempty"`
 }
 
+// 不符合枚举的旧标量不在类型索引中。仅当快照头部含该键时读取原值，
+// 用于移列前校验，避免把已有值当成空字段。
+func boardValue(d *docNode, key string) string {
+	if value, ok := d.properties[key].(string); ok {
+		return value
+	}
+	if !strings.Contains(d.lowerContent[:d.bodyLowerOff], key) {
+		return ""
+	}
+	header, _ := frontmatter(d.content)
+	var raw map[string]any
+	if yaml.Unmarshal([]byte(header), &raw) != nil {
+		return ""
+	}
+	for k, v := range raw {
+		if normalizeKey(k) == key {
+			switch v.(type) {
+			case string, bool, int, uint64, float64:
+				return fmt.Sprint(v)
+			}
+		}
+	}
+	return ""
+}
+
 // 看板与列表共用同一份索引快照，避免为每张卡片重新读取 Markdown。
 func (s *Store) BoardItems(ctx context.Context, root string, req BoardRequest) ([]BoardItem, error) {
 	key := normalizeKey(req.Field)
@@ -145,15 +170,15 @@ func (s *Store) BoardItems(ctx context.Context, root string, req BoardRequest) (
 		return nil, invalid("board needs an enum property: %q", key)
 	}
 	items := make([]BoardItem, 0, len(paths))
+	fields := mapSlice(req.Fields, normalizeKey)
 	for _, path := range paths {
 		id, ok := g.pathToID[path]
 		if !ok {
 			return nil, invalid("unknown note %q", path)
 		}
 		d := &g.docs[id]
-		value, _ := d.properties[key].(string)
-		item := BoardItem{Path: path, Title: d.Title, Entity: d.Entity, Value: value}
-		for _, field := range req.Fields {
+		item := BoardItem{Path: path, Title: d.Title, Entity: d.Entity, Value: boardValue(d, key)}
+		for _, field := range fields {
 			if v, ok := d.properties[field]; ok && field != key {
 				if item.Fields == nil {
 					item.Fields = map[string]string{}
@@ -270,12 +295,19 @@ func (s *Store) editSharedView(root, name string, replacement *ViewRule) ([]View
 			}
 			views = slices.Delete(views, i, i+1)
 		case i < 0:
+			i = len(views)
 			views = append(views, *replacement)
 		default:
 			views[i] = *replacement
 		}
 		if err := rules.compileViews(views); err != nil {
 			return nil, fmt.Errorf("%w: %s: %v", ErrInvalidEdit, ViewsFilename, err)
+		}
+		// 只校验本次保存的布局。旧视图的枚举被删除后，其他视图仍可查询和编辑。
+		if replacement != nil {
+			if field := views[i].GroupBy; field != "" && rules.queryProperties[field].Type != "enum" {
+				return nil, fmt.Errorf("%w: view %q: group_by requires an enum property, got %q", ErrInvalidEdit, name, field)
+			}
 		}
 		raw, err := yaml.Marshal(viewsFile{Views: views})
 		if err != nil {
@@ -320,7 +352,7 @@ func (s *Schema) compileViews(views []ViewRule) error {
 		if v.Layout == "kanban" && v.GroupBy == "" {
 			v.GroupBy = "status"
 		}
-		if v.GroupBy != "" && (v.GroupBy == "kind" || s.queryProperties[v.GroupBy].Type != "enum") {
+		if v.GroupBy == "kind" || (v.GroupBy != "" && !fieldName.MatchString(v.GroupBy)) {
 			return fmt.Errorf("view %q: group_by requires an enum property, got %q", v.Name, v.GroupBy)
 		}
 		for i, key := range v.CardFields {

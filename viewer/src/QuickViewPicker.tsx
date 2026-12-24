@@ -312,7 +312,7 @@ export function QuickViewPicker({
           )}
         </div>
         <div className="rel-picker-controls">
-          {currentView && boardFields(desk.schema, currentView.entity).length > 0 && <button type="button" className="plain-button qv-head-btn" onClick={() => onBoard(currentView)}>
+          {currentView && boardFields(desk.schema, currentView.entity, currentView.folder).length > 0 && <button type="button" className="plain-button qv-head-btn" onClick={() => onBoard(currentView)}>
             <Icon name="kanban" />{tr('看板')}
           </button>}
           {currentView && (

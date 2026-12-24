@@ -1,5 +1,10 @@
 // Chinese source messages are the keys. Numbered placeholders may be reordered.
 export const english = {
+  "未开始": "Not started",
+  "复习中": "Reviewing",
+  "学习状态": "Study status",
+  "收起看板": "Minimize board",
+  "打开该笔记": "Open this note",
   "项目分类": "Project category",
   "优先级": "Priority",
   "看板": "Board",

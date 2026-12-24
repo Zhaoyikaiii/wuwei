@@ -321,7 +321,7 @@ export const Library = memo(function Library({
         </div>
         {desk.info.views_error && <p className="inline-error" role="alert">{desk.info.views_error}</p>}
         {desk.info.views.map(v => {
-          const enabled = boardFields(desk.schema, v.entity).length > 0
+          const enabled = boardFields(desk.schema, v.entity, v.folder).length > 0
           const select = () => { setOptions(''); selectFolder(''); setKind(''); selectView(v.name) }
           const open = () => { select(); onBoard(v) }
           const toggle = () => setOptions(options === v.name ? '' : v.name)

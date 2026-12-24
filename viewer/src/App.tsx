@@ -305,13 +305,15 @@ export default function App() {
   }, [sidebar, hoverPeek, desk.info.views, sidebarView, selectView])
 
   const {open, minimizeAll} = walk
+  const kanban = useKanban(walk, desk, data, viewDays)
+  const panel = kanban.panel
   const chooseFolder = useCallback((f: string) => setScope({...resetFilters, folder: f, trail: []}), [setScope])
   const local = useCallback((path: string) => {
     setCanvasOption('graph', true)
+    kanban.minimize()
     minimizeAll(); setScope({...resetFilters, folder: '', trail: center === path ? trail : [...trail, {path, folder, query, kind, relation, connected}]})
     closeDrawer()
-  }, [setCanvasOption, setScope, minimizeAll, center, trail, folder, query, kind, relation, connected, closeDrawer])
-  const kanban = useKanban(walk, desk, data, viewDays)
+  }, [setCanvasOption, setScope, minimizeAll, center, trail, folder, query, kind, relation, connected, closeDrawer, kanban.minimize])
   const openBoard = (view: SchemaView) => {
     setMenu(null); setDialog(null); setWorkflowsFocused(false); clearPeekTimer(); setHoverPeek(false)
     kanban.open(view, walk.active || center || '')
@@ -707,8 +709,8 @@ export default function App() {
   }, [theme, setTheme])
   const runTileCommand = useCallback(() => {
     const plot = document.querySelector<HTMLElement>('.global-plot')
-    if (plot) tileVisibleNotes(plot, walk, canvasTerminals)
-  }, [walk, canvasTerminals])
+    if (plot) tileVisibleNotes(plot, walk, canvasTerminals, panel)
+  }, [walk, canvasTerminals, panel])
 
   const runResizeFocused = useCallback((delta: 1 | -1) => {
     const target = walk.visible.find(c => c.path === walk.active)?.path || walk.visible[0]?.path
@@ -741,7 +743,7 @@ export default function App() {
   }, [walk, canvasTerminals])
 
   const focusMinimizedDock = useCallback(() => {
-    if (!walk.docked.length && !canvasTerminals.docked.length) return
+    if (!walk.docked.length && !canvasTerminals.docked.length && !panel?.docked) return
     setMenu(null)
     if (group.dockCollapsed) walk.setDockCollapsed(false)
     window.requestAnimationFrame(() => {
@@ -749,7 +751,7 @@ export default function App() {
       btn?.focus()
       btn?.scrollIntoView({block: 'nearest', inline: 'nearest'})
     })
-  }, [walk, canvasTerminals.docked.length, group.dockCollapsed])
+  }, [walk, canvasTerminals.docked.length, group.dockCollapsed, panel?.docked])
 
   const restoreFromDock = useCallback(() => {
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>('.walk-dock .dock-note') : null
@@ -762,6 +764,7 @@ export default function App() {
       canvasTerminals.restore(focused.dataset.dockTerminal)
       return
     }
+    if (panel?.docked && (focused?.dataset.dockBoard || !focused)) { panel.restore(); return }
     const lastNote = walk.docked.at(-1)
     if (lastNote) {
       walk.open(lastNote.path)
@@ -769,7 +772,7 @@ export default function App() {
     }
     const lastTerm = canvasTerminals.docked.at(-1)
     if (lastTerm) canvasTerminals.restore(lastTerm.id)
-  }, [walk, canvasTerminals])
+  }, [walk, canvasTerminals, panel])
 
   const cycleGroup = useCallback((delta: number) => {
     if (groups.length < 2) return
@@ -896,6 +899,7 @@ export default function App() {
       if ((e.key === 'd' || e.key === 'Delete' || e.key === 'Backspace') && curBtn) {
         e.preventDefault()
         if (curBtn.dataset.dockPath) walk.close(curBtn.dataset.dockPath)
+        else if (curBtn.dataset.dockBoard) panel?.close()
         else if (curBtn.dataset.dockTerminal) canvasTerminals.remove(curBtn.dataset.dockTerminal)
         window.requestAnimationFrame(() => {
           const remaining = [...document.querySelectorAll<HTMLButtonElement>('.walk-dock .dock-note')]
@@ -932,8 +936,17 @@ export default function App() {
       return
     }
     if (schemaModal || dialog) return
+    const boardFocused = panel?.rect && (targetEl?.closest('.kanban-sheet') ||
+      (targetEl === document.body && document.querySelector('.kanban-sheet[data-active=true]')))
+    if (boardFocused && (matchesCombo(e, 'Mod+KeyW') || matchesCombo(e, 'Mod+ArrowDown'))) {
+      e.preventDefault(); clearPendingSeq()
+      if (matchesCombo(e, 'Mod+KeyW')) panel.close()
+      else panel.minimize()
+      return
+    }
     if (e.key === 'Escape') {
       if (pendingStrokes.length) { e.preventDefault(); clearPendingSeq(); return }
+      if (boardFocused && !menu && !sidebar && !inInput) { e.preventDefault(); panel.minimize(); return }
       if (noteFind) { e.preventDefault(); closeNoteFind(); return }
       if (menu) setMenu(null); else if (sidebar) setSidebar(null); else if (hoverPeek) { clearPeekTimer(); setHoverPeek(false) } else if (center) back()
       return
@@ -966,7 +979,7 @@ export default function App() {
       return
     }
     if (desk.root && matchesCombo(e, 'Mod+ArrowUp')) {
-      if (walk.docked.length > 0 || canvasTerminals.docked.length > 0) {
+      if (walk.docked.length > 0 || canvasTerminals.docked.length > 0 || panel?.docked) {
         e.preventDefault(); clearPendingSeq(); restoreFromDock()
         return
       }
@@ -1312,8 +1325,8 @@ export default function App() {
       make('card.fullscreen', runToggleFullscreen, {disabled: !activeOpenNote && !canvasTerminals.visible.length}),
       make('card.center', () => activeOpenNote && walk.locate(activeOpenNote), {disabled: !activeOpenNote}),
       make('card.minimize', () => activeOpenNote && walk.minimize(activeOpenNote), {disabled: !activeOpenNote}),
-      make('dock.focus', focusMinimizedDock, {disabled: !desk.root || (!walk.docked.length && !canvasTerminals.docked.length)}),
-      make('dock.restore', restoreFromDock, {disabled: !desk.root || (!walk.docked.length && !canvasTerminals.docked.length)}),
+      make('dock.focus', focusMinimizedDock, {disabled: !desk.root || (!walk.docked.length && !canvasTerminals.docked.length && !panel?.docked)}),
+      make('dock.restore', restoreFromDock, {disabled: !desk.root || (!walk.docked.length && !canvasTerminals.docked.length && !panel?.docked)}),
       make('card.close', () => activeOpenNote && walk.close(activeOpenNote), {disabled: !activeOpenNote}),
       make('sidebar.workflows', () => selectSidebar('workflows'), {
         disabled: !desk.root,
@@ -1336,9 +1349,9 @@ export default function App() {
       make('git.commit', () => { setMenu(null); setDialog('git') }, {disabled: !desk.root}),
       make('git.diff', () => { setMenu(null); setDialog('gitDiff') }, {disabled: !desk.root}),
       make('git.push', () => void runGitQuickAction('push'), {disabled: !desk.root}),
-      make('canvas.tile', runTileCommand, {disabled: !desk.root || !walk.visible.length}),
-      make('canvas.dockAll', () => { walk.minimizeAll(); canvasTerminals.minimizeAll() }, {disabled: !desk.root || (!walk.visible.length && !canvasTerminals.visible.length)}),
-      make('canvas.restoreAll', () => { walk.restoreAll(); canvasTerminals.restoreAll() }, {disabled: !desk.root || (!walk.docked.length && !canvasTerminals.docked.length)}),
+      make('canvas.tile', runTileCommand, {disabled: !desk.root || (!walk.visible.length && !panel?.rect)}),
+      make('canvas.dockAll', () => { walk.minimizeAll(); canvasTerminals.minimizeAll(); panel?.minimize() }, {disabled: !desk.root || (!walk.visible.length && !canvasTerminals.visible.length && !panel?.rect)}),
+      make('canvas.restoreAll', () => { walk.restoreAll(); canvasTerminals.restoreAll(); if (panel?.docked) panel.restore() }, {disabled: !desk.root || (!walk.docked.length && !canvasTerminals.docked.length && !panel?.docked)}),
       make('canvas.graph', () => setCanvasOption('graph', !graph), {disabled: !desk.root, badge: graph ? tr('已开启') : tr('已关闭')}),
       make('canvas.filter', () => { setMenu('filter'); window.setTimeout(() => filterInput.current?.focus(), 0) }, {disabled: !desk.root}),
       make('note.create', () => desk.file('create', folder), {disabled: !desk.root}),
@@ -1458,7 +1471,7 @@ export default function App() {
     return items
   }, [
     keybindings, desk, cards, addCard, workflowSnap, terminals.summary, terminals.running, terminals.pending, inbox.rows, inbox.setHistory, inbox.setTarget,
-    runTileCommand, walk, canvasTerminals, agents.panelOpen, graph, folder, submitting, theme, toggleThemeMode,
+    runTileCommand, walk, canvasTerminals, panel, agents.panelOpen, graph, folder, submitting, theme, toggleThemeMode,
     groups, group.id, selectGroup, cycleGroup, moveFocusedToAdjacentGroup, recent, openWorkflowDesigner, openSettings, setCanvasOption, search, openHistory,
     noteFind, openNoteFind, stepNoteFind, dispatchNoteMotion, breadcrumbPath, copyCurrentPath, revealCurrentPath, locale,
   ])
@@ -1535,7 +1548,7 @@ export default function App() {
 
   const showGroup = useCallback((action: GroupAction) => { setMenu(null); setGroupAction(action) }, [])
   const organize = useCallback((path: string) => showGroup({type: 'transfer', path}), [showGroup])
-  const board = {walk, cards, kanban: kanban.card, links, revision, search, local, create: (point?: {x: number; y: number}) => desk.newNote(folder, {point}), organize, agents, terminals: canvasTerminals, moveTerminalToGroup}
+  const board = {walk, cards, kanban: panel, links, revision, search, local, create: (point?: {x: number; y: number}) => desk.newNote(folder, {point}), organize, agents, terminals: canvasTerminals, moveTerminalToGroup}
 
   return (
     <Desk value={desk}>

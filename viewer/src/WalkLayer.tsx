@@ -21,7 +21,7 @@ import {HerdrScreen} from './HerdrScreen'
 import {TerminalCanvasCard, RebuildTerminal} from './TerminalCanvasCard'
 
 export interface Board {
-  kanban?: React.ReactNode
+  kanban?: ReturnType<typeof import('./KanbanCard').useKanban>['panel']
   walk: Walk; cards: Map<string, GlobalNode>; links: Connections; revision: number
   search: () => void; local: (path: string) => void; create: (point?: {x: number; y: number}) => void
   organize: (path: string) => void; agents?: AgentController; terminals?: CanvasTerminalsController
@@ -655,7 +655,6 @@ export const WalkLayer = memo(function WalkLayer({board, plane, overview = false
           <path key={key} ref={bind} className="walk-edge" data-active={active === to || active === from} markerStart={both ? 'url(#walk-arrow)' : 'url(#walk-pin)'} markerEnd="url(#walk-arrow)" />
         ))}
       </svg>
-      {board.kanban}
       {groups.map((group) => <GroupSheets key={group.id} board={board} group={group} liveTerminals={liveTerminals} onLive={onLive} />)}
       {board.terminals && Object.entries(board.terminals.groups).map(([gid, cards]) => {
         const isCurrent = gid === board.terminals!.currentGroupId
@@ -713,6 +712,7 @@ export const WalkLayer = memo(function WalkLayer({board, plane, overview = false
           </div>
         )
       })}
+      {board.kanban?.card}
     </div>
   )
 })
@@ -737,10 +737,23 @@ export function computeTerminalTileRects(
   }))
 }
 
-export function tileVisibleNotes(plot: Element, walk: Walk, terminals?: CanvasTerminalsController) {
+export function tileVisibleNotes(plot: Element, walk: Walk, terminals?: CanvasTerminalsController, kanban?: Board['kanban']) {
   const area = tilingArea(plot)
   const hostedTabGroups = new Set(walk.sheets.filter((s) => !s.card.minimized).map((s) => sheetTabGroupId(walk.items, s.card)))
   const visTerms = (terminals?.visible || []).filter((t) => !t.tabGroup || !hostedTabGroups.has(t.tabGroup))
+  if (kanban?.rect) {
+    const h = Math.max(248, area.height)
+    const noteW = walk.visible.length ? Math.max(360, Math.floor(area.width * (visTerms.length ? .4 : .5))) : 0
+    const w = Math.max(360, area.width - (noteW ? noteW + 14 : 0) - (visTerms.length ? Math.max(334, Math.round(area.width * .3)) : 0))
+    const notes = noteW ? bounds(tileCards(walk, noteW, h).items.filter(c => !c.minimized)) : null
+    const rect = {x: notes ? notes.x + notes.w + 14 : -w / 2, y: notes ? notes.y : -h / 2, w, h}
+    if (notes) walk.tile(noteW, h)
+    kanban.tile(rect)
+    const taken = notes ? bounds([notes, rect]) : rect
+    const termRects = computeTerminalTileRects(area, taken, visTerms.length)
+    visTerms.forEach((t, i) => terminals!.move(t.id, termRects[i]))
+    return
+  }
   if (visTerms.length > 0 && walk.visible.length > 0 && area.width >= 760) {
     const GAP = 14
     const termW = Math.min(540, Math.max(360, Math.round(area.width * 0.34)))
@@ -779,8 +792,9 @@ export const WalkBar = memo(function WalkBar({board}: {board: Board}) {
   const leaderKey = useView(s => s.leaderKey)
   const keybindings = useView(s => s.keybindings)
   const {walk, terminals} = board, {visible, history, index} = walk
-  const tileCount = canvasLayout(walk).sheets.length
-  const visibleCount = visible.length + (terminals?.visible.length || 0)
+  const boardCount = Number(!!board.kanban?.rect)
+  const tileCount = canvasLayout(walk).sheets.length + boardCount
+  const visibleCount = visible.length + (terminals?.visible.length || 0) + boardCount
   if (!visibleCount && history.length < 2) return null
   const tileCombo = resolveShortcut('canvas.tile', keybindings)
   const backCombo = resolveShortcut('canvas.back', keybindings)
@@ -799,12 +813,12 @@ export const WalkBar = memo(function WalkBar({board}: {board: Board}) {
         <button className="icon-button tile-all" aria-label={tr('平铺笔记卡片')} aria-keyshortcuts={toAriaKeyShortcuts(tileCombo, leaderKey)}
           title={tileText ? tr('平铺 {0} 张笔记卡片 ({1})', tileCount, tileText) : tr('平铺笔记卡片')}
           aria-description={tileText ? tr('平铺 {0} 张笔记卡片 ({1})', tileCount, tileText) : tr('平铺笔记卡片')}
-          onClick={(e) => tileVisibleNotes(e.currentTarget.closest('.global-plot')!, walk, terminals)}>
+          onClick={(e) => tileVisibleNotes(e.currentTarget.closest('.global-plot')!, walk, terminals, board.kanban)}>
           <Icon name="layoutGrid" />
         </button>
       )}
       {visibleCount > 0 && <button className="icon-button dock-all" aria-keyshortcuts={toAriaKeyShortcuts(dockCombo, leaderKey)} title={withShortcutHint(tr('将 {0} 张卡片收进 Dock', visibleCount), dockCombo, leaderKey)} aria-label={tr('全部收起到 Dock')}
-        onClick={() => { walk.minimizeAll(); terminals?.minimizeAll() }}><Icon name="dock" /></button>}
+        onClick={() => { walk.minimizeAll(); terminals?.minimizeAll(); board.kanban?.minimize() }}><Icon name="dock" /></button>}
     </div>
   )
 })
@@ -815,7 +829,8 @@ export function WalkDock({board}: {board: Board}) {
   const keybindings = useView(s => s.keybindings)
   const restoreCombo = resolveShortcut('canvas.restoreAll', keybindings)
   const dockedTerminals = terminals?.docked || []
-  const count = walk.docked.length + dockedTerminals.length, label = collapsed ? tr('展开 Dock') : tr('折叠 Dock')
+  const panel = board.kanban
+  const count = walk.docked.length + dockedTerminals.length + Number(!!panel?.docked), label = collapsed ? tr('展开 Dock') : tr('折叠 Dock')
   return (
     <nav className="walk-dock" aria-label={tr('Dock，已收起 {0} 张卡片', count)}>
       <button className="dock-toggle" title={label} aria-label={label} aria-expanded={!collapsed} onClick={() => walk.setDockCollapsed(!collapsed)}><Icon name="layers" /><span>{count}</span><Icon name="down" /></button>
@@ -831,6 +846,12 @@ export function WalkDock({board}: {board: Board}) {
             </div>
           )
         })}
+        {panel?.docked && <div className="dock-item">
+          <button className="dock-note" data-dock-board="true" aria-label={tr('展开 {0}', panel.name)} onClick={panel.restore}>
+            <i><Icon name="kanban" /></i><span>{panel.name}</span>
+          </button>
+          <button className="dock-close" aria-label={tr('关闭看板')} onClick={panel.close}><Icon name="close" /></button>
+        </div>}
         {dockedTerminals.map((card) => {
           const title = card.title || card.terminal
           const color = machineAccent(card.machine, !card.machine)
@@ -846,7 +867,7 @@ export function WalkDock({board}: {board: Board}) {
         })}
       </div>
       {!collapsed && count > 1 && <button className="dock-restore" aria-label={tr('全部展开')} aria-keyshortcuts={toAriaKeyShortcuts(restoreCombo, leaderKey)} title={withShortcutHint(tr('全部展开并查看所有卡片'), restoreCombo, leaderKey)}
-        onClick={() => { walk.restoreAll(); terminals?.restoreAll() }}><Icon name="expand" /><span>{tr('全部展开')}</span></button>}
+        onClick={() => { walk.restoreAll(); terminals?.restoreAll(); if (panel?.docked) panel.restore() }}><Icon name="expand" /><span>{tr('全部展开')}</span></button>}
     </nav>
   )
 }

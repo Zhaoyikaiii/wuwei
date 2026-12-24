@@ -10,8 +10,8 @@ import type {GlobalData} from './globalTypes'
 import {Icon} from './Icon'
 import {WalkLayer, WalkBar, WalkDock, type Board} from './WalkLayer'
 import {OutlineHost} from './NoteOutline'
-import {canvasPoint, canvasViewport} from './boardGeometry.ts'
-import {walkCamera, type CardAction} from './boardViewport.ts'
+import {bounds, canvasPoint, canvasViewport} from './boardGeometry.ts'
+import {cardCamera, walkCamera, type CardAction} from './boardViewport.ts'
 import {stepCameraZoom, wheelZoom, zoomAround} from './cameraZoom'
 import {useView} from './store'
 
@@ -62,7 +62,10 @@ export default function GlobalCanvas(props: Props) {
   const layer = center ? 'local' : scope.relation || nodes.length !== cards.size ? 'filtered' : 'global'
   const {views, save} = useMemo(() => createSnapshot(walk), [walk.root])
   const prevCards = useRef(cards), zoomPct = useRef(100)
-  const hasVisibleCards = !!(walk.visible.length || props.board.terminals?.visible.length || props.board.kanban)
+  const lastBoardFocus = useRef(0)
+  const panel = props.board.kanban
+  const hasSheets = !!(walk.visible.length || panel?.rect)
+  const hasVisibleCards = !!(hasSheets || props.board.terminals?.visible.length)
   const cached = useMemo(() => views.find(nodes, edges), [views, nodes, edges])
   const graph = useMemo(() => cached?.graph ?? geometry(nodes, edges), [cached, nodes, edges])
   const [layout, setLayout] = useState<Drawing | null>(null)
@@ -120,7 +123,7 @@ export default function GlobalCanvas(props: Props) {
     views.prune(walk.allGroups); save()
   }, [views, save, id, walk.allGroups.length, walk.importedViews])
   useLayoutEffect(() => { live.current = {...props, mode, grid, showGraph, hasVisibleCards} })
-  useLayoutEffect(() => { controller.current?.update() }, [center, mode, showGraph, labels, minimap, grid, walk.visible, walk.jump, walk.active, hasVisibleCards])
+  useLayoutEffect(() => { controller.current?.update() }, [center, mode, showGraph, labels, minimap, grid, walk.visible, walk.jump, walk.active, hasVisibleCards, panel?.rect, panel?.focus])
 
   useEffect(() => {
     let cancelled = false, timer: ReturnType<typeof setTimeout>, worker: Worker | undefined
@@ -176,7 +179,10 @@ export default function GlobalCanvas(props: Props) {
     let p = saved?.p ?? project(result, el.clientWidth, el.clientHeight)
     let cam = restored?.cam ?? initial(), hover = -1, frame = 0, animation = 0
     let lastJump = restored?.lastJump ?? null, docked = saved?.docked ?? walk.docked.length
-    const sheets = () => live.current.board.walk.visible
+    const sheets = () => {
+      const {kanban, walk, terminals} = live.current.board
+      return kanban?.rect ? [...walk.visible, kanban.rect, ...(terminals?.visible || []).filter(t => !t.tabGroup)] : walk.visible
+    }
     const pin = () => graph.index.get(live.current.board.walk.active || live.current.center || '') ?? -1
     let pinned = saved?.pinned ?? (restored ? pin() : -1), space = false, destination: Camera | null = null, wheelZooming = false
     let timer: ReturnType<typeof setTimeout>, settleTimer: ReturnType<typeof setTimeout> | undefined, resizeTimer: number | undefined
@@ -289,7 +295,17 @@ export default function GlobalCanvas(props: Props) {
       animation = requestAnimationFrame(tick)
     }
     function frameCards(action: CardAction) {
-      const next = walkCamera(plot, live.current.board.walk, action)
+      const {walk, kanban} = live.current.board
+      if (kanban?.rect) {
+        if (action === 'fit' || ((action === 'jump' || action === 'resize') && walk.jump?.fit)) {
+          return move(cardCamera(plot, bounds(sheets()), !!walk.jump?.tiled))
+        }
+        if (!walk.visible.length || (action === 'reset' && plot.querySelector('.kanban-sheet[data-active=true]'))) {
+          if (action !== 'resize') move(cardCamera(plot, kanban.rect))
+          return
+        }
+      }
+      const next = walkCamera(plot, walk, action)
       if (next) move(next)
     }
     function revealNode(force: boolean) {
@@ -299,6 +315,9 @@ export default function GlobalCanvas(props: Props) {
     }
     function update() {
       const w = live.current.board.walk
+      const panel = live.current.board.kanban
+      const focusBoard = panel?.focus && panel.focus !== lastBoardFocus.current
+      lastBoardFocus.current = panel?.focus || 0
       const restore = w.restoreCamera.current
       const imported = w.importedViews.get(id)
       if (imported && w.group.id === id) {
@@ -307,6 +326,8 @@ export default function GlobalCanvas(props: Props) {
       } else if (restore?.id === id && w.group.id === id) {
         w.restoreCamera.current = undefined
         move(restore.cam, false)
+      } else if (focusBoard && panel?.rect && !(w.jump !== lastJump && w.jump?.fit)) {
+        move(cardCamera(plot, panel.rect))
       } else if (w.visible.length && w.jump !== lastJump) {
         hover = -1
         frameCards('jump')
@@ -488,7 +509,7 @@ export default function GlobalCanvas(props: Props) {
   const control = (act: Action, icon: string, title: string) => (
     <button title={title} aria-label={title} disabled={busy} onClick={() => controller.current?.action(act)}><Icon name={icon} /></button>
   )
-  const hasDockedCards = !!(walk.docked.length || props.board.terminals?.docked.length)
+  const hasDockedCards = !!(walk.docked.length || props.board.terminals?.docked.length || panel?.docked)
   return (
     <div className="global-plot" data-graph={showGraph} data-reading={hasVisibleCards} data-overview={overview} data-mode={mode} data-busy={busy} aria-busy={busy}>
       <canvas className="global-gl" ref={surface} aria-hidden="true" />
@@ -503,10 +524,10 @@ export default function GlobalCanvas(props: Props) {
           <button title={tr('平移画布 (H)')} aria-label={tr('平移画布')} aria-pressed={mode === 'hand'} onClick={() => setMode('hand')}><Icon name="hand" /></button>
           <i />
           {control('out', 'minus', tr('缩小画布'))}
-          <button ref={zoomBtn} className="zoom-value" title={walk.visible.length ? tr('恢复阅读比例') : tr('重置缩放和节点位置')} disabled={busy} onClick={() => controller.current?.action('reset')}>100%</button>
+          <button ref={zoomBtn} className="zoom-value" title={hasSheets ? tr('恢复阅读比例') : tr('重置缩放和节点位置')} disabled={busy} onClick={() => controller.current?.action('reset')}>100%</button>
           {control('in', 'plus', tr('放大画布'))}
           <i />
-          {control('fit', 'fit', walk.visible.length ? tr('查看所有卡片') : tr('适应全图'))}
+          {control('fit', 'fit', hasSheets ? tr('查看所有卡片') : tr('适应全图'))}
           {(showGraph ? (center || walk.active) : !!(walk.visible.length && walk.active)) && control('locate', 'focus', tr('定位选中笔记'))}
         </div>
         <div className="canvas-tools">

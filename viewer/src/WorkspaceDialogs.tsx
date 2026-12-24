@@ -158,7 +158,7 @@ function FileDialog({job, moved}: {job: Job; moved: (from: string, to: string) =
   const entity = entities[rule], source = linkEnabled ? sourceNote.trim() : '', name = (relation || custom).trim().toLowerCase()
   const aiDefaults = ai ? defaultAIProperties(schema, entity?.entity || 'note', target, todayISO(), ai.provider) : []
   const keys = [...new Set([...(entity?.required_keys || []), ...Object.keys(job.preset?.entity === entity?.entity ? job.preset?.values || {} : {})])]
-    .filter(k => !(source && reverse && name !== 'links_to' && k.toLowerCase() === name) && k !== entity?.match.frontmatter?.key && !(k === 'tags' && entity?.match.tag_prefix))
+    .filter(k => !(source && reverse && name !== 'links_to' && k.toLowerCase() === name) && k !== entity?.match.frontmatter?.key && !(k === 'tags' && entity?.match.tag_prefix && !job.preset?.values?.tags))
   const metaProps = ai ? (editedProps ?? aiDefaults.filter(({key}) => !keys.includes(key) && key !== entity?.match.frontmatter?.key)) : []
   const fullTarget = (taskFolder || '') + target
   const requiredVal = (k: string) => values[k] ?? propertyRuleFor(schema, k, entity?.entity || 'note', fullTarget)?.default ?? aiDefaults.find((p) => p.key === k)?.value ?? (propertyRuleFor(schema, k, entity?.entity || 'note', fullTarget)?.type === 'boolean' ? false : '')

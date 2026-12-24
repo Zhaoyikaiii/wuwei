@@ -347,10 +347,11 @@ export function Search({
   }, [enabledCommands, fileOnly, commandOnly, q, kind, hasAdvanced, textMode, term, expanded])
   const requestBody = useMemo(() => buildQueryRequest(effectiveState, desk.schema, rootAnchor), [effectiveState, desk.schema, rootAnchor])
   const [layout, setLayout] = useState<{name: string; field: string}>()
-  const fields = boardFields(desk.schema, effectiveState.nodeType)
-  const grouping = layout?.name === name ? layout.field : existing?.layout === 'kanban' ? existing.group_by || 'status' : ''
+  const fields = boardFields(desk.schema, effectiveState.nodeType, requestBody.scope?.folder)
+  const requested = layout?.name === name ? layout.field : existing?.layout === 'kanban' ? existing.group_by || 'status' : ''
+  const grouping = fields.includes(requested) ? requested : ''
   const viewToSave = useMemo(() => ({...sharedView(name, requestBody), description: existing?.description,
-    layout: grouping ? 'kanban' : undefined, group_by: grouping || existing?.group_by, card_fields: existing?.card_fields}),
+    layout: grouping ? 'kanban' : undefined, group_by: grouping || undefined, card_fields: existing?.card_fields}),
     [name, requestBody, existing, grouping])
   const {response} = useQueryResults(requestBody, ready, revision, 130, fallback)
   useEffect(() => setActive(0), [requestBody, ready, commandOnly, fileOnly, q, safeFileViewIdx])
