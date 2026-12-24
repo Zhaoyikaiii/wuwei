@@ -2,6 +2,7 @@ const {execFileSync} = require('node:child_process')
 const {existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} = require('node:fs')
 const {tmpdir} = require('node:os')
 const {join, resolve} = require('node:path')
+const {runCheck: runSizeCheck} = require('./check-size.cjs')
 
 function git(args, input) {
   return execFileSync('git', args, {input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit']})
@@ -150,8 +151,70 @@ function check() {
         execFileSync('node', ['--test', hookTest], {cwd: dir, stdio: 'inherit'})
       }
     }
+
+    // 6. Non-blocking advisory size & complexity warnings for staged files
+    runAdvisoryChecks({dir, changed: [...changed], goStaged, rustChanged, viewer, scriptsStaged})
   } finally {
     rmSync(dir, {recursive: true, force: true})
+  }
+}
+
+function runAdvisoryChecks({dir, changed, goStaged, rustChanged, viewer, scriptsStaged}) {
+  try {
+    runSizeCheck({files: changed, staged: true, rootDir: dir})
+  } catch {}
+
+  if (goStaged.length && existsSync(join(dir, 'cmd', 'complexity-lint'))) {
+    try {
+      const goTestEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
+      execFileSync('go', ['run', './cmd/complexity-lint', ...goStaged], {cwd: dir, env: goTestEnv, stdio: 'inherit'})
+    } catch {}
+  }
+
+  const eslintBin = resolve('viewer/node_modules/eslint/bin/eslint.js')
+  const eslintCfg = resolve('viewer/eslint.complexity.config.mjs')
+  const jsTsStaged = changed.filter(
+    file =>
+      ((viewer && file.startsWith('viewer/') && /\.(?:ts|tsx|mjs)$/.test(file)) ||
+        scriptsStaged.includes(file)) &&
+      existsSync(join(dir, file)),
+  )
+  if (jsTsStaged.length && existsSync(eslintBin) && existsSync(eslintCfg)) {
+    try {
+      execFileSync(
+        process.execPath,
+        [eslintBin, '--no-warn-ignored', '-c', eslintCfg, ...jsTsStaged.map(f => join(dir, f))],
+        {cwd: dir, stdio: 'inherit'},
+      )
+    } catch {}
+  }
+
+  if (rustChanged && existsSync(join(dir, 'hostd', 'Cargo.toml'))) {
+    try {
+      const rustEnv = {
+        ...process.env,
+        CARGO_TARGET_DIR: process.env.CARGO_TARGET_DIR || resolve('hostd/target'),
+      }
+      const manifest = join(dir, 'hostd', 'Cargo.toml')
+      execFileSync(
+        'cargo',
+        [
+          'clippy',
+          '--manifest-path',
+          manifest,
+          '--no-default-features',
+          '--all-targets',
+          '--',
+          '-W',
+          'clippy::too_many_lines',
+          '-W',
+          'clippy::cognitive_complexity',
+          '-W',
+          'clippy::too_many_arguments',
+        ],
+        {cwd: dir, env: rustEnv, stdio: 'inherit'},
+      )
+    } catch {}
   }
 }
 

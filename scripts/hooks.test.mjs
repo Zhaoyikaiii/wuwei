@@ -4,6 +4,7 @@ import {createRequire} from 'node:module'
 
 const require = createRequire(import.meta.url)
 const {validateCommitMessage} = require('./commit-msg.cjs')
+const {classifyFile, countLines, evaluateFile, formatDelta} = require('./check-size.cjs')
 
 test('accepts standard Conventional Commits headers', () => {
   for (const msg of [
@@ -45,4 +46,43 @@ test('rejects non-conventional commit headers', () => {
   ]) {
     assert.equal(validateCommitMessage(msg).ok, false, `expected invalid: ${JSON.stringify(msg)}`)
   }
+})
+
+test('check-size classifies source languages and excludes generated or test files', () => {
+  assert.equal(classifyFile('internal/index/rules.go'), 'go')
+  assert.equal(classifyFile('hostd/src/server.rs'), 'rust')
+  assert.equal(classifyFile('viewer/src/App.tsx'), 'ts')
+  assert.equal(classifyFile('scripts/pre-commit.cjs'), 'js')
+  assert.equal(classifyFile('viewer/src/style.css'), 'css')
+
+  for (const ignored of [
+    'internal/index/rules_test.go',
+    'internal/hostpb/wuwei/host/v1/host.pb.go',
+    'internal/acp/testdata/herdrpeer/main.go',
+    'viewer/src/mygo.ts',
+    'viewer/src/locales/en.ts',
+    'viewer/tests/walk.test.mjs',
+    'scripts/hooks.test.mjs',
+    'README.md',
+  ]) {
+    assert.equal(classifyFile(ignored), null, `expected ignored: ${ignored}`)
+  }
+})
+
+test('check-size flags oversized files with severity and line delta', () => {
+  assert.equal(countLines('a\nb\nc\n'), 3)
+  assert.equal(countLines(''), 0)
+
+  const ok = evaluateFile('internal/index/small.go', 'line\n'.repeat(100))
+  assert.equal(ok, null)
+
+  const warn = evaluateFile('internal/index/mid.go', 'line\n'.repeat(650), 620)
+  assert.equal(warn?.severity, 'warn')
+  assert.equal(warn?.delta, 30)
+  assert.equal(formatDelta(warn?.delta), ' (+30)')
+
+  const high = evaluateFile('hostd/src/big.rs', 'line\n'.repeat(1100), 1120)
+  assert.equal(high?.severity, 'high')
+  assert.equal(high?.delta, -20)
+  assert.equal(formatDelta(high?.delta), ' (-20)')
 })

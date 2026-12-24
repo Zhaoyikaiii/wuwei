@@ -58,4 +58,4 @@ just setup
 just web examples/CS329Z
 ```
 
-用 `just fmt` 格式化 Go 代码，`just lint` 做静态检查，`just test` 运行测试。桌面版开发见[构建桌面版](docs/reference.zh-CN.md#构建桌面版)。
+用 `just fmt` 格式化 Go 代码，`just lint` 做静态检查，`just lint-complexity` 查看非阻断的文件体量与复杂度拆解提醒，`just test` 运行测试。桌面版开发见[构建桌面版](docs/reference.zh-CN.md#构建桌面版)。

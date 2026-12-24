@@ -58,4 +58,4 @@ just setup
 just web examples/CS329Z
 ```
 
-Run `just fmt` to format Go code, `just lint` for static checks and `just test` for tests. See the [desktop build instructions](docs/reference.md#build-the-desktop-app) for native development.
+Run `just fmt` to format Go code, `just lint` for static checks, `just lint-complexity` for non-blocking file-size/complexity warnings, and `just test` for tests. See the [desktop build instructions](docs/reference.md#build-the-desktop-app) for native development.
