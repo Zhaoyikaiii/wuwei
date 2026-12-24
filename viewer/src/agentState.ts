@@ -11,6 +11,8 @@ export interface AgentMessage {
 
 export interface AgentCardState {
   workspaceScope?: string
+  // 对话启动后也会获得终端地址，保留它和手动接入终端的区别。
+  conversation?: boolean
   id: string; tabId: string; selection?: string; initialPrompt?: string; draft?: string; annotationId?: string
   sourcePath?: string; focusNonce?: number; provider: string; runtime?: AgentRuntime; terminal?: string
   agentName: string; policy: PermissionPolicy; sendContext: boolean

@@ -72,7 +72,7 @@ export function useAgentCards(root: string, groupId: string): AgentController {
     return saved === 'right' || saved === 'left' ? saved : 'center'
   })
   const [bubble, setBubble] = useState<{id: string; open: boolean}>()
-  const recent = cards.find(c => c.id === bubble?.id && !c.terminal)
+  const recent = cards.find(c => c.id === bubble?.id && c.conversation)
   const bubbleId = bubble?.open ? recent?.id : undefined
   const collapseBubble = useCallback(() => setBubble(b => b?.open ? {...b, open: false} : b), [])
   useEffect(() => { setBubble(undefined) }, [scope])
@@ -149,7 +149,7 @@ export function useAgentCards(root: string, groupId: string): AgentController {
 
   const makeCard = useCallback((extra: Partial<AgentCardState> = {}): AgentCardState => {
     const cfg = configRef.current, provider = extra.provider || cfg.default_provider || '', id = uid('ai')
-    return {id, workspaceScope: scope, tabId: id, provider, runtime: 'herdr', agentName: '', policy: cfg.default_policy || 'mcp', sendContext: true, status: 'idle', error: '', messages: [], permissions: [], ...extra}
+    return {id, workspaceScope: scope, conversation: !extra.terminal, tabId: id, provider, runtime: 'herdr', agentName: '', policy: cfg.default_policy || 'mcp', sendContext: true, status: 'idle', error: '', messages: [], permissions: [], ...extra}
   }, [scope])
   const activate = useCallback((id: string) => {
     collapseBubble(); setHubOpen(false); setActiveId(id); setSidebar('terminal')
@@ -187,7 +187,7 @@ export function useAgentCards(root: string, groupId: string): AgentController {
     moveAssistant(target, assistantMode)
   }, [recent?.id, activeId, panelOpen, hubOpen, hide, newBubble, assistantMode, moveAssistant])
   const askAboutMarks = useCallback((prompt: string, sourcePath?: string, selection?: string, annotationId?: string) => {
-    const existing = cardsRef.current.find(c => !c.terminal && c.sourcePath === sourcePath &&
+    const existing = cardsRef.current.find(c => c.conversation && c.sourcePath === sourcePath &&
       (annotationId ? c.annotationId === annotationId : !c.annotationId && c.selection === selection && c.initialPrompt === prompt))
     if (existing) { showBubble(existing.id); return }
     floatCard(makeCard({initialPrompt: prompt, sourcePath, selection, annotationId}))
@@ -213,7 +213,7 @@ export function useAgentCards(root: string, groupId: string): AgentController {
 
   // Keep completed conversations available when switching providers or terminals.
   const replaceOrAdd = useCallback((cur: AgentCardState, next: AgentCardState) => {
-    if (bubbleId === cur.id && !next.terminal) {
+    if (bubbleId === cur.id && next.conversation) {
       const conversation = {...next, initialPrompt: cur.initialPrompt, selection: cur.selection, annotationId: cur.annotationId, draft: cur.draft}
       if (cur.messages.length || cur.sessionId) { floatCard(conversation); return }
       setCards(prev => prev.map(c => c.id === cur.id ? {...conversation, tabId: cur.tabId} : c))
@@ -243,6 +243,7 @@ export function useAgentCards(root: string, groupId: string): AgentController {
         ...c,
         provider: fallback ? fallback.provider : c.provider,
         runtime: fallback ? fallback.runtime : c.runtime,
+        conversation: !!fallback || c.conversation,
         terminal: fallback ? undefined : c.terminal,
         agentName: fallback ? '' : c.agentName,
         status: 'error',

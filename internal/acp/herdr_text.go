@@ -118,7 +118,7 @@ func herdrModelArgs(args []string, model string) ([]string, error) {
 		return nil, errors.New("无效的 Herdr 模型 ID")
 	}
 	for i, arg := range out {
-		if arg == "--" {
+		if arg == "--" || (i == len(out)-1 && herdrPromptFlag(arg)) {
 			return slices.Insert(out, i, "--model", model), nil
 		}
 		if arg == "-m" || arg == "--model" {

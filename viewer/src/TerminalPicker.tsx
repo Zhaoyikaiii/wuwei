@@ -212,7 +212,7 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
   }
   if (page === 'settings') return <LaunchSettings walk={walk} agents={agents} back={() => setPage('list')} />
   if (page === 'manage' || page === 'external') {
-    const conversations = agents.cards.filter(c => !c.terminal)
+    const conversations = agents.cards.filter(c => c.conversation)
     return <>
       <div className="terminal-picker-head">
         <button type="button" autoFocus onClick={() => setPage('list')}><Icon name="left" />{tr('返回')}</button>

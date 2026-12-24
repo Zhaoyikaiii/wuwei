@@ -139,6 +139,26 @@ test('AI defaults use declared keys and applicable schema even when enforcement 
   assert.deepEqual(props('moc', 'docs/x.md'), {status: 'published', author: 'Wuwei AI (Gemini)', created_at: '2026-12-12'})
 })
 
+test('Herdr 分配终端后保留助手对话，手动接入的终端仍独立显示', () => {
+  for (const conversation of [true, false]) {
+    const initial = {...card, conversation, terminal: conversation ? undefined : 't9'}
+    let current = beginAgentTurn(initial, 't1', 'explain')
+    for (const status of ['ready', 'running', 'blocked']) {
+      current = emit(current, 'status', {status, runtime: 'herdr', terminal: 't9'})
+      assert.equal(current.conversation, conversation)
+      assert.equal(current.terminal, 't9')
+    }
+    const done = emit(current, 'turn_done')
+    const next = beginAgentTurn(done, 't2', 'follow up')
+    assert.equal(next.conversation, conversation)
+    assert.equal(next.terminal, 't9')
+    assert.equal(next.sessionId, 's')
+    const failed = emit(current, 'turn_done', {error: 'Herdr 终端已退出 (code 2)'})
+    assert.equal(failed.conversation, conversation)
+    assert.match(failed.error, /code 2/)
+  }
+})
+
 test('preserves sessionId when turn_done omits session_id, propagates Herdr fields, and clears turn on session-level disconnect', () => {
   const started = applyAgentEvent(first, {card_id: 'card', generation: 1, session_id: 'herdr-1', turn_id: 't1', type: 'status', status: 'blocked', runtime: 'herdr', terminal: 't1k'})
   assert.equal(started.sessionId, 'herdr-1')

@@ -256,21 +256,27 @@ func TestSpawnHerdrPromptArgv(t *testing.T) {
 		return herdrTermSnap{Address: "t9"}, json.Unmarshal(params, &run)
 	})
 	for _, tc := range []struct {
-		args []string
-		sep  bool
+		command string
+		args    []string
+		want    []string
 	}{
-		{nil, true}, {[]string{"--model", "one"}, true},
-		{[]string{"--", "arg"}, false}, {[]string{"-i"}, false}, {[]string{"-p"}, false},
-		{[]string{"--prompt"}, false}, {[]string{"--print"}, false}, {[]string{"--prompt-interactive"}, false},
+		{"agent", nil, []string{"--"}},
+		{"agent", []string{"--model", "one"}, []string{"--model", "one", "--"}},
+		{"agent", []string{"--", "arg"}, []string{"--", "arg"}},
+		{"agent", []string{"--prompt"}, []string{"--prompt"}},
+		{"agy", nil, []string{"--prompt-interactive"}},
+		{filepath.Join("Program Files", "AGY.exe"), []string{"--model", "one"}, []string{"--model", "one", "--prompt-interactive"}},
+		{"agy", []string{"--"}, []string{"--prompt-interactive"}},
+		{"agy", []string{"-i"}, []string{"-i"}},
+		{"agy", []string{"-p"}, []string{"-p"}},
+		{"agy", []string{"--print"}, []string{"--print"}},
+		{"agy", []string{"--prompt-interactive"}, []string{"--prompt-interactive"}},
 	} {
-		req := SpawnHerdrRequest{Name: "wf-test", Command: "agent", Args: tc.args, Prompt: " --yolo "}
+		req := SpawnHerdrRequest{Command: tc.command, Args: tc.args, Prompt: " --yolo "}
 		if _, err := m.SpawnHerdr(t.Context(), req); err != nil {
 			t.Fatal(err)
 		}
-		want := append([]string{"agent"}, tc.args...)
-		if tc.sep {
-			want = append(want, "--")
-		}
+		want := append([]string{tc.command}, tc.want...)
 		if want = append(want, "--yolo"); !slices.Equal(run.Argv, want) {
 			t.Fatalf("argv = %q, want %q", run.Argv, want)
 		}
