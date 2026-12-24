@@ -1,6 +1,5 @@
-import {useQuery} from '@tanstack/react-query'
 import {groupActivity} from './workspaceTerminal'
-import {agentApi, type HerdrInfo} from './api'
+import type {HerdrInfo, HerdrTerminal} from './api'
 import {terminalLabels} from './agentLabels'
 import {groupLabel} from './groupState'
 import {tr} from './i18n.ts'
@@ -62,20 +61,14 @@ function GroupNotes({walk, cards, close}: GroupProps & {close: () => void}) {
   )
 }
 
-export function GroupBar({walk, live, cards, show, expanded, setExpanded, onDropTerminal}: GroupProps & {
+export function GroupBar({walk, live, background, cards, show, expanded, setExpanded, onDropTerminal}: GroupProps & {
   live: HerdrInfo | null
+  background: HerdrTerminal[]
   show: (action: GroupAction) => void; expanded: boolean; setExpanded: (open: boolean) => void
   onDropTerminal?: (address: string, targetGroupId: string, sourceGroupId?: string) => void
 }) {
   const {groups, group} = walk, list = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null)
-  // 用一次当前库的查询覆盖后台工作组，当前组沿用实时事件。
-  const {data} = useQuery({
-    queryKey: ['herdr-group-activity', walk.root],
-    queryFn: async () => groupActivity((await agentApi.herdr(walk.root)).terminals || []),
-    enabled: !!live?.available && groups.length > 1,
-    refetchInterval: 10000,
-    gcTime: 0,
-  })
+  const data = groupActivity(background)
   const activity = groupActivity(live?.terminals || [])
   const labels = {...terminalLabels(), done: tr('已完成')}
   const [overflow, setOverflow] = useState(false)

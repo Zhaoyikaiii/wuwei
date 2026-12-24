@@ -28,6 +28,34 @@ import (
 	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
 )
 
+func TestHerdrInboxScope(t *testing.T) {
+	root := t.TempDir()
+	code := 1
+	for _, tc := range []struct {
+		name, vault, addr, machine string
+		local                      bool
+	}{
+		{"bound", root, "workspace/t1", "workspace", true},
+		{"same cwd", "", "t2", "", false},
+		{"same group", t.TempDir(), "t3", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			items := inboxItems(root, []herdrTermSnap{{}, {
+				Address: tc.addr, Cwd: root, State: "finished", ExitCode: &code,
+				Labels: map[string]string{"wuwei_vault": tc.vault, "wuwei_group": "default", "secret": "private"},
+				Argv:   []string{"codex", "private"}, Status: json.RawMessage(`{"state":"error","msg":"failed"}`),
+			}})
+			if len(items) != 1 || items[0].CurrentVault != tc.local || items[0].ExitCode != &code ||
+				items[0].Terminal.Machine != tc.machine || items[0].Terminal.Status != "error" || items[0].Message != "failed" {
+				t.Fatalf("unexpected inbox: %+v", items)
+			}
+			if b, err := json.Marshal(items); err != nil || strings.Contains(string(b), "private") {
+				t.Fatalf("unexpected wire data: %s %v", b, err)
+			}
+		})
+	}
+}
+
 func TestFindHerdrPrefersHostd(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)

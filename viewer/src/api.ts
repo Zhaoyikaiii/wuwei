@@ -1,3 +1,4 @@
+import type {HerdrInboxItem} from './mygo'
 import {tr} from './i18n.ts'
 import {selectedModel} from './agentModels.ts'
 import {isMyGo} from 'mygo-runtime'
@@ -186,6 +187,7 @@ export const agentApi = {
   },
   herdr: (root: string, group = '') => (native ? Agent.herdr(root, group) : request<HerdrInfo>('/api/agent/herdr?' + new URLSearchParams({root, group}))),
   usage: (signal?: AbortSignal) => (native ? Agent.usage.with({signal})() : request<AgentUsageSnapshot>('/api/agent/usage', {signal})),
+  inbox: (signal?: AbortSignal) => native ? Agent.herdrInbox.with({signal})() : request<HerdrInboxItem[]>('/api/agent/herdr/inbox', {signal}),
   externalHerdr: (root: string, group = '') => (native ? Agent.externalHerdr(root, group) : request<HerdrTerminal[]>('/api/agent/herdr/external?' + new URLSearchParams({root, group}))),
   bindHerdr: (req: BindHerdrRequest) => (native ? Agent.bindHerdr(req) : webPost<HerdrTerminal>('agent/herdr/bind', req)),
   unbindHerdr: async (terminal: string) => {

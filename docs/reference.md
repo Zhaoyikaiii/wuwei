@@ -51,6 +51,12 @@ Use the magnifier at the bottom of Settings to find a page. When recording a sho
 - **Cards, Dock, and workspace groups.** Move spatially across note cards and canvas terminals with `Shift+Arrow` (or `h`/`l` between adjacent cards/tabs), cycle open notes and terminals with `Ctrl+Tab` or `Alt+Tab`, tile visible cards and canvas terminals with `SPC f m`, toggle fullscreen with `Ctrl+Enter` (`⌘Enter`), resize with `Ctrl++`/`Ctrl+-`, minimize/restore via the Dock with `Ctrl+↓`/`Ctrl+↑` (`g m` focuses the Dock), close with `Ctrl+W` (`SPC b d`), and switch workspace groups with `Alt+1`–`9`.
 - **Paths and schema map.** Use bottom-left breadcrumbs or `SPC y p` (copy absolute path), `SPC y r` (copy relative path), and `SPC f o` (reveal in Finder / Explorer). Press `SPC s m` to open the non-modal visual Schema ER diagram and rule inspector—even vaults without `schema.yaml` display an inferred folder graph.
 
+### Herdr inbox
+
+Open **Inbox** in the workgroup bar or press **Space w i**. The count includes sessions waiting for approval and errors across all machines reported by Herdr. Filter by machine, status or search text. **Done** means a turn completed. Exited processes appear under **Other** or **Attention** for failures. This view shows the current Herdr list and keeps no separate session history.
+
+Select a live session linked to a group in this vault to switch groups and open it. For other entries, clicking copies the terminal address without changing its binding.
+
 ### Workspace history and snapshots
 
 Click the clock in the group bar or press `SPC w h` to browse recent, edited and closed notes in this vault. Press `SPC w u` to reopen the last closed note. Edited notes come from local version history.

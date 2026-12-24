@@ -16,6 +16,7 @@ import GlobalCanvas from './GlobalCanvas'
 import {resizeFocusedNote, tileVisibleNotes, toggleFullscreenNote, toggleFullscreenTerminal} from './WalkLayer'
 import {useWalk} from './useWalk'
 import type {Placement} from './walkState'
+import {HerdrInbox, useHerdrInbox} from './Inbox'
 import {readVisits, visitsKey} from './workspaceHistory'
 import {WorkspaceHistory} from './HistoryDialog'
 import {GroupBar, GroupDialog, type GroupAction} from './Groups'
@@ -92,7 +93,7 @@ export default function App() {
   const hasFilter = !!(query || kind || relation || connected)
   const clear = useCallback(() => setScope(resetFilters), [setScope]), setKind = useCallback((k: string) => setScope({kind: k}), [setScope])
 
-  const [dialog, setDialog] = useState<'search' | 'index' | 'help' | 'relations' | 'views' | 'workspaceNotes' | 'workspaceHistory' | 'usage' | 'git' | 'gitDiff' | null>(null)
+  const [dialog, setDialog] = useState<'search' | 'index' | 'help' | 'relations' | 'views' | 'workspaceNotes' | 'workspaceHistory' | 'inbox' | 'usage' | 'git' | 'gitDiff' | null>(null)
   const [relationAnchorOverride, setRelationAnchorOverride] = useState('')
   const [workflowPanel, setWorkflowPanel] = useState<HTMLElement | null>(null)
   const [workflowSnap, setWorkflowSnap] = useState<WorkflowLiveSnapshot | null>(null)
@@ -241,6 +242,7 @@ export default function App() {
   const clearPeekTimer = useCallback(() => { window.clearTimeout(peekTimer.current); peekTimer.current = undefined }, [])
   useEffect(() => clearPeekTimer, [clearPeekTimer])
   const agents = useAgentCards(walk.root, group.id)
+  const inbox = useHerdrInbox(walk.root, group.id, agents, dialog === 'inbox')
   const mcpTunnels = useMCPTunnels(walk.root)
   const terminals = terminalActivity(agents.herdr, agents.cards)
   const visibleRef = useRef(walk.visible); visibleRef.current = walk.visible
@@ -1333,6 +1335,7 @@ export default function App() {
           else desk.setIssue(tr('没有可重新打开的笔记'))
         } catch (e) { desk.setIssue(errorText(e)) }
       }, {disabled: !desk.root}),
+      make('workspace.inbox', () => { setMenu(null); setDialog('inbox') }, {disabled: !desk.root}),
       make('workspace.history', () => { setMenu(null); setDialog('workspaceHistory') }, {disabled: !desk.root}),
       make('workspace.notes', () => { setMenu(null); setDialog('workspaceNotes') }, {disabled: !desk.root}),
       make('group.prev', () => cycleGroup(-1), {disabled: !desk.root || groups.length < 2}),
@@ -1495,7 +1498,13 @@ export default function App() {
         <div className="layout">
           <main className="workspace">
             <header className="workspace-heading">
-              {!!walk.root && <GroupBar live={agents.herdr} walk={walk} cards={cards} show={showGroup} expanded={menu === 'notes'} setExpanded={(o) => setMenu(o ? 'notes' : null)} onDropTerminal={moveTerminalToGroup} />}
+              {!!walk.root && <GroupBar live={agents.herdr} background={inbox.background} walk={walk} cards={cards} show={showGroup} expanded={menu === 'notes'} setExpanded={(o) => setMenu(o ? 'notes' : null)} onDropTerminal={moveTerminalToGroup} />}
+              {!!walk.root && <button type="button" className="inbox-trigger" aria-haspopup="dialog"
+                aria-label={inbox.count ? tr('Herdr 收件箱，{0} 项待处理', inbox.count) : tr('Herdr 收件箱')}
+                title={withShortcutHint(tr('Herdr 收件箱'), shortcutOf('workspace.inbox'), leaderKey)}
+                onClick={() => { setMenu(null); setDialog('inbox') }}>
+                <Icon name="inbox" /><span>Inbox</span>{inbox.count > 0 && <b>{inbox.count}</b>}
+              </button>}
               {!!walk.root && <button type="button" className="icon-button workspace-history-button"
                 aria-label={tr('工作区历史')} title={tr('工作区历史')} onClick={() => { setMenu(null); setDialog('workspaceHistory') }}>
                 <Icon name="clock" />
@@ -1815,6 +1824,9 @@ export default function App() {
             onCreateView={() => search('', true, 'search')}
             close={() => setDialog(null)}
           />
+        )}
+        {dialog === 'inbox' && desk.root && (
+          <HerdrInbox key={desk.root} inbox={inbox} walk={walk} terminals={canvasTerminals} agents={agents} close={() => setDialog(null)} />
         )}
         {dialog === 'workspaceHistory' && desk.root && (
           <WorkspaceHistory key={JSON.stringify([walk.root, group.id])} walk={walk} terminals={canvasTerminals} portable={portable} git={gitBar} live={agents.herdr}

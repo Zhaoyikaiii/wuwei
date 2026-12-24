@@ -87,6 +87,7 @@ export type CommandId =
   | 'canvas.searchReplace'
   | 'group.new'
   | 'workspace.reopen'
+  | 'workspace.inbox'
   | 'workspace.history'
   | 'workspace.notes'
   | 'group.prev'
@@ -764,6 +765,15 @@ export const COMMAND_DEFS: readonly CommandDefinition[] = [
     icon: 'undo',
     keywords: ['reopen', 'undo', 'closed', '最近关闭'],
     title: () => tr('重新打开最近关闭的笔记'),
+  },
+  {
+    id: 'workspace.inbox',
+    category: 'workspace',
+    defaultShortcut: '<Leader> KeyW KeyI',
+    icon: 'inbox',
+    keywords: ['inbox', 'herdr', 'agent', '终端', '收件箱', '等待确认'],
+    title: () => tr('Herdr 收件箱'),
+    description: () => tr('查看所有机器的终端状态，跳转到所属工作组'),
   },
   {
     id: 'workspace.history',

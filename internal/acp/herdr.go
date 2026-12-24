@@ -500,6 +500,49 @@ func (m *Manager) Herdr(vaultRoot, groupID string) HerdrStatus {
 	return st
 }
 
+// HerdrInboxItem is a read-only snapshot. A matching cwd alone never grants
+// access to open a terminal in a workspace.
+type HerdrInboxItem struct {
+	Terminal     HerdrTerminal `json:"terminal"`
+	CurrentVault bool          `json:"current_vault"`
+	Message      string        `json:"message,omitempty"`
+	ExitCode     *int          `json:"exit_code,omitempty"`
+}
+
+func inboxItems(root string, terms []herdrTermSnap) []HerdrInboxItem {
+	items := make([]HerdrInboxItem, 0, len(terms))
+	norm := cleanEvalPath(root)
+	for _, t := range terms {
+		if strings.TrimSpace(t.Address) == "" {
+			continue
+		}
+		term := toHerdrTerminal(t, norm)
+		_, message := parseHerdrStatusField(t.Status)
+		if r := []rune(message); len(r) > 200 {
+			message = string(r[:200]) + "…"
+		}
+		items = append(items, HerdrInboxItem{
+			Terminal: term, CurrentVault: sameVaultPath(term.Vault, root),
+			Message: message, ExitCode: t.ExitCode,
+		})
+	}
+	return items
+}
+
+func (m *Manager) HerdrInbox(ctx context.Context, root string) ([]HerdrInboxItem, error) {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	c, err := m.herdrClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := c.listTerminals(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return inboxItems(root, list.Terminals), nil
+}
+
 func (m *Manager) ExternalHerdr(vaultRoot, groupID string) ([]HerdrTerminal, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()

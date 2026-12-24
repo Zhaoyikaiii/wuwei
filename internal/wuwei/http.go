@@ -983,6 +983,14 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, st)
 	})
+	mux.HandleFunc("GET /api/agent/herdr/inbox", func(w http.ResponseWriter, r *http.Request) {
+		list, err := h.ensureAgent().HerdrInbox(r.Context(), h.activeRoot())
+		if err != nil {
+			apiError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, list)
+	})
 	mux.HandleFunc("GET /api/agent/herdr/external", func(w http.ResponseWriter, r *http.Request) {
 		root := cmp.Or(strings.TrimSpace(r.URL.Query().Get("root")), h.activeRoot())
 		groupID := strings.TrimSpace(r.URL.Query().Get("group"))

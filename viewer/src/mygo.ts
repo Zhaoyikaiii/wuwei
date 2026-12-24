@@ -290,6 +290,17 @@ export interface HerdrFrame {
   can_control?: boolean;
 }
 
+/**
+ * HerdrInboxItem is a read-only snapshot. A matching cwd alone never grants
+ * access to open a terminal in a workspace.
+ */
+export interface HerdrInboxItem {
+  terminal: HerdrTerminal;
+  current_vault: boolean;
+  message?: string;
+  exit_code?: number;
+}
+
 export interface HerdrMachine {
   name: string;
   host?: string;
@@ -1265,6 +1276,7 @@ export const Agent = {
   externalHerdr: bind<[string, string], HerdrTerminal[]>("Agent.ExternalHerdr", (vaultRoot: string, groupID: string) => [vaultRoot, groupID]),
   focusHerdr: bind<[string, string], void>("Agent.FocusHerdr", (terminal: string, mode: string) => [terminal, mode]),
   herdr: bind<[string, string], HerdrStatus>("Agent.Herdr", (vaultRoot: string, groupID: string) => [vaultRoot, groupID]),
+  herdrInbox: bind<[], HerdrInboxItem[]>("Agent.HerdrInbox", () => []),
   herdrModels: bind<[string], ModelChoice[]>("Agent.HerdrModels", (provider: string) => [provider]),
   killHerdr: bind<[string], void>("Agent.KillHerdr", (terminal: string) => [terminal]),
   killIdleHerdr: bind<[KillIdleHerdrRequest], boolean>("Agent.KillIdleHerdr", (req: KillIdleHerdrRequest) => [req]),

@@ -1,6 +1,7 @@
 import type {ReactNode} from 'react'
 
 const shapes: Record<string, ReactNode> = {
+  inbox: <path d="M3 13 6.5 5h11L21 13v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM3 13h5l2 3h4l2-3h5" />,
   workflow: <><rect x="2" y="8.5" width="7" height="7" rx="2" /><rect x="15" y="2" width="7" height="7" rx="2" /><rect x="15" y="15" width="7" height="7" rx="2" /><path d="M9 12h3m3-6.5h-1a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1" /></>,
   play: <path d="M6 4v16l14-8z" />,
   pause: <path d="M8 5v14M16 5v14" strokeWidth="3" />,
