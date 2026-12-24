@@ -26,6 +26,9 @@ const (
 )
 
 type ViewRule struct {
+	Layout            string         `yaml:"layout,omitempty" json:"layout,omitempty"`
+	GroupBy           string         `yaml:"group_by,omitempty" json:"group_by,omitempty"`
+	CardFields        []string       `yaml:"card_fields,omitempty" json:"card_fields,omitempty"`
 	Name              string         `yaml:"name" json:"name"`
 	Description       string         `yaml:"description,omitempty" json:"description,omitempty"`
 	Anchor            string         `yaml:"anchor,omitempty" json:"anchor,omitempty"`
@@ -108,36 +111,98 @@ func (req *QueryRequest) applyView(root, activeNote string) error {
 	return nil
 }
 func (s *Store) ViewPaths(ctx context.Context, root string, view ViewRequest) ([]string, error) {
+	paths, _, err := s.viewMatches(ctx, root, view, "")
+	return paths, err
+}
+
+type BoardRequest struct {
+	View      ViewRequest `json:"view"`
+	Field     string      `json:"field"`
+	AllValues bool        `json:"all_values,omitempty"`
+	Fields    []string    `json:"fields,omitempty"`
+}
+
+type BoardItem struct {
+	Path   string            `json:"path"`
+	Title  string            `json:"title"`
+	Entity string            `json:"entity"`
+	Value  string            `json:"value"`
+	Fields map[string]string `json:"fields,omitempty"`
+}
+
+// 看板与列表共用同一份索引快照，避免为每张卡片重新读取 Markdown。
+func (s *Store) BoardItems(ctx context.Context, root string, req BoardRequest) ([]BoardItem, error) {
+	key := normalizeKey(req.Field)
+	omit := ""
+	if req.AllValues {
+		omit = key
+	}
+	paths, g, err := s.viewMatches(ctx, root, req.View, omit)
+	if err != nil {
+		return nil, err
+	}
+	if g.properties[key].Type != "enum" || key == "kind" {
+		return nil, invalid("board needs an enum property: %q", key)
+	}
+	items := make([]BoardItem, 0, len(paths))
+	for _, path := range paths {
+		id, ok := g.pathToID[path]
+		if !ok {
+			return nil, invalid("unknown note %q", path)
+		}
+		d := &g.docs[id]
+		value, _ := d.properties[key].(string)
+		item := BoardItem{Path: path, Title: d.Title, Entity: d.Entity, Value: value}
+		for _, field := range req.Fields {
+			if v, ok := d.properties[field]; ok && field != key {
+				if item.Fields == nil {
+					item.Fields = map[string]string{}
+				}
+				item.Fields[field] = fmt.Sprint(viewValue(g.properties[field], v))
+			}
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+func (s *Store) viewMatches(ctx context.Context, root string, view ViewRequest, omit string) ([]string, *graphSnap, error) {
 	if view.RecentDays != 0 && view.RecentDays != 3 && view.RecentDays != 7 {
-		return nil, invalid("recent_days must be 0, 3 or 7")
+		return nil, nil, invalid("recent_days must be 0, 3 or 7")
 	}
 	req := QueryRequest{View: view.Name}
-	if err := cmp.Or(req.applyView(root, view.ActiveNote), req.normalize()); err != nil {
-		return nil, err
+	if err := req.applyView(root, view.ActiveNote); err != nil {
+		return nil, nil, err
+	}
+	if omit != "" {
+		delete(req.Where, omit)
+	}
+	if err := req.normalize(); err != nil {
+		return nil, nil, err
 	}
 	req.Enrich.Ancestors, req.Limit = false, math.MaxInt
 	g, err := s.ensureFresh(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	c, err := s.candidates(ctx, g, req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var paths []string
 	if req.Mode == "keyword" {
 		hits, _, err := s.keywordCandidates(ctx, g, req.Q, req.Limit, &c)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		paths = mapSlice(hits, func(h Hit) string { return h.Path })
 	} else {
 		paths = mapSlice(c.items, func(it QueryItem) string { return it.Path })
 	}
 	if view.RecentDays > 0 && len(paths) > 0 {
-		return recentViewPaths(ctx, root, paths, view.RecentDays, time.Now())
+		paths, err = recentViewPaths(ctx, root, paths, view.RecentDays, time.Now())
 	}
-	return paths, nil
+	return paths, g, err
 }
 func (s *Schema) workspaceViews(dir *os.Root) ([]ViewRule, string) {
 	views, err := s.readViews(dir)
@@ -248,6 +313,23 @@ func (s *Schema) compileViews(views []ViewRule) error {
 			return fmt.Errorf("empty or duplicate view name %q", v.Name)
 		}
 		seen[v.Name] = true
+		if v.Layout != "" && v.Layout != "list" && v.Layout != "kanban" {
+			return fmt.Errorf("view %q: unknown layout %q", v.Name, v.Layout)
+		}
+		v.GroupBy = normalizeKey(v.GroupBy)
+		if v.Layout == "kanban" && v.GroupBy == "" {
+			v.GroupBy = "status"
+		}
+		if v.GroupBy != "" && (v.GroupBy == "kind" || s.queryProperties[v.GroupBy].Type != "enum") {
+			return fmt.Errorf("view %q: group_by requires an enum property, got %q", v.Name, v.GroupBy)
+		}
+		for i, key := range v.CardFields {
+			key = normalizeKey(key)
+			if !fieldName.MatchString(key) {
+				return fmt.Errorf("view %q: invalid card field %q", v.Name, key)
+			}
+			v.CardFields[i] = key
+		}
 		if v.Direction != "" && !slices.Contains([]string{"self", "ancestors", "descendants", "siblings", "outgoing", "incoming", "neighbors"}, v.Direction) {
 			return fmt.Errorf("view %q: unknown direction %q", v.Name, v.Direction)
 		}

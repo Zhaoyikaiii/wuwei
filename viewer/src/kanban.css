@@ -1,0 +1,47 @@
+.view-layout-row,.view-layout-options,.kb-controls,.kb-lanes,.kb-lanes header,.kb-item{display:flex;align-items:center}
+.view-layout-row{gap:2px}
+.view-layout-row>.type-choice{flex:1;min-width:0}
+.view-layout-row>.type-choice span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.view-layout-row .icon-button{width:26px;height:28px;color:var(--muted)}
+.view-layout-row .icon-button[data-default=true]{color:var(--accent)}
+.view-layout-row .icon-button:hover,.view-layout-row .icon-button[aria-expanded=true]{color:var(--accent);background:var(--soft)}
+.view-layout-options{padding:2px 6px 6px;gap:6px}
+.view-layout-options button,.kb-controls button{border-radius:var(--r-xs);font-size:12px;color:var(--muted);padding:4px 8px;white-space:nowrap}
+.view-layout-options button:hover,.kb-controls button:hover{background:var(--hover);color:var(--ink)}
+.kanban-sheet[data-active=true]{z-index:3}
+.kanban-sheet .card-handle>.icon{width:16px;height:16px;color:var(--accent);margin-right:8px}
+.kanban-sheet .card-handle>small{margin-right:10px}
+.kanban-sheet small{color:var(--muted);font-size:11.5px;font-variant-numeric:tabular-nums}
+.kanban-sheet .card-handle button[aria-pressed=true],.kb-controls button[aria-pressed=true]{color:var(--accent);background:var(--active)}
+.kb-controls{flex:none;flex-wrap:wrap;gap:6px;padding:8px 12px;border-bottom:1px solid var(--hairline)}
+.kb-controls :is(input,select),.view-layout-select{height:28px;min-width:0;border:1px solid var(--line);background:var(--paper);padding:0 7px;border-radius:var(--r-xs);color:var(--text);font-size:12px}
+.kb-controls select{max-width:min(190px,55%)}
+.kb-controls input{flex:1 1 110px;max-width:260px}
+.kb-controls button:last-child{margin-left:auto}
+.kb-controls button{height:28px}
+.kb-error,.kb-notice{flex:none;font-size:12px;line-height:1.5;padding:5px 14px;max-height:55px;overflow:auto;color:var(--muted)}
+.kb-error{color:var(--danger)}
+.kb-lanes{flex:1;align-items:stretch;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 6px 8px;background:var(--sidebar);scrollbar-width:thin;user-select:none}
+.kb-lanes>section{flex:1 0 187px;display:flex;flex-direction:column;min-width:0;padding:0 4px}
+.kb-lanes>section[data-over=true]{background:var(--active);box-shadow:inset 0 2px var(--accent)}
+.kb-lanes>section[data-blocked=true]{opacity:.55}
+.kb-lanes header{height:40px;flex:none;padding:0 3px 0 6px;gap:7px}
+.kb-lanes header i{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--muted)}
+.kb-lanes section[data-value=in_progress] header i{border-color:var(--accent);background:var(--accent)}
+.kb-lanes section[data-value=blocked] header i{border-color:var(--warn);background:var(--warn)}
+.kb-lanes section:is([data-value=done],[data-value=verified]) header i{border-color:var(--node-5);background:var(--node-5)}
+.kb-lanes header strong{font-size:13px;font-weight:600;color:var(--text);letter-spacing:-.015em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.kb-lanes header button{margin-left:auto;color:var(--muted);width:25px;height:25px}
+.kb-lanes .icon{width:14px;height:14px}
+.kb-stack{flex:1;min-height:0;padding:1px 2px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.kb-item{position:relative;align-items:flex-start;background:var(--paper);border:1px solid var(--hairline);border-radius:6px;margin-bottom:7px}
+.kb-item:is(:hover,:focus-within){border-color:var(--accent)}
+.kb-item[data-moving=true]{opacity:.48}
+.kb-item>button{flex:1;min-width:0;text-align:left;padding:10px 9px}
+.kb-item[draggable=true]>button{cursor:grab}
+.kb-item strong{display:block;overflow-wrap:anywhere;margin-right:18px;font-size:13px;font-weight:550;line-height:1.48;letter-spacing:-.01em}
+.kb-item small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:7px;line-height:1.45}
+.kb-move{position:absolute;top:5px;right:4px;display:grid;place-items:center;color:var(--muted);border-radius:var(--r-xs);width:23px;height:24px}
+.kb-move select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.kb-move:is(:hover,:focus-within){color:var(--accent);background:var(--active)}
+.kb-empty{padding:16px 6px;color:var(--muted);font-size:12px;text-align:center}

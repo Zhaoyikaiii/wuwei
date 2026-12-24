@@ -51,6 +51,14 @@ Use the magnifier at the bottom of Settings to find a page. When recording a sho
 - **Cards, Dock, and workspace groups.** Move spatially across note cards and canvas terminals with `Shift+Arrow` (or `h`/`l` between adjacent cards/tabs), cycle open notes and terminals with `Ctrl+Tab` or `Alt+Tab`, tile visible cards and canvas terminals with `SPC f m`, toggle fullscreen with `Ctrl+Enter` (`⌘Enter`), resize with `Ctrl++`/`Ctrl+-`, minimize/restore via the Dock with `Ctrl+↓`/`Ctrl+↑` (`g m` focuses the Dock), close with `Ctrl+W` (`SPC b d`), and switch workspace groups with `Alt+1`–`9`.
 - **Paths and schema map.** Use bottom-left breadcrumbs or `SPC y p` (copy absolute path), `SPC y r` (copy relative path), and `SPC f o` (reveal in Finder / Explorer). Press `SPC s m` to open the non-modal visual Schema ER diagram and rule inspector—even vaults without `schema.yaml` display an inferred folder graph.
 
+### Kanban in Quick Views
+
+Use the board icon beside a Quick View to explore its results on the canvas. Choose an enum property for the columns. A view filtered by status initially keeps that filter. **All statuses** temporarily clears only the status condition. Search and parent filters narrow the board locally.
+
+Open a card to read the original note. Drag it or use its menu to change the selected property in Markdown. The board checks the note's schema, transitions, current value and pending drafts before saving. The plus button in a column preselects its value for a new note in a single-entity view.
+
+**Set as default board** saves the layout in the shared view configuration. A view can specify `layout: kanban`, `group_by: status` and optional `card_fields: [belongs_to, priority]`. Pinning remembers one board per workgroup on this device. Closing a pinned board removes the pin.
+
 ### Herdr inbox
 
 Click **Inbox** on the bottom toolbar or press **Space w i**, **Space t t** or **Ctrl+J**. Search by title, directory or group and filter by machine, group or status. **Done** marks a completed turn. Exited sessions appear under **Other** or **Attention** for failures. Notifications for the current vault stay on this device. The badge counts unread notifications, then outstanding requests and errors. Mute individual groups on each device. The newest 100 notifications include titles and status changes. Terminal output stays out of the log.

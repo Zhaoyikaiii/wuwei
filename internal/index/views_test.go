@@ -11,6 +11,61 @@ import (
 	"testing"
 )
 
+func TestQuickViewBoard(t *testing.T) {
+	s, root := fixture(t)
+	write(t, root, schemaFilename, `properties:
+  priority: {type: enum, values: [p1, p2]}
+entities:
+  - entity: task
+    match: {frontmatter: {key: kind, equals: task}}
+    properties:
+      status: {type: enum, values: [todo, done]}
+`)
+	for _, n := range []struct{ name, status, priority string }{{"A", "todo", "p1"}, {"B", "done", "p1"}, {"C", "todo", "p2"}} {
+		write(t, root, n.name+".md", "---\nkind: task\nstatus: "+n.status+"\npriority: "+n.priority+"\n---\n# "+n.name+"\n")
+	}
+	syncNow(t, s, root)
+	rule := ViewRule{Name: "任务", Layout: "kanban", Entity: "task", CardFields: []string{"priority"}, Where: map[string]any{"status": "todo", "priority": "p1"}}
+	if _, err := s.SaveSharedView(root, rule); err != nil {
+		t.Fatal(err)
+	}
+	views, err := loadViews(root)
+	if err != nil || len(views) != 1 || views[0].Layout != "kanban" || views[0].GroupBy != "status" || !reflect.DeepEqual(views[0].CardFields, rule.CardFields) {
+		t.Fatalf("roundtrip %+v: %v", views, err)
+	}
+	// 展开各列时只放宽当前分组字段，不能丢失优先级等其他条件。
+	for _, tc := range []struct {
+		name, field string
+		all         bool
+		want        int
+	}{
+		{"跟随原筛选", "status", false, 1}, {"展开状态", "status", true, 2}, {"展开优先级", "priority", true, 2}, {"非法分组", "unknown", true, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, err := s.BoardItems(t.Context(), root, BoardRequest{View: ViewRequest{Name: "任务"}, Field: tc.field, AllValues: tc.all, Fields: rule.CardFields})
+			if tc.want < 0 {
+				if err == nil {
+					t.Fatal("unknown field accepted")
+				}
+				return
+			}
+			if err != nil || len(rows) != tc.want {
+				t.Fatalf("%+v %v", rows, err)
+			}
+			for _, r := range rows {
+				if r.Entity != "task" || r.Value == "" || tc.field == "status" && r.Fields["priority"] != "p1" {
+					t.Fatalf("bad item %+v", r)
+				}
+			}
+		})
+	}
+	for _, bad := range []ViewRule{{Name: "bad", Layout: "unknown"}, {Name: "bad", Layout: "kanban", GroupBy: "kind"}} {
+		if _, err := s.SaveSharedView(root, bad); err == nil {
+			t.Fatal("invalid board saved")
+		}
+	}
+}
+
 func TestSharedViewEdits(t *testing.T) {
 	s, root := fixture(t)
 	const schema = "properties: {priority: {type: integer}}\nentities: [{entity: task}]\n"

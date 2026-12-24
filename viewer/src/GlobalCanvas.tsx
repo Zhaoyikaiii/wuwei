@@ -62,7 +62,7 @@ export default function GlobalCanvas(props: Props) {
   const layer = center ? 'local' : scope.relation || nodes.length !== cards.size ? 'filtered' : 'global'
   const {views, save} = useMemo(() => createSnapshot(walk), [walk.root])
   const prevCards = useRef(cards), zoomPct = useRef(100)
-  const hasVisibleCards = !!(walk.visible.length || props.board.terminals?.visible.length)
+  const hasVisibleCards = !!(walk.visible.length || props.board.terminals?.visible.length || props.board.kanban)
   const cached = useMemo(() => views.find(nodes, edges), [views, nodes, edges])
   const graph = useMemo(() => cached?.graph ?? geometry(nodes, edges), [cached, nodes, edges])
   const [layout, setLayout] = useState<Drawing | null>(null)

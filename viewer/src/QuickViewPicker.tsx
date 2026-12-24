@@ -8,6 +8,7 @@ import {format, nodeColor, nodeTypeLabel, type GlobalNode} from './globalTypes'
 import {buildQueryRequest, defaultRootAnchor, stateFromSchemaView} from './queryBuilder'
 import {extractPreviewExcerpt} from './relationTree'
 import {buildQuickViewTree} from './quickViewTree'
+import {boardFields} from './kanban'
 import type {SchemaView} from './vault'
 
 interface QueryResponse {
@@ -25,13 +26,14 @@ interface QuickViewPickerProps {
   onOpen: (path: string, keepOpen?: boolean) => void
   onInspectRelations: (path: string) => void
   onEditView: (view: SchemaView) => void
+  onBoard: (view: SchemaView) => void
   onCreateView: () => void
   close: () => void
 }
 
 export function QuickViewPicker({
   views, nodes, nodeList, activeNote, openPaths, revision,
-  onOpen, onInspectRelations, onEditView, onCreateView, close,
+  onOpen, onInspectRelations, onEditView, onBoard, onCreateView, close,
 }: QuickViewPickerProps) {
   const desk = useDesk()
   const [viewIdx, setViewIdx] = useState(0)
@@ -310,6 +312,9 @@ export function QuickViewPicker({
           )}
         </div>
         <div className="rel-picker-controls">
+          {currentView && boardFields(desk.schema, currentView.entity).length > 0 && <button type="button" className="plain-button qv-head-btn" onClick={() => onBoard(currentView)}>
+            <Icon name="kanban" />{tr('看板')}
+          </button>}
           {currentView && (
             <button type="button" className="plain-button qv-head-btn" title={tr('在检索器中编辑该视图 (e)')} onClick={() => { close(); onEditView(currentView) }}>
               {tr('编辑视图')}

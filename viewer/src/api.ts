@@ -122,6 +122,8 @@ export const createDocument = (root: string, note: CreateRequest) => canvasRpc<E
 export const createCanvasNote = (root: string, note: CanvasNoteRequest) => canvasRpc<EditResult>('new', root, note, () => Library.createCanvasNote(root, note))
 export const reviewVault = (root: string) => canvasRpc<VaultReview>('review', root, {}, () => Library.reviewVault(root))
 export const workspaceInfo = (root: string, s: AbortSignal) => canvasRpc<Workspace>('workspace', root, {}, () => Library.workspace.with({signal: s})(root), s)
+export const boardItems = (root: string, req: import('./mygo').BoardRequest, signal: AbortSignal) =>
+  canvasRpc<import('./mygo').BoardItem[]>('board', root, req, () => Library.boardItems.with({signal})(root, req), signal)
 export const viewPaths = (root: string, view: ViewRequest, s: AbortSignal) => canvasRpc<string[]>('view-paths', root, view, () => Library.viewPaths.with({signal: s})(root, view), s)
 export const saveSharedView = (root: string, view: ViewRule) =>
   native ? Library.saveSharedView(root, view) : webPost<ViewRule[]>('views', {root, view})

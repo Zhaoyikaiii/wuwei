@@ -9,6 +9,8 @@ import {Desktop} from './mygo'
 import {useDesk} from './desk'
 import {useView} from './store'
 import {errorText, native, viewPaths} from './api'
+import type {SchemaView} from './vault'
+import {boardFields} from './kanban'
 
 export function SidebarResize() {
   const setWidth = useView(state => state.setSidebarWidth)
@@ -194,15 +196,17 @@ function navigateViews(e: KeyboardEvent<HTMLElement>) {
 }
 
 export const Library = memo(function Library({
-  data: {nodes, edges}, active, openNote, focus, view, viewDays: days, setViewDays: setDays, selectView, folder, selectFolder, kind, setKind, onNewView,
+  data: {nodes, edges}, active, openNote, focus, view, viewDays: days, setViewDays: setDays, selectView, folder, selectFolder, kind, setKind, onNewView, onBoard, onEditView,
 }: {
   data: GlobalData; active: string | null; openNote: (path: string) => void; focus: (path: string) => void
   view?: {name: string; activeNote: string}; viewDays: number; setViewDays: (days: number) => void; selectView: (name: string | null) => void
   folder: string; selectFolder: (folder: string) => void; kind: string; setKind: (kind: string) => void; onNewView: () => void
+  onBoard: (view: SchemaView) => void; onEditView: (view: SchemaView) => void
 }) {
   const {locale} = useLanguage()
   const names = useNames()
   const desk = useDesk(), [result, setResult] = useState<{view?: {name: string; activeNote: string}; days: number; paths: Set<string>; error?: string}>()
+  const [options, setOptions] = useState('')
   const [showFolders, setShowFolders] = useState(() => !desk.info.views.length || !!folder)
   const [showTypes, setShowTypes] = useState(false)
   const [openFolders, setOpenFolders] = useState(() => new Set([...folder.matchAll(/\//g)].map((m) => folder.slice(0, m.index + 1))))
@@ -316,11 +320,28 @@ export const Library = memo(function Library({
           </button>
         </div>
         {desk.info.views_error && <p className="inline-error" role="alert">{desk.info.views_error}</p>}
-        {desk.info.views.map(v => (
-          <button type="button" className="type-choice" key={v.name} aria-pressed={view?.name === v.name} onClick={() => { selectFolder(''); setKind(''); selectView(v.name) }} title={v.description || v.name}>
-            <span>{v.name}</span>{view?.name === v.name && <Icon name="check" />}
-          </button>
-        ))}
+        {desk.info.views.map(v => {
+          const enabled = boardFields(desk.schema, v.entity).length > 0
+          const select = () => { setOptions(''); selectFolder(''); setKind(''); selectView(v.name) }
+          const open = () => { select(); onBoard(v) }
+          const toggle = () => setOptions(options === v.name ? '' : v.name)
+          return <div key={v.name} onContextMenu={e => { e.preventDefault(); toggle() }}>
+            <div className="view-layout-row">
+              <button type="button" className="type-choice" aria-pressed={view?.name === v.name}
+                onClick={v.layout === 'kanban' ? open : select} title={v.description || v.name}>
+                <span>{v.name}</span>{view?.name === v.name && <Icon name="check" />}
+              </button>
+              {enabled && <button type="button" className="icon-button" data-default={v.layout === 'kanban'} onClick={open}
+                title={tr('以看板打开')} aria-label={tr('以看板打开「{0}」', v.name)}><Icon name="kanban" /></button>}
+              <button type="button" className="icon-button" aria-expanded={options === v.name} aria-label={tr('视图选项 · {0}', v.name)} onClick={toggle}><Icon name="more" /></button>
+            </div>
+            {options === v.name && <div className="view-layout-options">
+              <button onClick={select}>{tr('列表')}</button>
+              {enabled && <button onClick={open}>{tr('看板')}</button>}
+              <button onClick={() => { setOptions(''); onEditView(v) }}>{tr('编辑视图')}</button>
+            </div>}
+          </div>
+        })}
         <button type="button" className="type-choice all-notes" aria-pressed={!view && !folder && !kind} onClick={() => { selectView(null); selectFolder(''); setKind('') }}>
           <span>{tr('全部笔记')}</span>
           <small>{format(nodes.length)}</small>

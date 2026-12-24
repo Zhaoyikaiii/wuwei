@@ -1,3 +1,5 @@
+@import './kanban.css';
+
 :root{
   color-scheme:light dark;
   --bg:light-dark(#fbfaf7,#21211f);

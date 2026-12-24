@@ -2,7 +2,7 @@ import {tr} from './i18n.ts'
 import {parseDocument, isMap} from 'yaml'
 import type {GlobalNode} from './globalTypes'
 
-export interface Property { type: string; values?: string[]; min?: number; max?: number; default?: unknown }
+export interface Property { type: string; values?: string[]; min?: number; max?: number; default?: unknown; transitions?: Record<string, string[]> }
 export interface Entity {
   entity: string
   match: {path?: string; tag_prefix?: string; filename_regex?: string; frontmatter?: {key: string; equals: string}}

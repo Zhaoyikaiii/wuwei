@@ -58,6 +58,7 @@ import {useMCPTunnels} from './useMCPTunnels'
 import {Desktop, type IndexEvent} from './mygo'
 import {changedNotePaths, type NoteUpdate} from './canvasDraft'
 import type {SchemaView} from './vault'
+import {useKanban} from './KanbanCard'
 
 const empty: GlobalData = {nodes: [], edges: []}
 const resetFilters = {query: '', kind: '', relation: '', connected: false}
@@ -310,6 +311,12 @@ export default function App() {
     minimizeAll(); setScope({...resetFilters, folder: '', trail: center === path ? trail : [...trail, {path, folder, query, kind, relation, connected}]})
     closeDrawer()
   }, [setCanvasOption, setScope, minimizeAll, center, trail, folder, query, kind, relation, connected, closeDrawer])
+  const kanban = useKanban(walk, desk, data, viewDays)
+  const openBoard = (view: SchemaView) => {
+    setMenu(null); setDialog(null); setWorkflowsFocused(false); clearPeekTimer(); setHoverPeek(false)
+    kanban.open(view, walk.active || center || '')
+    setSidebar(null)
+  }
   const addCard = useCallback((path: string) => {
     setMenu(null); setWorkflowsFocused(false); clearPeekTimer(); setHoverPeek(false); open(path); closeDrawer()
   }, [open, closeDrawer, clearPeekTimer])
@@ -1528,7 +1535,7 @@ export default function App() {
 
   const showGroup = useCallback((action: GroupAction) => { setMenu(null); setGroupAction(action) }, [])
   const organize = useCallback((path: string) => showGroup({type: 'transfer', path}), [showGroup])
-  const board = {walk, cards, links, revision, search, local, create: (point?: {x: number; y: number}) => desk.newNote(folder, {point}), organize, agents, terminals: canvasTerminals, moveTerminalToGroup}
+  const board = {walk, cards, kanban: kanban.card, links, revision, search, local, create: (point?: {x: number; y: number}) => desk.newNote(folder, {point}), organize, agents, terminals: canvasTerminals, moveTerminalToGroup}
 
   return (
     <Desk value={desk}>
@@ -1586,7 +1593,7 @@ export default function App() {
                     </button>
                     <Library key={JSON.stringify([walk.root, group.id])} data={data} active={walk.active}
                       openNote={addCard} focus={local} view={sidebarView ?? undefined} viewDays={viewDays} setViewDays={setViewDays} selectView={selectView}
-                      folder={folder} selectFolder={chooseFolder} kind={kind} setKind={setKind} onNewView={() => search('', true)} />
+                      folder={folder} selectFolder={chooseFolder} kind={kind} setKind={setKind} onBoard={openBoard} onEditView={v => { openView(v); setSearchExpand(true) }} onNewView={() => search('', true)} />
                   </>}
                   {effectiveSidebar === 'workflows' && (
                     <aside id="workflow-panel" className="wf-sidebar" aria-label={tr('工作流状态与记录')} ref={setWorkflowPanel} />
@@ -1849,6 +1856,7 @@ export default function App() {
               setMenu(null); setWorkflowsFocused(false); walk.open(target); if (!keepOpen) closeDrawer()
             }}
             onInspectRelations={target => { setRelationAnchorOverride(target); setDialog('relations') }}
+            onBoard={openBoard}
             onEditView={view => openView(view)}
             onCreateView={() => search('', true, 'search')}
             close={() => setDialog(null)}

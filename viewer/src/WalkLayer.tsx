@@ -21,6 +21,7 @@ import {HerdrScreen} from './HerdrScreen'
 import {TerminalCanvasCard, RebuildTerminal} from './TerminalCanvasCard'
 
 export interface Board {
+  kanban?: React.ReactNode
   walk: Walk; cards: Map<string, GlobalNode>; links: Connections; revision: number
   search: () => void; local: (path: string) => void; create: (point?: {x: number; y: number}) => void
   organize: (path: string) => void; agents?: AgentController; terminals?: CanvasTerminalsController
@@ -654,6 +655,7 @@ export const WalkLayer = memo(function WalkLayer({board, plane, overview = false
           <path key={key} ref={bind} className="walk-edge" data-active={active === to || active === from} markerStart={both ? 'url(#walk-arrow)' : 'url(#walk-pin)'} markerEnd="url(#walk-arrow)" />
         ))}
       </svg>
+      {board.kanban}
       {groups.map((group) => <GroupSheets key={group.id} board={board} group={group} liveTerminals={liveTerminals} onLive={onLive} />)}
       {board.terminals && Object.entries(board.terminals.groups).map(([gid, cards]) => {
         const isCurrent = gid === board.terminals!.currentGroupId
