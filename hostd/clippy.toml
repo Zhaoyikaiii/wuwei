@@ -1,0 +1,6 @@
+# Advisory complexity thresholds for `just lint-complexity-rust` and IDE clippy.
+# These lints are intentionally not enabled in Cargo.toml so strict CI (`-D warnings`)
+# stays green while advisory complexity checks emit non-blocking warnings.
+too-many-lines-threshold = 100
+cognitive-complexity-threshold = 20
+too-many-arguments-threshold = 8

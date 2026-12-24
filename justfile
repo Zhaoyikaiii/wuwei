@@ -62,6 +62,22 @@ lint-rust:
 
 lint: _ensure-hooks lint-go lint-viewer lint-rust
 
+# Non-blocking advisory checks for oversized files and high complexity across Go, Rust, TS/JS, and CSS.
+lint-size:
+    @node scripts/check-size.cjs
+
+lint-complexity-go:
+    go run ./cmd/complexity-lint ./cmd/... ./internal/...
+
+lint-complexity-viewer:
+    npm --prefix viewer run lint:complexity
+    @node viewer/node_modules/eslint/bin/eslint.js -c viewer/eslint.complexity.config.mjs scripts
+
+lint-complexity-rust:
+    cargo clippy --manifest-path hostd/Cargo.toml --no-default-features --lib --bins -- -W clippy::too_many_lines -W clippy::cognitive_complexity -W clippy::too_many_arguments
+
+lint-complexity: lint-size lint-complexity-go lint-complexity-viewer lint-complexity-rust
+
 # Run the same staged checks as git commit.
 pre-commit:
     @node scripts/pre-commit.cjs
