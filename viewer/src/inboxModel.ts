@@ -1,4 +1,4 @@
-import type {HerdrInboxItem, HerdrTerminal} from './mygo'
+import type {HerdrInboxItem, HerdrMachine, HerdrTerminal} from './mygo'
 import type {AgentCardState} from './agentState'
 import {isLiveTerminal} from './agentLabels.ts'
 
@@ -6,6 +6,14 @@ const priority = ['blocked', 'error', 'working', 'done', 'finished', 'idle', 'un
 export type InboxStatus = typeof priority[number]
 export type InboxFilter = 'all' | 'attention' | 'working' | 'done' | 'other'
 export type InboxRow = HerdrInboxItem & {status: InboxStatus; filter: InboxFilter}
+
+// Herdr 使用空机器名表示本机。远端即使从机器列表消失，仍保留原来的别名。
+export function inboxMachine(name: string | undefined, machines: HerdrMachine[] = [], snapshotState?: string) {
+  const machine = machines.find(m => name ? !m.local && m.name === name : m.local)
+  const state = name ? snapshotState || machine?.state || 'unknown' : 'connected'
+  return {name: name || '', host: machine?.host || machine?.name, state,
+    online: state === 'connected', reconnect: !!name && !!machine && !['connected', 'connecting'].includes(state)}
+}
 
 type Observed = {key: string; turn: number; status: InboxStatus; since: number}
 export type InboxEvent = Observed & {title: string; machine: string; group: string; at: number; read: boolean}

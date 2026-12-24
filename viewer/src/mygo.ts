@@ -297,6 +297,7 @@ export interface HerdrFrame {
 export interface HerdrInboxItem {
   terminal: HerdrTerminal;
   current_vault: boolean;
+  machine_state?: string;
   message?: string;
   exit_code?: number;
 }

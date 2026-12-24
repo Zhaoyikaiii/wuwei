@@ -57,6 +57,8 @@ Click **Inbox** next to the terminal or press **Space w i**. Search by title, di
 
 Each row shows the binding reported by Herdr. **Open** switches to the group and focuses the terminal. For an unlinked session choose **Link**, select a group and use **Link only** or **Link & open**. View the original vault for sessions linked elsewhere. A shared directory alone does not establish ownership. **Usage** shows provider metrics when available. Running time starts when Wuwei first observes the turn.
 
+Each session identifies its local or remote machine. The machine filter shows connection states. Selecting a machine also shows its host name when available. Linking a session leaves its process on the original machine. If a registered remote disconnects, select it, choose **Reconnect**, then open an available session.
+
 ### Workspace history and snapshots
 
 Click the clock in the group bar or press `SPC w h` to browse recent, edited and closed notes in this vault. Press `SPC w u` to reopen the last closed note. Edited notes come from local version history.

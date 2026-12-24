@@ -32,19 +32,26 @@ func TestHerdrInboxScope(t *testing.T) {
 	root := t.TempDir()
 	code := 1
 	for _, tc := range []struct {
-		name, vault, addr, machine string
-		local                      bool
+		name, vault, addr, machine, state string
+		local                             bool
 	}{
-		{"bound", root, "workspace/t1", "workspace", true},
-		{"same cwd", "", "t2", "", false},
-		{"same group", t.TempDir(), "t3", "", false},
+		{"bound", root, "workspace/t1", "workspace", "connected", true},
+		{"offline remote", root, "lab/t1", "lab", "disconnected", true},
+		{"missing remote", root, "old/t1", "old", "", true},
+		{"same cwd", "", "t2", "", "", false},
+		{"same group", t.TempDir(), "t3", "", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			items := inboxItems(root, []herdrTermSnap{{}, {
+			list := herdrListResult{Machines: []herdrMachineWire{{Name: "workspace", State: "connected"}, {Name: "lab", State: "disconnected"}}}
+			list.Terminals = []herdrTermSnap{{}, {
 				Address: tc.addr, Cwd: root, State: "finished", ExitCode: &code,
 				Labels: map[string]string{"wuwei_vault": tc.vault, "wuwei_group": "default", "secret": "private"},
 				Argv:   []string{"codex", "private"}, Status: json.RawMessage(`{"state":"error","msg":"failed"}`),
-			}})
+			}}
+			items := inboxItems(root, list)
+			if len(items) != 1 || items[0].MachineState != tc.state {
+				t.Fatalf("unexpected machine state: %+v", items)
+			}
 			if len(items) != 1 || items[0].CurrentVault != tc.local || items[0].ExitCode != &code ||
 				items[0].Terminal.Machine != tc.machine || items[0].Terminal.Status != "error" || items[0].Message != "failed" {
 				t.Fatalf("unexpected inbox: %+v", items)

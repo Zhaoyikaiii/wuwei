@@ -505,14 +505,21 @@ func (m *Manager) Herdr(vaultRoot, groupID string) HerdrStatus {
 type HerdrInboxItem struct {
 	Terminal     HerdrTerminal `json:"terminal"`
 	CurrentVault bool          `json:"current_vault"`
+	MachineState string        `json:"machine_state,omitempty"`
 	Message      string        `json:"message,omitempty"`
 	ExitCode     *int          `json:"exit_code,omitempty"`
 }
 
-func inboxItems(root string, terms []herdrTermSnap) []HerdrInboxItem {
-	items := make([]HerdrInboxItem, 0, len(terms))
+func inboxItems(root string, list herdrListResult) []HerdrInboxItem {
+	items := make([]HerdrInboxItem, 0, len(list.Terminals))
+	states := make(map[string]string, len(list.Machines))
+	for _, machine := range list.Machines {
+		if machine.Name != "" {
+			states[machine.Name] = machine.State
+		}
+	}
 	norm := cleanEvalPath(root)
-	for _, t := range terms {
+	for _, t := range list.Terminals {
 		if strings.TrimSpace(t.Address) == "" {
 			continue
 		}
@@ -523,7 +530,8 @@ func inboxItems(root string, terms []herdrTermSnap) []HerdrInboxItem {
 		}
 		items = append(items, HerdrInboxItem{
 			Terminal: term, CurrentVault: sameVaultPath(term.Vault, root),
-			Message: message, ExitCode: t.ExitCode,
+			MachineState: states[term.Machine],
+			Message:      message, ExitCode: t.ExitCode,
 		})
 	}
 	return items
@@ -540,7 +548,7 @@ func (m *Manager) HerdrInbox(ctx context.Context, root string) ([]HerdrInboxItem
 	if err != nil {
 		return nil, err
 	}
-	return inboxItems(root, list.Terminals), nil
+	return inboxItems(root, list), nil
 }
 
 func (m *Manager) ExternalHerdr(vaultRoot, groupID string) ([]HerdrTerminal, error) {

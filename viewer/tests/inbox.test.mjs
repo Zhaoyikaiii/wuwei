@@ -1,9 +1,23 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {canVisit, canLink, sameCandidate, inboxRows, matchTerminal, emptyInbox, observeInbox, markInboxRead} from '../src/inboxModel.ts'
+import {canVisit, canLink, sameCandidate, inboxRows, matchTerminal, emptyInbox, observeInbox, markInboxRead, inboxMachine} from '../src/inboxModel.ts'
 
 const term = {address:'m/t1', pid:42, machine:'m', group_id:'g', state:'live'}
 const item = (status, changes = {}, extra = {}) => ({current_vault:true, terminal:{...term, status, ...changes}, ...extra})
+
+test('机器归属独立于工作组，失联的远端不能落到本机', () => {
+  const machines = [{name:'home',local:true}, {name:'workspace',host:'office',state:'connected'},
+    {name:'lab',state:'disconnected'}, {name:'busy',state:'connecting'}]
+  for (const [name, host, online, reconnect, snapshot] of [
+    [undefined, 'home', true, false], ['', 'home', true, false], ['workspace', 'office', true, false],
+    ['lab', 'lab', false, true], ['busy', 'busy', false, false], ['removed', undefined, false, false],
+    ['home', undefined, false, false],
+    ['workspace', 'office', false, true, 'disconnected'], ['early', undefined, true, false, 'connected'],
+  ]) {
+    const m = inboxMachine(name, machines, snapshot)
+    assert.deepEqual([m.name, m.host, m.online, m.reconnect], [name || '', host, online, reconnect])
+  }
+})
 
 test('只允许给在线且没有有效归属的终端关联工作组，拒绝跨库或进程变化', () => {
   const names = new Map([['g', 'archived']])

@@ -1,5 +1,9 @@
 // Chinese source messages are the keys. Numbered placeholders may be reordered.
 export const english = {
+  "连接状态未知": "Connection unknown",
+  "目标机器不可用，请刷新后重试": "Machine unavailable. Refresh and try again.",
+  "关联后会话仍在 {0} 上运行": "The linked session will keep running on {0}.",
+  "正在连接 {0}…": "Connecting to {0}…",
   "没有匹配的远程会话。可以只使用笔记，稍后再接续。": "No matching remote sessions. You can work with notes and resume later.",
   "只使用笔记": "Notes only",
   "两端修改了同一工作组，请在跨设备页面选择要保留的布局": "Both devices changed the same group. Choose a layout in Cross-device.",
