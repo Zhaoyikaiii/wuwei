@@ -7,14 +7,17 @@ import {useExcerpts} from './ExcerptPicker'
 import {useDesk} from './desk'
 import {tr} from './i18n'
 import {Icon} from './Icon'
+import type {AgentController} from './useAgentCards'
 import type {Annotation, AnnotationSet} from './mygo'
 
 const none: Annotation[] = []
-export type Capture = 'highlight' | 'note' | 'ask' | 'suggest' | 'append' | 'choose'
+export type Capture = 'highlight' | 'note' | 'terminal' | 'append' | 'choose'
 export type MarkTarget = {group: string; path: string; id: string}
-export type Ask = (prompt: string, path?: string, selection?: string, annotationId?: string) => void
 export const MarkToolbar = createContext<HTMLSpanElement | null>(null)
-export const MarkRequest = createContext<{target?: MarkTarget; open?: (path: string) => void; select?: (target: MarkTarget) => void; done: () => void; ask?: Ask}>({done: () => {}})
+export const MarkRequest = createContext<{
+  target?: MarkTarget; open?: (path: string) => void; select?: (target: MarkTarget) => void; done: () => void
+  ask?: AgentController['askAboutMarks']; shareNote?: AgentController['shareNote']
+}>({done: () => {}})
 
 export const markQuery = (root: string, path: string) => ({
   queryKey: ['annotations', root, path],
@@ -44,7 +47,7 @@ function lastColor() {
 export function useAnnotations(path: string, clearSelection: () => void) {
   const {root} = useDesk()
   const excerpts = useExcerpts()
-  const {ask} = useContext(MarkRequest)
+  const {ask, shareNote} = useContext(MarkRequest)
   const client = useQueryClient()
   const {data, error} = useQuery(markQuery(root, path))
   useEffect(() => {
@@ -88,11 +91,11 @@ export function useAnnotations(path: string, clearSelection: () => void) {
     } finally { setSaving(false) }
   }
 
-  function explain(m: Annotation, suggestion = false) {
+  function explain(m: Annotation) {
     const prompt = m.note ? tr('请回答这条批注中的问题，并结合原文说明依据。') : tr('请结合上下文解释这段选文，并举例说明。')
     const source = [path, location(m), m.quote, m.note, m.context].filter(Boolean).join('\n')
     const history = (m.replies ?? []).map(r => r.question + '\n' + r.answer).join('\n')
-    ask?.(suggestion ? tr('请指出值得高亮的原句并逐条说明理由。') : history ? tr('请结合之前的讨论继续解释。') : prompt, path, [source, history].filter(Boolean).join('\n'),
+    ask?.(history ? tr('请结合之前的讨论继续解释。') : prompt, path, [source, history].filter(Boolean).join('\n'),
       marks.some(item => item.id === m.id) ? m.id : undefined)
   }
 
@@ -110,7 +113,7 @@ export function useAnnotations(path: string, clearSelection: () => void) {
       setBinding(undefined)
     } else if (action === 'append' || action === 'choose') {
       excerpts?.capture({path, mark}, action === 'choose', clearSelection)
-    } else if (action === 'ask' || action === 'suggest') explain(mark, action === 'suggest')
+    } else if (action === 'terminal') shareNote?.(path, anchor)
     else if (action === 'note') { editing.current = data; setDraft(mark) }
     else void save(mark)
   }
@@ -120,7 +123,7 @@ export function useAnnotations(path: string, clearSelection: () => void) {
   }
   const last = trash.find(m => m.id === deleted.at(-1))
   return {path, excerpts, loaded: !!data, binding, setBinding, trash, bin, setBin, sourceHash: data?.source_hash, marks, draft, listing, issue: error ? tr('无法读取标注 · {0}', errorText(error)) : issue,
-    saving, disabled: !data || saving || !!draft, stale, flash, setFlash, ask, explain,
+    saving, disabled: !data || saving || !!draft, stale, flash, setFlash, ask, explain, shareNote,
     undo: last && !marks.some(m => m.id === last.id) ? () => save(last, false, true) : undefined,
     save, begin, edit, setIssue, setListing, cancel}
 }
@@ -172,13 +175,13 @@ export function MarkButtons({state, active, selected, frame, pdf, capture}: {
       const rect = el?.getBoundingClientRect()
       const x = rect && el ? rect.left + e.clientX * rect.width / el.clientWidth : e.clientX
       const y = rect && el ? rect.top + e.clientY * rect.height / el.clientHeight : e.clientY
-      setPoint({x: Math.max(Math.min(234, innerWidth / 2), Math.min(innerWidth - 234, x)), y: y > 94 ? y - (innerWidth < 480 ? 78 : 54) : y + 20})
+      setPoint({x: Math.max(Math.min(164, innerWidth / 2), Math.min(innerWidth - 164, x)), y: y > 94 ? y - (innerWidth < 480 ? 78 : 54) : y + 20})
     }, options)
     return () => ctl.abort()
   }, [enabled, frame, pdf])
   const dest = state.excerpts?.target?.path
   const quick = dest && dest !== state.path ? dest : ''
-  const citeTitle = (quick ? tr('追加到 {0}', quick) : tr('引用到笔记')) + ' (Alt+Q)'
+  const citeTitle = (quick ? tr('追加到 {0}', quick) : tr('追加到笔记')) + ' (Alt+Q)'
   function cite(choose: boolean) {
     setPoint(undefined)
     capture(choose ? 'choose' : 'append')
@@ -192,7 +195,7 @@ export function MarkButtons({state, active, selected, frame, pdf, capture}: {
         onMouseDown={e => e.preventDefault()} onClick={() => capture('highlight')}><Icon name="highlight" /></button>
       <button title={comment} aria-label={tr('添加批注')} disabled={(!pdf && !selected) || state.disabled}
         onMouseDown={e => e.preventDefault()} onClick={() => capture('note')}><Icon name="edit" /></button>
-      {state.excerpts && <button title={selected ? citeTitle : tr('设置摘录目标')} aria-label={selected ? tr('引用到笔记') : tr('设置摘录目标')}
+      {state.excerpts && <button title={selected ? citeTitle : tr('设置摘录目标')} aria-label={selected ? tr('追加到笔记') : tr('设置摘录目标')}
         disabled={state.disabled || state.excerpts.busy || !!state.binding} onMouseDown={e => e.preventDefault()}
         onClick={() => selected ? cite(false) : state.excerpts?.configure()}><Icon name="quote" /></button>}
       {state.undo && <button title={tr('撤销删除标注') + ' (Ctrl+Z)'} aria-label={tr('撤销删除标注')} disabled={state.disabled}
@@ -201,17 +204,14 @@ export function MarkButtons({state, active, selected, frame, pdf, capture}: {
     {enabled && selected && point && !state.disabled && !state.listing && createPortal(
       <div className="mark-float" style={{left: point.x, top: point.y}} onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.preventDefault()}>
         {state.binding ? <button className="text-button" onClick={() => capture('note')}>{tr('绑定到这里')}</button> : <>
-        <Palette value={lastColor()} choose={() => capture('highlight')} />
-        <button className="icon-button" title={comment} aria-label={tr('批注所选文字')} onClick={() => capture('note')}><Icon name="edit" /></button>
         {state.excerpts && <div className="excerpt-split">
           <button className="text-button" disabled={state.excerpts.busy} title={citeTitle} onClick={() => cite(false)}>
-            {quick ? tr('追加到 {0}', quick.split('/').at(-1)!.replace(/\.md$/i, '')) : tr('引用到笔记')}
+            {quick ? tr('追加到 {0}', quick.split('/').at(-1)!.replace(/\.md$/i, '')) : tr('追加到笔记')}
           </button>
           {quick && <button className="icon-button" title={tr('选择其他笔记')} aria-label={tr('选择其他笔记')}
             disabled={state.excerpts.busy} onClick={() => cite(true)}><Icon name="down" /></button>}
         </div>}
-        {state.ask && <button className="text-button" onClick={() => { setPoint(undefined); capture('ask') }}>{tr('解释选文')}</button>}
-        {state.ask && <button className="text-button" onClick={() => { setPoint(undefined); capture('suggest') }}>{tr('建议高亮')}</button>}
+        {state.shareNote && <button className="text-button" onClick={() => { setPoint(undefined); capture('terminal') }}>{tr('填入终端')}</button>}
         </>}
       </div>, document.body)}
     <button className="icon-button" title={tr('高亮与批注')} aria-label={tr('高亮与批注')} aria-expanded={state.listing} disabled={state.disabled}

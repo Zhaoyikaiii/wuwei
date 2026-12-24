@@ -1,4 +1,4 @@
-import {terminalQuote} from './workspaceTerminal'
+import {terminalQuote, type TerminalSelection} from './workspaceTerminal'
 import {useQuery} from '@tanstack/react-query'
 import {groupTerminals} from './agentLabels'
 import {defaultHerdrAgent, herdrAgents} from './agentModels'
@@ -23,7 +23,7 @@ export interface AgentController {
   panelOpen: boolean; hubOpen: boolean; hubMachine: string
   hide: () => void; togglePanel: (forceNew?: boolean) => void
   openHub: () => void; setHubOpen: (open: boolean) => void; setHubMachine: (machine: string) => void
-  shareNote: (path: string, selection?: string) => void
+  shareNote: (path: string, selection?: TerminalSelection) => void
   noteDraft?: string; terminalDraft?: string; dismissDraft: () => void
   askAboutNote: (path: string, selection?: string) => void; activate: (id: string) => void
   askAboutMarks: (prompt: string, path?: string, selection?: string, annotationId?: string) => void
@@ -83,7 +83,7 @@ export function useAgentCards(root: string, groupId: string): AgentController {
   }, [setSidebar])
   const [hubOpen, setHubOpen] = useState(false), [hubMachine, setHubMachine] = useState('')
   const [draft, setDraft] = useState<{scope: string; text: string; target?: string}>()
-  const shareNote = useCallback((path: string, selection?: string) => {
+  const shareNote = useCallback<AgentController['shareNote']>((path, selection) => {
     setDraft({scope, text: terminalQuote(path, selection)})
     setHubOpen(true)
   }, [scope])

@@ -91,8 +91,14 @@ test('后台工作组优先提示需要处理的终端，不把空闲误报为�
   }
 })
 
-test('发送笔记时只生成单行引用，去除回车、制表、转义和其他控制字符', () => {
-  assert.equal(terminalQuote('笔记.md'), '[[笔记.md]]')
-  assert.equal(terminalQuote('a/b.md', '\r\n第一行\t 第二行\u001b\u0003\u0000\n'), '[[a/b.md]] “第一行 第二行”')
-  assert.equal(terminalQuote('a\nb', '\u009b\u2028 '), '[[a b]]')
+test('终端草稿只包含来源、位置和选文，去除控制字符且不附加问题或回车', () => {
+  // PDF 的矩形每行占五个数，末行所在页决定跨页范围。
+  for (const [name, path, selection, expected] of [
+    ['整篇笔记', '笔记.md', undefined, '[[笔记.md]]'],
+    ['单行粘贴', 'a/b.md', {quote: '\r\n第一行\t 第二行\u001b\u0003\u0000\n'}, '[[a/b.md]] “第一行 第二行”'],
+    ['空选文', 'a\nb', {quote: '\u009b\u2028 '}, '[[a b]]'],
+    ['笔记段落', 'notes/复习.md', {quote: '同一段', line: 12}, '[[notes/复习.md]] 段落起始行 12 “同一段”'],
+    ['单页', 'books/A  B.pdf', {quote: 'Pod', page: 41, lines: [41,1,2,3,4]}, '[[books/A  B.pdf]] 第 41 页 “Pod”'],
+    ['跨页', 'books/A.pdf', {quote: 'a\nb', page: 41, lines: [41,1,2,3,4,42,1,2,3,4]}, '[[books/A.pdf]] 第 41–42 页 “a b”'],
+  ]) assert.equal(terminalQuote(path, selection), expected, name)
 })

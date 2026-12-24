@@ -178,7 +178,7 @@ function Picker({board, opened, preference, request: {excerpt}, busy, error, clo
     return Array.from(new Set([...names, ...content])).filter(p => p !== excerpt?.path && /\.md$/i.test(p))
       .sort((a, b) => Number(opened.has(b)) - Number(opened.has(a)))
   }, [nodes, excerpt, opened, q, debounced, matches.data])
-  const title = excerpt ? tr('引用到笔记') : tr('设置摘录目标')
+  const title = excerpt ? tr('追加到笔记') : tr('设置摘录目标')
   const headings = target.data?.headings ?? []
   const changeSearch = (value: string) => { setSearch(value); setPath(''); setSection(undefined) }
   return <Modal title={title} close={close} className="excerpt-picker">

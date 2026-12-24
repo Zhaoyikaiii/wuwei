@@ -2870,7 +2870,8 @@ mark.note-find-hit[data-current=true]{background:var(--accent);color:var(--paper
   .assistant-resize{display:none}
 }
 
-.excerpt-split{display:flex;align-items:center;border-inline:1px solid var(--line);padding-inline:4px}
+.excerpt-split{display:flex;align-items:center}
+.excerpt-split + .text-button{border-inline-start:1px solid var(--line);border-radius:0}
 .excerpt-split .text-button{display:block;max-width:136px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--accent)}
 .excerpt-split .icon-button{width:21px}
 .excerpt-settings{width:100%;display:flex;justify-content:space-between;gap:8px}
