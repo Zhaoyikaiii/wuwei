@@ -1,4 +1,5 @@
 import {terminalQuote} from './workspaceTerminal'
+import {machineRetry, type MachineRetry} from './inboxModel'
 import {useQuery} from '@tanstack/react-query'
 import {groupTerminals} from './agentLabels'
 import {defaultHerdrAgent, herdrAgents} from './agentModels'
@@ -15,6 +16,7 @@ export type {AgentCardState, AgentMessage} from './agentState'
 
 export interface AgentController {
   cards: AgentCardState[]; activeId: string | null; providers: AgentProvider[]; herdr: HerdrInfo | null; herdrScope: string; config: Config; configError: string; configLoaded: boolean
+  retryErrors: Record<string, string>
   panelOpen: boolean; hubOpen: boolean; hubMachine: string
   hide: () => void; togglePanel: (forceNew?: boolean) => void
   openHub: () => void; setHubOpen: (open: boolean) => void; setHubMachine: (machine: string) => void
@@ -29,6 +31,7 @@ export interface AgentController {
   listExternalTerminals: () => Promise<HerdrTerminal[]>
   bindTerminal: (terminal: string, targetGroupId?: string) => Promise<HerdrTerminal>
   unbindTerminal: (terminal: string) => Promise<void>
+  inboxChanged: (term: HerdrTerminal, action: string, value?: string) => void
   killTerminal: (terminal: string) => Promise<void>
   clearIdleTerminals: (targets: HerdrTerminal[]) => Promise<{ended: string[]; failures: string[]}>
   addMachine: (req: AddMachineRequest) => Promise<void>
@@ -79,7 +82,7 @@ export function useAgentCards(root: string, groupId: string, hubOpen: boolean, s
   }, [draft, noteDraft, terminalDraft])
   const [providers, setProviders] = useState<AgentProvider[] | null>(null)
   const configRequest = useRef(0)
-  const {data: herdr = null, refetch} = useQuery({
+  const {data: herdr = null, refetch, dataUpdatedAt, isError} = useQuery({
     queryKey: ['herdr', root, groupId],
     queryFn: () => agentApi.herdr(root, groupId),
     enabled: !!root,
@@ -102,6 +105,27 @@ export function useAgentCards(root: string, groupId: string, hubOpen: boolean, s
   const refreshHerdr = useCallback(async () => {
     if (root) await refetch()
   }, [root, refetch])
+  const attempts = useRef(new Map<string, MachineRetry>())
+  const [retryFailure, setRetryFailure] = useState<{plan: MachineRetry; name: string; message: string}>()
+  useEffect(() => {
+    if (!herdr || isError || !root) { attempts.current.clear(); return }
+    const next = new Map<string, MachineRetry>()
+    for (const machine of herdr.machines || []) {
+      const {name} = machine
+      const before = attempts.current.get(name)
+      const active = !!herdr.terminals?.some(t => t.machine === name && t.group_id === groupId)
+      const plan = machineRetry(before, scope, machine, active, dataUpdatedAt)
+      if (!plan) continue
+      next.set(name, plan)
+      if (before && plan.attempts > before.attempts) {
+        void agentApi.retryHerdrMachine(name, plan.target).then(refreshHerdr).catch(e => {
+          if (attempts.current.get(name) === plan) setRetryFailure({plan, name, message: errorText(e)})
+        })
+      }
+    }
+    attempts.current = next
+  }, [scope, root, groupId, herdr, isError, dataUpdatedAt, refreshHerdr])
+
   const reloadConfig = useCallback(async () => {
     const request = ++configRequest.current
     try {
@@ -273,6 +297,19 @@ export function useAgentCards(root: string, groupId: string, hubOpen: boolean, s
     }
   }, [closeSession])
 
+  const inboxChanged = useCallback((term: HerdrTerminal, action: string, value?: string) => {
+    const from = root + '\0' + term.group_id
+    const matches = (card: AgentCardState) => card.terminal === term.address && card.workspaceScope === from
+    if (action === 'move' || action === 'rename') {
+      setCards(prev => prev.map(c => matches(c) ? action === 'move'
+        ? {...c, workspaceScope: root + '\0' + value} : {...c, agentName: value || term.name || term.address} : c))
+    } else {
+      const closed = allCards.filter(matches)
+      setCards(prev => prev.filter(c => !matches(c)))
+      for (const card of closed) void closeSession(card.id).catch(() => {})
+    }
+  }, [root, allCards, closeSession])
+
   const killTerminal = useCallback(async (terminal: string) => {
     await agentApi.killHerdr(terminal)
     if (workspace.current.herdrScope === herdrScope) {
@@ -349,9 +386,12 @@ export function useAgentCards(root: string, groupId: string, hubOpen: boolean, s
 
   return {
     cards, activeId, providers: providers ?? [], herdr, herdrScope, config, configError, configLoaded: providers !== null, panelOpen, hubOpen, hubMachine,
+    retryErrors: retryFailure && retryFailure.plan.scope === scope && herdr?.machines?.some(m =>
+      m.name === retryFailure.name && m.target === retryFailure.plan.target && m.state === 'disconnected')
+      ? {[retryFailure.name]: retryFailure.message} : {},
     shareNote, noteDraft, terminalDraft, dismissDraft: () => setDraft(undefined),
     hide, togglePanel, openHub, setHubOpen, setHubMachine, askAboutNote, activate, change, close,
-    switchProvider, attachTerminal, openTerminalInPanel, spawnTerminal, listExternalTerminals, bindTerminal, unbindTerminal, killTerminal, clearIdleTerminals,
+    switchProvider, attachTerminal, openTerminalInPanel, spawnTerminal, listExternalTerminals, bindTerminal, unbindTerminal, killTerminal, clearIdleTerminals, inboxChanged,
     addMachine, connectMachine, removeMachine,
     focusHerdr, sendHerdrKeys, refreshHerdr, send, cancel, markSaved, reloadConfig,
   }

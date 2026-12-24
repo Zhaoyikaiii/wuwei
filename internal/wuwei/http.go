@@ -989,6 +989,9 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	mux.HandleFunc("POST /api/agent/session-reports", agentPost(h, http.StatusOK, func(ctx context.Context, m *acp.Manager, req acp.SessionReportRequest) (any, error) {
 		return m.SessionReports(ctx, h.activeRoot(), req)
 	}))
+	mux.HandleFunc("POST /api/agent/herdr/inbox/action", agentPost(h, http.StatusOK, func(ctx context.Context, m *acp.Manager, req acp.InboxActionRequest) (any, error) {
+		return m.InboxAction(ctx, h.activeRoot(), req)
+	}))
 	mux.HandleFunc("GET /api/agent/herdr/inbox", func(w http.ResponseWriter, r *http.Request) {
 		list, err := h.ensureAgent().HerdrInbox(r.Context(), h.activeRoot())
 		if err != nil {
@@ -1041,6 +1044,12 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 			h.syncMCPMachinesIfActive([]acp.HerdrMachine{added})
 		}
 		return added, err
+	}))
+	mux.HandleFunc("POST /api/agent/herdr/machine/retry", agentPost(h, http.StatusOK, func(ctx context.Context, m *acp.Manager, req struct {
+		Name   string `json:"name"`
+		Target string `json:"target"`
+	}) (any, error) {
+		return okMap, m.RetryHerdrMachine(ctx, req.Name, req.Target)
 	}))
 	mux.HandleFunc("POST /api/agent/herdr/machine/connect", agentPost(h, http.StatusOK, func(ctx context.Context, m *acp.Manager, req struct {
 		Name string `json:"name"`

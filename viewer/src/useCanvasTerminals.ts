@@ -49,7 +49,7 @@ export interface CanvasTerminalsController {
   minimizeAll: () => void
   restoreAll: () => void
   remove: (id: string) => void
-  removeByAddress: (address: string) => void
+  removeByAddress: (address: string, sourceGroup?: string) => void
   transferToGroup: (address: string, targetGroupId: string, sourceGroupId?: string) => boolean
   hasTerminal: (address: string) => boolean
   isMinimized: (address: string) => boolean
@@ -446,13 +446,19 @@ export function useCanvasTerminals(
     void agentApi.close(id).catch(() => {})
   }, [gKey, updateGroup])
 
-  const removeByAddress = useCallback((address: string) => {
-    const victims = (byGroupRef.current[gKey] || []).filter((c) => c.terminal === address)
+  const removeByAddress = useCallback((address: string, sourceGroup = gKey) => {
+    if (currentVault.current !== vault) return
+    const stored = byGroupRef.current[sourceGroup] ?? loadStored(root, sourceGroup)
+    const victims = stored.filter((c) => c.terminal === address)
     if (!victims.length) return
-    updateGroup(gKey, (prev) => prev.filter((c) => c.terminal !== address))
-    setActiveByGroup((prev) => (victims.some((v) => v.id === prev[gKey]) ? {...prev, [gKey]: null} : prev))
+    setByGroup(prev => {
+      const next = (prev[sourceGroup] ?? stored).filter(c => c.terminal !== address)
+      saveStored(root, sourceGroup, next)
+      return {...prev, [sourceGroup]: next}
+    })
+    setActiveByGroup((prev) => (victims.some((v) => v.id === prev[sourceGroup]) ? {...prev, [sourceGroup]: null} : prev))
     for (const v of victims) void agentApi.close(v.id).catch(() => {})
-  }, [gKey, updateGroup])
+  }, [gKey, root, vault])
 
   const transferToGroup = useCallback((address: string, targetGroupId: string, sourceGroupId?: string) => {
     const src = groupKey(sourceGroupId ?? gKey)

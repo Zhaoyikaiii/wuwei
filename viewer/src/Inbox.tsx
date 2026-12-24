@@ -1,7 +1,8 @@
 import {useEffect, useEffectEvent, useMemo, useRef, useState} from 'react'
 import {useQuery} from '@tanstack/react-query'
 import {agentApi, onHerdrEvent, readStorage, type HerdrTerminal} from './api'
-import {canLink, sameCandidate, inboxMachine} from './inboxModel'
+import {canLink, canRemove, sameCandidate, inboxMachine} from './inboxModel'
+import {InboxActions} from './InboxActions'
 import {machineAccent} from './HerdrHub'
 import {herdrSummary, isLiveTerminal, terminalLabels} from './agentLabels'
 import {groupLabel} from './groupState'
@@ -132,6 +133,8 @@ export function HerdrInbox({open, onOpenChange, ...props}: Props & {open: boolea
 
 function InboxContents({inbox, walk, terminals, agents, close, notes, move}: Props & {close: () => void}) {
   const [creating, create] = useState(false)
+  const [resume, setResume] = useState<InboxRow>()
+  const [cleanup, setCleanup] = useState<InboxRow[]>([])
   const sidebar = useRef(false)
   const {rows, query, log, updateLog, showHistory, setHistory, unread, target} = inbox
   const [scopeId, setScope] = useState('')
@@ -182,7 +185,11 @@ function InboxContents({inbox, walk, terminals, agents, close, notes, move}: Pro
     return !needle || [t.title, t.name, t.agent, t.program, t.address, t.cwd, info(t.machine).detail,
       scope(row), labels[row.status], row.message].join(' ').toLowerCase().includes(needle)
   })
-  const visible = matches.filter(r => filter === 'all' || r.filter === filter)
+  const visible = matches.filter(r => filter === 'finished' ? r.terminal.state === 'finished' : filter === 'all' || r.filter === filter)
+  const finished = matches.filter(r => r.terminal.state === 'finished')
+  const removable = finished.filter(r => canRemove(r) && reachable(r))
+  const confirming = !showHistory && filter === 'finished' && cleanup.length > 0 &&
+    cleanup.length === removable.length && cleanup.every((r, i) => sameCandidate(r, removable[i]))
   const history = log.events.filter(e => (!onlyUnread || !e.read) && (!scopeId || scopeId === e.group) &&
     (machine === '*' || e.machine === machine) && [e.title, info(e.machine).detail, names.get(e.group), labels[e.status]].join(' ').toLowerCase().includes(needle))
   const liveByKey = new Map(rows.filter(r => reachable(r) && canVisit(r, groups)).map(r => [inboxKey(r.terminal), r]))
@@ -275,9 +282,35 @@ function InboxContents({inbox, walk, terminals, agents, close, notes, move}: Pro
     } catch (e) { setNotice(e instanceof Error ? e.message : String(e)) }
     finally { setLinking(false); void query.refetch() }
   }
-  if (creating || agents.noteDraft) return <div className="terminal-picker">
+  async function manage(targets: InboxRow[], action: string, value?: string) {
+    if (busy) return
+    setLinking(true); setNotice(''); setCleanup([])
+    let count = 0
+    const errors: string[] = []
+    for (const row of targets) {
+      if (!list.current) break
+      const t = row.terminal
+      try {
+        await agentApi.inboxAction(t, action, value)
+        agents.inboxChanged(t, action, value)
+        if (action === 'move') terminals.transferToGroup(t.address, value!, t.group_id)
+        else if (action !== 'rename') terminals.removeByAddress(t.address, t.group_id)
+        count++
+      } catch (err) {
+        errors.push((t.title || t.name || t.address) + ' · ' + (err instanceof Error ? err.message : String(err)))
+      }
+    }
+    if (count) setSelected('')
+    setNotice(errors.length ? tr('成功 {0} 项，失败 {1} 项 · {2}', count, errors.length, errors[0])
+      : action === 'remove' ? tr('已清理 {0} 条退出记录', count) : tr('操作成功'))
+    setLinking(false)
+    refresh()
+  }
+  if (creating || agents.noteDraft || resume) return <div className="terminal-picker">
     <TerminalChoices key={walk.group.id} agents={agents} walk={walk} terminals={terminals} move={move} notes={notes}
-      initialMachine={machine === '*' ? undefined : machine} close={close} back={() => create(false)} />
+      resume={resume && {id: resume.resume_id!, provider: resume.resume_provider!, cwd: resume.terminal.cwd || ''}}
+      initialMachine={resume ? resume.terminal.machine || '' : machine === '*' ? undefined : machine}
+      close={close} back={() => { create(false); setResume(undefined) }} />
   </div>
   const status = connecting ? tr('正在连接 {0}…', connecting) : busy ? tr('正在处理…') : notice
   const summary = showHistory ? tr('仅本机保存当前库最近 100 条通知') : tr('当前工作组 · {0}', groupLabel(walk.group))
@@ -324,13 +357,29 @@ function InboxContents({inbox, walk, terminals, agents, close, notes, move}: Pro
     {showHistory ? <div className="inbox-filters">
       <button aria-pressed={onlyUnread} onClick={() => setOnlyUnread(!onlyUnread)}>{tr('仅未读')}</button>
       <button disabled={!history.some(e => !e.read)} onClick={() => updateLog(markInboxRead(log, e => history.includes(e)))}>{tr('全部标为已读')}</button>
+      <button disabled={!history.some(e => e.read)} onClick={() => {
+        const read = new Set(history.filter(e => e.read))
+        updateLog({...log, events: log.events.filter(e => !read.has(e))})
+      }}>{tr('清理已读')}</button>
     </div> : <div className="inbox-filters">
       {filters.map(([id, name]) => <button key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>
         {name} <small>{id === 'all' ? matches.length : matches.filter(r => r.filter === id).length}</small>
       </button>)}
+      {(finished.length > 0 || filter === 'finished') && <button aria-pressed={filter === 'finished'} onClick={() => setFilter('finished')}>
+        {tr('已退出')} <small>{finished.length}</small>
+      </button>}
+    </div>}
+    {!showHistory && !confirming && filter === 'finished' && removable.length > 0 && <div className="inbox-source">
+      <span>{tr('仅清理筛选范围内本库已退出的记录')}</span>
+      <button className="text-button" disabled={busy} onClick={() => setCleanup(removable)}>{tr('批量清理（{0}）', removable.length)}</button>
+    </div>}
+    {confirming && <div className="inbox-link inbox-cleanup">
+      <div>{tr('从 Herdr 移除 {0} 条已退出记录，保留 CLI 会话日志。', cleanup.length)}</div>
+      <button onClick={() => setCleanup([])}>{tr('取消')}</button>
+      <button className="inbox-danger" disabled={busy} onClick={() => void manage(cleanup, 'remove')}>{tr('确认清理')}</button>
     </div>}
     {source && <div className="inbox-source">
-      <span title={source.detail}>{source.detail}</span>
+      <span title={source.detail}>{source.detail}{source.reconnect && agents.retryErrors[source.name] && ' · ' + tr('自动重连失败')}</span>
       {source.reconnect && <button className="text-button" disabled={busy} onClick={() => void reconnect(source.name)}>{tr('重新连接')}</button>}
     </div>}
     {query.isError && <div role="alert" className="inbox-alert">
@@ -369,21 +418,37 @@ function InboxContents({inbox, walk, terminals, agents, close, notes, move}: Pro
         const action = jump ? tr('打开') : bind ? tr('关联') : tr('详情')
         const expanded = selected === inboxKey(t)
         const since = times.get(inboxKey(t))
-        return <div key={inboxKey(t)} data-match={expanded}>
+        const manageable = reachable(row) && row.current_vault && !!t.group_id && (isLiveTerminal(t) || canRemove(row))
+        const toggle = () => {
+          if (busy) return
+          setSelected(expanded ? '' : inboxKey(t)); setNotice('')
+          setDestination(groups.has(scopeId) ? scopeId : group)
+        }
+        return <div key={inboxKey(t)} data-match={expanded} className="inbox-entry">
+          <div className="inbox-line" onContextMenu={e => { e.preventDefault(); if (!expanded) toggle() }}
+            onKeyDown={e => { if (e.key === 'F10' && e.shiftKey) { e.preventDefault(); toggle() } }}>
           <button className="inbox-row" data-status={row.status} aria-expanded={jump ? undefined : expanded}
           title={[action, origin.detail, detail, t.cwd, row.message].filter(Boolean).join('\n')}
           disabled={busy} onClick={e => visit(row, e.shiftKey)}>
           <strong>{name}</strong>
           <span className="inbox-state">
             {row.status === 'done' ? <Icon name="check" /> : <i />}
-            {labels[row.status]}{row.exit_code != null && ' (' + row.exit_code + ')'}
+            {row.status === 'unknown' && isLiveTerminal(t) && origin.online ? tr('在线') : labels[row.status]}{row.exit_code != null && ' (' + row.exit_code + ')'}
           </span>
           <small><MachineTag info={origin} /><span>{detail}{row.status === 'working' && since && ' · ' + tr('已观察 {0} 秒', Math.max(0, Math.round((query.dataUpdatedAt - since) / 1000)))}{t.cwd && <code> · {t.cwd}</code>}</span></small>
           {row.message && row.message !== name && <span className="inbox-message">{row.message}</span>}
           <span className="inbox-action">{action}</span>
           </button>
+          <button type="button" className="icon-button inbox-more" disabled={busy}
+            aria-label={tr('会话操作 · {0}', name)} aria-expanded={expanded} title={tr('会话操作')} onClick={toggle}><Icon name="more" /></button>
+          </div>
+          {expanded && !confirming && manageable && <InboxActions key={JSON.stringify([t.turn, t.state, t.status])}
+            row={row} groups={groups} busy={busy} openPanel={() => visit(row, true)}
+            resume={() => { if (t.group_id !== group) walk.selectGroup(t.group_id!); setResume(row) }}
+            run={(action, value) => void manage([row], action, value)} />}
           {expanded && !jump && <div className="inbox-link">
             <div>{origin.detail}{t.cwd && ' · ' + t.cwd}</div>
+            {origin.reconnect && agents.retryErrors[origin.name] && <div>{tr('自动重连失败')} · {agents.retryErrors[origin.name]}</div>}
             {origin.reconnect && !source && <button className="text-button" disabled={busy} onClick={() => void reconnect(origin.name)}>{tr('重新连接 {0}', origin.name)}</button>}
             {bind && t.machine && <div>{tr('关联后会话仍在 {0} 上运行', t.machine)}</div>}
             {bind ? <>
@@ -405,7 +470,8 @@ function InboxContents({inbox, walk, terminals, agents, close, notes, move}: Pro
     </div>
     {status && <div className="inbox-feedback" role="status">{status}</div>}
     <footer>
-      <QuotaStrip selectable source={quotaSource(walk, agents, terminals, machine === '*' ? undefined : machine)} />
+      <QuotaStrip machines={['', ...(known || []).filter(m => !m.local && m.state === 'connected').map(m => m.name)]}
+        source={quotaSource(walk, agents, terminals, machine === '*' ? undefined : machine)} />
       <span title={summary}>{summary}</span>
     </footer>
   </>

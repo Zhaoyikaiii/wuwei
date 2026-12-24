@@ -1,9 +1,39 @@
 import test from 'node:test'
+import {machineRetry} from '../src/inboxModel.ts'
 import assert from 'node:assert/strict'
-import {canVisit, canLink, sameCandidate, inboxRows, matchTerminal, emptyInbox, observeInbox, markInboxRead, inboxMachine} from '../src/inboxModel.ts'
+import {canVisit, canLink, canRemove, sameCandidate, inboxRows, matchTerminal, emptyInbox, observeInbox, markInboxRead, inboxMachine} from '../src/inboxModel.ts'
 
 const term = {address:'m/t1', pid:42, machine:'m', group_id:'g', state:'live'}
 const item = (status, changes = {}, extra = {}) => ({current_vault:true, terminal:{...term, status, ...changes}, ...extra})
+
+test('重连只跟随当前工作组实际在线过的终端，短暂掉线不立即发起请求', () => {
+  const online = {name:'box', target:'ssh-box', state:'connected'}
+  const offline = {...online, state:'disconnected'}
+  const before = machineRetry(undefined, 'vault/a', online, true, 1)
+  for (const [name, prior, scope, machine] of [
+    ['异机初次打开', undefined, 'vault/a', offline],
+    ['本组没有终端', before, 'vault/a', online],
+    ['切换工作组', before, 'vault/b', offline],
+    ['同名机器改指', before, 'vault/a', {...offline, target:'other'}],
+    ['临时机器', before, 'vault/a', {...offline, temporary:true}],
+  ]) assert.equal(machineRetry(prior, scope, machine, false, 100), undefined, name)
+  let plan = before
+  for (const [now, attempts] of [[100,0],[4_000,0],[5_100,1],[25_000,1],[25_100,2],[85_100,3],[200_000,3]]) {
+    plan = machineRetry(plan, 'vault/a', offline, false, now)
+    assert.equal(plan.attempts, attempts)
+  }
+})
+
+test('批量清理只包含当前知识库已绑定并明确退出的进程', () => {
+  for (const [name, row, eligible] of [
+    ['本轮完成仍在线', item('done'), false],
+    ['未知状态', item('idle', {state: 'lost'}), false],
+    ['已退出', item('done', {state: 'finished'}), true],
+    ['异常退出', item('error', {state: 'finished'}), true],
+    ['未关联', item('done', {state: 'finished', group_id: ''}), false],
+    ['其他知识库', item('done', {state: 'finished'}, {current_vault: false}), false],
+  ]) assert.equal(canRemove(row), eligible, name)
+})
 
 test('机器归属独立于工作组，失联的远端不能落到本机', () => {
   const machines = [{name:'home',local:true}, {name:'workspace',host:'office',state:'connected'},

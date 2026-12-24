@@ -220,7 +220,7 @@ func toHerdrTerminal(t herdrTermSnap, normVault string) HerdrTerminal {
 		Name:    t.Name,
 		Agent:   firstNonEmpty(t.Agent, t.Template),
 		Program: prog,
-		Title:   firstNonEmpty(t.Title, t.Name),
+		Title:   firstNonEmpty(t.Labels["wuwei_title"], t.Title, t.Name),
 		Cwd:     cwd,
 		Where:   t.Where,
 		State:   t.State,
@@ -503,11 +503,13 @@ func (m *Manager) Herdr(vaultRoot, groupID string) HerdrStatus {
 // HerdrInboxItem is a read-only snapshot. A matching cwd alone never grants
 // access to open a terminal in a workspace.
 type HerdrInboxItem struct {
-	Terminal     HerdrTerminal `json:"terminal"`
-	CurrentVault bool          `json:"current_vault"`
-	MachineState string        `json:"machine_state,omitempty"`
-	Message      string        `json:"message,omitempty"`
-	ExitCode     *int          `json:"exit_code,omitempty"`
+	Terminal       HerdrTerminal `json:"terminal"`
+	CurrentVault   bool          `json:"current_vault"`
+	MachineState   string        `json:"machine_state,omitempty"`
+	Message        string        `json:"message,omitempty"`
+	ExitCode       *int          `json:"exit_code,omitempty"`
+	ResumeID       string        `json:"resume_id,omitempty"`
+	ResumeProvider string        `json:"resume_provider,omitempty"`
 }
 
 func inboxItems(root string, list herdrListResult) []HerdrInboxItem {
@@ -528,11 +530,18 @@ func inboxItems(root string, list herdrListResult) []HerdrInboxItem {
 		if r := []rune(message); len(r) > 200 {
 			message = string(r[:200]) + "…"
 		}
-		items = append(items, HerdrInboxItem{
+		item := HerdrInboxItem{
 			Terminal: term, CurrentVault: sameVaultPath(term.Vault, root),
 			MachineState: states[term.Machine],
 			Message:      message, ExitCode: t.ExitCode,
-		})
+		}
+		if item.CurrentVault && term.GroupID != "" {
+			if fields := sessionLabel.FindStringSubmatch(t.Labels["alma.session"]); fields != nil {
+				item.ResumeProvider = strings.TrimSuffix(fields[1], "-code")
+				item.ResumeID = fields[2]
+			}
+		}
+		items = append(items, item)
 	}
 	return items
 }
@@ -544,8 +553,8 @@ func (m *Manager) HerdrInbox(ctx context.Context, root string) ([]HerdrInboxItem
 	if err != nil {
 		return nil, err
 	}
-	list, err := c.listTerminals(ctx)
-	if err != nil {
+	var list herdrListResult
+	if err := c.call(ctx, "terminal.list", map[string]bool{"all": true}, &list); err != nil {
 		return nil, err
 	}
 	return inboxItems(root, list), nil

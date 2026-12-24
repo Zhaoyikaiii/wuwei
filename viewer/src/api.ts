@@ -193,6 +193,9 @@ export const agentApi = {
     ? Agent.quota.with({signal})({machine, provider})
     : webPost<ProviderUsage>('agent/quota', {machine, provider}, signal),
   usage: (signal?: AbortSignal) => (native ? Agent.usage.with({signal})() : request<AgentUsageSnapshot>('/api/agent/usage', {signal})),
+  inboxAction: (terminal: HerdrTerminal, action: string, value?: string) => native
+    ? Agent.inboxAction({terminal, action, value})
+    : webPost<string>('agent/herdr/inbox/action', {terminal, action, value}),
   inbox: (signal?: AbortSignal) => native ? Agent.herdrInbox.with({signal})() : request<HerdrInboxItem[]>('/api/agent/herdr/inbox', {signal}),
   externalHerdr: (root: string, group = '') => (native ? Agent.externalHerdr(root, group) : request<HerdrTerminal[]>('/api/agent/herdr/external?' + new URLSearchParams({root, group}))),
   bindHerdr: (req: BindHerdrRequest) => (native ? Agent.bindHerdr(req) : webPost<HerdrTerminal>('agent/herdr/bind', req)),
@@ -209,6 +212,8 @@ export const agentApi = {
     await (native ? Agent.killHerdr(terminal) : webPost('agent/herdr/kill', {terminal}))
   },
   addHerdrMachine: (req: AddMachineRequest) => (native ? Agent.addHerdrMachine(req) : webPost<HerdrMachine>('agent/herdr/machine/add', req)),
+  retryHerdrMachine: (name: string, target: string) => native
+    ? Agent.retryHerdrMachine(name, target) : webPost<void>('agent/herdr/machine/retry', {name, target}),
   connectHerdrMachine: (name: string) => (native ? Agent.connectHerdrMachine(name) : webPost<HerdrMachine>('agent/herdr/machine/connect', {name})),
   removeHerdrMachine: async (name: string) => {
     await (native ? Agent.removeHerdrMachine(name) : webPost('agent/herdr/machine/remove', {name}))

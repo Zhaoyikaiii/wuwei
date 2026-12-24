@@ -4,7 +4,7 @@ import {isLiveTerminal} from './agentLabels.ts'
 
 const priority = ['blocked', 'error', 'working', 'done', 'finished', 'idle', 'unknown'] as const
 export type InboxStatus = typeof priority[number]
-export type InboxFilter = 'all' | 'attention' | 'working' | 'done' | 'other'
+export type InboxFilter = 'all' | 'attention' | 'working' | 'done' | 'other' | 'finished'
 export type InboxRow = HerdrInboxItem & {status: InboxStatus; filter: InboxFilter}
 
 // Herdr 使用空机器名表示本机。远端即使从机器列表消失，仍保留原来的别名。
@@ -13,6 +13,21 @@ export function inboxMachine(name: string | undefined, machines: HerdrMachine[] 
   const state = name ? snapshotState || machine?.state || 'unknown' : 'connected'
   return {name: name || '', host: machine?.host || machine?.name, state,
     online: state === 'connected', reconnect: !!name && !!machine && !['connected', 'connecting'].includes(state)}
+}
+
+export type MachineRetry = {scope: string; target: string; next: number; attempts: number}
+
+// 先在本次工作组里见到在线终端才允许重连。换库、换组、别名改指后均放弃原计划。
+export function machineRetry(previous: MachineRetry | undefined, scope: string, machine: HerdrMachine, active: boolean, now: number) {
+  const {target, state} = machine
+  if (!target || machine.local || machine.temporary || machine.via) return
+  if (state === 'connected') return active ? {scope, target, next: 0, attempts: 0} : undefined
+  if (!previous || previous.scope !== scope || previous.target !== target) return
+  if (state === 'connecting') return previous
+  if (state !== 'disconnected') return
+  if (!previous.next) return {...previous, next: now + 5_000}
+  if (previous.attempts >= 3 || now < previous.next) return previous
+  return {...previous, attempts: previous.attempts + 1, next: now + (previous.attempts ? 60_000 : 20_000)}
 }
 
 type Observed = {key: string; turn: number; status: InboxStatus; since: number}
@@ -69,6 +84,11 @@ export function inboxRows(items: HerdrInboxItem[], groupId: string, cards: Card[
       : status === 'working' || status === 'done' ? status : 'other'
     return {...item, status, filter}
   }).sort((a, b) => priority.indexOf(a.status) - priority.indexOf(b.status) || rank(a) - rank(b))
+}
+
+// 一轮已完成的 Agent 仍能交互。只有明确退出、归属本库的进程可清理。
+export function canRemove(row: HerdrInboxItem) {
+  return row.current_vault && !!row.terminal.group_id && row.terminal.state === 'finished'
 }
 
 export function canLink(row: HerdrInboxItem, names: Map<string, string>) {

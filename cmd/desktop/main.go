@@ -121,6 +121,10 @@ func (a *Agent) SessionReports(ctx context.Context, req acp.SessionReportRequest
 	return a.manager.SessionReports(ctx, a.desktop.Preferences().Root, req)
 }
 
+func (a *Agent) InboxAction(ctx context.Context, req acp.InboxActionRequest) (string, error) {
+	return a.manager.InboxAction(ctx, a.desktop.Preferences().Root, req)
+}
+
 func (a *Agent) HerdrInbox(ctx context.Context) ([]acp.HerdrInboxItem, error) {
 	return a.manager.HerdrInbox(ctx, a.desktop.Preferences().Root)
 }
@@ -164,6 +168,10 @@ func (a *Agent) AddHerdrMachine(ctx context.Context, req acp.AddMachineRequest) 
 	}
 	return added, err
 }
+func (a *Agent) RetryHerdrMachine(ctx context.Context, name, target string) error {
+	return a.manager.RetryHerdrMachine(ctx, name, target)
+}
+
 func (a *Agent) ConnectHerdrMachine(ctx context.Context, name string) (acp.HerdrMachine, error) {
 	return a.manager.ConnectHerdrMachine(ctx, name)
 }

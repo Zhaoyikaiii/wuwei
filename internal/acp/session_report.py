@@ -24,14 +24,16 @@ private = re.compile(r"(?i)(bearer\s|password|passwd|api[-_ ]?key|token\s*[:=]|s
 result = re.compile(r"(?i)(完成|解决|修复|通过|失败|阻塞|待办|仍需|尚未|下一步|建议|原因|结论|决定|fixed|passed|failed|blocked|remaining|next step|decision)")
 
 
-def extract(text):
+def extract(text, preview=False):
     text = re.sub(r"(?ms)^\s*(?:\x60{3}|~~~).*?(?:^\s*(?:\x60{3}|~~~)|\Z)", "", text)
     lines = []
     for line in text.splitlines():
         line = line.strip(" *#-\t")
-        if len(line) < 6 or private.search(line) or line.startswith(("$ ", ">", "|", "{", "[")):
+        if not line or (not preview and len(line) < 6) or private.search(line) or line.startswith(("$ ", ">", "|", "{", "[")):
             continue
         lines.append(line[:220])
+    if preview:
+        return "\n".join(lines)[:1200]
     return [line for line in lines if result.search(line)][:3] or lines[:1]
 
 
@@ -82,7 +84,8 @@ def read(ref, highlights):
     if messages:
         total = sum(messages.values())
     points = list(dict.fromkeys(point for text in reversed(answers) for point in extract(text)))
-    return {"tokens": total, "highlights": points[:4], "issue": "no_usage" if total is None else ""}
+    latest = extract(answers[-1], preview=True) if answers else ""
+    return {"tokens": total, "highlights": points[:4], "latest": latest, "issue": "no_usage" if total is None else ""}
 
 
 def report(ref, highlights):

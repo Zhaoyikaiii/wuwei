@@ -300,6 +300,8 @@ export interface HerdrInboxItem {
   machine_state?: string;
   message?: string;
   exit_code?: number;
+  resume_id?: string;
+  resume_provider?: string;
 }
 
 export interface HerdrMachine {
@@ -371,6 +373,12 @@ export interface InactiveNote {
   path: string;
   date: string;
   source: string;
+}
+
+export interface InboxActionRequest {
+  terminal: HerdrTerminal;
+  action: string;
+  value?: string;
 }
 
 export interface IndexEvent {
@@ -864,6 +872,7 @@ export interface SessionReport {
   provider?: string;
   tokens: number | null;
   highlights?: string[];
+  latest?: string;
   issue?: string;
 }
 
@@ -1299,6 +1308,7 @@ export const Agent = {
   herdr: bind<[string, string], HerdrStatus>("Agent.Herdr", (vaultRoot: string, groupID: string) => [vaultRoot, groupID]),
   herdrInbox: bind<[], HerdrInboxItem[]>("Agent.HerdrInbox", () => []),
   herdrModels: bind<[string], ModelChoice[]>("Agent.HerdrModels", (provider: string) => [provider]),
+  inboxAction: bind<[InboxActionRequest], string>("Agent.InboxAction", (req: InboxActionRequest) => [req]),
   killHerdr: bind<[string], void>("Agent.KillHerdr", (terminal: string) => [terminal]),
   killIdleHerdr: bind<[KillIdleHerdrRequest], boolean>("Agent.KillIdleHerdr", (req: KillIdleHerdrRequest) => [req]),
   mcpInfo: bind<[], MCPInfo | null>("Agent.MCPInfo", () => []),
@@ -1308,6 +1318,7 @@ export const Agent = {
   quota: bind<[QuotaRequest], ProviderUsage>("Agent.Quota", (req: QuotaRequest) => [req]),
   removeHerdrMachine: bind<[string], void>("Agent.RemoveHerdrMachine", (name: string) => [name]),
   respondPermission: bind<[string, string], void>("Agent.RespondPermission", (reqID: string, optID: string) => [reqID, optID]),
+  retryHerdrMachine: bind<[string, string], void>("Agent.RetryHerdrMachine", (name: string, target: string) => [name, target]),
   saveConfig: bind<[Config], void>("Agent.SaveConfig", (cfg: Config) => [cfg]),
   sendHerdrKeys: bind<[string, string[]], void>("Agent.SendHerdrKeys", (t: string, keys: string[]) => [t, keys]),
   sessionReports: bind<[SessionReportRequest], SessionReport[]>("Agent.SessionReports", (req: SessionReportRequest) => [req]),

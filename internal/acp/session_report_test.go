@@ -72,6 +72,9 @@ func TestReadSessionReports(t *testing.T) {
 				if highlights {
 					want = "完成部署并通过验证。"
 				}
+				if rows[0].Latest != want {
+					t.Errorf("最近一条回复预览 = %q", rows[0].Latest)
+				}
 				if got := strings.Join(rows[0].Highlights, " "); got != want {
 					t.Errorf("highlights = %q", got)
 				}

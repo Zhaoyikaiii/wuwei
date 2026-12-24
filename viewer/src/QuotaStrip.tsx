@@ -1,4 +1,5 @@
-import {useState} from 'react'
+import {useEffect, useState} from 'react'
+import {formatResetCountdown} from './quotaCountdown'
 import {useQuery} from '@tanstack/react-query'
 import {agentApi} from './api'
 import {selectedModel} from './agentModels'
@@ -23,37 +24,67 @@ export function quotaSource(walk: Walk, agents: AgentController, terminals: Canv
   return {machine, provider, online: !!online, model: provider === 'agy' ? selectedModel(walk.root, 'herdr:agy') : ''}
 }
 
-export function QuotaStrip({source, selectable}: {source: ReturnType<typeof quotaSource>; selectable?: boolean}) {
+function useQuota(machine: string, provider: string, online: boolean) {
+  return useQuery({
+    queryKey: ['quota', machine, provider],
+    queryFn: () => agentApi.quota(machine, provider),
+    enabled: online && (provider === 'codex' || provider === 'agy'),
+    retry: false, staleTime: 60_000, refetchInterval: 120_000, networkMode: 'always',
+  })
+}
+
+function QuotaDetails({machine, provider, model}: {machine: string; provider: string; model: string}) {
+  const query = useQuota(machine, provider, true)
+  const [now, tick] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => tick(Date.now()), 30_000)
+    return () => clearInterval(timer)
+  }, [])
+  return <div className="quota-details">
+    <strong title={machine}>{machine || tr('本机')}</strong>
+    {quotaWindows(query.isError ? [] : query.data?.buckets || [], model, now).map(({window, reset, percent}) =>
+      <div key={window} data-low={percent != null && percent <= 10}>
+        {window === 'weekly' ? tr('周') : '5h'} <b>{query.isLoading ? '…' : percent == null ? '—' : percent + '%'}</b>
+        {percent != null && percent <= 10 && <em>{tr('额度低')}</em>}
+        <small>{reset && percent != null ? formatResetCountdown(new Date(reset).toISOString()) : query.isError ? tr('读取失败') : ''}</small>
+      </div>)}
+  </div>
+}
+
+export function QuotaStrip({source, machines}: {source: ReturnType<typeof quotaSource>; machines?: string[]}) {
   const [choice, setChoice] = useState('')
+  const [expanded, expand] = useState(false)
   const {machine} = source
   const provider = !choice ? source.provider : choice === 'codex' ? 'codex' : 'agy'
   const model = choice || source.model
-  const query = useQuery({
-    queryKey: ['quota', machine, provider],
-    // 切换 Inbox 和状态栏时复用正在读取的快照。
-    queryFn: () => agentApi.quota(machine, provider),
-    enabled: source.online && (provider === 'codex' || provider === 'agy'),
-    retry: false, staleTime: 60_000, refetchInterval: 120_000, networkMode: 'always',
-  })
+  const query = useQuota(machine, provider, source.online)
   const windows = quotaWindows(!source.online || query.isError ? [] : query.data?.buckets || [], model, Date.now())
   const name = provider === 'agy' ? (/claude|gpt/i.test(model) ? 'AGY · Claude/GPT' : 'AGY · Gemini')
     : provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude' : 'Gemini'
   const label = [machine || tr('本机'), name].join(' · ')
   const detail = [label, query.data?.updated_at && new Date(query.data.updated_at).toLocaleString(),
     windows.every(w => w.percent == null) && tr('暂无额度数据')].filter(Boolean).join(' · ')
-  return <div className="quota-strip" title={detail}>
-    {selectable ? <select aria-label={tr('额度来源')} value={choice} onChange={e => setChoice(e.target.value)}>
+  const supported = provider === 'codex' || provider === 'agy'
+  return <>
+    {machines && expanded && supported && <div className="quota-comparison" aria-label={tr('已连接机器的剩余额度')}>
+      {machines.map(m => <QuotaDetails key={m} provider={provider} model={model} machine={m} />)}
+    </div>}
+    <div className="quota-strip" title={detail}>
+    {machines ? <select aria-label={tr('额度来源')} value={choice} onChange={e => setChoice(e.target.value)}>
       <option value="">{choice ? tr('跟随当前终端') : label + ' · ' + tr('自动')}</option>
       <option value="codex">{machine || tr('本机')} · Codex</option>
       <option value="gemini">{machine || tr('本机')} · AGY · Gemini</option>
       <option value="claude">{machine || tr('本机')} · AGY · Claude/GPT</option>
     </select> : <span>{label}</span>}{tr('剩余')}
     {windows.map(({window, percent, reset}) => <span key={window} className="quota-window"
-      title={reset && percent != null ? tr('重置时间 · {0}', new Date(reset).toLocaleString()) : detail}>
+      title={reset && percent != null ? formatResetCountdown(new Date(reset).toISOString()) + ' · ' + new Date(reset).toLocaleString() : detail}>
       {window === 'weekly' ? tr('周') : '5h'}
       <b data-level={percent == null ? 'unknown' : percent <= 10 ? 'low' : percent <= 25 ? 'warn' : 'ok'}>
         {query.isLoading ? '…' : percent == null ? '—' : percent + '%'}
       </b>
     </span>)}
-  </div>
+    {machines && supported && <button className="quota-compare" aria-expanded={expanded} title={tr('已连接机器的剩余额度')}
+      onClick={() => expand(!expanded)}>{expanded ? tr('收起') : tr('明细')}</button>}
+    </div>
+  </>
 }

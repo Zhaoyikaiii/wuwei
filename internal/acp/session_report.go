@@ -30,6 +30,7 @@ type SessionReport struct {
 	Provider   string   `json:"provider,omitempty"`
 	Tokens     *int64   `json:"tokens"`
 	Highlights []string `json:"highlights,omitempty"`
+	Latest     string   `json:"latest,omitempty"`
 	Issue      string   `json:"issue,omitempty"`
 }
 
@@ -49,7 +50,7 @@ func reportSources(list herdrListResult, root, group string) ([]SessionReport, m
 		}
 		machine := terminalMachine(t.Address)
 		provider := terminalProgram(t)
-		row := SessionReport{Address: t.Address, Machine: machine, Title: firstNonEmpty(t.Title, t.Name, provider, t.Address), Provider: provider}
+		row := SessionReport{Address: t.Address, Machine: machine, Title: firstNonEmpty(t.Labels["wuwei_title"], t.Title, t.Name, provider, t.Address), Provider: provider}
 		fields := sessionLabel.FindStringSubmatch(t.Labels["alma.session"])
 		if fields == nil {
 			row.Issue = "unidentified"
