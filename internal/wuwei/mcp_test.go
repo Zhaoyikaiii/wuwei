@@ -507,6 +507,11 @@ func TestManageAndInspectWorkspace(t *testing.T) {
 	writeLibraryFile(t, root, "task.md", "---\nparent: \"[[project]]\"\n---\n# Task\n\nSee [[design]]\n")
 	writeLibraryFile(t, root, "design.md", "# Design\n")
 	writeLibraryFile(t, root, "far.md", "# Far\n")
+	if err := os.Mkdir(filepath.Join(root, "books"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeLibraryFile(t, root, "books/guide.pdf", "%PDF-1.7\n")
+	writeLibraryFile(t, root, "books/wrong.pdf", "plain text")
 	host := &libraryHost{ctx: t.Context(), data: data, modelDir: filepath.Join(data, "absent")}
 	t.Cleanup(host.close)
 	if _, err := host.open(root); err != nil {
@@ -543,6 +548,22 @@ func TestManageAndInspectWorkspace(t *testing.T) {
 		wantPaths  []string
 		wantHops   int
 	}{
+		{
+			name:       "PDF 与笔记一起打开",
+			req:        manageWorkspaceGroupInput{Name: "阅读", Focus: "books/guide.pdf", Paths: []string{"task.md"}},
+			wantAction: "open",
+			wantPaths:  []string{"books/guide.pdf", "task.md"},
+		},
+		{
+			name:    "拒绝内容类型错误的 PDF",
+			req:     manageWorkspaceGroupInput{Name: "阅读", Focus: "books/wrong.pdf"},
+			wantErr: true,
+		},
+		{
+			name:    "拒绝跨目录 PDF",
+			req:     manageWorkspaceGroupInput{Name: "阅读", Focus: "../guide.pdf"},
+			wantErr: true,
+		},
 		{
 			name:       "默认 open 展开 1 跳关联笔记并保留连线",
 			req:        manageWorkspaceGroupInput{Name: "新事项A", Focus: "task.md"},

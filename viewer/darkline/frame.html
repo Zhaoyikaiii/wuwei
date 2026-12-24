@@ -1,0 +1,36 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Darkline</title>
+  <style>body{margin:0;overflow:hidden}</style>
+</head>
+<body>
+<script type="module">
+  // Each card owns one Rune viewport. Only the host application reads vault files.
+  import init, {Reader} from './reader.js'
+  async function bytes(name) {
+    const response = await fetch(name)
+    if (!response.ok) throw Error(name + ' · ' + response.status)
+    return new Uint8Array(await response.arrayBuffer())
+  }
+  window.openPdf = async (data, page, report, selection, edit, area, excerpt, links) => {
+    const [, fonts, cmaps] = await Promise.all([
+      init(), bytes('standard-fonts.bin'), bytes('cmaps.brotli'),
+    ])
+    window.reportPdfView = report
+    window.reportPdfSelection = selection
+    window.editPdfMark = edit
+    window.reportPdfArea = area
+    window.reportPdfExcerpt = excerpt
+    window.openPdfLinks = links
+    const reader = new Reader(data, fonts, cmaps, page, innerWidth, innerHeight)
+    document.addEventListener('click', e => {
+      if (e.detail === 1) reader.hit(e.clientX, e.clientY)
+    })
+    window.addEventListener('pagehide', () => reader.free(), {once: true})
+    return reader
+  }
+</script>
+</body>
+</html>

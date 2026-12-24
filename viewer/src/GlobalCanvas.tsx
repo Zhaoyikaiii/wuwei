@@ -9,8 +9,12 @@ import type {GlobalData} from './globalTypes'
 import {Icon} from './Icon'
 import {WalkLayer, WalkBar, WalkDock, type Board} from './WalkLayer'
 import {OutlineHost} from './NoteOutline'
+import {MarkRequest, MarkToolbar, type MarkTarget} from './Annotations'
+import {AssistantTrigger} from './ReadingAssistant'
+import {ExcerptProvider} from './ExcerptPicker'
+import {GroupAnnotations} from './GroupAnnotations'
 import {canvasPoint, canvasViewport} from './boardGeometry.ts'
-import {walkCamera, type CardAction} from './boardViewport.ts'
+import {assistantCamera, walkCamera, type CardAction} from './boardViewport.ts'
 import {stepCameraZoom, wheelZoom, zoomAround} from './cameraZoom'
 import {useView} from './store'
 
@@ -62,6 +66,12 @@ export default function GlobalCanvas(props: Props) {
   const [error, setError] = useState('')
   const [mode, setMode] = useState<'cursor' | 'hand'>('cursor')
   const [overview, setOverview] = useState(false)
+  const [markToolbar, setMarkToolbar] = useState<HTMLSpanElement | null>(null)
+  const [markTarget, setMarkTarget] = useState<MarkTarget>()
+  const markRequest = useMemo(() => ({
+    target: markTarget?.group === id ? markTarget : undefined,
+    open: walk.open, select: setMarkTarget, done: () => setMarkTarget(undefined), ask: props.board.agents?.askAboutMarks,
+  }), [id, markTarget, walk.open, props.board.agents?.askAboutMarks])
   const [minimapActive, setMinimapActive] = useState(false)
   const [navSignal, setNavSignal] = useState(0)
   const minimapTimer = useRef<number | undefined>(undefined)
@@ -281,6 +291,7 @@ export default function GlobalCanvas(props: Props) {
       applyPlane(); cursor(); draw()
     }
     let resizeFrame: number | undefined, ratio = pixelRatio()
+    let assistantView: {before: Camera; applied: Camera; path: string} | undefined
     function resize(restoring = false) {
       resizeFrame = undefined
       origin = el.getBoundingClientRect()
@@ -294,7 +305,18 @@ export default function GlobalCanvas(props: Props) {
         stop()
         const next = project(result, w, h), scaled = (c: Camera) => ({zoom: c.zoom, x: (c.x * w) / p.width, y: (c.y * h) / p.height})
         for (const i of moved) { next.x[i] = (p.x[i] * w) / p.width; next.y[i] = (p.y[i] * h) / p.height }
-        if (!sheets().length) cam = scaled(cam)
+        const current = sheets().find(c => c.path === live.current.board.walk.active)
+        const right = live.current.board.agents?.assistantMode === 'right' && live.current.board.agents?.bubbleId && innerWidth > 760
+        if (assistantView && (assistantView.path !== current?.path || assistantView.applied.x !== cam.x ||
+          assistantView.applied.y !== cam.y || assistantView.applied.zoom !== cam.zoom)) assistantView = undefined
+        if (current && right && !restoring) {
+          const before = assistantView?.before ?? cam
+          cam = assistantCamera(plot, before, current)
+          assistantView = {before, applied: {...cam}, path: current.path}
+        } else if (assistantView && !right) {
+          cam = assistantView.before
+          assistantView = undefined
+        } else if (!sheets().length) cam = scaled(cam)
         p = next; schedule()
         if (!restoring) {
           clearTimeout(resizeTimer)
@@ -445,17 +467,23 @@ export default function GlobalCanvas(props: Props) {
   )
   const hasDockedCards = !!(walk.docked.length || props.board.terminals?.docked.length)
   return (
+    <ExcerptProvider board={props.board}>
     <div className="global-plot" data-graph={showGraph} data-reading={hasVisibleCards} data-overview={overview} data-mode={mode} data-busy={busy} aria-busy={busy}>
       <canvas className="global-gl" ref={surface} aria-hidden="true" />
       <canvas className="global-stage" width={0} tabIndex={-1} ref={canvas} role="img" aria-label={showGraph ? tr('{0} 个节点、{1} 条关系的图谱', nodes.length, edges.length) : tr('无限画布')} />
       <OutlineHost locate={locate} card={walk.visible.find((c) => c.path === walk.active)} navSignal={navSignal} overview={overview}>
-        <WalkLayer board={props.board} plane={plane} overview={overview} onCardInteract={onCardInteract} />
+        <MarkRequest value={markRequest}>
+          <MarkToolbar value={overview || props.board.terminals?.activeId ? null : markToolbar}>
+            <WalkLayer board={props.board} plane={plane} overview={overview} onCardInteract={onCardInteract} />
+          </MarkToolbar>
+        </MarkRequest>
       </OutlineHost>
       {busy && <div className="global-progress" role={error ? 'alert' : 'status'}>{error || tr('正在布局…')}</div>}
       <div className="canvas-toolbar">
         <div className="global-camera" role="toolbar" aria-label={tr('画布工具')}>
           <button title={tr('选择与拖动节点 (V)')} aria-label={tr('选择节点')} aria-pressed={mode === 'cursor'} onClick={() => setMode('cursor')}><Icon name="cursor" /></button>
           <button title={tr('平移画布 (H)')} aria-label={tr('平移画布')} aria-pressed={mode === 'hand'} onClick={() => setMode('hand')}><Icon name="hand" /></button>
+          <span className="canvas-mark-tools" ref={setMarkToolbar} />
           <i />
           {control('out', 'minus', tr('缩小画布'))}
           <button ref={zoomBtn} className="zoom-value" title={walk.visible.length ? tr('恢复阅读比例') : tr('重置缩放和节点位置')} disabled={busy} onClick={() => controller.current?.action('reset')}>100%</button>
@@ -465,6 +493,8 @@ export default function GlobalCanvas(props: Props) {
           {(showGraph ? (center || walk.active) : !!(walk.visible.length && walk.active)) && control('locate', 'focus', tr('定位选中笔记'))}
         </div>
         <div className="canvas-tools">
+          {props.board.agents && <AssistantTrigger controller={props.board.agents} />}
+          {!!walk.items.length && <GroupAnnotations key={walk.root + '\0' + id} board={props.board} select={setMarkTarget} />}
           {props.filterControls}
           <WalkBar board={props.board} />
         </div>
@@ -476,5 +506,6 @@ export default function GlobalCanvas(props: Props) {
         <canvas ref={mini} aria-label={tr('图谱导航缩略图')} title={tr('点击或拖动，快速定位')} />
       </div>
     </div>
+    </ExcerptProvider>
   )
 }

@@ -171,3 +171,30 @@ test('link targets can be unopened, unloaded, dirty or in conflict', async (t) =
   second.session.replace('new')
   await assert.rejects(second.drafts.sourceHash('A.md'), /冲突/)
 })
+
+test('excerpt insertion respects the current disk revision and refreshes open editors', async t => {
+  let current = disk
+  const {drafts,session}=fixture(t, {read: async () => current, write: async (path,content,expected) => {
+    assert.equal(expected, 'a')
+    current = {...disk,content,content_hash:'b'}
+    return {content_hash:'b'}
+  }})
+  await session.load()
+  await drafts.insertExcerpt('A.md', doc => doc.content + '\n\n> quote')
+  assert.equal(session.snapshot().doc.content, '# A\n\n> quote')
+  assert.equal(session.pending(), false)
+})
+
+test('excerpts cannot replace pending, recoverable or concurrently changed drafts', async t => {
+  for (const kind of ['dirty', 'recovery', 'changed']) await t.test(kind,async t => {
+    let writes = 0
+    const {drafts,session,cache} = fixture(t, {write: async () => {writes++;return {conflict}}})
+    if (kind === 'recovery') cache.set(key, JSON.stringify({content:'pending',hash:'a'}))
+    await session.load()
+    if (kind === 'dirty') session.replace('unsaved')
+    await assert.rejects(drafts.insertExcerpt('A.md', () => 'after'))
+    assert.equal(writes,kind === 'changed' ? 1 : 0)
+    assert.equal(session.snapshot().doc.content,kind === 'dirty' ? 'unsaved' : disk.content)
+    if (kind === 'dirty') session.discard()
+  })
+})

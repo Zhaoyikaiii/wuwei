@@ -12,13 +12,19 @@ import type {Config, PermissionPolicy} from './mygo'
 import {applyAgentEvent, beginAgentTurn, promptContext, type AgentCardState} from './agentState'
 export type {AgentCardState, AgentMessage} from './agentState'
 
+export type AssistantMode = 'center' | 'left' | 'right'
+const modeKey = 'wuwei.assistant.mode'
+
 export interface AgentController {
+  assistantMode: AssistantMode; moveAssistant: (id: string, mode: AssistantMode) => void
   cards: AgentCardState[]; activeId: string | null; providers: AgentProvider[]; herdr: HerdrInfo | null; herdrScope: string; config: Config; configError: string; configLoaded: boolean
+  bubbleId?: string; showBubble: (id?: string) => void; collapseBubble: () => void; newBubble: () => void
   panelOpen: boolean; hubOpen: boolean; hubMachine: string
   hide: () => void; togglePanel: (forceNew?: boolean) => void
   openHub: (machine?: string) => void; setHubMachine: (machine: string) => void
   askAboutNote: (path: string, selection?: string) => void; activate: (id: string) => void
-  change: (id: string, patch: Partial<Pick<AgentCardState, 'sendContext' | 'selection'>>) => void
+  askAboutMarks: (prompt: string, path?: string, selection?: string, annotationId?: string) => void
+  change: (id: string, patch: Partial<Pick<AgentCardState, 'sendContext' | 'selection' | 'draft'>>) => void
   close: (id: string) => void
   switchProvider: (id: string, provider: string) => void; attachTerminal: (id: string, term: HerdrTerminal) => Promise<void>
   openTerminalInPanel: (term: HerdrTerminal) => Promise<void>
@@ -58,6 +64,15 @@ export function useAgentCards(root: string, groupId: string, onVaultRefresh: () 
   const scope = `${root}\0${groupId}`
   const cards = allCards.filter(card => card.workspaceScope === scope)
   const activeId = cards.some(card => card.id === selectedId) ? selectedId : null
+  const [assistantMode, setAssistantMode] = useState<AssistantMode>(() => {
+    const saved = localStorage.getItem(modeKey)
+    return saved === 'right' || saved === 'left' ? saved : 'center'
+  })
+  const [bubble, setBubble] = useState<{id: string; open: boolean}>()
+  const recent = cards.find(c => c.id === bubble?.id && !c.terminal)
+  const bubbleId = bubble?.open ? recent?.id : undefined
+  const collapseBubble = useCallback(() => setBubble(b => b?.open ? {...b, open: false} : b), [])
+  useEffect(() => { setBubble(undefined) }, [scope])
   const panelOpen = useView(state => state.sidebar === 'terminal')
   const setSidebar = useView(state => state.setSidebar)
   const hide = useCallback(() => {
@@ -124,14 +139,17 @@ export function useAgentCards(root: string, groupId: string, onVaultRefresh: () 
     const cfg = configRef.current, provider = extra.provider || cfg.default_provider || '', id = uid('ai')
     return {id, workspaceScope: scope, tabId: id, provider, runtime: 'herdr', agentName: '', policy: cfg.default_policy || 'mcp', sendContext: true, status: 'idle', error: '', messages: [], permissions: [], ...extra}
   }, [scope])
-  const activate = useCallback((id: string) => { setHubOpen(false); setActiveId(id); setSidebar('terminal') }, [setSidebar])
+  const activate = useCallback((id: string) => {
+    collapseBubble(); setHubOpen(false); setActiveId(id); setSidebar('terminal')
+  }, [collapseBubble, setSidebar])
   const openHub = useCallback((machine?: string) => {
     if (!root) return
+    collapseBubble()
     if (machine !== undefined) setHubMachine(machine)
     setHubOpen(true)
     setSidebar('terminal')
     if (panelOpen) void refreshHerdr()
-  }, [root, panelOpen, refreshHerdr, setSidebar])
+  }, [root, panelOpen, refreshHerdr, setSidebar, collapseBubble])
   const add = useCallback((card: AgentCardState) => {
     setCards((prev) => [...prev, card]); activate(card.id)
   }, [activate])
@@ -144,6 +162,32 @@ export function useAgentCards(root: string, groupId: string, onVaultRefresh: () 
   }, [root, add, makeCard, panelOpen, hide, activeId, hubOpen, activate, openHub])
   const change = useCallback<AgentController['change']>((id, patch) =>
     setCards((prev) => prev.map((c) => c.id === id ? {...c, ...patch} : c)), [])
+  const moveAssistant = useCallback((id: string, mode: AssistantMode) => {
+    if (mode !== assistantMode) {
+      localStorage.setItem(modeKey, mode)
+      setAssistantMode(mode)
+    }
+    setBubble({id, open: mode !== 'left'})
+    if (mode === 'left') activate(id)
+    else if (panelOpen && activeId === id && !hubOpen) hide()
+  }, [assistantMode, activate, activeId, panelOpen, hubOpen, hide])
+  const floatCard = useCallback((card: AgentCardState) => {
+    setCards(prev => [...prev, card])
+    moveAssistant(card.id, assistantMode)
+  }, [moveAssistant, assistantMode])
+  const newBubble = useCallback(() => floatCard(makeCard()), [makeCard, floatCard])
+  const showBubble = useCallback((id?: string) => {
+    const target = id ?? recent?.id
+    if (!target) { newBubble(); return }
+    if (!id && assistantMode === 'left' && panelOpen && activeId === target && !hubOpen) { hide(); return }
+    moveAssistant(target, assistantMode)
+  }, [recent?.id, activeId, panelOpen, hubOpen, hide, newBubble, assistantMode, moveAssistant])
+  const askAboutMarks = useCallback((prompt: string, sourcePath?: string, selection?: string, annotationId?: string) => {
+    const existing = cardsRef.current.find(c => !c.terminal && c.sourcePath === sourcePath &&
+      (annotationId ? c.annotationId === annotationId : !c.annotationId && c.selection === selection && c.initialPrompt === prompt))
+    if (existing) { showBubble(existing.id); return }
+    floatCard(makeCard({initialPrompt: prompt, sourcePath, selection, annotationId}))
+  }, [makeCard, floatCard, showBubble])
   const askAboutNote = useCallback((path: string, selection?: string) => {
     const existing = cardsRef.current.find((c) => c.id === activeId && c.sourcePath === path) ||
       [...cardsRef.current].reverse().find((c) => c.sourcePath === path)
@@ -165,11 +209,19 @@ export function useAgentCards(root: string, groupId: string, onVaultRefresh: () 
 
   // Keep completed conversations available when switching providers or terminals.
   const replaceOrAdd = useCallback((cur: AgentCardState, next: AgentCardState) => {
+    if (bubbleId === cur.id && !next.terminal) {
+      const conversation = {...next, initialPrompt: cur.initialPrompt, selection: cur.selection, annotationId: cur.annotationId, draft: cur.draft}
+      if (cur.messages.length || cur.sessionId) { floatCard(conversation); return }
+      setCards(prev => prev.map(c => c.id === cur.id ? {...conversation, tabId: cur.tabId} : c))
+      setBubble({id: next.id, open: true})
+      void closeSession(cur.id).catch(() => {})
+      return
+    }
     if (cur.messages.length || cur.sessionId) return add(next)
-    setCards((prev) => prev.map((c) => c.id === cur.id ? {...next, tabId: cur.tabId, selection: cur.selection} : c))
+    setCards((prev) => prev.map((c) => c.id === cur.id ? {...next, tabId: cur.tabId, selection: cur.selection, annotationId: cur.annotationId, draft: cur.draft, initialPrompt: cur.initialPrompt} : c))
     activate(next.id)
     void closeSession(cur.id).catch(() => {})
-  }, [add, activate, closeSession])
+  }, [add, activate, closeSession, bubbleId, floatCard])
   const switchProvider = useCallback((id: string, provider: string) => {
     const cur = cardsRef.current.find((c) => c.id === id)
     if (cur) replaceOrAdd(cur, makeCard({provider, policy: cur.policy, sourcePath: cur.sourcePath, sendContext: cur.sendContext}))
@@ -323,7 +375,7 @@ export function useAgentCards(root: string, groupId: string, onVaultRefresh: () 
     if (!card || card.status === 'connecting') return
     if (!trimmed || !root || !card.provider || submissions.current.has(id) || card.turnId || card.policyPending) return
     const request = promptContext(card, trimmed, activeNote, openNotes), turn = uid('turn')
-    setCards((prev) => prev.map((c) => (c.id === id ? beginAgentTurn(c, turn, request.text, request.active_note) : c)))
+    setCards((prev) => prev.map((c) => (c.id === id ? beginAgentTurn(c, turn, c.annotationId ? trimmed : request.text, request.active_note) : c)))
     try {
       const accepted = agentApi.prompt({card_id: id, vault_root: root, group_id: groupId, turn_id: turn, provider: card.provider, policy: card.policy, terminal: card.terminal, ...request})
       submissions.current.set(id, accepted); await accepted
@@ -342,7 +394,7 @@ export function useAgentCards(root: string, groupId: string, onVaultRefresh: () 
 
   return {
     cards, activeId, providers: providers ?? [], herdr, herdrScope, config, configError, configLoaded: providers !== null, panelOpen, hubOpen, hubMachine,
-    hide, togglePanel, openHub, setHubMachine, askAboutNote, activate, change, close,
+    assistantMode, moveAssistant, bubbleId, showBubble, newBubble, collapseBubble, hide, togglePanel, openHub, setHubMachine, askAboutNote, askAboutMarks, activate, change, close,
     switchProvider, attachTerminal, openTerminalInPanel, spawnTerminal, listExternalTerminals, bindTerminal, unbindTerminal, killTerminal, clearIdleTerminals,
     addMachine, connectMachine, removeMachine,
     focusHerdr, sendHerdrKeys, refreshHerdr, send, cancel, markSaved, reloadConfig,

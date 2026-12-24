@@ -40,6 +40,7 @@ import {WorkflowStatusMenu, type WorkflowLiveSnapshot} from './WorkflowStatusMen
 import {SchemaOverview} from './SchemaOverview'
 import {Desk, useWorkspace} from './desk'
 import {HelpModal, IndexModal, SettingsPanel, VaultControls, WorkspaceDialogs} from './WorkspaceDialogs'
+import {ReadingAssistant} from './ReadingAssistant'
 import {AgentPanel} from './AgentPanel'
 import {useAgentCards} from './useAgentCards'
 import {useCanvasTerminals} from './useCanvasTerminals'
@@ -1611,6 +1612,7 @@ export default function App() {
                   </aside>
                 )}
               </MapArea>
+              {agents.bubbleId && <ReadingAssistant board={board} controller={agents} />}
             </div>
             {!!desk.root && (
               <footer className="workspace-statusbar" aria-label={tr('工作区路径与状态栏')}>

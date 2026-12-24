@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io/fs"
 	"log"
 	"os"
@@ -340,6 +341,76 @@ func uiText(zh, en string) string {
 }
 
 func (d *Desktop) CopyPath(path string) error { return mygo.Clipboard.Write(transfer.TextData(path)) }
+
+func (d *Desktop) RecognizeCrop(ctx context.Context, data string) (string, error) {
+	return recognizeCrop(ctx, data)
+}
+
+func (d *Desktop) ExportAnnotations(ctx context.Context, markdown string) error {
+	name, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+		Parent: mygo.CallerWindow(ctx), Title: uiText("导出工作组标注", "Export group annotations"),
+		DefaultPath: "annotations.md", Filters: []mygo.FileFilter{{Name: "Markdown", Extensions: []string{"md"}}},
+	})
+	if err != nil || name == "" || ctx.Err() != nil {
+		return cmp.Or(err, ctx.Err())
+	}
+	if !strings.EqualFold(filepath.Ext(name), ".md") {
+		return errors.New(uiText("请选择 Markdown 文件", "Choose a Markdown file"))
+	}
+	return os.WriteFile(name, []byte(markdown), 0600)
+}
+
+func (d *Desktop) SyncAnnotations(ctx context.Context, root string, paths []string) (bool, error) {
+	dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Parent: mygo.CallerWindow(ctx), Directory: true, CreateDirectories: true,
+		Title:       uiText("为当前库选择专用同步目录，将读写本组摘录和批注", "Choose a dedicated sync directory for this vault's quotes and comments"),
+		ButtonLabel: uiText("双向同步", "Sync both ways"),
+	})
+	if err != nil || len(dirs) == 0 || ctx.Err() != nil {
+		return false, cmp.Or(err, ctx.Err())
+	}
+	describe := func(m *wuwei.Annotation) string {
+		if m == nil {
+			return uiText("已删除", "Deleted")
+		}
+		place := fmt.Sprintf(uiText("第 %d 行", "Line %d"), m.Line)
+		if m.Page > 0 {
+			place = fmt.Sprintf(uiText("第 %d 页", "Page %d"), m.Page)
+		}
+		status := uiText("待解决", "Open")
+		if m.Resolved {
+			status = uiText("已解决", "Resolved")
+		}
+		detail := place + " · " + m.Color + " · " + status + "\n" + m.Note + "\n" + m.Quote
+		if len(m.Replies) > 0 {
+			detail += "\n" + m.Replies[len(m.Replies)-1].Answer
+		}
+		runes := []rune(detail)
+		if len(runes) > 450 {
+			detail = string(runes[:450]) + "…"
+		}
+		return detail
+	}
+	err = wuwei.SyncAnnotations(d.library, ctx, root, paths, dirs[0], func(path string, local, remote *wuwei.Annotation) (*wuwei.Annotation, error) {
+		choice, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: mygo.CallerWindow(ctx), Type: mygo.MessageQuestion,
+			Title: uiText("标注同步冲突", "Annotation conflict"), Message: path,
+			Detail:  uiText("本机", "Local") + "\n" + describe(local) + "\n\n" + uiText("共享目录", "Shared folder") + "\n" + describe(remote),
+			Buttons: []string{uiText("跳过此文档", "Skip document"), uiText("采用本机版本", "Keep local"), uiText("采用共享版本", "Keep shared")},
+		})
+		if err != nil {
+			return nil, err
+		}
+		switch choice.Button {
+		case 1:
+			return local, nil
+		case 2:
+			return remote, nil
+		}
+		return nil, errors.New(uiText("保留两端更改，已跳过此文档", "Kept both versions and skipped the document"))
+	})
+	return err == nil, err
+}
 func (d *Desktop) RevealPath(relPath string) error {
 	return wuwei.RevealPath(d.Preferences().Root, relPath)
 }

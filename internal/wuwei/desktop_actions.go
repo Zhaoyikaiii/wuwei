@@ -45,9 +45,11 @@ type WorkspaceGroupAction struct {
 }
 
 type WorkspaceCardSnapshot struct {
-	Path      string `json:"path"`
-	Pinned    bool   `json:"pinned,omitempty"`
-	Minimized bool   `json:"minimized,omitempty"`
+	AnnotationCount int    `json:"annotation_count,omitempty"`
+	AnnotationHash  string `json:"annotation_hash,omitempty"`
+	Path            string `json:"path"`
+	Pinned          bool   `json:"pinned,omitempty"`
+	Minimized       bool   `json:"minimized,omitempty"`
 }
 
 type WorkspaceGroupSnapshot struct {
@@ -86,8 +88,8 @@ type manageWorkspaceGroupInput struct {
 	Action        string   `json:"action,omitempty" jsonschema:"Action to perform: open (default), select, close_notes, close_unpinned, rename, or delete."`
 	Name          string   `json:"name,omitempty" jsonschema:"Target workspace group name (1-32 characters). Optional for close_notes/close_unpinned to target the currently selected group."`
 	NewName       string   `json:"new_name,omitempty" jsonschema:"New group name when action is rename (1-32 characters)."`
-	Focus         string   `json:"focus,omitempty" jsonschema:"Primary vault-relative Markdown note path to focus (action=open). Defaults to paths[0]."`
-	Paths         []string `json:"paths,omitempty" jsonschema:"Explicit vault-relative Markdown note paths to open (action=open) or close (action=close_notes)."`
+	Focus         string   `json:"focus,omitempty" jsonschema:"Primary vault-relative Markdown or PDF path to focus (action=open). Defaults to paths[0]."`
+	Paths         []string `json:"paths,omitempty" jsonschema:"Explicit vault-relative Markdown or PDF paths to open (action=open) or close (action=close_notes)."`
 	ExpandHops    *int     `json:"expand_hops,omitempty" jsonschema:"Graph hops to auto-expand around focus when action=open (0-2, default 1). Set 0 to open only explicit paths."`
 	MaxNotes      int      `json:"max_notes,omitempty" jsonschema:"Maximum number of notes to open when action=open (1-12, default 6)."`
 	Color         *int     `json:"color,omitempty" jsonschema:"Optional group color index (0-5) for open or rename."`
@@ -139,6 +141,13 @@ func inspectWorkspace(a *application, _ context.Context, req inspectWorkspaceInp
 				snap.SelectedGroup = g.Name
 				snap.Groups = []WorkspaceGroupSnapshot{g}
 				break
+			}
+		}
+	}
+	for _, group := range snap.Groups {
+		for i := range group.Cards {
+			if err := a.annotationSummary(&group.Cards[i]); err != nil {
+				return WorkspaceStateSnapshot{}, err
 			}
 		}
 	}
@@ -273,7 +282,11 @@ func buildOpenGroupAction(a *application, ctx context.Context, name string, req 
 		if _, ok := seen[p]; ok {
 			return p, nil
 		}
-		if _, err := a.store.Note(ctx, p); err != nil {
+		if strings.EqualFold(filepath.Ext(p), ".pdf") {
+			if err := index.CheckPDF(ctx, a.root, p); err != nil {
+				return "", fmt.Errorf("PDF %q: %w", p, err)
+			}
+		} else if _, err := a.store.Note(ctx, p); err != nil {
 			return "", fmt.Errorf("note %q: %w", p, err)
 		}
 		seen[p] = struct{}{}
@@ -306,10 +319,13 @@ func buildOpenGroupAction(a *application, ctx context.Context, name string, req 
 		}
 	}
 
-	graphHops := max(1, expandHops)
-	sub, err := a.store.InspectGraph(ctx, index.GraphRequest{Center: focus, Hops: graphHops, Limit: 200})
-	if err != nil {
-		return WorkspaceGroupAction{}, err
+	var sub index.Graph
+	if !strings.EqualFold(filepath.Ext(focus), ".pdf") {
+		var err error
+		sub, err = a.store.InspectGraph(ctx, index.GraphRequest{Center: focus, Hops: max(1, expandHops), Limit: 200})
+		if err != nil {
+			return WorkspaceGroupAction{}, err
+		}
 	}
 	if expandHops > 0 && len(selected) < maxNotes {
 		for _, candidate := range rankRelatedNotes(focus, sub) {

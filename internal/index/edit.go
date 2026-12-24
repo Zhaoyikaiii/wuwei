@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
@@ -1242,12 +1243,63 @@ func SaveAsset(root, folder, name, data string) (string, error) {
 		return target, nil
 	})
 }
+
+type assetReadMode int
+
+const (
+	assetData assetReadMode = iota
+	assetHeader
+	assetDigest
+)
+
 func ReadAsset(ctx context.Context, root, origin, raw string, wiki bool) (string, error) {
-	target, ok := parseLinkTarget(raw, !wiki)
-	if !ok || !validEntry(origin) || !markdownPath(origin) || !internal(raw) {
+	return readAsset(ctx, root, origin, raw, wiki, assetData, nil)
+}
+
+// CheckPDF checks the file header before queuing a card, without encoding the book.
+func CheckPDF(ctx context.Context, root, target string) error {
+	if !strings.EqualFold(path.Ext(target), ".pdf") {
+		return ErrInvalidEdit
+	}
+	_, err := readAsset(ctx, root, target, target, false, assetHeader, nil)
+	return err
+}
+
+func PDFHash(ctx context.Context, root, target string) (string, error) {
+	if !strings.EqualFold(path.Ext(target), ".pdf") {
 		return "", ErrInvalidEdit
 	}
-	if !strings.HasPrefix(target, "/") && (!wiki || strings.HasPrefix(target, ".")) {
+	return readAsset(ctx, root, target, target, false, assetDigest, nil)
+}
+
+type PDFChunk struct {
+	Size     int64  `json:"size"`
+	Data     string `json:"data"`
+	Offset   int64  `json:"offset"`
+	Modified int64  `json:"modified"`
+}
+
+func ReadPDFChunk(ctx context.Context, root, target string, offset int64) (PDFChunk, error) {
+	part := PDFChunk{Offset: offset}
+	if offset < 0 || !strings.EqualFold(path.Ext(target), ".pdf") {
+		return part, ErrInvalidEdit
+	}
+	_, err := readAsset(ctx, root, target, target, false, assetHeader, &part)
+	return part, err
+}
+
+func readAsset(ctx context.Context, root, origin, raw string, wiki bool, mode assetReadMode, part *PDFChunk) (string, error) {
+	if !validEntry(origin) {
+		return "", ErrInvalidEdit
+	}
+	target, ok := parseLinkTarget(raw, !wiki)
+	// A PDF card can outlive its referring note. Its own path is the only
+	// asset it may request as a standalone document.
+	if origin == raw && strings.EqualFold(path.Ext(origin), ".pdf") {
+		target = origin
+	} else if !ok || !markdownPath(origin) || !internal(raw) {
+		return "", ErrInvalidEdit
+	} else if !strings.HasPrefix(target, "/") && (!wiki || strings.HasPrefix(target, ".")) {
 		target = path.Join(path.Dir(origin), target)
 	}
 	target = strings.TrimPrefix(target, "/")
@@ -1259,7 +1311,7 @@ func ReadAsset(ctx context.Context, root, origin, raw string, wiki bool) (string
 		if rules.IsIgnored(target) || rules.IsIgnored(origin) {
 			return "", ErrInvalidEdit
 		}
-		reg, err := regularNote(dir, target)
+		info, reg, err := regularNoteInfo(dir, target)
 		if err == nil && !reg && wiki {
 			var match string
 			err = fs.WalkDir(dir.FS(), ".", func(p string, d fs.DirEntry, err error) error {
@@ -1275,21 +1327,58 @@ func ReadAsset(ctx context.Context, root, origin, raw string, wiki bool) (string
 				return ctx.Err()
 			})
 			if err == nil && match != "" {
-				reg, err = regularNote(dir, match)
+				info, reg, err = regularNoteInfo(dir, match)
 				target = match
 			}
 		}
 		if err != nil || !reg {
 			return "", cmp.Or(err, fs.ErrNotExist)
 		}
+		maxBytes := int64(assetLimit)
+		if mode != assetData {
+			maxBytes = 128 << 20
+		}
+		if info.Size() > maxBytes {
+			return "", ErrInvalidEdit
+		}
 		f, err := dir.Open(filepath.FromSlash(target))
 		if err != nil {
 			return "", err
 		}
 		defer f.Close()
-		buf, err := io.ReadAll(io.LimitReader(f, assetLimit+1))
+		limit := int64(assetLimit + 1)
+		if mode != assetData {
+			limit = 512
+		}
+		buf, err := io.ReadAll(io.LimitReader(f, limit))
 		if err != nil || len(buf) > assetLimit || http.DetectContentType(buf) != mime {
 			return "", cmp.Or(err, ErrInvalidEdit)
+		}
+		if mode == assetDigest {
+			// Group annotation queries can cover multiple books. Hash the remaining
+			// bytes as a stream instead of holding a full copy of every PDF.
+			h := sha256.New()
+			h.Write(buf)
+			size, err := io.Copy(h, io.LimitReader(f, maxBytes+1-int64(len(buf))))
+			if err != nil || int64(len(buf))+size > maxBytes {
+				return "", cmp.Or(err, ErrInvalidEdit)
+			}
+			return hex.EncodeToString(h.Sum(nil)), nil
+		}
+		if part != nil {
+			part.Size = info.Size()
+			part.Modified = info.ModTime().UnixMilli()
+			if part.Offset >= part.Size {
+				return "", ErrInvalidEdit
+			}
+			chunk := make([]byte, min(part.Size-part.Offset, 2<<20))
+			if _, err := f.ReadAt(chunk, part.Offset); err != nil {
+				return "", err
+			}
+			part.Data = base64.StdEncoding.EncodeToString(chunk)
+		}
+		if mode == assetHeader {
+			return "", nil
 		}
 		return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(buf), nil
 	})

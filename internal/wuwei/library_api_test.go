@@ -36,7 +36,7 @@ func TestLibraryBindingsAndEmptyState(t *testing.T) {
 	for i := range typ.NumMethod() {
 		methods = append(methods, typ.Method(i).Name)
 	}
-	if !slices.Equal(methods, []string{"ArchiveNote", "CreateCanvasNote", "CreateFolder", "CreateNote", "DeleteSharedView", "EditNote", "ExplainNote", "Graph", "InspectSchema", "LintVault", "MoveNote", "Note", "Query", "ReadAsset", "Reindex", "RenameFolder", "RenameNote", "Replace", "RunWorkflow", "SaveAsset", "SaveSharedView", "SaveWorkflows", "SetWorkflowAcknowledged", "SetWorkflowPaused", "SimulateWorkflow", "Status", "TrashNote", "Vectors", "ViewPaths", "WorkflowFollowUp", "Workflows", "Workspace"}) {
+	if !slices.Equal(methods, []string{"Annotations", "ArchiveNote", "CreateCanvasNote", "CreateFolder", "CreateNote", "DeleteSharedView", "EditNote", "ExplainNote", "Graph", "InspectSchema", "LintVault", "MoveNote", "Note", "PDFChunk", "Query", "ReadAsset", "Reindex", "RenameFolder", "RenameNote", "Replace", "RunWorkflow", "SaveAsset", "SaveSharedView", "SaveWorkflows", "SetWorkflowAcknowledged", "SetWorkflowPaused", "SimulateWorkflow", "Status", "TrashNote", "Vectors", "ViewPaths", "WorkflowFollowUp", "Workflows", "Workspace"}) {
 		t.Fatal(methods)
 	}
 
@@ -47,6 +47,7 @@ func TestLibraryBindingsAndEmptyState(t *testing.T) {
 	if graph, err := l.Graph(ctx); err != nil || !reflect.DeepEqual(graph, emptyGraph()) {
 		t.Fatal(graph, err)
 	}
+	_, annotationErr := l.Annotations(ctx, "", AnnotationRequest{Path: "a.md"})
 	_, noteErr := l.Note(ctx, "a.md")
 	_, queryErr := l.Query(ctx, index.QueryRequest{Mode: "graph_only"})
 	_, viewErr := l.ViewPaths(ctx, "", index.ViewRequest{Name: "重点"})
@@ -56,7 +57,7 @@ func TestLibraryBindingsAndEmptyState(t *testing.T) {
 	_, reviewErr := l.SetWorkflowAcknowledged(ctx, WorkflowReviewRequest{})
 	_, pauseErr := l.SetWorkflowPaused(ctx, WorkflowPauseRequest{})
 	_, followUpErr := l.WorkflowFollowUp(ctx, index.WorkflowFollowUpRequest{})
-	for _, err := range []error{noteErr, queryErr, viewErr, saveViewErr, deleteViewErr, runErr, reviewErr, pauseErr, followUpErr, l.Reindex(ctx), l.Vectors(ctx)} {
+	for _, err := range []error{annotationErr, noteErr, queryErr, viewErr, saveViewErr, deleteViewErr, runErr, reviewErr, pauseErr, followUpErr, l.Reindex(ctx), l.Vectors(ctx)} {
 		if !errors.Is(err, errNoLibrary) {
 			t.Fatalf("empty library: %v", err)
 		}

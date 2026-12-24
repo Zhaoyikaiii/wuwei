@@ -1,10 +1,12 @@
+import {useQueryClient} from '@tanstack/react-query'
+import {updateMark} from './Annotations'
 import {providerDetail, providerName} from './agentLabels'
 import {AgentModelPicker} from './AgentModelPicker'
 import {tr} from './i18n.ts'
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {Icon} from './Icon'
 import {Reading} from './Reading'
-import {copyText, type AgentProvider, type HerdrTerminal, type Document, type NoteLink} from './api'
+import {errorText, copyText, type AgentProvider, type HerdrTerminal, type Document, type NoteLink} from './api'
 import {useDesk} from './desk'
 import type {GlobalNode} from './globalTypes'
 import type {ToolEvent} from './mygo'
@@ -92,9 +94,12 @@ function ToolCallRow({tool, cards, openNote}: {tool: ToolEvent; cards: Map<strin
   )
 }
 
-function MessageItem({msg, vaultRoot, cards, sourcePath, providerLabel, openNote, onSaveNote}: {
+function MessageItem({msg, vaultRoot, cards, sourcePath, providerLabel, openNote, onSaveNote, reply}: {
+  reply?: () => Promise<void>
   msg: AgentMessage; vaultRoot: string; cards: Map<string, GlobalNode>; sourcePath: string | null; providerLabel: string; openNote: (path: string) => void; onSaveNote: (msg: AgentMessage) => void
 }) {
+  const [replyState, setReplyState] = useState<'ready' | 'saving' | 'saved'>('ready')
+  const desk = useDesk()
   const [copied, setCopied] = useState(false)
   const doc = useMemo(() => (msg.role === 'assistant' && msg.text ? agentMessageDoc(msg.text, vaultRoot, cards, sourcePath) : null), [msg.role, msg.text, vaultRoot, cards, sourcePath])
   if (msg.role === 'user') return <div className="agent-msg user"><div className="agent-bubble">{msg.text}</div></div>
@@ -107,6 +112,10 @@ function MessageItem({msg, vaultRoot, cards, sourcePath, providerLabel, openNote
       {msg.error && <div className="agent-inline-error" role="alert">{msg.error}</div>}
       {msg.done && msg.text.trim() && (
         <div className="agent-msg-actions">
+          {reply && !msg.error && !msg.cancelled && <button className="agent-msg-btn" disabled={replyState !== 'ready'} onClick={() => {
+            setReplyState('saving')
+            void reply().then(() => setReplyState('saved')).catch(e => { setReplyState('ready'); desk.setIssue(errorText(e)) })
+          }}>{replyState === 'saved' ? tr('已存入批注') : tr('存入批注')}</button>}
           {msg.savedPath ? (
             <button type="button" className="agent-msg-btn saved" title={tr('在画布打开 {0}', msg.savedPath)} onClick={() => openNote(msg.savedPath!)}>
               <Icon name="check" /><span>{tr('已存为笔记 · {0}', cards.get(msg.savedPath)?.title || msg.savedPath.split('/').pop())}</span>
@@ -137,7 +146,9 @@ export function AgentCard({card, liveTerm, active, vaultRoot, controller, cards,
   card: AgentCardState; liveTerm?: HerdrTerminal; active: boolean; vaultRoot: string; controller: AgentController; cards: Map<string, GlobalNode>; activeNote: string | null
   openNotes: string[]; openNote: (path: string) => void
 }) {
-  const desk = useDesk(), [input, setInput] = useState('')
+  const client = useQueryClient()
+  const desk = useDesk(), input = card.draft ?? card.initialPrompt ?? ''
+  const setInput = (draft: string) => controller.change(card.id, {draft})
   const feedRef = useRef<HTMLDivElement>(null), inputRef = useRef<HTMLTextAreaElement>(null)
   const list = controller.providers
   const providerInfo = list.find((p) => p.id === card.provider), providerLabel = providerDisplayName(card.provider, list)
@@ -157,11 +168,10 @@ export function AgentCard({card, liveTerm, active, vaultRoot, controller, cards,
   const submitPrompt = () => {
     if (!input.trim() || locked || !card.provider) return
     void controller.send(card.id, input, activeNote, openNotes)
-    setInput('')
     inputRef.current?.focus()
   }
   const suggest = (text: string) => {
-    setInput((draft) => draft ? draft + '\n' + text : text)
+    setInput(input ? input + '\n' + text : text)
     inputRef.current?.focus()
   }
   const statusLabel = card.permissions.length ? tr('等待确认') : {
@@ -205,8 +215,13 @@ export function AgentCard({card, liveTerm, active, vaultRoot, controller, cards,
               </div>
             )}
           </div>
-        ) : card.messages.map((m) => (
+        ) : card.messages.map((m, index) => (
           <MessageItem key={m.id} msg={m} vaultRoot={vaultRoot} cards={cards} sourcePath={m.sourcePath || null} providerLabel={providerLabel} openNote={openNote}
+            reply={card.annotationId && card.sourcePath ? () => updateMark(client, vaultRoot, card.sourcePath!, card.annotationId!, mark => {
+              if (mark.replies?.some(r => r.id === m.id)) return mark
+              const question = card.messages.slice(0, index).reverse().find(item => item.role === 'user')?.text || mark.note
+              return {...mark, replies: [...(mark.replies ?? []), {id: m.id, question, answer: m.text, created_at: Date.now()}]}
+            }) : undefined}
             onSaveNote={(targetMsg) => desk.saveAINote({body: targetMsg.text, sourcePath: targetMsg.sourcePath, provider: card.agentName || providerLabel, onSaved: (savedPath) => { controller.markSaved(card.id, targetMsg.id, savedPath) }})} />
         ))}
         {controller.configError && <div className="agent-inline-error" role="alert">{controller.configError}</div>}

@@ -221,3 +221,13 @@ test('terminal header uses the live title and activity instead of session readin
   assert.equal(terminalHeading(c).state, 'connected')
   assert.equal(terminalHeading({...c,agentName:''}).name, 't1')
 })
+
+test('submitting an annotation draft clears the composer and keeps the reply target', () => {
+  const draft = {...card, initialPrompt: 'Explain', draft: 'Edited', selection: 'quote', annotationId: 'm'}
+  const sent = beginAgentTurn(draft, 'turn', draft.draft, 'Guide.md')
+  assert.equal(sent.messages[0].text, 'Edited')
+  assert.equal(sent.annotationId, 'm')
+  assert.equal(sent.draft, undefined)
+  assert.equal(sent.selection, undefined)
+  assert.equal(sent.initialPrompt, undefined)
+})

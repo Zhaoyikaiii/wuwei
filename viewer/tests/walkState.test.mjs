@@ -3,8 +3,9 @@ import test from 'node:test'
 import {createElement} from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {canvasViewport, connector, place} from '../src/boardGeometry.ts'
-import {cardCamera, tilingArea, walkCamera} from '../src/boardViewport.ts'
+import {besideAssistant, cardCamera, tilingArea, walkCamera} from '../src/boardViewport.ts'
 import {useWalk} from '../src/useWalk.ts'
+import {pdfLink} from '../src/pdf.ts'
 import {createGroup, current, relocate, restoreGroups, saveGroups, transfer, updateWalk} from '../src/groupState.ts'
 import {
   activate,
@@ -42,6 +43,30 @@ function board() {
   const second = open(first, 'B.md', 'A.md')
   return open(second, 'C.md', 'B.md')
 }
+
+test('PDF citations normalize vault paths and keep a single reading position', () => {
+  const origin = 'books/notes/guide.md'
+  for (const [target, wiki, expected] of [
+    ['../devops/Kubernetes%20(Luk%C5%A1a).pdf#page=113', false, 'books/devops/Kubernetes (Lukša).pdf#page=113'],
+    ['guide.pdf?download#page=12&selection=1', false, 'books/notes/guide.pdf#page=12'],
+    ['/books/book.pdf#page=-1', false, 'books/book.pdf'],
+    ['books/book.pdf#page=23', true, 'books/book.pdf#page=23'],
+    ['../../../external.pdf', false, undefined],
+    ['%2e%2e/%2e%2e/%2e%2e/escape.pdf', false, undefined],
+    ['//outside/file.pdf', false, undefined],
+    ['file:///D:/private.pdf', false, undefined],
+    ['https://example.org/file.pdf', false, undefined],
+    ['bad%z.pdf', false, undefined],
+  ]) assert.equal(pdfLink(origin, target, wiki), expected, target)
+  const first = open(open(restoreWalk('vault'), origin), 'books/book.pdf#page=113', origin)
+  const second = open(first, 'books/book.pdf#page=67', origin)
+  assert.deepEqual(second.items.map(c => c.path), [origin, 'books/book.pdf'])
+  assert.equal(second.items[1].pdfPage, 67)
+  assert.deepEqual(second.hops, [{from: origin, to: 'books/book.pdf'}])
+  assert.equal(second.history[second.index], 'books/book.pdf')
+  const grouped = mergeIntoTabs(second, origin, ['books/book.pdf'])
+  assert.equal(restoreWalk('vault', saveWalk(grouped)).items[1].pdfPage, 67)
+})
 
 function readingArea() {
   const index = togglePin(open(restoreWalk('vault'), 'Index'), 'Index')
@@ -735,3 +760,15 @@ function assertClearWire(wire, cards, name) {
     py = ys.at(-1)
   }
 }
+
+test('right assistant keeps the active card between sidebars without enlarging it', () => {
+  const card = {x: -60, y: -350, w: 760, h: 740}
+  const cam = {x: 0, y: 22, zoom: 1}
+  for (const [width, inset, zoom] of [[1560, 0, 1], [1152, 0, 1], [900, 260, 0.8]]) {
+    const c = besideAssistant(cam, card, width, inset)
+    assert.equal(c.zoom, zoom)
+    assert.ok(width / 2 + c.x + card.x * zoom >= inset + 16)
+    assert.ok(width / 2 + c.x + (card.x + card.w) * zoom <= width - 16)
+    if (width === 1560) assert.deepEqual(c, cam)
+  }
+})

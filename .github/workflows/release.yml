@@ -152,10 +152,14 @@ jobs:
           pattern: hostd-*
           path: hostd-artifacts
 
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
       - name: Build frontend & Wuwei binary
         shell: bash
         run: |
           npm --prefix viewer ci
+          npm --prefix viewer run setup:pdf
           npm --prefix viewer run build
           mkdir -p "release-pkg/wuwei-${{ matrix.platform }}/hostd-dist"
           go build -trimpath -ldflags="-s -w" \
@@ -234,7 +238,11 @@ jobs:
           cache: npm
           cache-dependency-path: viewer/package-lock.json
       - run: go install github.com/egoist/mygo/cmd/mygo@v0.11.1
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
       - run: npm --prefix viewer ci
+      - run: npm --prefix viewer run setup:pdf
 
       - name: Download all wuwei-hostd binaries
         uses: actions/download-artifact@v8

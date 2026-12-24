@@ -309,7 +309,7 @@ func TestCanvasAPIGuardsVaultAndIndexesBothFiles(t *testing.T) {
 			}
 		}
 	}
-	for _, route := range []string{"new", "workspace", "view-paths", "lint", "upload", "asset", "edit", "create"} {
+	for _, route := range []string{"new", "workspace", "view-paths", "lint", "upload", "asset", "annotations", "edit", "create"} {
 		call(route, root+"-old", struct{}{}, http.StatusBadRequest, nil)
 	}
 	var created index.EditResult

@@ -73,6 +73,9 @@ export function useWalk(root: string) {
     return {
       viewportCenter,
       open: (path: string, from?: string, anchor?: Point) => reveal(path, {from}, anchor),
+      setPdfPage: (path: string, pdfPage: number) => walk(p => ({
+        ...p, items: p.items.map(c => c.path === path ? {...c, pdfPage} : c),
+      })),
       created: (path: string, placement: Placement) => reveal(path, placement),
       locate: (path: string) => walk((p) => locateCard(p, path)),
       relocate: (from: string, to: string) => update((p) => groups.relocate(p, from, to)),

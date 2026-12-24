@@ -16,6 +16,8 @@ interface Services {
 }
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
+const draftKey = (root: string, path: string) => 'wuwei.draft.v1.' + JSON.stringify([root, path])
+
 export function canvasDrafts(root: string, services: Services) {
   const sessions = new Map<string, CanvasDraft>()
   const get = (path: string) => {
@@ -39,12 +41,27 @@ export function canvasDrafts(root: string, services: Services) {
     if (sessions.get(path)?.pending()) throw Error(tr('请先在源卡片中处理未保存的修改或冲突'))
     return disk.content_hash
   }
-  return {get, unsaved, sourceHash, reloadOpen: (path: string) => sessions.get(path)?.load()}
+  // An excerpt is a separate write. Do not implicitly save another editor's
+  // draft or retry against a different version of the target.
+  async function insertExcerpt(path: string, insert: (doc: Document) => string) {
+    const doc = await services.read(path, new AbortController().signal)
+    const open = sessions.get(path)
+    if (open?.pending() || localStorage.getItem(draftKey(root, path))) {
+      throw Error(tr('目标笔记有未保存的修改或冲突，请先处理后重试'))
+    }
+    const content = insert(doc)
+    const result = await services.write(path, content, doc.content_hash)
+    if (result.conflict) throw Error(tr('目标笔记已更改，本次未写入，请重新选择位置'))
+    const current = sessions.get(path)
+    if (current && !current.pending()) await current.load()
+    services.refresh()
+  }
+  return {get, unsaved, sourceHash, insertExcerpt, reloadOpen: (path: string) => sessions.get(path)?.load()}
 }
 
 export type CanvasDraft = ReturnType<typeof createSession>
 function createSession(root: string, path: string, services: Services, release: () => void) {
-  const cache = 'wuwei.draft.v1.' + JSON.stringify([root, path]), listeners = new Set<() => void>()
+  const cache = draftKey(root, path), listeners = new Set<() => void>()
   let base: Document | undefined, revision: number | undefined, released = false
   let state: Snapshot = {dirty: false, busy: false, uploads: 0}, writing: Promise<void> | undefined
   let loading: AbortController | undefined, checking: AbortController | undefined

@@ -1,3 +1,4 @@
+import type {Camera} from './graphDrawing.ts'
 import {bounds, cardFitZoom, type Rect} from './boardGeometry.ts'
 import type {Card, Walk} from './useWalk.ts'
 
@@ -63,4 +64,19 @@ export function walkCamera(plot: Element, {visible, active, jump}: Pick<Walk, 'v
   return action === 'fit'
     ? cardCamera(plot, visible.length === 1 ? visible[0] : bounds(visible), jump?.tiled)
     : cardCamera(plot, visible.find(c => c.path === active)!)
+}
+
+// Keep the current passage visible when the right panel narrows the canvas.
+// Pan only as far as necessary. Scale down only if the card itself is wider.
+export function besideAssistant(camera: Camera, card: Rect, width: number, inset: number) {
+  const available = Math.max(1, width - inset - 32)
+  const zoom = Math.min(camera.zoom, available / card.w)
+  const left = inset + 16 - width / 2 - card.x * zoom
+  const right = width / 2 - 16 - (card.x + card.w) * zoom
+  const x = Math.max(left, Math.min(right, camera.x))
+  return {x, y: camera.y * zoom / camera.zoom, zoom}
+}
+
+export function assistantCamera(plot: Element, camera: Camera, card: Rect) {
+  return besideAssistant(camera, card, plot.clientWidth, libraryInset(plot))
 }
