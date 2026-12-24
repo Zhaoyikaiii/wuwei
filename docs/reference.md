@@ -61,11 +61,21 @@ Use **Snapshots** to save the current group's cards, tabs, camera, terminal layo
 
 Opening or switching to a vault at a Git repository root triggers a fast-forward-only pull from the tracked upstream. Retry from the status bar if local changes or divergence block the update. Branches without an upstream skip the pull.
 
-Choose **Workspace history → Devices → Save to vault** to write note layouts and named snapshots to `.wuwei/workspace.json`. Optionally include theme, reading preferences and shortcuts. Include the file in the Git sync scope. A fresh empty workspace restores layouts automatically. Use **Import layouts** on an existing device and **Apply preferences** for global preferences. Terminals, launch profiles, drafts and recent activity stay local. Moving a card does not rewrite this file.
+Choose **Workspace history → Devices → Save to vault** for a single export. Auto-save writes immediately when enabled, then after five idle seconds and before normal desktop close or vault switch. Browser tabs opt in separately. Git follows its own schedule. Include `.wuwei/workspace.json` in the sync scope.
+
+The file includes the selected group, note layouts, active card, camera, reading positions, named snapshots and task lists. Theme, reading preferences and shortcuts are optional. Keep secrets out of names and task text. Terminals, launch profiles, drafts and recent activity stay local. A fresh workspace restores layouts automatically. Use **Import layouts** on an existing device and **Apply preferences** for global preferences. A changed file pauses auto-save until you import or explicitly save. Update all devices before sharing layouts.
+
+Transient network failures on open trigger retries after 15, 30 and 60 seconds. A failed offline push can resume on the next open only for the recorded commit. The status bar shows outgoing and incoming counts. Resolve diverged branches, staged changes and conflicts in the Git panel.
 
 Under `SPC g c`, enable **Commit and push on desktop close or vault switch**. Idle and periodic sync enable it by default. Local-only mode disables it. Normal desktop close waits for saves, commits scoped files and pushes all pending branch commits to the upstream. Failed pushes leave local commits intact. Resolve existing staged changes or conflicts first. Forced termination, power loss and closing a browser tab cannot guarantee a sync.
 
 To default to pushing on close in one clone, run `git config --local branch.main.wuweiPushOnClose origin/main` with the intended branch and upstream. An explicit checkbox choice takes precedence.
+
+### Continuing work and reviewing the vault
+
+- In the terminal picker, open **Resume** and select a configured SSH machine and directory. Check the remote process before rebinding. Default groups match by directory, other groups by group ID. Rebinding revokes the previous workspace grant. Use the target CLI history for a finished Codex or Claude process.
+- Under **Workspace history → Tasks**, track goals, check off steps, inspect live terminals and linked task notes, preview a summary, archive or reactivate the list.
+- In vault settings, check for broken links, cycles, duplicates, isolated notes and notes unchanged for 90 days. Optional background review waits 30 seconds after opening or indexing. Schema validation runs separately. Copy the review prompt for an agent to check AGENTS.md or preview a checklist before saving.
 
 ### Terminals, Git, and Agent Tools
 

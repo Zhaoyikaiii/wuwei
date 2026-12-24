@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {current, restoreGroups} from '../src/groupState.ts'
 import {encodePortable, decodePortable, installPortable} from '../src/portableWorkspace.ts'
 import {encodeSnapshots, snapshotsKey, readSnapshots} from '../src/workspaceHistory.ts'
+import {saveGroups} from '../src/groupState.ts'
+import {handoffTerminals} from '../src/handoff.ts'
 
 const storage = () => {
   const m = new Map()
@@ -48,4 +50,37 @@ test('invalid portable files cannot inject startup settings or unsafe paths', ()
   g.items[0].path = 'a.md'
   file.groups.push(g)
   assert.throws(() => decodePortable(target,JSON.stringify(file)))
+})
+
+test('跨设备仅恢复有效卡片位置、当前工作组与任务清单', () => {
+  const store = storage()
+  const plan = {goal:'Read',tasks:[{text:'Check',done:true, token:'secret'}],archived:false}
+  const work = {...local,id:'work',name:'Work',plan}
+  store.setItem('wuwei.reading.v1.' + JSON.stringify([source,'work']), JSON.stringify([['one.md', 350],['hidden.local.md',70],['closed.md',12]]))
+  store.setItem('wuwei.camera.v1.'+source, JSON.stringify({work:{cam:{x:1,y:3,zoom:1.1,token:'secret'}}}))
+  const raw = encodePortable([group,work],store,undefined,'work')
+  assert.doesNotMatch(raw,/secret|hidden|private|closed/)
+  const data = decodePortable(target,raw)
+  assert.equal(data.selected,'work')
+  assert.deepEqual(data.groups[1].reading,[{path:'one.md',top:350}])
+  assert.deepEqual(data.groups[1].camera,{x:1,y:3,zoom:1.1})
+  const localState = saveGroups({root:target,groups:data.groups.map(g=>g.group),selected:data.selected})
+  assert.equal(current(restoreGroups(target,localState)).plan.tasks[0].done,true)
+  for (const invalid of [{goal:1},{archived:'yes'},{tasks:[{text:'bad',done:1}]}]) {
+    const file = JSON.parse(raw)
+    Object.assign(file.groups[1].plan,invalid)
+    assert.throws(()=>decodePortable(target,JSON.stringify(file)))
+  }
+})
+
+test('接续远程终端只匹配用户选择的机器，默认组还必须匹配明确目录', () => {
+  const term={machine:'ssh',cwd:'/project',address:'a',state:'live',group_id:'work'}
+  for (const [name,changes,group,cwd,count] of [
+    ['remote',{},'work','',1],['wrong machine',{machine:'other'},'work','',0],
+    ['other group',{},'second','',0],['finished',{state:'finished'},'work','',0],
+    ['ambiguous default',{group_id:'default'},'default','',0],
+    ['other directory',{group_id:'default'},'default','/notes',0],
+    ['same directory',{group_id:'default'},'default','/project',1],
+  ]) assert.equal(handoffTerminals([{...term,...changes}],group,'ssh',cwd).length,count,name)
+  assert.equal(handoffTerminals([{...term,machine:''}],'work','','').length,0)
 })

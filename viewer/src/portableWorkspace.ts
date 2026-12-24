@@ -1,16 +1,25 @@
 import {parseLeaderKey, parseStoredKeybindings, type ShortcutSettings} from './commands.ts'
-import {current, restoreGroup, restoreGroups, type Group} from './groupState.ts'
+import {current, readPlan, restoreGroup, restoreGroups, type Group} from './groupState.ts'
 import {parsePalette, type Palette, type Theme} from './palettes.ts'
 import {sanitizePrefs, type Preferences} from './writingPreferences.ts'
 import {encodeSnapshots, readSnapshots, snapshotsKey, type Snapshot} from './workspaceHistory.ts'
 import type {WalkState} from './walkState'
+import type {Camera} from './graphDrawing'
 import {tr} from './i18n.ts'
 
 type Settings = ShortcutSettings & {theme: Theme; palette: Palette; writing: Pick<Preferences, 'font' | 'family' | 'leading' | 'width'>}
 type Layout = Pick<WalkState, 'items' | 'hops'>
 type Saved = Layout & {name: string; time: number}
-type PortableGroup = Layout & Pick<Group, 'id' | 'name' | 'color'> & {snapshots: Saved[]}
-type Portable = {version: number; groups: PortableGroup[]; preferences?: Settings}
+type PortableGroup = Layout & Pick<Group, 'id' | 'name' | 'color' | 'plan'> & {
+  snapshots: Saved[]; camera?: Camera; reading?: {path: string; top: number}[]; active?: string
+}
+type Portable = {version: number; groups: PortableGroup[]; preferences?: Settings; selected?: string}
+export const readingKey = (root: string, id: string) => 'wuwei.reading.v1.' + JSON.stringify([root, id])
+
+function camera(c?: Camera) {
+  if (c && [c.x, c.y, c.zoom].every(Number.isFinite) && c.zoom >= 0.015 && c.zoom <= 24) return {x: c.x, y: c.y, zoom: c.zoom}
+  return undefined
+}
 
 function shareable(path: string) {
   return typeof path === 'string' && !/[\\:\0]/.test(path) && !/\.local\.md$/i.test(path) &&
@@ -36,11 +45,19 @@ function settings(raw: Settings): Settings {
     palette: parsePalette(raw.palette), leaderKey: parseLeaderKey(raw.leaderKey), keybindings: parseStoredKeybindings(JSON.stringify(raw.keybindings))}
 }
 
-export function encodePortable(groups: Group[], storage: Storage, prefs?: Settings) {
-  const file: Portable = {version: 1, groups: groups.map(({id, name, color, walk}) => {
+export function encodePortable(groups: Group[], storage: Storage, prefs?: Settings, selected?: string, views = storage, live?: {id: string; cam: Camera}) {
+  const cameras = JSON.parse(views.getItem('wuwei.camera.v1.' + groups[0].walk.root) || '{}')
+  const file: Portable = {version: 1, selected, groups: groups.map(({id, name, color, walk, plan}) => {
     const snapshots = readSnapshots(walk.root, id, storage.getItem(snapshotsKey(walk.root, id)))
       .filter(s => !s.backup && s.name.trim()).map(s => ({name: s.name, time: s.time, ...layout(s.group.walk)}))
-    return {id, name, color, ...layout(walk), snapshots}
+    const notes = layout(walk)
+    const paths = new Set(notes.items.map(c => c.path))
+    const positions: [string, number][] = JSON.parse(views.getItem(readingKey(walk.root, id)) || '[]')
+    const reading = positions.filter(([path, top]) => paths.has(path) && Number.isFinite(top) && top > 0)
+      .map(([path, top]) => ({path, top: Math.round(top)}))
+    const active = walk.history[walk.index]
+    const position = live?.id === id ? live.cam : cameras[id]?.cam
+    return {id, name, color, plan: readPlan(plan), ...notes, snapshots, camera: camera(position), reading, active: paths.has(active) ? active : undefined}
   }), preferences: prefs && settings(prefs)}
   return JSON.stringify(file, null, 2) + '\n'
 }
@@ -56,8 +73,10 @@ export function decodePortable(root: string, content: string) {
     ids.add(id); names.add(name)
     function restore(data: Layout) {
       const {items, hops} = layout(data)
+      const history = items.map(c => c.path)
+      const active = data === entry ? history.indexOf(entry.active || '') : -1
       const group = restoreGroup(root, {...base, id, name, color, walk: {
-        root, items, hops, history: items.map(c => c.path), index: items.length - 1, jump: null,
+        root, items, hops, history, index: active >= 0 ? active : items.length - 1, jump: null,
       }})
       if (!group || items.length !== data.items.length || hops.length !== data.hops.length) throw invalid
       return group
@@ -66,9 +85,14 @@ export function decodePortable(root: string, content: string) {
       if (typeof s.name !== 'string' || !s.name.trim() || !Number.isFinite(s.time)) throw invalid
       return {name: s.name, time: s.time, terminals: [], notesOnly: true, group: restore(s)}
     })
-    return {group: restore(entry), snapshots}
+    const group = restore(entry)
+    group.plan = readPlan(entry.plan)
+    const paths = new Set(group.walk.history)
+    const reading = (entry.reading || []).filter(r => paths.has(r.path) && Number.isFinite(r.top) && r.top > 0).slice(0, 80)
+    return {group, snapshots, camera: camera(entry.camera), reading}
   })
-  return {groups, preferences: file.preferences && settings(file.preferences)}
+  return {groups, selected: file.selected && ids.has(file.selected) ? file.selected : groups[0].group.id,
+    preferences: file.preferences && settings(file.preferences)}
 }
 
 export function installPortable(root: string, data: ReturnType<typeof decodePortable>, local: Group[], storage: Storage) {

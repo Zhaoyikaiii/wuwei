@@ -14,7 +14,8 @@ import {useView} from './store'
 import {resolveShortcut, toAriaKeyShortcuts, withShortcutHint} from './commands'
 import type {Board} from './WalkLayer'
 import {tr} from './i18n.ts'
-import type {AgentController} from './useAgentCards'
+import {useExternalTerminals, type AgentController} from './useAgentCards'
+import {handoffTerminals} from './handoff'
 import type {CanvasTerminalsController} from './useCanvasTerminals'
 import type {Walk} from './useWalk'
 
@@ -82,6 +83,12 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const {herdr, noteDraft} = agents
+  const external = useExternalTerminals(agents, page === 'resume' && !!herdr?.available)
+  const [machine, setMachine] = useState<string>()
+  const [directory, setDirectory] = useState<string>()
+  const target = machine ?? profile.machine
+  const cwd = directory ?? (target === profile.machine ? profile.cwd : '')
+  const remote = herdr?.machines?.find(m => m.name === target && !m.local)
   const labels = terminalLabels()
   const rows: Choice[] = []
   if (groups) {
@@ -132,7 +139,7 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
         throw new Error(tr('目标机器不可用，请检查启动设置'))
       }
       const term = row.term || await agents.spawnTerminal(row.resume
-        ? {machine: profile.machine || undefined, cwd: profile.cwd || undefined, command: row.launch!.command, args: row.resume}
+        ? {machine: row.launch!.machine || undefined, cwd: row.launch!.cwd || undefined, command: row.launch!.command, args: row.resume}
         : launchRequest(walk.root, row.launch))
       if (!input.current) return
       if (sidebar || noteDraft) {
@@ -152,13 +159,54 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
 
   if (page === 'resume') {
     const invalid = !resumeArgs('codex', session)
+    const matches = handoffTerminals(external.data || [], walk.group.id, target, cwd.trim())
+    async function attach(term: HerdrTerminal) {
+      setBusy(true); setError('')
+      try {
+        // 重新核对远程地址和进程，避免在用户选择后接管已被复用的地址。
+        const list = await agents.listExternalTerminals()
+        if (!input.current || !list.some(t => t.address === term.address && t.machine === term.machine && t.pid === term.pid &&
+          t.cwd === term.cwd && t.group_id === term.group_id && t.vault === term.vault)) throw Error(tr('终端已变化，请刷新后重试'))
+        const bound = await agents.bindTerminal(term.address)
+        if (!input.current) return
+        const card = await terminals.place(bound, walk.viewportCenter.current)
+        if (!card) throw Error(tr('工作组已切换'))
+        close()
+        requestAnimationFrame(() => focusCanvasTerminalById(card))
+      } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
+    }
     return <>
       <div className="terminal-picker-head">
         <button type="button" disabled={busy} onClick={() => { setError(''); setPage('list') }}><Icon name="left" />{tr('返回')}</button>
         <strong>{tr('恢复历史会话')}</strong><span>{groupLabel(walk.group)}</span>
       </div>
       <div className="resume-agent">
-        <code title={destination}>{destination}</code>
+        <label>{tr('目标机器')}
+          <select disabled={busy} value={target} onChange={e => { setMachine(e.target.value); setDirectory(undefined); setSession(''); setError('') }}>
+            <option value="">{tr('本机')}</option>
+            {target && !remote && <option value={target} disabled>{target}</option>}
+            {herdr?.machines?.filter(m => !m.local).map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
+          </select>
+        </label>
+        <label>{tr('工作目录')}
+          <input value={cwd} disabled={busy} onChange={e => setDirectory(e.target.value)} placeholder={tr('默认工作组按目录匹配')} />
+        </label>
+        {(target !== profile.machine || cwd.trim() !== profile.cwd) && <button className="text-button" disabled={busy || (!!target && !remote)}
+          onClick={() => walk.setLaunch({machine: target, cwd: cwd.trim(), command: profile.command})}>{tr('保存到本机工作组并关闭 YOLO')}</button>}
+        {remote && <button type="button" disabled={busy} className="plain-button" onClick={async () => {
+          setBusy(true); setError('')
+          try { await agents.connectMachine(target); await external.refetch() }
+          catch (e) { setError(errorText(e)) } finally { setBusy(false) }
+        }}>{tr('重新连接 {0}', target)}</button>}
+        {matches.length > 0 && <section className="handoff-list">
+          <strong>{tr('可接续的远程终端')}</strong>
+          <p>{tr('接续会改绑到当前工作组，原工作区授权将失效。')}</p>
+          {matches.map(t => <button type="button" key={t.address} disabled={busy || !remote} onClick={() => void attach(t)}>
+            <span>{tr('接续')} · {t.title || t.program || t.address}</span>
+            <code>{[t.machine, t.cwd, t.vault, t.address].filter(Boolean).join(' · ')}</code>
+          </button>)}
+        </section>}
+        {external.error && <p role="alert">{errorText(external.error)}</p>}
         <label>{tr('会话 ID（可选）')}
           <input ref={input} autoFocus value={session} disabled={busy} placeholder={tr('留空，在终端中选择历史会话')}
             onChange={e => { setSession(e.target.value); setError('') }} aria-invalid={invalid} />
@@ -167,7 +215,7 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
         <div className="flex-row">
           {(['codex', 'claude'] as const).map(command =>
             <button key={command} className="plain-button" type="button" disabled={busy || invalid}
-              onClick={e => void choose({key:command, title:launchers[command], launch:{...profile, command},
+              onClick={e => void choose({key:command, title:launchers[command], launch:{machine: target, cwd: cwd.trim(), command},
                 resume:resumeArgs(command, session)}, e.shiftKey)}>
               {tr('恢复 {0} 会话', launchers[command])}
             </button>)}

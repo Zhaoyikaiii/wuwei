@@ -4,7 +4,8 @@ import {Modal} from './Search'
 import {Icon} from './Icon'
 import {tr} from './i18n'
 import {useDesk} from './desk'
-import {errorText} from './api'
+import {errorText, type GitStatus, type HerdrInfo} from './api'
+import {terminalLabels, groupTerminals, terminalOrder} from './agentLabels'
 import {groupLabel} from './groupState'
 import {listHistory} from './noteHistory'
 import {encodeSnapshots, readSnapshots, readVisits, snapshotGroup, snapshotsKey, terminalLayout, visitsKey, type Snapshot} from './workspaceHistory'
@@ -15,8 +16,53 @@ import type {CanvasTerminalsController} from './useCanvasTerminals'
 import type {usePortableWorkspace} from './usePortableWorkspace'
 
 type Portable = ReturnType<typeof usePortableWorkspace>
-type Props = {walk: Walk; terminals: CanvasTerminalsController; cards: Map<string, GlobalNode>; close: () => void; portable: Portable}
-type Tab = 'opened' | 'edited' | 'closed' | 'snapshots' | 'portable'
+type Props = {walk: Walk; terminals: CanvasTerminalsController; cards: Map<string, GlobalNode>; close: () => void; portable: Portable; live: HerdrInfo | null; git?: GitStatus}
+type Tab = 'opened' | 'edited' | 'closed' | 'snapshots' | 'portable' | 'tasks'
+
+function TaskPanel({walk, live, git, cards, close}: Pick<Props, 'walk' | 'live' | 'git' | 'cards' | 'close'>) {
+  const desk = useDesk()
+  const [text, setText] = useState('')
+  const {group, setPlan} = walk
+  const plan = group.plan || {goal: '', tasks: [], archived: false}
+  const {tasks, archived} = plan
+  const done = tasks.filter(t => t.done).length
+  const running = groupTerminals(live?.terminals || [], [])
+  const notes = walk.items.filter(c => cards.get(c.path)?.node_type === 'task')
+  function summarize() {
+    const body = ['# ' + groupLabel(group), plan.goal, tasks.map(t => '- [' + (t.done ? 'x' : ' ') + '] ' + t.text).join('\n'),
+      notes.map(n => '- [[/' + n.path + ']]').join('\n')].filter(Boolean).join('\n\n')
+    close()
+    desk.saveAINote({body, title: tr('预览工作组总结'), suggestedPath: tr('工作组总结') + '-' + new Date().toISOString().slice(0, 10) + '.md'})
+  }
+  return <section className="portable-panel task-panel">
+    <div><strong>{groupLabel(group)} · {done}/{tasks.length}</strong>
+      <button className="text-button" onClick={() => setPlan({...plan, archived: !archived})}>{archived ? tr('重新激活') : tr('归档任务')}</button>
+      <button className="text-button" disabled={!plan.goal && !notes.length && !tasks.length} onClick={summarize}>{tr('预览工作组总结')}</button>
+    </div>
+    <p>{[group.launch?.machine || tr('本机'), group.launch?.cwd, git?.branch && git.branch + ' ↑' + git.ahead + ' ↓' + git.behind,
+      tr('知识库变更 · {0}', git?.files?.length || 0)].filter(Boolean).join(' · ')}</p>
+    {terminalOrder.map(s => running[s].length ? <p key={s}>{terminalLabels()[s]} · {running[s].map(t => t.title || t.program || t.address).join('、')}</p> : null)}
+    <input aria-label={tr('工作目标')} placeholder={tr('工作目标')} disabled={archived} maxLength={240} value={plan.goal}
+      onChange={e => setPlan({...plan, goal: e.currentTarget.value})} />
+    {tasks.map((task, i) => <div key={i}>
+      <label className="vault-close-sync"><input type="checkbox" checked={task.done} disabled={archived}
+        onChange={() => setPlan({...plan, tasks: tasks.map((t, j) => j === i ? {...t, done: !task.done} : t)})} />
+        <span>{task.text}</span></label>
+      {!archived && <button className="icon-button" aria-label={tr('移除任务')} onClick={() => setPlan({...plan, tasks: tasks.filter((_, j) => i !== j)})}><Icon name="close" /></button>}
+    </div>)}
+    {!archived && <form className="history-save" onSubmit={e => {
+      e.preventDefault()
+      if (!text.trim() || tasks.length >= 100) return
+      setPlan({...plan, tasks: [...tasks, {text: text.trim(), done: false}]}); setText('')
+    }}>
+      <input value={text} onChange={e => setText(e.target.value)} maxLength={240} placeholder={tr('添加下一步')} aria-label={tr('添加下一步')} />
+      <button type="submit" className="primary-button" disabled={!text.trim() || tasks.length >= 100}>{tr('添加任务')}</button>
+    </form>}
+    {notes.map(n => <button className="text-button" key={n.path} onClick={() => { walk.locate(n.path); close() }}>
+      {cards.get(n.path)?.title} · {cards.get(n.path)?.status || tr('任务笔记')}</button>)}
+    <p>{tr('工作目标和清单随跨设备布局保存。归档只锁定清单，保留笔记和终端。')}</p>
+  </section>
+}
 
 function PortablePanel({portable: p, changed}: {portable: Portable; changed: () => void}) {
   const [include, setInclude] = useState<boolean>()
@@ -32,6 +78,11 @@ function PortablePanel({portable: p, changed}: {portable: Portable; changed: () 
   return <section className="portable-panel">
     <strong>{tr('跨设备工作区')}</strong>
     <p>{tr('将所有工作组的笔记布局和命名快照写入 .wuwei/workspace.json，按 Git 同步范围提交。终端、启动配置、草稿和访问历史留在本机。')}</p>
+    <label className="vault-close-sync"><input type="checkbox" checked={p.auto} disabled={busy || (!p.auto && (!p.file.data || !!problem))}
+      onChange={() => void run(() => p.toggleAuto(!p.auto, prefs), '')} />
+      {tr('本机自动写入 · 静置 5 秒或关闭时')}</label>
+    <p>{tr('启用时立即写入，包含当前工作组、阅读位置和画布视角。')}</p>
+    {p.changedElsewhere && <p role="alert">{tr('工作区版本已变化，请先导入或手动写入')}</p>}
     <label className="vault-close-sync"><input type="checkbox" checked={prefs} disabled={busy} onChange={e => setInclude(e.currentTarget.checked)} />
       {tr('包含主题、阅读偏好和快捷键')}</label>
     <div>
@@ -53,10 +104,10 @@ function PortablePanel({portable: p, changed}: {portable: Portable; changed: () 
   </section>
 }
 
-export function WorkspaceHistory({walk, terminals, cards, close, portable}: Props) {
+export function WorkspaceHistory({walk, terminals, cards, close, portable, live, git}: Props) {
   const desk = useDesk()
   const {root, group} = walk
-  const tabs = {opened: tr('最近访问'), edited: tr('最近编辑'), closed: tr('最近关闭'), snapshots: tr('工作区快照'), portable: tr('跨设备')}
+  const tabs = {opened: tr('最近访问'), edited: tr('最近编辑'), closed: tr('最近关闭'), tasks: tr('工作组任务'), snapshots: tr('工作区快照'), portable: tr('跨设备')}
   const [tab, setTab] = useState<Tab>('opened')
   const [query, setQuery] = useState('')
   const [name, setName] = useState('')
@@ -71,7 +122,7 @@ export function WorkspaceHistory({walk, terminals, cards, close, portable}: Prop
   }, [key, root, group.id, version])
   const edits = useQuery({queryKey: ['workspace-edits', root], queryFn: () => listHistory(root), enabled: tab === 'edited', gcTime: 0, retry: false})
   const snapshots = history.snapshots || []
-  const entries = (tab === 'edited' ? edits.data : tab === 'snapshots' || tab === 'portable' ? [] : history.visits?.[tab]) || []
+  const entries = (tab === 'edited' ? edits.data : tab === 'opened' || tab === 'closed' ? history.visits?.[tab] : []) || []
   const seen = new Set<string>()
   const matches = entries.filter(({path}) => {
     if (seen.has(path) || !cards.has(path)) return false
@@ -89,6 +140,7 @@ export function WorkspaceHistory({walk, terminals, cards, close, portable}: Prop
   function save(next: Snapshot[]) {
     try {
       localStorage.setItem(key, encodeSnapshots(next))
+      window.dispatchEvent(new Event('wuwei:layout-changed'))
       setError('')
       setVersion(v => v + 1)
       return true
@@ -116,7 +168,8 @@ export function WorkspaceHistory({walk, terminals, cards, close, portable}: Prop
         onClick={() => { setTab(id); setQuery(''); setError('') }}>{tabs[id]}</button>)}
     </div>
     {(history.error || error) && <p role="alert">{history.error || error}</p>}
-    {tab === 'portable' ? <PortablePanel portable={portable} changed={() => setVersion(v => v + 1)} /> : tab === 'snapshots' ? <>
+    {tab === 'tasks' ? <TaskPanel walk={walk} live={live} git={git} cards={cards} close={close} />
+      : tab === 'portable' ? <PortablePanel portable={portable} changed={() => setVersion(v => v + 1)} /> : tab === 'snapshots' ? <>
       <form className="history-save" onSubmit={e => {
         e.preventDefault()
         if (!full && !busy && !history.error && save([capture(), ...snapshots])) setName('')

@@ -271,6 +271,7 @@ export interface GitSyncScope {
 
 /** GitSyncTarget pins a scheduled run to the vault and tracking pair selected in the UI. */
 export interface GitSyncTarget {
+  retry_head?: string;
   scope?: GitSyncScope;
   root: string;
   branch: string;
@@ -352,6 +353,12 @@ export interface HerdrWatchRequest {
   cols?: number;
   rows?: number;
   data?: string;
+}
+
+export interface InactiveNote {
+  path: string;
+  date: string;
+  source: string;
 }
 
 export interface IndexEvent {
@@ -893,6 +900,12 @@ export interface UsageBucket {
 }
 
 export interface VaultReview {
+  stale_links: LinkIssue[];
+  stale_total: number;
+  cycles: string[][];
+  cycle_total: number;
+  inactive: InactiveNote[];
+  inactive_total: number;
   isolated: string[];
   broken: LinkIssue[];
   duplicates: string[][];

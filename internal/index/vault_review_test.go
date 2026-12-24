@@ -1,6 +1,11 @@
 package index
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
 
 func TestReviewAndTrash(t *testing.T) {
 	s, root := fixture(t)
@@ -9,7 +14,15 @@ func TestReviewAndTrash(t *testing.T) {
 		write(t, root, p, "[[missing]]")
 	}
 	syncNow(t, s, root)
+	// 两份相同正文只有一份长期未更新，检查不应改变内容或修改时间。
+	old := time.Now().AddDate(0, 0, -100)
+	if err := os.Chtimes(filepath.Join(root, "A.md"), old, old); err != nil {
+		t.Fatal(err)
+	}
 	report, err := s.ReviewVault(ctx, root)
+	if err != nil || report.InactiveTotal != 1 || report.Inactive[0].Path != "A.md" {
+		t.Fatal(report, err)
+	}
 	if err != nil || report.IsolatedTotal != 2 || report.BrokenTotal != 2 || report.DuplicateTotal != 1 || len(report.Duplicates[0]) != 2 {
 		t.Fatal(err, report)
 	}

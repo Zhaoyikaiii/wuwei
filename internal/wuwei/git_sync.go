@@ -48,6 +48,7 @@ func (s GitSyncScope) allows(file GitFileStatus) bool {
 
 // GitSyncTarget pins a scheduled run to the vault and tracking pair selected in the UI.
 type GitSyncTarget struct {
+	RetryHead       string       `json:"retry_head,omitempty"`
 	Scope           GitSyncScope `json:"scope,omitempty"`
 	Root            string       `json:"root"`
 	Branch          string       `json:"branch"`
@@ -68,7 +69,7 @@ func RunGitSync(ctx context.Context, root string, target GitSyncTarget) GitActio
 		res.Error = step + " · " + err.Error()
 		return res
 	}
-	if (target.PullOnly && target.CommitAndPush) || (target.LocalOnly && (target.PullOnly || target.CommitAndPush)) {
+	if (target.RetryHead != "" && !target.CommitAndPush) || (target.PullOnly && target.CommitAndPush) || (target.LocalOnly && (target.PullOnly || target.CommitAndPush)) {
 		return fail("无法同步", errors.New("同步模式冲突"))
 	}
 	if root == "" || root != target.Root || target.Branch == "" || (!target.LocalOnly && target.Upstream == "") {
@@ -174,7 +175,7 @@ func RunGitSync(ctx context.Context, root string, target GitSyncTarget) GitActio
 	st.Files = slices.DeleteFunc(st.Files, func(f GitFileStatus) bool { return !target.Scope.allows(f) })
 	skipped := total - len(st.Files)
 	var steps []string
-	if len(st.Files) > 0 {
+	if target.RetryHead == "" && len(st.Files) > 0 {
 		paths := make([]string, len(st.Files))
 		for i, f := range st.Files {
 			paths[i] = f.Path
@@ -221,7 +222,11 @@ func RunGitSync(ctx context.Context, root string, target GitSyncTarget) GitActio
 	if err != nil {
 		return fail("读取本地提交", err)
 	}
+	if target.RetryHead != "" && target.RetryHead != head {
+		return fail("重试暂停", errors.New("本地提交已变化，请手动同步"))
+	}
 	if head != incoming {
+		res.Commit = head
 		if _, err := git("push", "--no-follow-tags", "--recurse-submodules=no", "--", remote, head+":"+dest); err != nil {
 			return fail("推送失败，本地提交已保留", err)
 		}

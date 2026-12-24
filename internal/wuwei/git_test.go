@@ -414,6 +414,18 @@ func TestGitVaultSync(t *testing.T) {
 				return
 			}
 			if target.CommitAndPush {
+				if tc.name == "close offline" {
+					git(vault, "remote", "set-url", "cloud", origin)
+					write(vault, "later.md", "new unsaved work")
+					target.RetryHead = start
+					if RunGitSync(t.Context(), vault, target).OK {
+						t.Fatal("pushed an unexpected HEAD")
+					}
+					target.RetryHead = result.Commit
+					if !RunGitSync(t.Context(), vault, target).OK || git(origin, "rev-parse", "notes") != result.Commit || git(vault, "status", "--porcelain") != "?? later.md" {
+						t.Fatal("retry included new work or lost original commit")
+					}
+				}
 				if git(vault, "show", "HEAD:a.md") != "local" || (git(vault, "rev-parse", "HEAD") == end) != result.OK || (!result.OK && start != end) {
 					t.Fatal("lost close commit or overwrote remote")
 				}

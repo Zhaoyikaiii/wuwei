@@ -35,10 +35,25 @@ type portableLayout struct {
 
 func validatePortable(content string) error {
 	var file struct {
-		Version int
-		Groups  []struct {
+		Version  int
+		Selected string
+		Groups   []struct {
 			ID, Name string
 			Color    int
+			Active   string
+			Plan     *struct {
+				Goal     string
+				Archived bool
+				Tasks    []struct {
+					Text string
+					Done bool
+				}
+			}
+			Camera  *struct{ X, Y, Zoom float64 }
+			Reading []struct {
+				Path string
+				Top  float64
+			}
 			portableLayout
 			Snapshots []struct {
 				Name string
@@ -66,6 +81,18 @@ func validatePortable(content string) error {
 			return invalid
 		}
 		layouts := []portableLayout{g.portableLayout}
+		visible := make(map[string]bool)
+		for _, c := range g.Items {
+			visible[c.Path] = true
+		}
+		if g.Active != "" && !visible[g.Active] {
+			return invalid
+		}
+		for _, pos := range g.Reading {
+			if !visible[pos.Path] || pos.Top < 0 {
+				return invalid
+			}
+		}
 		for _, snap := range g.Snapshots {
 			layouts = append(layouts, snap.portableLayout)
 		}

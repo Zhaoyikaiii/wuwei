@@ -5,7 +5,15 @@ import {closeCards, closeUnpinned, dissolveSoloTabs, newTabGroup, openCard, rest
 
 interface Filters { folder: string; query: string; kind: string; relation: string; connected: boolean }
 export interface Scope extends Filters { trail: (Filters & {path: string})[] }
-export interface Group { id: string; name: string; color: number; walk: WalkState; scope: Scope; dockCollapsed: boolean; launch?: LaunchProfile }
+export type GroupPlan = {goal: string; tasks: {text: string; done: boolean}[]; archived: boolean}
+export function readPlan(value?: GroupPlan): GroupPlan | undefined {
+  if (!value) return
+  if (typeof value.goal !== 'string' || value.goal.length > 240 || typeof value.archived !== 'boolean' ||
+      !Array.isArray(value.tasks) || value.tasks.length > 100 ||
+      value.tasks.some(t => typeof t?.text !== 'string' || !t.text.trim() || t.text.length > 240 || typeof t.done !== 'boolean')) throw Error(tr('工作组任务格式无效'))
+  return {goal: value.goal, archived: value.archived, tasks: value.tasks.map(({text, done}) => ({text, done}))}
+}
+export interface Group { id: string; name: string; color: number; walk: WalkState; scope: Scope; dockCollapsed: boolean; launch?: LaunchProfile; plan?: GroupPlan }
 export interface GroupState { root: string; selected: string; groups: Group[] }
 
 // Localize the built-in label without changing saved names or MCP identifiers.
@@ -25,7 +33,8 @@ export function restoreGroup(root: string, group: Group): Group | null {
     if (typeof id !== 'string' || !id || !valid(name, color) || typeof dockCollapsed !== 'boolean' || !validFilters(scope) || !scope.trail.every((s) => typeof s.path === 'string' && validFilters(s))) return null
     const walk = restoreLayout(root, group.walk)
     const launch = readProfile(group.launch)
-    return walk && {id, name, color, scope, dockCollapsed, walk, ...(launch && {launch})}
+    const plan = readPlan(group.plan)
+    return walk && {id, name, color, scope, dockCollapsed, walk, ...(launch && {launch}), ...(plan && {plan})}
   } catch { return null }
 }
 
@@ -47,7 +56,7 @@ export function restoreGroups(root: string, raw?: string | null, legacy?: string
 }
 
 export const saveGroups = (state: GroupState) =>
-  JSON.stringify(state, ['groups', 'selected', 'id', 'name', 'color', 'walk', 'launch', 'machine', 'cwd', 'command', 'yolo', 'dockCollapsed', 'scope', 'folder', 'query', 'kind', 'relation', 'connected', 'trail', ...walkFields])
+  JSON.stringify(state, ['groups', 'selected', 'id', 'name', 'color', 'plan', 'goal', 'tasks', 'text', 'done', 'archived', 'walk', 'launch', 'machine', 'cwd', 'command', 'yolo', 'dockCollapsed', 'scope', 'folder', 'query', 'kind', 'relation', 'connected', 'trail', ...walkFields])
 
 export const current = (state: GroupState) => state.groups.find((g) => g.id === state.selected)!
 export const replace = (state: GroupState, next: Group): GroupState => ({...state, groups: state.groups.map((g) => (g.id === next.id ? next : g))})

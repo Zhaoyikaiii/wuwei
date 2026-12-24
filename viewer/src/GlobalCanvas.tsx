@@ -41,7 +41,10 @@ function createSnapshot({root, groups}: Board['walk']) {
     save() {
       if (!root) return
       const next = views.serialize()
-      if (next !== raw) try { store().setItem(key, next); raw = next } catch {}
+      if (next !== raw) try {
+        store().setItem(key, next); raw = next
+        window.dispatchEvent(new Event('wuwei:layout-changed'))
+      } catch {}
     },
   }
 }
@@ -107,7 +110,10 @@ export default function GlobalCanvas(props: Props) {
   }
 
   useLayoutEffect(() => { if (prevCards.current !== cards) { prevCards.current = cards; views.invalidate(walk.groups) } }, [views, cards])
-  useLayoutEffect(() => { views.prune(walk.groups); save() }, [views, save, id, walk.groups.length])
+  useLayoutEffect(() => {
+    for (const [key, cam] of walk.importedViews) views.remember(key, cam)
+    views.prune(walk.groups); save()
+  }, [views, save, id, walk.groups.length, walk.importedViews])
   useLayoutEffect(() => { live.current = {...props, mode, grid, showGraph, hasVisibleCards} })
   useLayoutEffect(() => { controller.current?.update() }, [center, mode, showGraph, labels, minimap, grid, walk.visible, walk.jump, walk.active, hasVisibleCards])
 
@@ -278,7 +284,11 @@ export default function GlobalCanvas(props: Props) {
     function update() {
       const w = live.current.board.walk
       const restore = w.restoreCamera.current
-      if (restore?.id === id && w.group.id === id) {
+      const imported = w.importedViews.get(id)
+      if (imported && w.group.id === id) {
+        w.importedViews.delete(id)
+        move(imported, false)
+      } else if (restore?.id === id && w.group.id === id) {
         w.restoreCamera.current = undefined
         move(restore.cam, false)
       } else if (w.visible.length && w.jump !== lastJump) {

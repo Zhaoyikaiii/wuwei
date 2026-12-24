@@ -63,13 +63,17 @@ export function useGitSync(root: string, status: GitStatus | undefined, unsaved:
     }
   }
 
-  async function finish() {
+  const retryKey = key + '.pendingPush'
+  async function finish(retryHead?: string) {
     if (!closePush || !branch || !upstream) return
     if (running.current || invalid || unsaved()) throw Error(tr('同步尚未就绪，请稍后重试'))
     running.current = true
     setBusy(true)
     try {
-      const result = await gitApi.sync({root, branch, scope, upstream, commit_and_push: true})
+      const result = await gitApi.sync({root, branch, scope, upstream, commit_and_push: true, retry_head: retryHead})
+      // 只记下瞬时网络故障的原提交，重试不暂存后来编辑的文件。
+      if (result.commit && retryDelay(result.error || '', 0)) localStorage.setItem(retryKey, result.commit)
+      else localStorage.removeItem(retryKey)
       if (!result.ok) throw Error(result.error || tr('Git 操作失败'))
       record(result.summary)
     } catch (e) {
@@ -81,6 +85,18 @@ export function useGitSync(root: string, status: GitStatus | undefined, unsaved:
       void cache.invalidateQueries({queryKey: ['git-status-bar', root]})
     }
   }
+
+  const resumePush = useEffectEvent(() => {
+    const head = localStorage.getItem(retryKey)
+    if (!head || !closePush || paused || running.current || unsaved()) return
+    void finish(head).catch(() => { /* finish records the failure for the Git panel */ })
+  })
+  useEffect(() => {
+    if (!closePush || paused || status?.has_staged || status?.merging || status?.behind || !status?.ahead || !localStorage.getItem(retryKey)) return
+    const timer = window.setTimeout(resumePush, 3000)
+    window.addEventListener('online', resumePush)
+    return () => { clearTimeout(timer); window.removeEventListener('online', resumePush) }
+  }, [retryKey, closePush, paused, status?.has_staged, status?.merging, status?.ahead, status?.behind])
 
   async function run(automatic = false) {
     const localOnly = automatic && mode === 'local'
@@ -97,6 +113,7 @@ export function useGitSync(root: string, status: GitStatus | undefined, unsaved:
       const result = await gitApi.sync({root, branch, scope, upstream: upstream || '', local_only: localOnly,
         expected_changes: automatic && idle ? changeID : undefined})
       failure = result.ok ? '' : result.error || tr('Git 操作失败')
+      if (result.ok && !localOnly) localStorage.removeItem(retryKey)
       record(result.summary, failure)
     } catch (e) {
       failure = errorText(e)

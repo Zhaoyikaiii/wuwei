@@ -32,6 +32,7 @@ import {GitCommitModal} from './GitCommitModal'
 import {SyncCountdown} from './SyncCountdown'
 import {useGitSync} from './useGitSync'
 import {usePortableWorkspace} from './usePortableWorkspace'
+import {useBackgroundReview} from './VaultTools'
 import {GitDiffModal} from './GitDiffModal'
 import {buildBreadcrumbSegments, joinVaultPath} from './diffView'
 import {focusActiveTerminal, focusCanvasFromTerminal, focusCanvasTerminalById, focusLeftSidebar} from './HerdrScreen'
@@ -1034,8 +1035,9 @@ export default function App() {
   const [closing, setClosing] = useState(false)
   async function finishVault() {
     if (!desk.root) return
-    if (portable.saving || gitSync.busy || !gitBar || portable.pull.isFetching) throw Error(tr('同步尚未就绪，请稍后重试'))
     await desk.drafts.flush()
+    if (gitSync.busy || !gitBar || portable.pull.isFetching) throw Error(tr('同步尚未就绪，请稍后重试'))
+    await portable.flush()
     await gitSync.finish()
     if (desk.drafts.unsaved()) throw Error(tr('同步尚未就绪，请稍后重试'))
   }
@@ -1478,7 +1480,9 @@ export default function App() {
   })
   const gitBar = gitBarQuery.data
   const portable = usePortableWorkspace(walk, desk, gitBar)
-  const gitSync = useGitSync(desk.root, gitBar, desk.drafts.unsaved, closing || portable.pull.isFetching || portable.saving || switchBusy || !!desk.job || dialog === 'git' || dialog === 'gitDiff', refresh)
+  useBackgroundReview(desk.root, revision, !indexBusy && portable.pull.isSuccess)
+  const afterGit = () => { refresh(); void portable.file.refetch() }
+  const gitSync = useGitSync(desk.root, gitBar, desk.drafts.unsaved, closing || portable.pull.isFetching || portable.saving || switchBusy || !!desk.job || dialog === 'git' || dialog === 'gitDiff', afterGit)
 
   const showGroup = useCallback((action: GroupAction) => { setMenu(null); setGroupAction(action) }, [])
   const organize = useCallback((path: string) => showGroup({type: 'transfer', path}), [showGroup])
@@ -1735,6 +1739,8 @@ export default function App() {
                       <span>{mcpTunnels.summary.label}</span>
                     </button>
                   )}
+                  {portable.changedElsewhere && <button className="text-button" title={tr('工作区版本已变化，请先导入或手动写入')}
+                    onClick={() => setDialog('workspaceHistory')}>{tr('跨设备布局待处理')}</button>}
                   {portable.file.error && <button className="text-button" title={errorText(portable.file.error)}
                     onClick={() => setDialog('workspaceHistory')}>{tr('跨设备工作区读取失败')}</button>}
                   {gitBar?.is_repo && portable.pull.isFetching ? <span role="status">{tr('正在拉取…')}</span> : (portable.pull.error || gitBarQuery.error) ?
@@ -1763,6 +1769,8 @@ export default function App() {
                     >
                       <Icon name="gitBranch" />
                       <code>{gitBar.branch}</code>
+                      {!!gitBar.ahead && <code title={tr('本地待推送')}>↑{gitBar.ahead}</code>}
+                      {!!gitBar.behind && <code title={tr('远端待拉取')}>↓{gitBar.behind}</code>}
                       {!!gitBar.files?.length && <span className="statusbar-badge">{gitBar.files.length}</span>}
                     </button>
                   )}
@@ -1809,7 +1817,7 @@ export default function App() {
           />
         )}
         {dialog === 'workspaceHistory' && desk.root && (
-          <WorkspaceHistory key={JSON.stringify([walk.root, group.id])} walk={walk} terminals={canvasTerminals} portable={portable}
+          <WorkspaceHistory key={JSON.stringify([walk.root, group.id])} walk={walk} terminals={canvasTerminals} portable={portable} git={gitBar} live={agents.herdr}
             cards={cards} close={() => setDialog(null)} />
         )}
         {dialog === 'workspaceNotes' && desk.root && (
@@ -1835,7 +1843,7 @@ export default function App() {
           <GitCommitModal
             key={gitSync.key || desk.root} sync={gitSync} query={gitBarQuery}
             close={() => setDialog(null)}
-            onPulled={refresh}
+            onPulled={afterGit}
             onMessage={msg => desk.setIssue(msg)}
             onOpenDiff={() => setDialog('gitDiff')}
           />

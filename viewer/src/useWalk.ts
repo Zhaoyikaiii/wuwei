@@ -26,6 +26,7 @@ export function useWalk(root: string) {
   const previous = useRef<groups.Group | undefined>(undefined)
   const camera = useRef<{id: string; cam: Camera} | undefined>(undefined)
   const restoreCamera = useRef<{id: string; cam: Camera} | undefined>(undefined)
+  const importedViews = useMemo(() => new Map<string, Camera>(), [root])
   useEffect(() => {
     const change = visitChanges(previous.current, group, active)
     previous.current = group
@@ -85,20 +86,20 @@ export function useWalk(root: string) {
       }, reverse, !!point))
     }
     return {
-      viewportCenter, camera, restoreCamera,
-      importGroups: (incoming: groups.Group[]) => update(prev => {
+      viewportCenter, camera, restoreCamera, importedViews, flush,
+      importGroups: (incoming: groups.Group[], active: string, fresh: boolean) => update(prev => {
         const merged = incoming.map(next => {
           const local = prev.groups.find(g => g.id === next.id)
-          return local ? {...local, name: next.name, color: next.color, walk: next.walk} : next
+          return local ? {...local, name: next.name, color: next.color, walk: next.walk, plan: next.plan ?? local.plan} : next
         })
         const other = prev.groups.filter(g => !incoming.some(next => next.id === g.id))
-        return {...prev, groups: [...merged, ...other]}
+        return {...prev, selected: active, groups: fresh ? merged : [...merged, ...other]}
       }),
       restoreSnapshot: (snapshot: groups.Group, cam?: Camera) => {
         if (snapshot.id !== selected || snapshot.walk.root !== root) return
         restoreCamera.current = cam && {id: selected, cam}
         syncNow.current = true
-        update(state => groups.replace(state, snapshot))
+        update(state => groups.replace(state, {...snapshot, plan: groups.current(state).plan}))
       },
       open: (path: string, from?: string, anchor?: Point) => reveal(path, {from}, anchor),
       created: (path: string, placement: Placement) => reveal(path, placement),
@@ -125,6 +126,7 @@ export function useWalk(root: string) {
       minimizeAll: () => walk((p) => minimize(p)),
       restoreAll: () => walk(restoreAll),
       setScope: (patch: Partial<Scope>) => update((p) => groups.setScope(p, patch)),
+      setPlan: (plan: groups.GroupPlan) => update(p => groups.replace(p, {...groups.current(p), plan})),
       setLaunch: (launch: NonNullable<groups.Group['launch']>) => update((p) => groups.setLaunch(p, launch)),
       setDockCollapsed: (collapsed: boolean) => update((p) => groups.setDockCollapsed(p, collapsed)),
       selectGroup: (id: string) => update((p) => groups.selectGroup(p, id)),
@@ -140,7 +142,7 @@ export function useWalk(root: string) {
       removeGroup: (id: string) => update((p) => groups.removeGroup(p, id)),
       transfer: (paths: string[], targetId: string, copy: boolean, sourceId: string) => update((p) => groups.transfer(p, paths, targetId, copy, sourceId)),
     }
-  }, [root, selected])
+  }, [root, selected, importedViews, flush])
 
   return useMemo(() => ({...group.walk, ...cards, active, group, groups: state.groups, syncRuntimeMeta, commands, ...commands}), [group, state.groups, cards, active, syncRuntimeMeta, commands])
 }

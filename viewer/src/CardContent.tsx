@@ -56,7 +56,10 @@ const CanvasReading = memo(function CanvasReading({session, current, blocked, op
       save = undefined
       const entries = previous().filter(([path]) => path !== current.path)
       if (scrollTop.current > 0) entries.unshift([current.path, scrollTop.current])
-      try { (native ? localStorage : sessionStorage).setItem(positions, JSON.stringify(entries.slice(0, 80))) } catch {}
+      try {
+        (native ? localStorage : sessionStorage).setItem(positions, JSON.stringify(entries.slice(0, 80)))
+        window.dispatchEvent(new Event('wuwei:layout-changed'))
+      } catch {}
     }
     if (suspended) {
       body.querySelectorAll('details').forEach((el, i) => { if (i < folds.current.length) el.open = folds.current[i] })
@@ -73,7 +76,9 @@ const CanvasReading = memo(function CanvasReading({session, current, blocked, op
     }
     viewport.addEventListener('scroll', remember)
     window.addEventListener('pagehide', flush)
+    window.addEventListener('wuwei:flush-reading', flush)
     return () => {
+      window.removeEventListener('wuwei:flush-reading', flush)
       viewport.removeEventListener('scroll', remember)
       window.removeEventListener('pagehide', flush)
       flush()

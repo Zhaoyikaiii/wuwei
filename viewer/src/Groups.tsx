@@ -155,6 +155,8 @@ export function GroupBar({walk, live, cards, show, expanded, setExpanded, onDrop
                 onClick={() => (current ? setExpanded(!expanded) : selectGroup(item.id))} onDoubleClick={edit}>
                 <i style={{background: colors[item.color][1]}} />
                 <span>{groupLabel(item)}</span>
+                {item.plan?.archived ? <small>{tr('已归档')}</small> : !!item.plan?.tasks.length &&
+                  <small>{item.plan.tasks.filter(t => t.done).length}/{item.plan.tasks.length}</small>}
                 {state && <small data-activity={state}>{labels[state]}</small>}
               </button>
             </div>
