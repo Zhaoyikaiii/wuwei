@@ -53,7 +53,11 @@ Use the magnifier at the bottom of Settings to find a page. When recording a sho
 
 ### Herdr inbox
 
-Click **Inbox** next to the terminal or press **Space w i**. Search by title, directory or group and filter by machine, group or status. **Done** marks a completed turn. Exited sessions appear under **Other** or **Attention** for failures. Notifications for the current vault stay on this device. The badge counts unread notifications, then outstanding requests and errors. Mute individual groups on each device. The newest 100 notifications include titles and status changes. Terminal output stays out of the log.
+Click **Inbox** on the bottom toolbar or press **Space w i**, **Space t t** or **Ctrl+J**. Search by title, directory or group and filter by machine, group or status. **Done** marks a completed turn. Exited sessions appear under **Other** or **Attention** for failures. Notifications for the current vault stay on this device. The badge counts unread notifications, then outstanding requests and errors. Mute individual groups on each device. The newest 100 notifications include titles and status changes. Terminal output stays out of the log.
+
+Choose **New terminal**, pick a group, machine and directory, then click Shell, Codex or Claude. Shift-click opens the terminal in the sidebar. Changing groups switches the canvas. Resume, link and management actions are at the bottom of this page.
+
+The lower left shows the active terminal’s remaining five-hour and weekly quotas. When the CLI cannot be identified, Wuwei checks the group launch profile and then the default agent. Filter by machine in Inbox or use the source selector to check Codex or an Antigravity model group. Codex reads recent session snapshots using Python 3.8+ on the target machine. Antigravity runs `agy usage --json` there. Quotas refresh every two minutes. Missing or expired values show a dash. Hover a value to see its reset time.
 
 Each row shows the binding reported by Herdr. **Open** switches to the group and focuses the terminal. For an unlinked session choose **Link**, select a group and use **Link only** or **Link & open**. View the original vault for sessions linked elsewhere. A shared directory alone does not establish ownership. **Usage** shows provider metrics when available. Running time starts when Wuwei first observes the turn.
 
@@ -69,7 +73,7 @@ Cards are interactive during graph layout. Distant notes load on approach and re
 
 ### Group usage and session digests
 
-Open **Inbox → Usage → Group usage** and select a group in the current vault. Wuwei counts Codex and Claude Code sessions still listed by Herdr and explicitly linked to that group. Each machine counts a given client and session ID once. Totals cover the full session, including usage before linking. Unavailable sessions show a reason and are excluded from the total.
+Press **Space g u** to open **Group usage** and select a group in the current vault. Wuwei counts Codex and Claude Code sessions still listed by Herdr and explicitly linked to that group. Each machine counts a given client and session ID once. Totals cover the full session, including usage before linking. Unavailable sessions show a reason and are excluded from the total.
 
 Preview a summary from the group menu or its task list. Choose the option to extract highlights from linked sessions. Wuwei uses keywords to group recent assistant replies into progress, risks and next steps. It combines duplicate excerpts and labels their sources. Review the wording and any sensitive details, select the points to add to the draft and edit before saving. Only saving writes a note. Archiving alone never extracts highlights.
 
@@ -107,13 +111,13 @@ To default to pushing on close in one clone, run `git config --local branch.main
 
 ### Continuing work and reviewing the vault
 
-- In the terminal picker, open **Resume** and select a configured SSH machine and directory. Check the remote process before rebinding. Default groups match by directory, other groups by group ID. Rebinding revokes the previous workspace grant. Use the target CLI history for a finished Codex or Claude process.
+- In **Inbox → New terminal**, open **Resume** and select a configured SSH machine and directory. Check the remote process before rebinding. Default groups match by directory, other groups by group ID. Rebinding revokes the previous workspace grant. Use the target CLI history for a finished Codex or Claude process.
 - Under **Workspace history → Tasks**, track goals, check off steps, inspect live terminals and linked task notes, preview a summary, lock or unlock the list.
 - In vault settings, check for broken links, cycles, duplicates, isolated notes and notes unchanged for 90 days. Optional background review waits 30 seconds after opening or indexing. Schema validation runs separately. Copy the review prompt for an agent to check AGENTS.md or preview a checklist before saving.
 
 ### Terminals, Git, and Agent Tools
 
-Choose **Resume** in the terminal picker. Check the machine and directory, then choose Codex or Claude. Leave the ID blank to open the native `codex resume` or `claude --resume` picker, or supply a full session UUID. Reconnect to a live terminal first. After a process exits, available conversations depend on the CLI history for that account on the target machine.
+Choose **Resume** in **Inbox → New terminal**. Check the machine and directory, then choose Codex or Claude. Leave the ID blank to open the native `codex resume` or `claude --resume` picker, or supply a full session UUID. Reconnect to a live terminal first. After a process exits, available conversations depend on the CLI history for that account on the target machine.
 
 - **Workspace and canvas terminals.** Press `Ctrl+/` to toggle the current vault and workspace terminal, `SPC g t` to open a shell, or `SPC t c` to place the terminal onto the infinite canvas so it tiles alongside notes with `SPC f m`. Press `Ctrl+\` to switch focus between the canvas and sidebar/terminal, `Shift+Arrow` to escape terminal focus in any direction, `Ctrl+Enter` for fullscreen, and `Ctrl++`/`Ctrl+-` to zoom terminal font size.
 - **Built-in Git workflow.** Inspect working-tree changes in a split Bezier diff view with `SPC g d` (respecting `.gitignore`), review and commit with `SPC g c`, pull and reindex with `SPC g p`, and push with `SPC g P`.
@@ -125,7 +129,7 @@ Choose **Resume** in the terminal picker. Check the machine and directory, then 
 
 The default interface focuses on reading, writing, search and MCP. In **Settings → Appearance**, enable **Advanced workbench mode** to show [Workflows and the Workflow Designer](#entity-workflows), Herdr terminals, **Machines & terminals** for remote machines and [Skill settings](#settings--skill).
 
-Wuwei remembers this setting on your device. Even with it off, **Workflows** appears for vaults with workflows, and the terminal button stays visible while terminals are running.
+Wuwei remembers this setting on your device. Even with it off, **Workflows** appears for vaults with workflows, and the **Inbox** button stays visible while terminals are running.
 
 ### Connect an AI client
 

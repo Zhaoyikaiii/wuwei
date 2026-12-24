@@ -532,7 +532,7 @@ export const COMMAND_DEFS: readonly CommandDefinition[] = [
     globalChord: 'Mod+KeyJ',
     icon: 'terminal',
     keywords: ['terminal', 'agent', 'ai', 'shell', 'herdr', 'zhongduan', '终端', '智能体'],
-    title: () => tr('切换终端与 AI 面板'),
+    title: () => tr('切换 Inbox 与终端'),
   },
   {
     id: 'terminal.toggle',

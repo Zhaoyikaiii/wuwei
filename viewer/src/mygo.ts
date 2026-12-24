@@ -652,6 +652,11 @@ export interface QueryResult {
   parent_groups?: Record<string, ParentGroup>;
 }
 
+export interface QuotaRequest {
+  machine: string;
+  provider: string;
+}
+
 export interface RelatedNote {
   path: string;
   title: string;
@@ -1300,6 +1305,7 @@ export const Agent = {
   prompt: bind<[PromptRequest], void>("Agent.Prompt", (req: PromptRequest) => [req]),
   providers: bind<[], ProviderInfo[]>("Agent.Providers", () => []),
   proxy: bind<[], ProxyInfo>("Agent.Proxy", () => []),
+  quota: bind<[QuotaRequest], ProviderUsage>("Agent.Quota", (req: QuotaRequest) => [req]),
   removeHerdrMachine: bind<[string], void>("Agent.RemoveHerdrMachine", (name: string) => [name]),
   respondPermission: bind<[string, string], void>("Agent.RespondPermission", (reqID: string, optID: string) => [reqID, optID]),
   saveConfig: bind<[Config], void>("Agent.SaveConfig", (cfg: Config) => [cfg]),

@@ -20,6 +20,7 @@ import {resizeFocusedNote, tileVisibleNotes, toggleFullscreenNote, toggleFullscr
 import {useWalk} from './useWalk'
 import type {Placement} from './walkState'
 import {HerdrInbox, useHerdrInbox} from './Inbox'
+import {QuotaStrip, quotaSource} from './QuotaStrip'
 import {readVisits, visitsKey} from './workspaceHistory'
 import {quickSnapshot, WorkspaceHistory, type HistoryTab} from './HistoryDialog'
 import {GroupBar, GroupDialog, type GroupAction} from './Groups'
@@ -252,7 +253,11 @@ export default function App() {
   const peekTimer = useRef<number | undefined>(undefined)
   const clearPeekTimer = useCallback(() => { window.clearTimeout(peekTimer.current); peekTimer.current = undefined }, [])
   useEffect(() => clearPeekTimer, [clearPeekTimer])
-  const agents = useAgentCards(walk.root, group.id)
+  const setHubOpen = useCallback((open: boolean) => {
+    if (open) setMenu(null)
+    setDialog(current => open ? 'inbox' : current === 'inbox' ? null : current)
+  }, [])
+  const agents = useAgentCards(walk.root, group.id, dialog === 'inbox', setHubOpen)
   const inbox = useHerdrInbox(walk.root, group.id, agents, dialog === 'inbox')
   const mcpTunnels = useMCPTunnels(walk.root)
   const terminals = terminalActivity(agents.herdr, agents.cards)
@@ -1162,7 +1167,6 @@ export default function App() {
   const viewsCombo = shortcutOf('sidebar.views')
   const schemaCombo = shortcutOf('sidebar.schema')
   const wfCombo = shortcutOf('sidebar.workflows')
-  const termCombo = shortcutOf('sidebar.terminal')
   const settingsCombo = shortcutOf('sidebar.settings')
   const graphCombo = shortcutOf('canvas.graph')
   const filterCombo = shortcutOf('canvas.filter')
@@ -1476,11 +1480,10 @@ export default function App() {
 
   const canvasControls = (
     <>
-      <HerdrInbox inbox={inbox} walk={walk} terminals={canvasTerminals} agents={agents} onUsage={() => setDialog('usage')}
+      <HerdrInbox inbox={inbox} walk={walk} terminals={canvasTerminals} agents={agents} notes={cards} move={moveTerminalToGroup}
         open={dialog === 'inbox'} onOpenChange={open => {
           if (!open) inbox.setTarget('')
-          if (open) setMenu(null)
-          setDialog(current => open ? 'inbox' : current === 'inbox' ? null : current)
+          setHubOpen(open)
         }} />
       <button className="icon-button filter-button" aria-label={tr('筛选')} aria-expanded={menu === 'filter'} data-active={hasFilter}
         aria-keyshortcuts={toAriaKeyShortcuts(filterCombo, leaderKey)}
@@ -1713,6 +1716,7 @@ export default function App() {
             </div>
             {!!desk.root && (
               <footer className="workspace-statusbar" aria-label={tr('工作区路径与状态栏')}>
+                {dialog !== 'inbox' && <QuotaStrip source={quotaSource(walk, agents, canvasTerminals)} />}
                 <nav className="path-breadcrumb workspace-breadcrumb" aria-label={tr('当前路径面包屑')}>
                   {breadcrumbs.map((seg, idx) => (
                     <span className="breadcrumb-part" key={`${seg.path}-${idx}`}>
@@ -1816,14 +1820,6 @@ export default function App() {
                       {!!gitBar.files?.length && <span className="statusbar-badge">{gitBar.files.length}</span>}
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="statusbar-btn"
-                    aria-expanded={agents.hubOpen} aria-haspopup="dialog" popoverTarget="workspace-terminal-picker"
-                    title={withShortcutHint(tr('工作区终端'), termCombo, leaderKey)}
-                  >
-                    <Icon name="terminal" />
-                  </button>
                 </div>
               </footer>
             )}

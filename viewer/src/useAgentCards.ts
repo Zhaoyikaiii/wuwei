@@ -56,7 +56,7 @@ export function useExternalTerminals(controller: AgentController, enabled: boole
 const defaultConfig: Config = {default_provider: '', default_policy: 'ask'}
 const uid = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
 
-export function useAgentCards(root: string, groupId: string): AgentController {
+export function useAgentCards(root: string, groupId: string, hubOpen: boolean, setHubOpen: (open: boolean) => void): AgentController {
   const [allCards, setCards] = useState<AgentCardState[]>([]), [selectedId, setActiveId] = useState<string | null>(null)
   const scope = `${root}\0${groupId}`
   const cards = useMemo(() => allCards.filter(card => card.workspaceScope === scope), [allCards, scope])
@@ -66,12 +66,12 @@ export function useAgentCards(root: string, groupId: string): AgentController {
   const hide = useCallback(() => {
     if (useView.getState().sidebar === 'terminal') setSidebar(null)
   }, [setSidebar])
-  const [hubOpen, setHubOpen] = useState(false), [hubMachine, setHubMachine] = useState('')
+  const [hubMachine, setHubMachine] = useState('')
   const [draft, setDraft] = useState<{scope: string; text: string; target?: string}>()
   const shareNote = useCallback((path: string, selection?: string) => {
     setDraft({scope, text: terminalQuote(path, selection)})
     setHubOpen(true)
-  }, [scope])
+  }, [scope, setHubOpen])
   const noteDraft = draft?.scope === scope && !draft.target && hubOpen ? draft.text : undefined
   const terminalDraft = draft?.scope === scope && draft.target === activeId && panelOpen ? draft.text : undefined
   useEffect(() => {
@@ -123,7 +123,7 @@ export function useAgentCards(root: string, groupId: string): AgentController {
       prevRoot.current = root
       setCards([]); setActiveId(null); hide(); setHubOpen(false); setHubMachine('')
     }
-  }, [root, hide])
+  }, [root, hide, setHubOpen])
   useEffect(() => onHerdrEvent(() => { void refreshHerdr() }), [refreshHerdr])
   useEffect(() => onAgentEvent((ev) => {
     setCards((prev) => prev.map((card) => applyAgentEvent(card, ev)))
@@ -136,8 +136,8 @@ export function useAgentCards(root: string, groupId: string): AgentController {
     const cfg = configRef.current, provider = extra.provider || cfg.default_provider || '', id = uid('ai')
     return {id, workspaceScope: scope, tabId: id, provider, runtime: 'herdr', agentName: '', policy: cfg.default_policy || 'mcp', sendContext: true, status: 'idle', error: '', messages: [], permissions: [], ...extra}
   }, [scope])
-  const activate = useCallback((id: string) => { setHubOpen(false); setActiveId(id); setSidebar('terminal') }, [setSidebar])
-  const openHub = useCallback(() => { if (root) setHubOpen(true) }, [root])
+  const activate = useCallback((id: string) => { setHubOpen(false); setActiveId(id); setSidebar('terminal') }, [setSidebar, setHubOpen])
+  const openHub = useCallback(() => { if (root) setHubOpen(true) }, [root, setHubOpen])
   useEffect(() => { if (panelOpen && !activeId) hide() }, [panelOpen, activeId, hide])
   const add = useCallback((card: AgentCardState) => {
     setCards((prev) => [...prev, card]); activate(card.id)
@@ -145,8 +145,8 @@ export function useAgentCards(root: string, groupId: string): AgentController {
   const togglePanel = useCallback((forceNew = false) => {
     if (!root) return
     if (forceNew) add(makeCard())
-    else setHubOpen(open => !open)
-  }, [root, add, makeCard])
+    else setHubOpen(!hubOpen)
+  }, [root, add, makeCard, hubOpen, setHubOpen])
   const change = useCallback<AgentController['change']>((id, patch) =>
     setCards((prev) => prev.map((c) => c.id === id ? {...c, ...patch} : c)), [])
   const askAboutNote = useCallback((path: string, selection?: string) => {

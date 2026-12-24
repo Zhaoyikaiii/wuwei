@@ -8,7 +8,6 @@ import {geometry, initial, project, hit, pixelRatio, drawMini, miniFrame, readPa
 import {graphRenderer} from './graphGL.ts'
 import type {GlobalData} from './globalTypes'
 import {Icon} from './Icon'
-import {TerminalPicker} from './TerminalPicker'
 import {WalkLayer, WalkBar, WalkDock, type Board} from './WalkLayer'
 import {OutlineHost} from './NoteOutline'
 import {canvasPoint, canvasViewport} from './boardGeometry.ts'
@@ -511,9 +510,6 @@ export default function GlobalCanvas(props: Props) {
           {(showGraph ? (center || walk.active) : !!(walk.visible.length && walk.active)) && control('locate', 'focus', tr('定位选中笔记'))}
         </div>
         <div className="canvas-tools">
-          {props.board.agents && props.board.terminals && (
-            <TerminalPicker walk={walk} notes={cards} move={props.board.moveTerminalToGroup} agents={props.board.agents} terminals={props.board.terminals} />
-          )}
           {props.canvasControls}
           <WalkBar board={props.board} />
         </div>

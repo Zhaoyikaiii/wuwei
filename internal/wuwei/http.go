@@ -896,6 +896,9 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	})
 	h.hostRoutes(mux)
 	mux.HandleFunc("GET /api/agent/providers", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, h.ensureAgent().Providers()) })
+	mux.HandleFunc("POST /api/agent/quota", agentPost(h, http.StatusOK, func(ctx context.Context, m *acp.Manager, req acp.QuotaRequest) (any, error) {
+		return m.Quota(ctx, req)
+	}))
 	mux.HandleFunc("GET /api/agent/usage", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, h.ensureAgent().Usage(r.Context()))
 	})

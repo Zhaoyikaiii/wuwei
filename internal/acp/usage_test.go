@@ -52,6 +52,29 @@ func TestParseAgyUsageJSON(t *testing.T) {
 	}
 }
 
+func TestQuotaCodex(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("CODEX_HOME", root)
+	dir := filepath.Join(root, "sessions", "2026", "12", "24")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	m := &Manager{}
+	if _, err := m.Quota(t.Context(), QuotaRequest{Provider: "unknown"}); err == nil {
+		t.Fatal("unsupported provider")
+	}
+	data := `{"timestamp":"2026-12-22T01:00:00Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"codex","primary":{"used_percent":20,"window_minutes":10080},"secondary":{"used_percent":100,"window_minutes":300}}}}
+{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"other","primary":{"used_percent":10,"window_minutes":300}}}}
+{"partial"`
+	if err := os.WriteFile(filepath.Join(dir, "rollout-test.jsonl"), []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := m.Quota(t.Context(), QuotaRequest{Provider: "codex"})
+	if err != nil || len(got.Buckets) != 2 || got.Buckets[0].Window != "weekly" || *got.Buckets[0].RemainingPercent != 80 || got.Buckets[1].Window != "5h" || *got.Buckets[1].RemainingPercent != 0 {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
 func TestParseCodexSessionsDir(t *testing.T) {
 	dir := t.TempDir()
 	dayDir := filepath.Join(dir, "2026", "12", "19")

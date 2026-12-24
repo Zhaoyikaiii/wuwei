@@ -90,6 +90,9 @@ func newAgent(d *Desktop) *Agent {
 }
 
 func (a *Agent) Providers() []acp.ProviderInfo { return a.manager.Providers() }
+func (a *Agent) Quota(ctx context.Context, req acp.QuotaRequest) (acp.ProviderUsage, error) {
+	return a.manager.Quota(ctx, req)
+}
 func (a *Agent) Usage(ctx context.Context) acp.AgentUsageSnapshot {
 	return a.manager.Usage(ctx)
 }

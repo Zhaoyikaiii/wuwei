@@ -112,7 +112,7 @@ func collectAgyUsage(ctx context.Context, target, pathEnv string, now time.Time)
 	out.Installed = true
 	out.Source = "agy usage --json"
 
-	tctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	tctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(tctx, bin, "usage", "--json")
 	cmd.Env = append(os.Environ(), "PATH="+pathEnv)
@@ -384,26 +384,7 @@ func parseCodexSessionsDir(sessionsDir string, now time.Time) codexSessionSummar
 						summary.credits = strings.TrimSpace(rl.Credits.Balance)
 					}
 				}
-				addWindow := func(id string, w *codexLimitWindow) {
-					if w == nil || w.UsedPercent == nil {
-						return
-					}
-					win, label := formatCodexWindow(w.WindowMinutes)
-					reset := ""
-					if w.ResetsAt > 0 {
-						reset = time.Unix(w.ResetsAt, 0).UTC().Format(time.RFC3339)
-					}
-					summary.buckets = append(summary.buckets, UsageBucket{
-						ID:               id,
-						Name:             label,
-						Window:           win,
-						RemainingPercent: pctPtr(100 - *w.UsedPercent),
-						UsedPercent:      pctPtr(*w.UsedPercent),
-						ResetTime:        reset,
-					})
-				}
-				addWindow("codex-primary", rl.Primary)
-				addWindow("codex-secondary", rl.Secondary)
+				summary.buckets = codexWindows(rl.Primary, rl.Secondary)
 			}
 		}
 	}

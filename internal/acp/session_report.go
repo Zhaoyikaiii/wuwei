@@ -122,24 +122,7 @@ func readSessionReports(ctx context.Context, machine string, keys []sessionSourc
 	if machine == "" && runtime.GOOS == "windows" {
 		python = "python.exe"
 	}
-	exe := python
-	args := []string{"-I", "-X", "utf8", "-c", sessionReader}
-	if machine != "" {
-		bin, ok := findHerdr(enrichedPath(os.Getenv("PATH")))
-		if !ok {
-			return nil, errors.New("未检测到 Herdr")
-		}
-		exe = bin
-		prefix := []string{"exec", "--on", machine, "--timeout", "8", "--stdin", python}
-		if strings.HasPrefix(strings.ToLower(filepath.Base(bin)), "wuwei-hostd") {
-			prefix = append([]string{"hc"}, prefix...)
-		}
-		args = append(prefix, args...)
-	}
-	cmd := exec.CommandContext(ctx, exe, args...)
-	hideUsageWindow(cmd)
-	cmd.Stdin = bytes.NewReader(payload)
-	raw, err := cmd.Output()
+	raw, err := machineOutput(ctx, machine, payload, python, "-I", "-X", "utf8", "-c", sessionReader)
 	if err != nil {
 		return nil, err
 	}
@@ -151,4 +134,23 @@ func readSessionReports(ctx context.Context, machine string, keys []sessionSourc
 		return nil, errors.New("会话统计结果数量不匹配")
 	}
 	return data, nil
+}
+
+func machineOutput(ctx context.Context, machine string, payload []byte, exe string, args ...string) ([]byte, error) {
+	if machine != "" {
+		bin, ok := findHerdr(enrichedPath(os.Getenv("PATH")))
+		if !ok {
+			return nil, errors.New("未检测到 Herdr")
+		}
+		prefix := []string{"exec", "--on", machine, "--timeout", "12", "--stdin", exe}
+		exe = bin
+		if strings.HasPrefix(strings.ToLower(filepath.Base(bin)), "wuwei-hostd") {
+			prefix = append([]string{"hc"}, prefix...)
+		}
+		args = append(prefix, args...)
+	}
+	cmd := exec.CommandContext(ctx, exe, args...)
+	hideUsageWindow(cmd)
+	cmd.Stdin = bytes.NewReader(payload)
+	return cmd.Output()
 }

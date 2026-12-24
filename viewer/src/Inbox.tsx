@@ -15,6 +15,9 @@ import type {AgentController} from './useAgentCards'
 import type {CanvasTerminalsController} from './useCanvasTerminals'
 import {focusCanvasTerminalById} from './HerdrScreen'
 import type {Walk} from './useWalk'
+import type {Board} from './WalkLayer'
+import {TerminalChoices} from './TerminalPicker'
+import {QuotaStrip, quotaSource} from './QuotaStrip'
 
 export function useHerdrInbox(root: string, groupId: string, agents: AgentController, open: boolean) {
   const storageKey = 'wuwei.inbox.v1.' + root
@@ -72,7 +75,8 @@ export function useHerdrInbox(root: string, groupId: string, agents: AgentContro
 }
 
 interface Props {
-  onUsage: () => void
+  notes: Board['cards']
+  move: Board['moveTerminalToGroup']
   inbox: ReturnType<typeof useHerdrInbox>
   walk: Walk
   terminals: CanvasTerminalsController
@@ -115,7 +119,7 @@ export function HerdrInbox({open, onOpenChange, ...props}: Props & {open: boolea
       role="dialog" aria-label={tr('Herdr 收件箱')} onToggle={e => onOpenChange(e.newState === 'open')}
       onKeyDown={e => {
         e.stopPropagation()
-        if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+        if ((e.key === 'Escape' || ((e.metaKey || e.ctrlKey) && e.code === 'KeyJ')) && !e.nativeEvent.isComposing) {
           e.preventDefault()
           onOpenChange(false)
           anchor.current?.focus({preventScroll: true})
@@ -126,7 +130,9 @@ export function HerdrInbox({open, onOpenChange, ...props}: Props & {open: boolea
   </>
 }
 
-function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props & {close: () => void}) {
+function InboxContents({inbox, walk, terminals, agents, close, notes, move}: Props & {close: () => void}) {
+  const [creating, create] = useState(false)
+  const sidebar = useRef(false)
   const {rows, query, log, updateLog, showHistory, setHistory, unread, target} = inbox
   const [scopeId, setScope] = useState('')
   const [onlyUnread, setOnlyUnread] = useState(false)
@@ -196,7 +202,7 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
     finally { setConnecting('') }
   }
 
-  const visit = (row: InboxRow) => {
+  const visit = (row: InboxRow, asPanel = false) => {
     if (busy) return
     if (!reachable(row) || !canVisit(row, groups)) {
       setSelected(selected === inboxKey(row.terminal) ? '' : inboxKey(row.terminal))
@@ -206,6 +212,7 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
     }
     updateLog(markInboxRead(log, e => e.key === inboxKey(row.terminal)))
     setNotice('')
+    sidebar.current = asPanel
     setPending({term: row.terminal, verified: false})
   }
   const switchGroup = useEffectEvent((term: HerdrTerminal) => {
@@ -214,7 +221,7 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
     setPending({term, verified: true})
   })
   const openTerminal = useEffectEvent(async (term: HerdrTerminal) => {
-    if (agents.cards.some(c => c.terminal === term.address)) {
+    if (sidebar.current || agents.cards.some(c => c.terminal === term.address)) {
       await agents.openTerminalInPanel(term)
       close()
       return
@@ -268,12 +275,21 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
     } catch (e) { setNotice(e instanceof Error ? e.message : String(e)) }
     finally { setLinking(false); void query.refetch() }
   }
+  if (creating || agents.noteDraft) return <div className="terminal-picker">
+    <TerminalChoices key={walk.group.id} agents={agents} walk={walk} terminals={terminals} move={move} notes={notes}
+      initialMachine={machine === '*' ? undefined : machine} close={close} back={() => create(false)} />
+  </div>
+  const status = connecting ? tr('正在连接 {0}…', connecting) : busy ? tr('正在处理…') : notice
+  const summary = showHistory ? tr('仅本机保存当前库最近 100 条通知') : tr('当前工作组 · {0}', groupLabel(walk.group))
   const unavailable = agents.herdr && !agents.herdr.available
   const stale = query.isError && !!query.dataUpdatedAt
   return <>
     <header>
       <strong>Inbox</strong><span>Herdr</span>
-      <button className="text-button" onClick={onUsage}>{tr('用量')}</button>
+      <button type="button" className="inbox-create" disabled={busy} onClick={() => {
+        if (groups.has(scopeId) && scopeId !== walk.group.id) walk.selectGroup(scopeId)
+        create(true)
+      }}><Icon name="plus" />{tr('新建终端')}</button>
       <time>{query.dataUpdatedAt > 0 && new Date(query.dataUpdatedAt).toLocaleTimeString()}</time>
       <button className="icon-button" title={tr('刷新列表')} aria-label={tr('刷新列表')} disabled={query.isFetching} onClick={refresh}><Icon name="refresh" /></button>
       <button className="icon-button" title={tr('关闭')} aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>
@@ -287,7 +303,7 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
             e.preventDefault()
             e.currentTarget.closest('.herdr-inbox')!.querySelector<HTMLButtonElement>('.inbox-row')?.focus()
           }
-          if (!showHistory && e.key === 'Enter' && visible.length === 1) visit(visible[0])
+          if (!showHistory && e.key === 'Enter' && visible.length === 1) visit(visible[0], e.shiftKey)
         }} />
       <select aria-label={tr('按机器筛选')} value={machine} title={source?.detail || tr('全部机器')} onChange={e => { setMachine(e.target.value); setNotice('') }}>
         <option value="*">{tr('全部机器')}</option>
@@ -356,7 +372,7 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
         return <div key={inboxKey(t)} data-match={expanded}>
           <button className="inbox-row" data-status={row.status} aria-expanded={jump ? undefined : expanded}
           title={[action, origin.detail, detail, t.cwd, row.message].filter(Boolean).join('\n')}
-          disabled={busy} onClick={() => visit(row)}>
+          disabled={busy} onClick={e => visit(row, e.shiftKey)}>
           <strong>{name}</strong>
           <span className="inbox-state">
             {row.status === 'done' ? <Icon name="check" /> : <i />}
@@ -387,6 +403,10 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
         </div>
       })}
     </div>
-    <footer role="status">{connecting ? tr('正在连接 {0}…', connecting) : busy ? tr('正在处理…') : notice || (showHistory ? tr('仅本机保存当前库最近 100 条通知') : tr('当前工作组 · {0}', groupLabel(walk.group)))}</footer>
+    {status && <div className="inbox-feedback" role="status">{status}</div>}
+    <footer>
+      <QuotaStrip selectable source={quotaSource(walk, agents, terminals, machine === '*' ? undefined : machine)} />
+      <span title={summary}>{summary}</span>
+    </footer>
   </>
 }

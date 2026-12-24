@@ -1,18 +1,14 @@
-import {useToolbarBubble} from './useToolbarBubble'
 import {LaunchSettings, commands} from './LaunchSettings'
 import {launchers, launchRequest, localShell, resumeArgs, type LaunchProfile} from './workspaceTerminal'
 import {useId, useLayoutEffect, useRef, useState} from 'react'
-import {groupTerminals, herdrSummary, terminalActivity, terminalLabels, terminalOrder} from './agentLabels'
+import {groupTerminals, terminalLabels, terminalOrder} from './agentLabels'
 import {errorText, type HerdrTerminal} from './api'
 import {groupLabel} from './groupState'
 import {focusCanvasTerminalById} from './HerdrScreen'
 import {Icon} from './Icon'
 import {HerdrHub} from './HerdrHub'
-import {LauncherBadge} from './LauncherBadge'
 import {providerDisplayName} from './AgentCard'
 import {useDesk} from './desk'
-import {useView} from './store'
-import {resolveShortcut, toAriaKeyShortcuts, withShortcutHint} from './commands'
 import type {Board} from './WalkLayer'
 import {tr} from './i18n.ts'
 import {useExternalTerminals, type AgentController} from './useAgentCards'
@@ -22,34 +18,11 @@ import type {Walk} from './useWalk'
 
 type Props = {walk: Walk; agents: AgentController; terminals: CanvasTerminalsController; notes: Board['cards']; move: Board['moveTerminalToGroup']}
 
-export function TerminalPicker(props: Props) {
-  const {agents} = props
-  const {hubOpen: open} = agents
-  const activity = terminalActivity(agents.herdr, agents.cards)
-  const combo = resolveShortcut('sidebar.terminal', useView(s => s.keybindings))
-  const leader = useView(s => s.leaderKey)
-  const title = [tr('工作区终端'), activity.summary, herdrSummary(agents.herdr)].filter(Boolean).join(' · ')
-  const {anchor, bubble} = useToolbarBubble(open)
-  return <>
-    <button type="button" className="icon-button herdr-launch" ref={anchor} popoverTarget="workspace-terminal-picker" aria-haspopup="dialog"
-      aria-expanded={open} data-active={open} title={withShortcutHint(title, combo, leader)}
-      aria-keyshortcuts={toAriaKeyShortcuts(combo, leader)} aria-label={tr('工作区终端')}>
-      <Icon name="terminal" />
-      <LauncherBadge summary={activity.summary} running={activity.running} pending={activity.pending > 0} />
-    </button>
-    <div popover="auto" id="workspace-terminal-picker" ref={bubble} className="toolbar-bubble terminal-picker" role="dialog" aria-label={tr('工作区终端')}
-      onKeyDown={e => {
-        if ((e.ctrlKey || e.metaKey) && e.code === 'KeyJ') return
-        e.stopPropagation()
-      }} onToggle={e => agents.setHubOpen(e.newState === 'open')}>
-      {open && <TerminalChoices key={props.walk.group.id} {...props} close={() => agents.setHubOpen(false)} />}
-    </div>
-  </>
-}
+type Choice = {key: string; title: string; detail?: string; hint?: string; status?: typeof terminalOrder[number]; term?: HerdrTerminal; launch?: LaunchProfile; resume?: string[]}
 
-type Choice = {key: string; title: string; detail?: string; hint?: string; status?: typeof terminalOrder[number]; group?: string; term?: HerdrTerminal; launch?: LaunchProfile; resume?: string[]}
-
-function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & {close: () => void}) {
+export function TerminalChoices({walk, agents, terminals, notes, move, close, back, initialMachine}: Props & {
+  close: () => void; back: () => void; initialMachine?: string
+}) {
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -58,24 +31,20 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
   const [session, setSession] = useState('')
   const saved = walk.group.launch || localShell
   const profile = {...saved, cwd: saved.cwd || saved.repository || ''}
-  const destination = [profile.machine || tr('本机'), profile.cwd].filter(Boolean).join(' · ')
-  const [groups, setGroups] = useState(false)
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const {herdr, noteDraft} = agents
   const external = useExternalTerminals(agents, page === 'resume' && !!herdr?.available)
-  const [machine, setMachine] = useState<string>()
+  const [machine, setMachine] = useState(initialMachine)
   const [directory, setDirectory] = useState<string>()
   const target = machine ?? profile.machine
   const cwd = directory ?? (target === profile.machine ? profile.cwd : '')
   const remote = herdr?.machines?.find(m => m.name === target && !m.local)
   const labels = terminalLabels()
   const rows: Choice[] = []
-  if (groups) {
-    for (const g of walk.groups) rows.push({key: g.id, title: groupLabel(g), group: g.id})
-  } else if (herdr?.available) {
+  if (noteDraft && herdr?.available) {
     const byStatus = groupTerminals(herdr.terminals || [], agents.cards)
     for (const status of terminalOrder) {
       for (const term of byStatus[status]) {
@@ -104,17 +73,8 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
     list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({block: 'nearest'})
   }, [active, selected?.key])
 
-  function showGroups(value: boolean) {
-    setGroups(value); setQuery(''); setIndex(0); setError('')
-    input.current?.focus()
-  }
   async function choose(row: Choice, sidebar: boolean) {
     if (busy) return
-    if (row.group) {
-      walk.selectGroup(row.group)
-      showGroups(false)
-      return
-    }
     setBusy(true); setError('')
     try {
       if (row.launch?.machine && !herdr?.machines?.some(m => !m.local && m.name === row.launch?.machine)) {
@@ -244,8 +204,57 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
     </>
   }
 
-  const empty = groups || herdr?.available ? tr('没有匹配项') : herdr ? tr('未检测到 Herdr (hc)') : tr('正在连接 Herdr…')
-  const placeholder = groups ? tr('搜索工作组…') : tr('搜索终端、机器或目录…')
+  if (!noteDraft) {
+    const launch = {...profile, machine: target, cwd: cwd.trim(), repository: undefined, yolo: profile.yolo && target === profile.machine}
+    const disabled = busy || !herdr?.available || (!!target && !remote)
+    return <>
+      <div className="terminal-picker-head">
+        <button type="button" disabled={busy} onClick={back}><Icon name="left" />Inbox</button>
+        <strong>{tr('新建终端')}</strong><span />
+        <button type="button" disabled={busy} onClick={() => setPage('settings')}><Icon name="settings" />{tr('启动设置')}</button>
+      </div>
+      <div className="resume-agent terminal-create">
+        <label>{tr('工作组')}
+          <select disabled={busy} value={walk.group.id} onChange={e => walk.selectGroup(e.target.value)}>
+            {walk.groups.map(g => <option key={g.id} value={g.id}>{groupLabel(g)}</option>)}
+          </select>
+        </label>
+        <label>{tr('目标机器')}
+          <select disabled={busy} value={target} onChange={e => { setMachine(e.target.value); setDirectory(undefined); setError('') }}>
+            <option value="">{tr('本机')}</option>
+            {target && !remote && <option value={target} disabled>{target}</option>}
+            {herdr?.machines?.filter(m => !m.local).map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
+          </select>
+        </label>
+        <label>{tr('工作目录')}
+          <input ref={input} value={cwd} disabled={busy} onChange={e => setDirectory(e.target.value)}
+            placeholder={tr('使用默认目录')} onKeyDown={e => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && !disabled) {
+                void choose({key:'new', title:'', launch}, e.shiftKey)
+              }
+            }} />
+        </label>
+        <div className="terminal-launch">
+          {commands.map(command => <button key={command} type="button" className="plain-button" disabled={disabled}
+            autoFocus={profile.command === command} data-default={profile.command === command}
+            onClick={e => void choose({key:command, title:launchers[command], launch:{...launch, command}}, e.shiftKey)}>
+            <Icon name="plus" />{launchers[command]}
+            {launch.yolo && command !== 'shell' && <small className="terminal-yolo-mark">YOLO</small>}
+          </button>)}
+        </div>
+        {busy ? <p role="status">{tr('正在连接终端…')}</p> : error ? <p role="alert">{error}</p>
+          : disabled ? <p role="status">{!herdr ? tr('正在连接 Herdr…') : !herdr.available ? tr('未检测到 Herdr (hc)') : tr('目标机器不可用，请检查启动设置')}</p>
+          : <p>{tr('点击放到画布，按住 Shift 在侧栏打开')}</p>}
+      </div>
+      <div className="terminal-picker-foot">
+        <button type="button" disabled={busy || !herdr?.available} onClick={() => { setError(''); setPage('resume') }}><Icon name="clock" />{tr('恢复会话')}</button>
+        <button type="button" disabled={busy} onClick={() => { agents.setHubMachine(''); setPage('external') }}>{tr('关联终端')}</button>
+        <button type="button" disabled={busy} onClick={() => setPage('manage')}>{tr('终端管理')}<Icon name="right" /></button>
+      </div>
+    </>
+  }
+  const empty = herdr?.available ? tr('没有匹配项') : herdr ? tr('未检测到 Herdr (hc)') : tr('正在连接 Herdr…')
+  const placeholder = tr('搜索终端、机器或目录…')
   return <>
     <div className="terminal-picker-head">
       <Icon name="search" />
@@ -254,7 +263,6 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
         value={query} readOnly={busy} onChange={e => { setQuery(e.target.value); setIndex(0) }}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing || e.keyCode === 229) return
-          if (e.key === 'Escape' && groups) { e.preventDefault(); showGroups(false) }
           if (!selected || busy) return
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault()
@@ -263,47 +271,23 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
             e.preventDefault(); void choose(selected, e.shiftKey)
           }
         }} />
-      {!noteDraft && <button type="button" disabled={busy} title={groups ? tr('返回') : tr('切换工作组：{0}', groupLabel(walk.group))} onClick={() => showGroups(!groups)}>
-        <span>{groups ? tr('返回') : groupLabel(walk.group)}</span><Icon name={groups ? 'left' : 'down'} />
-      </button>}
     </div>
-    {noteDraft && <div className="terminal-picker-head"><strong>{tr('选择接收终端')}</strong><span title={noteDraft}>{noteDraft}</span></div>}
-    {!groups && !noteDraft && <div className="terminal-picker-head terminal-launch">
-      <button type="button" disabled={busy} title={tr('启动设置') + ' · ' + destination} aria-label={tr('启动设置')} onClick={() => setPage('settings')}>
-        <Icon name="settings" /><span>{profile.machine || tr('本机')}</span>
-        {profile.yolo && <small className="terminal-yolo-mark">YOLO</small>}
-      </button>
-      {commands.map(command => <button key={command} type="button" disabled={busy || !herdr?.available}
-        data-default={profile.command === command} title={[launchers[command], profile.yolo && command !== 'shell' && 'YOLO', destination].filter(Boolean).join(' · ')}
-        onClick={e => void choose({key: command, title: launchers[command], launch: {...profile, command}}, e.shiftKey)}>
-        <Icon name="plus" />{launchers[command]}
-      </button>)}
-    </div>}
-    <div className="terminal-picker-list" ref={list} id={id} role="listbox" aria-label={groups ? tr('切换工作组') : tr('工作区终端')} aria-busy={busy}>
+    <div className="terminal-picker-head"><strong>{tr('选择接收终端')}</strong><span title={noteDraft}>{noteDraft}</span></div>
+    <div className="terminal-picker-list" ref={list} id={id} role="listbox" aria-label={tr('工作区终端')} aria-busy={busy}>
       {matches.map((row, i) => (
         <div key={row.key} role="option" id={id + '-' + i} aria-selected={active === i}
           title={[row.detail, row.status && labels[row.status]].filter(Boolean).join(' · ')}
           onPointerMove={() => setIndex(i)} onMouseDown={e => e.preventDefault()} onClick={e => void choose(row, e.shiftKey)}>
-          {row.term ? <i className="herdr-status-dot" data-status={row.status} /> : <Icon name={row.group ? 'groups' : 'plus'} />}
+          {row.term ? <i className="herdr-status-dot" data-status={row.status} /> : <Icon name="plus" />}
           <span>{row.title}{row.detail && <small>{row.detail}</small>}</span>
           {row.hint && <code>{row.hint}</code>}
-          {row.group === walk.group.id && <Icon name="check" />}
         </div>
       ))}
       {!matches.length && <p role="status">{empty}</p>}
     </div>
     {error && <p role="alert">{error}</p>}
-    {noteDraft ? <div className="terminal-picker-foot">
+    <div className="terminal-picker-foot">
       <button type="button" onClick={close}>{tr('取消')}</button>{tr('先预览，确认后填入，不自动回车')}
-    </div> : <div className="terminal-picker-foot">
-      {!groups && <button type="button" disabled={busy || !herdr?.available} title={tr('恢复历史会话')}
-        onClick={() => { setError(''); setPage('resume') }}><Icon name="clock" />{tr('恢复会话')}</button>}
-      {!groups && <button type="button" disabled={busy} onClick={() => { agents.setHubMachine(''); setPage('external') }}>{tr('关联终端')}</button>}
-      <button type="button" disabled={busy} onClick={() => setPage('manage')}>{tr('终端管理')}<Icon name="right" /></button>
-      {busy ? tr('正在连接终端…') : <span className="terminal-hints">
-        <kbd>↵</kbd>{groups ? tr('切换工作组') : tr('放到画布')}
-        {!groups && <><kbd>⇧ ↵</kbd>{tr('侧栏打开')}</>}
-      </span>}
-    </div>}
+    </div>
   </>
 }

@@ -1,5 +1,15 @@
 // Chinese source messages are the keys. Numbered placeholders may be reordered.
 export const english = {
+  "自动": "Auto",
+  "额度来源": "Quota source",
+  "跟随当前终端": "Follow active terminal",
+  "切换 Inbox 与终端": "Toggle Inbox and terminals",
+  "使用默认目录": "Use default directory",
+  "点击放到画布，按住 Shift 在侧栏打开": "Click to open on the canvas, or Shift-click to open in the sidebar",
+  "暂无额度数据": "Quota unavailable",
+  "剩余": "Left",
+  "重置时间 · {0}": "Resets · {0}",
+  "周": "Week",
   "性能诊断": "Performance",
   "首次打开从页面加载计时，换库从识别新库计时。各阶段可能并行。": "Times start at page load or when a vault switch is detected. Phases can overlap.",
   "画布可操作": "Canvas interactive",
