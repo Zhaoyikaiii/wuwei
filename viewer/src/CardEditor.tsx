@@ -3,7 +3,7 @@ import {tr, type Message} from './i18n.ts'
 import {useLayoutEffect, useRef, type RefObject} from 'react'
 import {autocompletion, type CompletionContext} from '@codemirror/autocomplete'
 import {EditorView, keymap, lineNumbers, highlightActiveLine, type Command} from '@codemirror/view'
-import {Compartment, EditorState, Prec} from '@codemirror/state'
+import {Compartment, EditorState, Prec, type Text} from '@codemirror/state'
 import {defaultKeymap, history, historyKeymap, redo, undo} from '@codemirror/commands'
 import {SearchQuery, search, searchKeymap, setSearchQuery} from '@codemirror/search'
 import {isCaseSensitiveQuery} from './noteFind'
@@ -11,11 +11,11 @@ import {editorHighlight} from './editorHighlight.ts'
 import {markdown} from '@codemirror/lang-markdown'
 import {yamlFrontmatter} from '@codemirror/lang-yaml'
 import {lintGutter, openLintPanel, setDiagnostics} from '@codemirror/lint'
-import {errorText, uploadAsset, type Document} from './api'
+import {errorText, uploadAsset} from './api'
 import type {CanvasDraft} from './canvasDraft'
 import {useDesk, type useWorkspace} from './desk'
 import {resolveWiki, suggestions} from './vault'
-import type {BlockSpan} from './markdown'
+import {cursorKey, draftBody, liveBlock, normalize, pendingGap, previewChanged, previewDecorations, previewKeys, type ActiveBlock, type writingBody} from './livePreview'
 
 function completions(get: () => ReturnType<typeof useWorkspace>) {
   return autocompletion({
@@ -72,7 +72,12 @@ const encode = (file: File) => new Promise<string>((res, rej) => {
   r.onload = () => res(String(r.result).split(',')[1]); r.onerror = () => rej(r.error); r.readAsDataURL(file)
 })
 
-export interface Edit extends BlockSpan { initial: Document; offset: number; append: boolean }
+export interface Edit {
+  body: ReturnType<typeof writingBody>
+  offset: number
+  view: RefObject<EditorView | null>
+  preview: (doc: Text, block: ActiveBlock) => void
+}
 
 export interface SourceFindTarget {
   query: string
@@ -81,21 +86,19 @@ export interface SourceFindTarget {
   seq: number
 }
 
-export function CardEditor({session, open, edit, finish, changed, cursor, lintPanel, find}: {
-  session: CanvasDraft; open: (path: string) => void; edit?: Edit; finish?: () => void
+export function CardEditor({session, open, edit, heading, finish, changed, cursor, lintPanel, find}: {
+  session: CanvasDraft; open: (path: string) => void; edit?: Edit; heading?: number; finish?: () => void
   changed?: (content: string) => void; cursor: RefObject<number>; lintPanel?: number; find?: SourceFindTarget | null
 }) {
   const {locale} = useLanguage()
   const desk = useDesk(), mount = useRef<HTMLDivElement>(null), cm = useRef<EditorView | null>(null)
-  const live = useRef({desk, finish, open, changed}); live.current = {desk, finish, open, changed}
+  const live = useRef({desk, open, changed}); live.current = {desk, open, changed}
   const {doc, issues} = session.snapshot(), content = doc!.content
 
   useLayoutEffect(() => {
-    const {path} = doc!, initial = edit?.initial.content ?? content, lineBreak = initial.includes('\r\n') ? '\r\n' : '\n'
-    const start = edit?.start ?? 0, end = edit?.end ?? initial.length, head = initial.slice(0, start), tail = initial.slice(end)
-    const gap = !edit?.append || !head || head.endsWith(lineBreak + lineBreak) ? '' : head.endsWith(lineBreak) ? lineBreak : lineBreak + lineBreak
-    const raw = initial.slice(start, end).replace(/\r\n/g, '\n'), offset = head.replace(/\r\n/g, '\n').length + gap.replace(/\r\n/g, '\n').length
-    const full = (v: string) => head + (v ? gap : '') + v + tail
+    const {path} = doc!, lineBreak = content.includes('\r\n') ? '\r\n' : '\n'
+    const raw = edit?.body.doc ?? normalize(content), offset = edit?.body.offset ?? 0
+    const full = edit?.body.full ?? ((v: string) => v.replaceAll('\n', lineBreak))
     let destroyed = false, syncing = false
     const uploads = new Set<{at: number}>()
 
@@ -111,9 +114,9 @@ export function CardEditor({session, open, edit, finish, changed, cursor, lintPa
         const insert = links.join('\n'), pos = ins.at
         if (!destroyed) view.dispatch({changes: {from: pos, insert}, selection: {anchor: pos + insert.length}})
         else {
-          const text = view.state.doc
-          if (session.snapshot().doc?.content !== full(text.sliceString(0, undefined, lineBreak))) return cur.setIssue(tr('正文已变化，请手动插入附件 · {0}', insert))
-          session.replace(full(text.sliceString(0, pos, lineBreak) + insert.replaceAll('\n', lineBreak) + text.sliceString(pos, undefined, lineBreak)))
+          const text = draftBody(view.state)
+          if (session.snapshot().doc?.content !== full(text)) return cur.setIssue(tr('正文已变化，请手动插入附件 · {0}', insert))
+          session.replace(full(view.state.sliceDoc(0, pos) + insert + text.slice(pos)))
         }
       }).catch((e) => cur.setIssue(errorText(e))).finally(() => { uploads.delete(ins); session.uploading(-1) })
       return true
@@ -125,12 +128,16 @@ export function CardEditor({session, open, edit, finish, changed, cursor, lintPa
         doc: raw, selection: {anchor: Math.min(edit?.offset ?? cursor.current, raw.length)},
         extensions: [
           EditorView.lineWrapping, history(),
-          edit ? markdown() : [lineNumbers(), highlightActiveLine(), yamlFrontmatter({content: markdown()}), lintGutter(), search()],
+          edit ? [
+            markdown(), liveBlock, pendingGap.init(() => edit.body.gap),
+            EditorView.decorations.compute([liveBlock, 'doc'], previewDecorations),
+            EditorView.scrollMargins.of(() => ({top: 24, bottom: 32})), previewKeys,
+          ]
+            : [lineNumbers(), highlightActiveLine(), yamlFrontmatter({content: markdown()}), lintGutter(), search()],
           editorLanguage.of([]),
           editorHighlight, completions(() => live.current.desk), formatting,
           keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, {key: 'Mod-s', run: () => { void session.save(); return true }}]),
           Prec.high(EditorView.domEventHandlers({
-            blur() { if (edit) requestAnimationFrame(() => { if (!destroyed && !view.hasFocus) live.current.finish?.() }) },
             paste: (e, v) => upload(v, e.clipboardData?.files, v.state.selection.main.from),
             drop: (e, v) => upload(v, e.dataTransfer?.files, v.posAtCoords({x: e.clientX, y: e.clientY}) ?? v.state.selection.main.from),
             click(e, v) {
@@ -155,17 +162,19 @@ export function CardEditor({session, open, edit, finish, changed, cursor, lintPa
           })),
           EditorView.updateListener.of((u) => {
             cursor.current = offset + u.state.selection.main.head
+            if (edit && previewChanged(u)) edit.preview(u.state.doc, u.state.field(liveBlock))
             if (!u.docChanged) return
             for (const up of uploads) up.at = u.changes.mapPos(up.at, 1)
             if (syncing) return
-            const val = full(u.state.doc.sliceString(0, undefined, lineBreak))
+            const val = full(draftBody(u.state))
             live.current.changed?.(val); session.replace(val)
           }),
         ],
       }),
     })
     cm.current = view; cursor.current = offset + view.state.selection.main.head
-    if (!edit) session.check()
+    if (edit) edit.view.current = view
+    else session.check()
     let prev = content
     const unsub = session.subscribe(() => {
       if (edit) return
@@ -179,11 +188,24 @@ export function CardEditor({session, open, edit, finish, changed, cursor, lintPa
       finally { syncing = false }
     })
     view.focus(); view.dispatch({scrollIntoView: true})
-    return () => { unsub(); destroyed = true; view.destroy(); cm.current = null }
+    const remember = () => {
+      const current = session.snapshot().doc
+      if (!current) return
+      const length = normalize(current.content).length
+      try {
+        localStorage.setItem(cursorKey(desk.root, path), JSON.stringify([Math.min(cursor.current, length), length]))
+      } catch {}
+    }
+    window.addEventListener('pagehide', remember)
+    return () => {
+      remember(); window.removeEventListener('pagehide', remember)
+      if (edit) edit.view.current = null
+      unsub(); destroyed = true; view.destroy(); cm.current = null
+    }
   }, [session, edit])
 
   useLayoutEffect(() => {
-    const attrs = EditorView.contentAttributes.of({'aria-label': edit ? tr('编辑当前段落') : tr('编辑笔记源码')})
+    const attrs = EditorView.contentAttributes.of({'aria-label': edit ? tr('实时预览') : tr('编辑笔记源码')})
     cm.current?.dispatch({effects: editorLanguage.reconfigure(locale === 'zh-CN' ? [attrs, editorChinese] : attrs)})
   }, [locale, session, edit])
 
@@ -217,8 +239,14 @@ export function CardEditor({session, open, edit, finish, changed, cursor, lintPa
   return (
     <>
       {!edit && <div className="source-tools">{formats.map(([title, key, run]) => <button key={key} title={tr(title) + ' · ' + key} onClick={() => cm.current && run(cm.current)}>{tr(title)}</button>)}</div>}
-      <div ref={mount} className={edit ? 'inline-source' : 'source-editor'}
-        onKeyDownCapture={(e) => { if (edit && e.key === 'Escape' && !e.nativeEvent.isComposing && !e.currentTarget.querySelector('.cm-tooltip-autocomplete')) { e.preventDefault(); e.stopPropagation(); finish?.() } }} />
+      <div ref={mount} data-heading={heading} className={edit ? 'inline-source' : 'source-editor'}
+        onKeyDownCapture={(e) => {
+          if (edit && e.key === 'Escape' && !e.nativeEvent.isComposing && !cm.current?.composing && !e.currentTarget.querySelector('.cm-tooltip-autocomplete')) {
+            e.preventDefault(); e.stopPropagation()
+            e.currentTarget.closest<HTMLElement>('.card-body-scroll')?.focus({preventScroll: true})
+            finish?.()
+          }
+        }} />
     </>
   )
 }

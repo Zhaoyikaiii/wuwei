@@ -99,15 +99,15 @@ input::placeholder,textarea::placeholder{color:var(--faint)}hr{height:1px;border
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.86' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Cpath fill='gray' opacity='.065' filter='url(%23n)' d='M0 0h160v160H0z'/%3E%3C/svg%3E");
 }
 :root[data-palette=silver35] .card-content .reading{line-height:var(--reading-leading,1.82)}
-:root[data-palette=silver35] .reading :is(h2,h3){font-family:Georgia,"Songti SC","Noto Serif CJK SC",SimSun,serif}
+:root[data-palette=silver35] .reading :is(h2,h3,[data-heading="1"],[data-heading="2"]){font-family:Georgia,"Songti SC","Noto Serif CJK SC",SimSun,serif}
 
 /* Windows 笔记卡片优先使用有独立中等、半粗字重的本机字体。 */
 :root[data-platform=win32] .walk-card :is(.card-handle,.card-tab-strip,.card-content){
   font-family:"Segoe UI Variable Text","Segoe UI","Noto Sans SC","HarmonyOS Sans SC","Microsoft YaHei UI",system-ui,sans-serif;
 }
-:root[data-platform=win32] .walk-card :is(.card-handle,.reading) :is(h2,h3):lang(zh){letter-spacing:normal}
+:root[data-platform=win32] .walk-card :is(.card-handle,.reading) :is(h2,h3,[data-heading="1"],[data-heading="2"]):lang(zh){letter-spacing:normal}
 :root[data-platform=win32] .walk-card .reading :is(strong,th){font-weight:600}
-:root[data-platform=win32][data-palette=silver35] .walk-card .reading :is(h2,h3){
+:root[data-platform=win32][data-palette=silver35] .walk-card .reading :is(h2,h3,[data-heading="1"],[data-heading="2"]){
   font-family:Georgia,"Noto Serif SC","Noto Serif CJK SC","Noto Sans SC","Microsoft YaHei UI",serif;
 }
 
@@ -686,8 +686,8 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .focus-reader>.icon-button{position:fixed;top:16px;right:24px}
 .reading{font-family:var(--reading-family,inherit);font-size:13.5px;line-height:var(--reading-leading,1.72);overflow-wrap:anywhere;user-select:text}.walk-card[data-expanded=true] .reading,.focus-reader .reading{font-size:var(--writing-font);line-height:var(--reading-leading,1.82)}
 .reading>*+*{margin-top:.7em}.reading>:first-child{margin-top:0}
-.reading :is(h2,h3,h4,h5,h6){line-height:1.4;margin-top:1.05em;color:var(--ink);font-weight:600;scroll-margin-top:12px}
-.reading h2{font-size:1.25em}.reading h3{font-size:1.12em}.reading h4{font-size:1em}
+.reading :is(h2,h3,h4,h5,h6,[data-heading]){line-height:1.4;margin-top:1.05em;color:var(--ink);font-weight:600;scroll-margin-top:12px}
+.reading :is(h2,[data-heading="1"]){font-size:1.25em}.reading :is(h3,[data-heading="2"]){font-size:1.12em}.reading h4{font-size:1em}
 .reading pre{white-space:pre-wrap;padding:9px 11px;background:var(--soft);border:1px solid var(--line);border-radius:var(--r-sm);overflow:auto}
 .reading code{font:12px/1.5 var(--mono);font-variant-numeric:tabular-nums;background:var(--soft);padding:1px 4px;border-radius:4px}.reading pre code{padding:0;background:none}
 .reading blockquote{margin-inline:0;border-left:2.5px solid var(--line);padding-left:11px;color:var(--muted)}
@@ -707,15 +707,27 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .hljs-keyword,.hljs-selector-tag,.hljs-built_in,.hljs-literal{color:var(--keyword)}.hljs-title,.hljs-attr,.hljs-name{color:var(--accent)}
 .hljs-comment{color:var(--muted);font-style:italic}.hljs-string,.hljs-regexp{color:var(--string)}.hljs-number{color:var(--number)}
 .inline-block{cursor:text;border-radius:var(--r-xs)}.inline-block:hover{background:var(--hover)}.inline-block:first-child>:is(h2,h3,h4){margin-top:0}
-.inline-append{display:block;text-align:left;width:100%;margin-top:10px;border-radius:var(--r-xs);color:var(--faint);font-size:12px;padding:5px}
+.live-reading{display:flex;flex-direction:column;min-height:100%}
+.card-body-scroll:has(>.live-reading):focus-visible{outline:1px solid color-mix(in srgb,var(--focus) 65%,transparent);outline-offset:-1px}
+.live-reading>.reading{flex:none;min-width:0}
+.inline-append{flex:1 0 40px;display:flex;align-items:flex-start;text-align:left;cursor:text;color:var(--muted);padding-top:12px;font-size:13px;line-height:1.7}
+.inline-append:enabled:is(:hover,:active){background:none}
+.inline-append span{opacity:0;transition:opacity .12s ease-out}
+.inline-append:is(:hover,:focus-visible) span,.reading:empty+.inline-append span{opacity:1}
+.live-reading:has(.inline-source) .inline-append span{opacity:0}
 .source-tools{gap:2px;flex:none;padding:3px 8px;overflow:auto;border-bottom:1px solid var(--line)}.source-tools button{font-size:11.5px;padding:3px 7px;border-radius:var(--r-xs);color:var(--muted)}
 .source-editor .cm-editor{height:100%;min-height:0;background:var(--paper);color:var(--ink);outline:none;font-size:var(--writing-font);user-select:text}
 .source-editor .cm-scroller{font-family:var(--mono);line-height:1.8;overflow:auto;padding:0 max(10px,calc((100% - var(--writing-width) - 54px)/2))}
 .source-editor .cm-content{padding:12px 8px 56px;caret-color:var(--accent)}.source-editor .cm-gutters{background:transparent;border:none;color:var(--faint);font-size:11px}
 .source-editor .cm-activeLine{background:var(--hover)}.source-editor .cm-tooltip,.source-editor .cm-panels,.inline-source .cm-tooltip{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-xs)}
 .source-editor .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--selected);color:var(--ink)}
-.inline-source{margin-inline:-4px;background:var(--soft);border-radius:var(--r-xs);box-shadow:0 0 0 1px var(--line);color:var(--ink);user-select:text}
-.inline-source .cm-editor.cm-focused{outline:none;box-shadow:inset 2px 0 var(--accent)}
+.inline-source{color:var(--ink);user-select:text;cursor:text}
+.inline-source[data-heading]{letter-spacing:-.018em}
+.inline-source[data-heading]:first-child{margin-top:0}
+.inline-source .cm-editor.cm-focused{outline:none}
+.inline-source .cm-editor .cm-scroller{font:inherit;overflow:visible}
+.inline-source .cm-editor .cm-content,.inline-source .cm-editor .cm-line{padding:0;caret-color:var(--accent)}
+.inline-source .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--selected);color:var(--ink)}
 .properties{font-size:12px;color:var(--text);display:grid;gap:6px;padding:4px 0}
 .property-row{display:grid;grid-template-columns:minmax(72px,26%) minmax(0,1fr) 26px;gap:6px;align-items:center}
 .property-row>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}

@@ -10,8 +10,14 @@ async function reader(desktop) {
         import {renderToStaticMarkup} from 'react-dom/server.edge'
         import {Desk} from './src/desk'
         import {Reading} from './src/Reading'
+        import {lex} from './src/markdown'
         export {default as React} from 'react'
         export {Library} from './src/mygo'
+        export const renderPreview = (content, from, to) => renderToStaticMarkup(
+          <Reading doc={{content}} open={() => {}} toggleTask={() => {}}
+            block={(node, span, i) => <div key={i} data-line={span.line}>{node}</div>}
+            live={{from, to, tokens: lex(content), editor: <textarea aria-label="live" />}} />
+        )
         export const render = (doc, desk = null) => renderToStaticMarkup(<Desk value={desk}><Reading doc={doc} open={() => {}} /></Desk>)
       `,
       resolveDir: process.cwd(),
@@ -26,7 +32,7 @@ async function reader(desktop) {
   return import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'))
 }
 
-const {render: desktop, React, Library} = await reader(true)
+const {render: desktop, renderPreview, React, Library} = await reader(true)
 const {render: web} = await reader(false)
 
 test('a GitHub link keeps its query and fragment and identifies the browser destination', () => {
@@ -132,4 +138,14 @@ test('extended Markdown renders math, callouts, literal code and tag controls', 
   assert.doesNotMatch(html, /<img src=x>/)
   assert.equal(html.match(/type="checkbox"/g).length, 1)
   assert.doesNotMatch(html, /\[x\]/)
+})
+
+test('preview replaces only the selected blocks and keeps later tasks interactive', () => {
+  const content = '开头 **重点**\n\n中间内容\n\n- [ ] 未完成'
+  const html = renderPreview(content, content.indexOf('中间'), content.indexOf('内容') + 2)
+  assert.equal(html.includes('中间内容'), false)
+  assert.match(html, /<strong>.*重点.*<textarea aria-label="live".*data-line="5".*type="checkbox".*未完成/)
+  assert.equal(html.includes('disabled'), false)
+  const empty = renderPreview('', 0, 0)
+  assert.match(empty, /<textarea aria-label="live"/)
 })

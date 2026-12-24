@@ -1223,7 +1223,7 @@ export const english = {
   "新建第一篇笔记": "Create your first note",
   "关闭提示": "Dismiss",
   // CardContent
-  "＋ 继续写作": "＋ Keep writing",
+  "在末尾写作": "Write at the end",
   "已复制路径": "Path copied",
   "复制路径失败": "Could not copy path",
   "复制笔记路径": "Copy note path",
@@ -1268,7 +1268,8 @@ export const english = {
   "阅读": "Read",
   "源码": "Source",
   "正在读取正文…": "Loading note…",
-  "这篇笔记还没有正文。": "This note has no content yet.",
+  "点击开始写作": "Click to start writing",
+  "点击继续写作": "Click to continue writing",
   "查看 {0} 篇关联笔记": "View {0} related notes",
   "关联视图": "Related views",
   "直连": "Direct links",
@@ -1286,7 +1287,7 @@ export const english = {
   "重做": "Redo",
   "附件上限为 32 MiB": "Attachments must be 32 MiB or smaller",
   "正文已变化，请手动插入附件 · {0}": "The note changed. Insert the attachment manually · {0}",
-  "编辑当前段落": "Edit this paragraph",
+  "实时预览": "Live preview",
   "编辑笔记源码": "Edit note source",
   "有多个同名目标，请补全路径": "Multiple targets have this name. Enter the full path.",
   // GlobalCanvas

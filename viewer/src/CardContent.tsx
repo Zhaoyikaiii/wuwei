@@ -10,6 +10,8 @@ import {CardRelationQuery, Modal} from './Search'
 import {projectTaskFolder} from './queryBuilder'
 import {Properties} from './Properties'
 import type {CanvasDraft} from './canvasDraft'
+import {activeBlock, appendParagraph, cursorKey, deferParagraphs, liveBlock, normalize, previewDocument, revealCaret, writingBody, type ActiveBlock} from './livePreview'
+import type {EditorView} from '@codemirror/view'
 import type {BlockSpan} from './markdown'
 import {Reading} from './Reading'
 import {headingOffset} from './outline'
@@ -27,16 +29,36 @@ import {useView} from './store'
 export interface Connections { incoming: Map<string, string[]>; outgoing: Map<string, string[]> }
 interface NoteContentProps { note: GlobalNode; cards: Map<string, GlobalNode>; links: Connections; revision: number; visible: boolean; open: (path: string) => void }
 
+const interactive = 'a,button,input,summary,textarea,select,.note-embed,.inline-source'
+
+function clickedOffset(e: MouseEvent<HTMLElement>, raw: string) {
+  const {clientX: x, clientY: y, currentTarget: block} = e
+  const point = document.caretPositionFromPoint?.(x, y)
+  const range = !point && document.caretRangeFromPoint?.(x, y)
+  const node = point?.offsetNode ?? (range ? range.startContainer : null)
+  const offset = point?.offset ?? (range ? range.startOffset : 0)
+  if (!node || node.nodeType !== Node.TEXT_NODE || !block.contains(node)) return raw.length
+  const prefix = document.createRange()
+  prefix.selectNodeContents(block)
+  prefix.setEnd(node, 0)
+  const start = prefix.toString().length
+  const at = raw.indexOf(node.textContent || '', start)
+  return Math.min(raw.length, (at < 0 ? start : at) + offset)
+}
+
+interface Preview extends ActiveBlock {page: Document; tokens: ReturnType<typeof previewDocument>['tokens']}
+
 const CanvasReading = memo(function CanvasReading({session, current, blocked, open, cursor, fresh, visible, count, showLinks}: {
   session: CanvasDraft; current: Document; blocked: boolean; open: (path: string) => void; cursor: RefObject<number>
   fresh: boolean; visible: boolean; count: number; showLinks: () => void
 }) {
   const {locale} = useLanguage()
   const [edit, setEdit] = useState<Edit>(), lastText = useRef(''), bodyRef = useRef<HTMLDivElement>(null)
+  const [frame, setFrame] = useState<Preview>(), view = useRef<EditorView | null>(null)
   const [suspended, setSuspended] = useState(false)
   const {root, groupId} = useDesk()
   const positions = 'wuwei.reading.v1.' + JSON.stringify([root, groupId])
-  const scrollTop = useRef(0), folds = useRef<boolean[]>([])
+  const scrollTop = useRef(0), restoredScroll = useRef(false), folds = useRef<boolean[]>([])
   // 切换标签时暂留排版。只释放持续隐藏的阅读内容，编辑器和草稿始终保留。
   useLayoutEffect(() => {
     if (visible || edit || suspended) return
@@ -59,7 +81,7 @@ const CanvasReading = memo(function CanvasReading({session, current, blocked, op
       window.clearTimeout(save)
       save = undefined
       const entries = previous().filter(([path]) => path !== current.path)
-      if (scrollTop.current > 0) entries.unshift([current.path, scrollTop.current])
+      entries.unshift([current.path, scrollTop.current])
       try {
         (native ? localStorage : sessionStorage).setItem(positions, JSON.stringify(entries.slice(0, 80)))
         window.dispatchEvent(new Event('wuwei:layout-changed'))
@@ -71,7 +93,11 @@ const CanvasReading = memo(function CanvasReading({session, current, blocked, op
       setSuspended(false)
     }
     if (!suspended && !cursor.current && !viewport.scrollTop) {
-      viewport.scrollTop = previous().find(([path]) => path === current.path)?.[1] || 0
+      const saved = previous().find(([path]) => path === current.path)
+      if (saved) {
+        restoredScroll.current = true
+        viewport.scrollTop = saved[1]
+      }
     }
     const remember = () => {
       scrollTop.current = viewport.scrollTop
@@ -89,55 +115,116 @@ const CanvasReading = memo(function CanvasReading({session, current, blocked, op
     }
   }, [visible, suspended, positions, current.path])
   useLayoutEffect(() => {
-    if (!cursor.current) return
+    if (!cursor.current) {
+      const saved = readStorage<number[]>(cursorKey(root, current.path), [])
+      if (Array.isArray(saved) && saved[1] === normalize(current.content).length && Number.isInteger(saved[0]) && saved[0] >= 0 && saved[0] <= saved[1]) cursor.current = saved[0]
+    }
+    if (!cursor.current || fresh || restoredScroll.current) return
     const viewport = bodyRef.current!.closest<HTMLElement>('.card-body-scroll')
     if (!viewport) return
-    const line = current.content.replace(/\r\n/g, '\n').slice(0, cursor.current).split('\n').length
+    const line = normalize(current.content).slice(0, cursor.current).split('\n').length
     const block = Array.from(bodyRef.current!.querySelectorAll<HTMLElement>('[data-source-line]')).reverse().find((n) => Number(n.dataset.sourceLine) <= line)
     if (block) viewport.scrollTop = headingOffset(viewport, block) - 12
   }, [])
-  const finish = useCallback(() => setEdit(undefined), [])
+  const finish = useCallback(() => { setEdit(undefined); setFrame(undefined) }, [])
   const editing = edit && !blocked && lastText.current === current.content ? edit : undefined
   useEffect(() => { if (edit && !editing) finish() }, [edit, editing])
 
-  const begin = useCallback((span: BlockSpan, e?: MouseEvent<HTMLElement>) => {
-    if (blocked || (e && ((e.target as Element).closest('a,button,input,summary,textarea,select,.note-embed,.inline-source') || !window.getSelection()?.isCollapsed))) return
-    const current = session.snapshot().doc!
-    const raw = current.content.slice(span.start, span.end).replace(/\r\n/g, '\n'), sel = window.getSelection()
-    let offset = raw.length
-    if (e && sel?.focusNode?.nodeType === Node.TEXT_NODE && e.currentTarget.contains(sel.focusNode)) {
-      const r = document.createRange(); r.selectNodeContents(e.currentTarget); r.setEnd(sel.focusNode, sel.focusOffset)
-      const prefix = r.toString(), nodeText = sel.focusNode.textContent || '', at = raw.indexOf(nodeText, Math.max(0, prefix.length - sel.focusOffset))
-      offset = at >= 0 ? at + sel.focusOffset : Math.min(prefix.length, raw.length)
+  const begin = useCallback((position?: number) => {
+    if (blocked) return
+    const current = session.snapshot().doc!, body = writingBody(current.content, position === undefined)
+    const offset = position === undefined ? body.doc.length : Math.max(0, Math.min(position - body.offset, body.doc.length))
+    const preview: Edit['preview'] = (doc, block) => {
+      const {text, tokens} = previewDocument(doc)
+      setFrame({
+        page: {...current, content: body.prefix + text}, tokens, heading: block.heading,
+        from: body.offset + block.from, to: body.offset + block.to,
+      })
     }
-    lastText.current = current.content; setEdit({...span, offset, initial: current, append: !e})
+    lastText.current = current.content
+    preview(body.doc, activeBlock(body.doc, offset, offset))
+    setEdit({body, offset, view, preview})
   }, [session, blocked])
-  useEffect(() => { if (fresh) begin({start: current.content.length, end: current.content.length, line: 0}) }, [fresh])
+  useEffect(() => { if (fresh) begin() }, [fresh, begin])
+  useEffect(() => {
+    const panel = bodyRef.current!.closest<HTMLElement>('.card-body-scroll')!
+    const resume = (event: KeyboardEvent) => {
+      if (event.target !== panel || event.key !== 'Enter' || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
+      event.preventDefault()
+      begin(cursor.current)
+    }
+    panel.addEventListener('keydown', resume)
+    return () => panel.removeEventListener('keydown', resume)
+  }, [begin, cursor])
 
-  // 行内编辑时 CodeMirror 负责输入，其余段落沿用进入编辑时的排版。
-  const page = editing?.initial ?? current, asleep = suspended && !visible
+  const preview = editing && frame, page = preview?.page ?? current, asleep = suspended && !visible
+  useLayoutEffect(() => {
+    if (!preview) return
+    const editor = view.current
+    if (editor) revealCaret(editor)
+  }, [preview])
+  useLayoutEffect(() => {
+    if (!editing || !visible) return
+    return deferParagraphs(bodyRef.current!)
+  }, [editing, visible, preview?.tokens])
+  const content = page.content
+  const handlers = useMemo(() => {
+    function bodyPosition(cm: EditorView, at: number) {
+      const prefix = editing!.body.offset
+      const delta = at > prefix + cm.state.field(liveBlock).from ? cm.state.doc.length + prefix - content.length : 0
+      return at - prefix + delta
+    }
+    function toggleTask(at: number, checked: boolean) {
+      const cm = view.current, insert = checked ? 'x' : ' '
+      if (cm && editing) {
+        const from = bodyPosition(cm, at)
+        if (/^[ xX]$/.test(cm.state.sliceDoc(from, from + 1))) cm.dispatch({changes: {from, to: from + 1, insert}})
+      } else if (session.snapshot().doc?.content === content && /^[ xX]$/.test(content[at])) {
+        session.replace(content.slice(0, at) + insert + content.slice(at + 1))
+      }
+    }
+    function block(node: ReactNode, span: BlockSpan, index: number) {
+      return (
+        <div key={index} className="inline-block" data-source-line={span.line} tabIndex={editing ? -1 : undefined}
+          onMouseDown={e => {
+            const target = e.target as Element
+            if (editing && e.button === 0 && target.closest('a,button,summary,input[type=checkbox]')) e.preventDefault()
+          }}
+          onClick={e => {
+            const control = (e.target as Element).closest(interactive)
+            if (control?.matches('a,button') && editing) finish()
+            if (blocked || control || !window.getSelection()?.isCollapsed) return
+            const offset = clickedOffset(e, normalize(content.slice(span.start, span.end)))
+            const cm = view.current
+            if (!cm || !editing) return begin(normalize(content.slice(0, span.start)).length + offset)
+            cm.dispatch({selection: {anchor: bodyPosition(cm, span.start) + offset}, scrollIntoView: true})
+            cm.focus()
+          }}>{node}</div>
+      )
+    }
+    return {block, toggleTask: blocked ? undefined : toggleTask}
+  }, [content, editing, blocked, begin, finish, session])
   const reading = useMemo(() => {
     if (asleep) return null
-    const field = editing && <CardEditor key={editing.start} session={session} edit={editing} open={open} cursor={cursor} finish={finish} changed={(v) => { lastText.current = v }} />
+    const editor = editing && <CardEditor session={session} edit={editing} heading={preview?.heading} open={open} cursor={cursor} finish={finish} changed={(v) => { lastText.current = v }} />
     return <>
-      <Reading doc={page} open={open} change={editing || blocked ? undefined : session.replace}
-        block={(node, span, index) => (
-          <div key={index} className="inline-block" data-source-line={span.line} onClick={(e) => {
-            if (editing?.start === span.start) return
-            const delta = editing && span.start > editing.start ? session.snapshot().doc!.content.length - page.content.length : 0
-            begin(delta ? {...span, start: span.start + delta, end: span.end + delta} : span, e)
-          }}>{editing && !editing.append && editing.start === span.start ? field : node}</div>
-        )}>
-        <p className="empty-inline">{tr('这篇笔记还没有正文。')}</p>
+      <Reading doc={page} open={open} {...handlers} live={preview && {...preview, editor}}>
         {count > 0 && <button className="text-button show-note-links" onClick={showLinks}><Icon name="link" />{tr('查看 {0} 篇关联笔记', format(count))}<Icon name="right" /></button>}
       </Reading>
-      {editing?.append ? field : <button className="inline-append" disabled={blocked} onClick={() => {
-        const end = session.snapshot().doc!.content.length
-        begin({start: end, end, line: 0})
-      }}>{tr('＋ 继续写作')}</button>}
+      {!blocked && <button type="button" className="inline-append" aria-label={tr('在末尾写作')}
+        onMouseDown={e => { if (editing) e.preventDefault() }}
+        onClick={() => view.current ? appendParagraph(view.current) : begin()}>
+        <span>{page.content.trim() ? tr('点击继续写作') : tr('点击开始写作')}</span>
+      </button>}
     </>
-  }, [asleep, page, editing, session, open, cursor, finish, blocked, begin, count, showLinks, locale])
-  return <div ref={bodyRef}>{reading}</div>
+  }, [asleep, page, preview, editing, session, open, cursor, finish, handlers, blocked, begin, count, showLinks, locale])
+  return <div className="live-reading" ref={bodyRef} onBlur={event => {
+    const body = event.currentTarget, editor = view.current
+    if (!editor || body.contains(event.relatedTarget)) return
+    requestAnimationFrame(() => {
+      if (editor === view.current && !body.contains(document.activeElement)) finish()
+    })
+  }}>{reading}</div>
 })
 
 function CopyPath({path}: {path: string}) {

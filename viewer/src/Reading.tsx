@@ -1,4 +1,4 @@
-import {tr, type Message} from './i18n.ts'
+import {getLocale, tr, type Message} from './i18n.ts'
 import {useContext, useMemo, useRef, useEffect, useState, type ReactNode} from 'react'
 import type {Token} from 'marked'
 import katex from 'katex'
@@ -83,7 +83,8 @@ function Asset({origin, target, wiki, label}: {origin: string; target: string; w
 }
 
 interface Props {
-  doc: Document; children?: ReactNode; change?: (content: string) => void
+  doc: Document; children?: ReactNode; toggleTask?: (at: number, checked: boolean) => void
+  live?: {from: number; to: number; tokens: Token[]; editor: ReactNode}
   messageLink?: (target: string) => string | undefined
   ancestors?: string[]; block?: (node: ReactNode, span: BlockSpan, index: number) => ReactNode; open: (path: string) => void
 }
@@ -139,19 +140,21 @@ function NoteTag({tag}: {tag: string}) {
   return <button className="reading-tag" onClick={() => desk?.searchTag(tag.slice(1))}>{tag}</button>
 }
 
-export function Reading({doc, open, children, change, block, messageLink, ancestors = []}: Props) {
+const noAncestors: string[] = []
+export function Reading({doc, open, children, toggleTask, block, live, messageLink, ancestors = noAncestors}: Props) {
+  const locale = getLocale()
   const desk = useDesk()
   const marks = useContext(MarkRequest)
   const excerpts = useExcerpts()
   const nested = ancestors.length > 0, article = useRef<HTMLElement>(null), outline = useRef<HTMLDetailsElement>(null)
   const headings = doc.headings || []
   const body = useMemo(() => {
-    const {body: source} = frontmatter(doc.content), tokens = source.trim() ? lex(source) : []
+    const {body: source} = frontmatter(doc.content), tokens = live?.tokens ?? (source.trim() ? lex(source) : [])
     return {
       spans: blockSpans(doc.content, source, tokens), tokens,
       tasks: taskOffsets(source, tokens).map((i) => (i < 0 ? -1 : i + doc.content.length - source.length)),
     }
-  }, [doc.content])
+  }, [doc.content, live?.tokens])
   const byRaw = useMemo(() => new Map((doc.links || []).map((l) => [l.kind + '\0' + l.raw.trim(), l])), [doc.links])
 
   let taskIndex = 0
@@ -265,8 +268,8 @@ export function Reading({doc, open, children, change, block, messageLink, ancest
             return (
               <li key={j}>
                 {item.task && (
-                  <input type="checkbox" checked={!!item.checked} disabled={!change || nested || !(at >= 0)} aria-label={tr('切换任务状态')}
-                    onChange={() => { if (/^[ xX]$/.test(doc.content[at])) change?.(doc.content.slice(0, at) + (item.checked ? ' ' : 'x') + doc.content.slice(at + 1)) }} />
+                  <input type="checkbox" checked={!!item.checked} disabled={!toggleTask || nested || !(at >= 0)} aria-label={tr('切换任务状态')}
+                    onChange={() => toggleTask?.(at, !item.checked)} />
                 )}
                 {nodes(item.tokens)}
               </li>
@@ -290,6 +293,31 @@ export function Reading({doc, open, children, change, block, messageLink, ancest
     })
   }
 
+  // A caret move only changes which blocks surround the editor.
+  const rendered = useMemo(() => {
+    taskIndex = 0
+    const all = nodes(body.tokens) as ReactNode[]
+    if (!block) return all
+    return all.map((node, i) => {
+      const span = body.spans[i]
+      return node && span ? block(node, span, i) : node
+    })
+  }, [body, block, toggleTask, open, byRaw, doc.path, doc.headings, ancestors, marks, excerpts, desk?.groupId, messageLink, locale])
+
+  function renderBody() {
+    if (!live && !body.tokens.length) return children
+    if (!block) return rendered
+    const before: ReactNode[] = [], after: ReactNode[] = []
+    rendered.forEach((node, i) => {
+      const span = body.spans[i]
+      if (!node) return
+      if (!live || !span || span.end < live.from) before.push(node)
+      else if (span.start > live.to) after.push(node)
+    })
+    // Keep the same editor DOM node mounted as the caret changes paragraphs.
+    return <>{before}{live?.editor}{after}</>
+  }
+
   return (
     <article className="reading" ref={article}>
       {!nested && headings.length > 0 && <NoteOutline article={article} headings={headings} title={doc.title || doc.path} jumpTo={jumpTo} />}
@@ -299,7 +327,7 @@ export function Reading({doc, open, children, change, block, messageLink, ancest
           <ol>{headings.map((h, i) => <li key={h.line}><button className="reading-link" onClick={() => jumpTo(i)}>{h.text || tr('第 {0} 行', h.line)}</button></li>)}</ol>
         </details>
       )}
-      {body.tokens.length ? (block ? (nodes(body.tokens) as ReactNode[]).map((n, i) => (n && body.spans[i] ? block(n, body.spans[i]!, i) : n)) : nodes(body.tokens)) : children}
+      {renderBody()}
     </article>
   )
 }
