@@ -1,5 +1,18 @@
 // Chinese source messages are the keys. Numbered placeholders may be reordered.
 export const english = {
+  "性能诊断": "Performance",
+  "首次打开从页面加载计时，换库从识别新库计时。各阶段可能并行。": "Times start at page load or when a vault switch is detected. Phases can overlap.",
+  "画布可操作": "Canvas interactive",
+  "关系图首帧": "First graph frame",
+  "工作区检查完成": "Workspace checked",
+  "Git 拉取用时": "Git pull duration",
+  "已挂载笔记 / 终端渲染器": "Mounted notes / terminal renderers",
+  "JS 堆占用估算": "Estimated JS heap",
+  "停止采样": "Stop sampling",
+  "采样 10 秒": "Sample for 10 seconds",
+  "请在画布上连续平移或缩放。收起面板会停止采样。": "Pan or zoom continuously. Collapsing this panel stops sampling.",
+  "慢帧 {0} 次": "{0} slow frames",
+  "采样统计页面刷新间隔，达到 50 ms 计为慢帧。空闲时的读数不能代表画布性能。": "The sample measures page frame intervals. Frames of 50 ms or more count as slow. Idle readings do not represent canvas performance.",
   "进展与结论": "Progress and conclusions",
   "风险与阻塞": "Risks and blockers",
   "下一步": "Next steps",

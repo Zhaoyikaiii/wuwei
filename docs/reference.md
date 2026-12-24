@@ -59,6 +59,14 @@ Each row shows the binding reported by Herdr. **Open** switches to the group and
 
 Each session identifies its local or remote machine. The machine filter shows connection states. Selecting a machine also shows its host name when available. Linking a session leaves its process on the original machine. If a registered remote disconnects, select it, choose **Reconnect**, then open an available session.
 
+### Performance
+
+Open **Settings → Vault → Performance**. Timings start at page load or when a vault switch is detected. The index, interactive canvas, first graph frame and workspace check can overlap. Git pull duration covers the successful sync request at open. A dash indicates a pending or unavailable measurement. Native startup before page load is excluded.
+
+Choose **Sample for 10 seconds** and continuously pan or zoom with the panel open. P95 gives the interval at or below which 95% of page frames arrived. Slow frames take at least 50 ms. Collapse the panel to cancel sampling. Refresh to update mounted note and terminal renderer counts and the estimated JS heap when available. The heap covers page scripts only.
+
+Cards are interactive during graph layout. Distant notes load on approach and retain their reading positions. After about a minute off screen, terminals following output without a selection release the screen subscription and renderer while the Herdr session continues.
+
 ### Group usage and session digests
 
 Open **Inbox → Usage → Group usage** and select a group in the current vault. Wuwei counts Codex and Claude Code sessions still listed by Herdr and explicitly linked to that group. Each machine counts a given client and session ID once. Totals cover the full session, including usage before linking. Unavailable sessions show a reason and are excluded from the total.

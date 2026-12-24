@@ -4,6 +4,7 @@ import {errorText, gitApi, native, webPost, type GitStatus} from './api'
 import {Library, type PortableFile, type PortableRequest} from './mygo'
 import {decodePortable, encodePortable, installPortable, readingKey, layoutIndex, layoutChanges, type LayoutIndex} from './portableWorkspace'
 import {retryDelay} from './gitWorkflow'
+import {milestone} from './performanceStats'
 import {tr} from './i18n'
 import {useView} from './store'
 import type {Walk} from './useWalk'
@@ -50,9 +51,11 @@ export function usePortableWorkspace(walk: Walk, desk: ReturnType<typeof useWork
       if (git.error) throw Error(git.error)
       if (!git.branch || !git.upstream) return tr('当前分支没有上游，已跳过拉取')
       if (desk.drafts.unsaved()) throw Error(tr('同步尚未就绪，请稍后重试'))
+      const start = performance.now()
       const result = await gitApi.sync({root, branch: git.branch, upstream: git.upstream, pull_only: true})
       void cache.invalidateQueries({queryKey: ['git-status-bar', root]})
       if (!result.ok) throw Error(result.error || tr('Git 操作失败'))
+      milestone(root, 'pull', start)
       if (result.commit) desk.refresh()
       return result.summary
     },
@@ -127,6 +130,7 @@ export function usePortableWorkspace(walk: Walk, desk: ReturnType<typeof useWork
         views.setItem(autoKey, hash)
         bump(v => v + 1)
       }
+      milestone(root, 'workspace')
     } catch (e) { desk.setIssue(errorText(e)) }
   }, [root, file.isSuccess, saved, walk, desk, pull.isSuccess, pull.isFetching])
 

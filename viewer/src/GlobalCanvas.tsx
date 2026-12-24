@@ -1,6 +1,7 @@
 import {tr} from './i18n.ts'
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode} from 'react'
 import {layoutSteps} from './globalLayout'
+import {milestone} from './performanceStats'
 import {CanvasViews, type Drawing} from './canvasViews'
 import {native} from './api'
 import {geometry, initial, project, hit, pixelRatio, drawMini, miniFrame, readPalette, type Point, type Camera} from './graphDrawing.ts'
@@ -20,6 +21,10 @@ interface Props extends GlobalData {
   board: Board; center: string | null; showGraph?: boolean; labels: boolean; minimap: boolean; grid?: boolean; motion: boolean
 }
 type Action = 'in' | 'out' | 'fit' | 'locate' | 'reset'
+// 关系图由 worker 计算。等待期间让卡片先响应平移与缩放，不缓存临时图。
+const preview: Drawing = {graph: geometry([], []), edges: [], result: {
+  xy: new Float32Array(), degree: new Uint32Array(), bounds: [0, 0, 0, 0],
+}}
 function planeTransform(c: Camera, width = 0, height = 0, moving = false) {
   const dpr = window.devicePixelRatio || 1
   const snap = (v: number, size: number) => {
@@ -62,7 +67,8 @@ export default function GlobalCanvas(props: Props) {
   const cached = useMemo(() => views.find(nodes, edges), [views, nodes, edges])
   const graph = useMemo(() => cached?.graph ?? geometry(nodes, edges), [cached, nodes, edges])
   const [layout, setLayout] = useState<Drawing | null>(null)
-  const drawing = cached ?? (layout?.graph === graph ? layout : null), busy = !drawing
+  const drawing = cached ?? (layout?.graph === graph ? layout : null)
+  const busy = !drawing && !hasVisibleCards
   const [error, setError] = useState('')
   const [mode, setMode] = useState<'cursor' | 'hand'>('cursor')
   const [overview, setOverview] = useState(false)
@@ -72,7 +78,7 @@ export default function GlobalCanvas(props: Props) {
   const minimapHover = useRef(false)
   const cardDragging = useRef(false)
   const live = useRef({...props, mode, grid, showGraph, hasVisibleCards})
-  const controller = useRef<{update: () => void; action: (a: Action) => void} | null>(null)
+  const controller = useRef<{update: () => void; action: (a: Action) => void; interacting: () => boolean} | null>(null)
   const locate = useCallback(() => controller.current?.action('locate'), [])
 
   const revealMinimap = useCallback((hold = false) => {
@@ -122,13 +128,22 @@ export default function GlobalCanvas(props: Props) {
     setError('')
     if (cached) return
     const input = {count: graph.count, ends: graph.ends}
+    // 首次绘制大图会重建渲染器和指针监听。不要中断进行中的手势。
+    const present = (result: Drawing['result']) => {
+      if (cancelled) return
+      if (cardDragging.current || controller.current?.interacting()) {
+        timer = setTimeout(() => present(result), 100)
+        return
+      }
+      setLayout({graph, edges, result})
+    }
     const inSlices = () => {
       const steps = layoutSteps(input)
       const run = () => {
         if (cancelled) return
         try {
           const until = performance.now() + 8
-          do { const part = steps.next(); if (part.done) return setLayout({graph, edges, result: part.value}) } while (performance.now() < until)
+          do { const part = steps.next(); if (part.done) return present(part.value) } while (performance.now() < until)
           timer = setTimeout(run, 0)
         } catch (e) { setError(String(e)) }
       }
@@ -136,7 +151,7 @@ export default function GlobalCanvas(props: Props) {
     }
     try {
       worker = new Worker(new URL('assets/globalLayout.js', document.baseURI), {type: 'module'})
-      worker.onmessage = ({data}) => { if (!cancelled) { worker?.terminate(); data.error ? setError(data.error) : setLayout({graph, edges, result: data.layout}) } }
+      worker.onmessage = ({data}) => { if (!cancelled) { worker?.terminate(); data.error ? setError(data.error) : present(data.layout) } }
       worker.onerror = (e) => { e.preventDefault(); worker?.terminate(); inSlices() }
       worker.postMessage(input)
     } catch { inSlices() }
@@ -144,7 +159,7 @@ export default function GlobalCanvas(props: Props) {
   }, [graph, cached, edges])
 
   useLayoutEffect(() => {
-    if (!drawing) {
+    if (busy) {
       canvas.current!.width = surface.current!.width = 0
       const waiting = views.camera(id) ?? initial()
       walk.viewportCenter.current = canvasViewport(waiting, canvas.current!.clientWidth, canvas.current!.clientHeight)
@@ -156,7 +171,9 @@ export default function GlobalCanvas(props: Props) {
     }
     const el = canvas.current!, base = surface.current!, overviewCanvas = mini.current!, plot = el.parentElement!
     let palette = readPalette(el), origin: DOMRect, miniBox: DOMRect
-    const scene = views.enter(id, layer, drawing), saved = scene.view, restored = saved ?? views.resume(id), {result} = drawing
+    const {graph, result} = drawing ?? preview
+    const scene = drawing ? views.enter(id, layer, drawing) : null
+    const saved = scene?.view, restored = saved ?? views.resume(id)
     let p = saved?.p ?? project(result, el.clientWidth, el.clientHeight)
     let cam = restored?.cam ?? initial(), hover = -1, frame = 0, animation = 0
     let lastJump = restored?.lastJump ?? null, docked = saved?.docked ?? walk.docked.length
@@ -194,7 +211,7 @@ export default function GlobalCanvas(props: Props) {
     }
 
     function renderMini() {
-      if (!live.current.minimap) return
+      if (!drawing || !live.current.minimap) return
       const visible = live.current.showGraph, preview = visible && (resizeTimer !== undefined || (drag?.moved && drag.id >= 0))
       drawMini(overviewCanvas, graph, p, cam, sheets(), palette, visible, miniBox, preview ? moved : undefined)
     }
@@ -204,7 +221,7 @@ export default function GlobalCanvas(props: Props) {
       walk.camera.current = {id, cam}
       walk.viewportCenter.current = canvasViewport(cam, p.width, p.height)
       renderMini()
-      renderer.draw(p, cam, palette, {
+      if (drawing) renderer.draw(p, cam, palette, {
         showGraph, focus: hovered ? hover : pinned, labels: labels && !sheets().length,
         // 阅读时悬停只提亮图谱，抵消共用画布从 .42 到 .76 的透明度变化。
         gridOpacity: !grid ? 0 : hasVisibleCards && hovered ? 0.42 / 0.76 : 1,
@@ -452,18 +469,22 @@ export default function GlobalCanvas(props: Props) {
     window.addEventListener('resize', queueResize, opt)
     const theme = new MutationObserver(refreshTheme); theme.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'data-palette']})
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshTheme, opt)
-    controller.current = {action, update}
+    controller.current = {action, update, interacting: () => !!drag || moving()}
+    if (!drawing) el.width = base.width = 0
     resize(true); update(); cancelAnimationFrame(frame); render()
+    milestone(walk.root, 'canvas')
+    if (drawing) milestone(walk.root, 'graph')
     return () => {
       persist()
-      scene.view = {p, cam: destination ?? cam, moved, lastJump, docked, pinned}
+      if (scene) scene.view = {p, cam: destination ?? cam, moved, lastJump, docked, pinned}
+      else views.defer(id, lastJump)
       plot.removeAttribute('data-camera-moving')
       delete plot.dataset.space; delete plot.dataset.hovered; controller.current = null
       evs.abort(); ro.disconnect(); theme.disconnect(); cancelAnimationFrame(frame)
       if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
       clearTimeout(resizeTimer); stop(); renderer.dispose()
     }
-  }, [drawing, graph, views, save, id, layer])
+  }, [drawing, busy, views, save, id, layer])
 
   const control = (act: Action, icon: string, title: string) => (
     <button title={title} aria-label={title} disabled={busy} onClick={() => controller.current?.action(act)}><Icon name={icon} /></button>
@@ -476,7 +497,7 @@ export default function GlobalCanvas(props: Props) {
       <OutlineHost locate={locate} card={walk.visible.find((c) => c.path === walk.active)} navSignal={navSignal} overview={overview}>
         <WalkLayer board={props.board} plane={plane} overview={overview} onCardInteract={onCardInteract} />
       </OutlineHost>
-      {busy && <div className="global-progress" role={error ? 'alert' : 'status'}>{error || tr('正在布局…')}</div>}
+      {(busy || error) && <div className="global-progress" role={error ? 'alert' : 'status'}>{error || tr('正在布局…')}</div>}
       <div className="canvas-toolbar">
         <div className="global-camera" role="toolbar" aria-label={tr('画布工具')}>
           <button title={tr('选择与拖动节点 (V)')} aria-label={tr('选择节点')} aria-pressed={mode === 'cursor'} onClick={() => setMode('cursor')}><Icon name="cursor" /></button>
@@ -498,7 +519,7 @@ export default function GlobalCanvas(props: Props) {
         </div>
         {hasDockedCards && <WalkDock board={props.board} />}
       </div>
-      <div className="minimap" hidden={!minimap || busy} data-visible={minimapActive}
+      <div className="minimap" hidden={!minimap || !drawing} data-visible={minimapActive}
         onPointerEnter={() => { minimapHover.current = true; window.clearTimeout(minimapTimer.current) }}
         onPointerLeave={() => { minimapHover.current = false; revealMinimap(false) }}>
         <canvas ref={mini} aria-label={tr('图谱导航缩略图')} title={tr('点击或拖动，快速定位')} />

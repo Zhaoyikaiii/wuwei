@@ -1,5 +1,6 @@
 import {tr} from './i18n.ts'
 import {useLanguage} from './Language'
+import {useNearCanvas} from './useNearCanvas'
 import {memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject} from 'react'
 import {CardContent, type Connections} from './CardContent'
 import {Icon} from './Icon'
@@ -387,14 +388,17 @@ type TabBodyProps = Pick<SheetProps, 'walk' | 'links' | 'revision' | 'cards' | '
 // Keep visited editors and scroll positions alive while their tab is hidden.
 const TabBody = memo(function TabBody({walk, links, revision, cards, search, active, path, selected, id, index}: TabBodyProps) {
   useLanguage()
-  const [visited, setVisited] = useState(selected)
-  if (selected && !visited) setVisited(true)
+  const body = useRef<HTMLDivElement>(null)
+  const near = useNearCanvas(body, selected && !active)
+  const visible = selected && (active || near)
+  const [visited, setVisited] = useState(visible)
+  if (visible && !visited) setVisited(true)
   const note = cards.get(path)
   const open = useCallback((to: string) => walk.open(to, path), [walk.open, path])
   return (
-    <div className="card-tab-body" hidden={!selected} role={id ? 'tabpanel' : undefined}
+    <div ref={body} className="card-tab-body" hidden={!selected} role={id ? 'tabpanel' : undefined}
       id={id && id + '-panel-' + index} aria-labelledby={id && id + '-tab-' + index}>
-      {(selected || visited) && (note ? <CardContent note={note} cards={cards} links={links} revision={revision} visible={selected} active={active} open={open} />
+      {(visible || visited) && (note ? <CardContent note={note} cards={cards} links={links} revision={revision} visible={visible} active={active} open={open} />
         : <div className="missing-card"><p>{tr('当前索引中找不到这篇笔记。')}</p><button className="text-button" onClick={() => search()}>{tr('搜索笔记')}</button></div>)}
     </div>
   )

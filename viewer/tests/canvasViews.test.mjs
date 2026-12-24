@@ -45,6 +45,17 @@ test('keeps global and local views, bounds search results and prunes deleted gro
   assert.deepEqual(JSON.parse(views.serialize()), {})
 })
 
+test('布局完成后每个工作组只接续一次等待期间的平移和跳转', () => {
+  const views = new CanvasViews(groups)
+  for (const [id, position, jump] of [['one', cam, null], ['two', otherCam, groups[1].walk.jump]]) {
+    views.remember(id, position)
+    views.defer(id, jump)
+  }
+  assert.deepEqual(views.resume('one'), {cam, lastJump: null})
+  assert.equal(views.resume('one'), undefined)
+  assert.deepEqual(views.resume('two'), {cam: otherCam, lastJump: groups[1].walk.jump})
+})
+
 test('only camera coordinates persist, and only the original startup jump is consumed', () => {
   const views = new CanvasViews(groups)
   const moving = {...cam, text: 'private'}

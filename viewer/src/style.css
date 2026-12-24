@@ -1376,6 +1376,13 @@ mark.note-find-hit[data-current=true]{background:var(--accent);color:var(--paper
 .vault-recent-remove{opacity:.45}
 .vault-recent-row:is(:hover,:focus-within) .vault-recent-remove:enabled{opacity:1}
 .vault-recent-remove:enabled:hover{color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent)}
+.perf-panel{border-top:1px solid var(--line);padding:8px 0;font-size:13px}
+.perf-panel summary{cursor:pointer;font-weight:600;line-height:32px}
+.perf-panel p{font-size:12px;line-height:1.6;color:var(--muted);margin:4px 0}
+.perf-panel dl{display:grid;grid-template-columns:1fr auto;gap:6px 12px;margin:12px 0}
+.perf-panel dd,.perf-panel output{font:12px/1.6 var(--mono);font-variant-numeric:tabular-nums}
+.perf-panel dd{text-align:right;margin:0}
+.perf-panel output{display:block;margin-top:8px}
 .vault-links{border-top:1px solid var(--line);padding-top:8px}
 .vault-links button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:36px;padding:4px 8px;text-align:left;border-radius:var(--r-xs)}
 .vault-links .icon{color:var(--muted);width:14px;height:14px}

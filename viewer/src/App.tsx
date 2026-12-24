@@ -1,4 +1,5 @@
 import {inboxKey} from './inboxModel'
+import {milestone, trackVault} from './performanceStats'
 import {groupLabel} from './groupState'
 import {launchRequest, preferredTerminal} from './workspaceTerminal'
 import {useQuery} from '@tanstack/react-query'
@@ -175,6 +176,8 @@ export default function App() {
       const old = statusSnap.current
       const changed = !!old && old.root !== next.root
       if (changed && !workflowGuard.allowRootChange(next.root, approvedRevision)) return
+      if (!old || changed) trackVault(next.root, !old)
+      if (!next.indexing && !next.error) milestone(next.root, 'index')
       statusSnap.current = next; setStatus(next); setStatusError('')
       if (changed) {
         closeWorkflows()

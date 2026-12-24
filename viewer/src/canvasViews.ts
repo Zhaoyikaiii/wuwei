@@ -48,6 +48,8 @@ export class CanvasViews {
     return {...this.cameras.get(id)!, lastJump}
   }
   remember(id: string, cam: Camera) { this.cameras.set(id, {cam: copy(cam)}) }
+  // 布局就绪时沿用等待期间的视口，避免再次执行已完成的卡片跳转。
+  defer(id: string, lastJump: Jump) { this.startup.set(id, lastJump) }
   invalidate(groups: Group[]) {
     this.scenes.clear(); this.startup.clear()
     for (const {id, walk} of groups) if (this.cameras.has(id)) this.startup.set(id, walk.jump)

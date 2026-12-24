@@ -1,5 +1,6 @@
 import {tr} from './i18n.ts'
 import {useEffect, useRef, useState, type ReactNode} from 'react'
+import {useNearCanvas} from './useNearCanvas'
 import type {Terminal} from '@xterm/xterm'
 import {agentApi, copyText, errorText, type HerdrTerminal} from './api'
 import {eventToStroke, expandSequence, formatCombo, resolveShortcut, stepSequence} from './commands'
@@ -208,13 +209,14 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
   const autoFocusRef = useRef(autoFocus); autoFocusRef.current = autoFocus
 
   // 后台只释放屏幕订阅和渲染器，不结束 Herdr 进程。保留正在阅读的滚动历史和选区。
-  const [suspended, suspend] = useState(false)
+  const near = useNearCanvas(viewport)
+  const [suspended, suspend] = useState(true)
   useEffect(() => {
     const box = viewport.current!
     let timer: number | undefined
     const check = () => {
       clearTimeout(timer)
-      if (!document.hidden && box.clientWidth >= 40 && box.clientHeight >= 40) {
+      if (near && !document.hidden && box.clientWidth >= 40 && box.clientHeight >= 40) {
         suspend(false)
       } else if (!suspended && following && !selection) {
         timer = window.setTimeout(() => { if (!finished.current) suspend(true) }, 60000)
@@ -229,7 +231,7 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
       observer.disconnect()
       document.removeEventListener('visibilitychange', check)
     }
-  }, [suspended, following, selection])
+  }, [near, suspended, following, selection])
 
   useEffect(() => {
     if (suspended) return

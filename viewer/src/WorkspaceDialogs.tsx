@@ -5,6 +5,7 @@ import {groupLabel} from './groupState'
 import type {Walk} from './useWalk'
 import {CapabilityPanel} from './CapabilityPanel'
 import {HostMonitorPanel} from './HostMonitorPanel'
+import {PerformancePanel} from './PerformancePanel'
 import {herdrSummary} from './agentLabels'
 import {useView, type SettingsTab} from './store'
 import {tr} from './i18n.ts'
@@ -72,7 +73,7 @@ function SettingsFinder({open, close, hasVault}: {
 }) {
   const [query, setQuery] = useState('')
   const rows: [SettingsTarget, string, string, string][] = [
-    ['vault', tr('知识库'), tr('索引管理'), 'vault index schema 结构 最近打开'],
+    ['vault', tr('知识库'), tr('索引管理'), 'vault index schema 结构 最近打开 性能诊断 帧率 内存 fps performance'],
     ['writing', tr('写作与搜索'), tr('字号、字体、行宽与行高'), 'font 自动保存 附件 搜索 语义 search autosave attachments'],
     ['appearance', tr('外观'), tr('配色与画布'), 'theme dark 浅色 深色 主题 背景 脑图 language 语言'],
     ['shortcuts', tr('快捷键'), tr('命令与 Leader 键'), 'keybindings keyboard 快捷'],
@@ -645,6 +646,7 @@ function VaultSettings({openGit, openSchema, openHelp, choose, busy, recent, rem
         <h3 title={root}>{tr('索引管理')}</h3>
         <IndexControls {...index} />
       </section>}
+      {root && <PerformancePanel />}
       {root && <VaultTools key={root} />}
       {!root && index.issue && <p className="inline-error" role="alert">{index.issue}</p>}
       <section className="vault-links">
