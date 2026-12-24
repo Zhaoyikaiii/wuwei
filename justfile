@@ -12,6 +12,7 @@ setup: _ensure-hooks
     go mod download
     go install github.com/egoist/mygo/cmd/mygo@{{`go list -m -f "{{.Version}}" github.com/egoist/mygo`}}
     npm --prefix viewer ci
+    npm --prefix viewer run setup:pdf
     cargo fetch --manifest-path hostd/Cargo.toml
     @node -e "const {execFileSync}=require('node:child_process'); try { execFileSync('rustup',['component','add','rust-analyzer','rust-src','rustfmt','clippy'],{stdio:'inherit'}) } catch { console.warn('setup: rustup not found; ensure rust-analyzer, rust-src, rustfmt and clippy are installed') }"
 

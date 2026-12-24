@@ -770,6 +770,8 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 		return a.store.ExplainNote(ctx, a.root, req.Path)
 	}), noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/canvas/lint", h.using(post(canvasOperation(canvasLint), noteBody, http.StatusOK)))
+	mux.HandleFunc("POST /api/canvas/annotations", h.using(post(canvasOperation(canvasAnnotations), noteBody, http.StatusOK)))
+	mux.HandleFunc("POST /api/canvas/pdf-chunk", h.using(post(canvasOperation(canvasPDFChunk), noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/canvas/asset", h.using(post(canvasOperation(func(a *application, ctx context.Context, req assetRead) (string, error) {
 		return index.ReadAsset(ctx, a.root, req.Origin, req.Target, req.Wiki)
 	}), noteBody, http.StatusOK)))
@@ -1356,6 +1358,18 @@ type canvasRequest[T any] struct {
 
 type assetUpload struct{ Folder, Name, Data string }
 
+type PDFChunkRequest struct {
+	Path   string `json:"path"`
+	Offset int64  `json:"offset"`
+}
+
+func canvasPDFChunk(a *application, ctx context.Context, req PDFChunkRequest) (index.PDFChunk, error) {
+	return index.ReadPDFChunk(ctx, a.root, req.Path, req.Offset)
+}
+func (l *Library) PDFChunk(ctx context.Context, root string, req PDFChunkRequest) (index.PDFChunk, error) {
+	return workspaceCall(l, ctx, root, func(a *application, ctx context.Context) (index.PDFChunk, error) { return canvasPDFChunk(a, ctx, req) })
+}
+
 type assetRead struct {
 	Origin, Target string
 	Wiki           bool
@@ -1492,6 +1506,7 @@ func batchEdit(a *application, ctx context.Context, req index.BatchEditRequest) 
 func archiveNote(a *application, ctx context.Context, req index.ArchiveRequest) (index.ArchiveResult, error) {
 	res, err := a.store.ArchiveNote(ctx, a.root, req)
 	if res.Path != "" {
+		err = errors.Join(err, a.relocateAnnotations(res))
 		a.scheduleIndex([]string{res.SourcePath, res.Path})
 	}
 	return res, err
@@ -1500,6 +1515,7 @@ func archiveNote(a *application, ctx context.Context, req index.ArchiveRequest) 
 func moveNote(a *application, ctx context.Context, req index.ArchiveRequest) (index.ArchiveResult, error) {
 	res, err := a.store.MoveNote(ctx, a.root, req)
 	if err == nil && res.Path != "" {
+		err = a.relocateAnnotations(res)
 		a.scheduleIndex(nil)
 	}
 	return res, err
@@ -1658,6 +1674,9 @@ func desktopWrite[Req, Res any](l *Library, ctx context.Context, root string, re
 	return workspaceCall(l, ctx, root, func(a *application, ctx context.Context) (Res, error) {
 		res, err := run(a.store, ctx, a.root, req)
 		if err == nil {
+			if moved, ok := any(res).(index.ArchiveResult); ok && moved.Path != "" && !strings.HasPrefix(moved.Path, ".trash/") {
+				err = a.relocateAnnotations(moved)
+			}
 			a.indexCanvas(ctx, paths)
 		}
 		return res, err

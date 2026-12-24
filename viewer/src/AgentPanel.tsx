@@ -72,10 +72,14 @@ export function AgentPanel({board, controller}: {board: Board; controller: Agent
           <Icon name="left" />{address ? tr('返回') : tr('返回终端列表')}
         </button>
         {address && current && <TerminalHeading key={current.id} controller={controller} card={current} live={live} />}
+        {current && !current.terminal && <button className="icon-button" title={tr('居中打开对话')} aria-label={tr('居中打开对话')}
+          onClick={() => controller.moveAssistant(current.id, 'center')}><Icon name="sparkles" /></button>}
+        {current && !current.terminal && <button className="icon-button" title={tr('停靠右侧')} aria-label={tr('停靠右侧')}
+          onClick={() => controller.moveAssistant(current.id, 'right')}><Icon name="panelRight" /></button>}
         <button className="icon-button panel-expand" title={expanded ? tr('恢复侧栏') : tr('展开面板')} aria-label={expanded ? tr('恢复侧栏') : tr('展开面板')} onClick={() => setExpanded(!expanded)}><Icon name={expanded ? 'shrink' : 'expand'} /></button>
         <button className="icon-button" title={tr('收起终端面板')} aria-label={tr('收起终端面板')} onClick={hide}><Icon name="menu" /></button>
       </header>
-      {cards.map((card) => <AgentCard key={card.tabId} card={card} liveTerm={card.id === activeId ? live : undefined} active={panelOpen && card.id === activeId} vaultRoot={board.walk.root}
+      {cards.filter(c => c.id !== controller.bubbleId).map((card) => <AgentCard key={card.tabId} card={card} liveTerm={card.id === activeId ? live : undefined} active={panelOpen && card.id === activeId} vaultRoot={board.walk.root}
         controller={controller} cards={board.cards} activeNote={board.walk.active} openNotes={board.walk.visible.map((c) => c.path)}
         openNote={openNote} />)}
     </aside>

@@ -1,5 +1,5 @@
 import {tr, type Message} from './i18n.ts'
-import {useMemo, useRef, useEffect, useState, type ReactNode} from 'react'
+import {useContext, useMemo, useRef, useEffect, useState, type ReactNode} from 'react'
 import type {Token} from 'marked'
 import katex from 'katex'
 import highlight from 'highlight.js/lib/common'
@@ -8,6 +8,10 @@ import {lex, taskOffsets, blockSpans, type BlockSpan} from './markdown'
 import {useDesk, readNote} from './desk'
 import {frontmatter, resolveWiki, section} from './vault'
 import {errorText, native, readAsset, type Document} from './api'
+import {MarkRequest} from './Annotations'
+import {pdfExcerpt} from './excerpt'
+import {useExcerpts} from './ExcerptPicker'
+import {pdfLink} from './pdf'
 import {Icon} from './Icon'
 import {NoteOutline} from './NoteOutline'
 import {headingOffset, headingTargets} from './outline'
@@ -136,6 +140,9 @@ function NoteTag({tag}: {tag: string}) {
 }
 
 export function Reading({doc, open, children, change, block, messageLink, ancestors = []}: Props) {
+  const desk = useDesk()
+  const marks = useContext(MarkRequest)
+  const excerpts = useExcerpts()
   const nested = ancestors.length > 0, article = useRef<HTMLElement>(null), outline = useRef<HTMLDetailsElement>(null)
   const headings = doc.headings || []
   const body = useMemo(() => {
@@ -166,9 +173,27 @@ export function Reading({doc, open, children, change, block, messageLink, ancest
       return path ? <button type="button" className="reading-link" key={key} title={path} onClick={() => open(path)}>{label}</button>
         : <span key={key} title={target}>{label}</span>
     }
+    if (target.startsWith('/') && !target.startsWith('//') && target.includes('wuwei-mark=')) {
+      const [raw, fragment] = target.split('#')
+      const id = new URLSearchParams(fragment).get('wuwei-mark')
+      let path = ''
+      try { path = decodeURIComponent(raw.slice(1)) } catch { return <span key={key}>{label}</span> }
+      if (id && /\.(md|pdf)$/i.test(path) && !path.split('/').some(p => !p || p === '..' || p === '.') && !/[\\:]/.test(path))
+        return <button className="reading-link" key={key} onClick={() => {
+          open(path)
+          marks.select?.({group: desk.groupId, path, id})
+        }}>{label}</button>
+    }
+    if (/\.pdf([?#]|$)/i.test(target) && !webURL(target)) {
+      const pdf = pdfLink(doc.path, target, kind === 'embed' || kind === 'wikilink')
+      return pdf ? <button className="reading-link" key={key} title={pdf} data-pdf-source={target.includes('&xy=') ? target.split('#')[1] : undefined} onClick={e => {
+        const block = e.currentTarget.closest('blockquote')
+        open(pdf)
+        excerpts?.preview(block ? pdfExcerpt(block) : undefined)
+      }}>{label || target}</button>
+        : <span className="unresolved-link" key={key} title={target}>{label || target}</span>
+    }
     if ((kind === 'image' || kind === 'embed' || kind === 'markdown') && !/^https?:/i.test(target)) {
-      if (/\.pdf([?#]|$)/i.test(target))
-        return <span className="unresolved-link" key={key} title={tr('暂不支持预览 PDF · {0}', target)}>{label || target}</span>
       if (/\.(png|jpe?g|webp|gif)([?#]|$)/i.test(target))
         return <Asset key={key} origin={doc.path} target={target} wiki={kind === 'embed'} label={typeof label === 'string' ? label : ''} />
     }

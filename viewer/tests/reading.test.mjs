@@ -85,7 +85,7 @@ test('only valid HTTP(S) addresses become external links, including bare URLs', 
   assert.match(html, /在默认浏览器中打开 · localhost:4318/)
 })
 
-test('local PDFs stay as text while only images reach readAsset', t => {
+test('local PDF links open on demand while images load inline', t => {
   // 静态渲染不会执行 effect，用 useMemo 同步触发读取，并让桌面接口立即返回图片。
   t.mock.method(React, 'useEffect', React.useMemo)
   const reads = []
@@ -101,8 +101,9 @@ test('local PDFs stay as text while only images reach readAsset', t => {
     ['[照片](scan.jpeg)', [['scan.jpeg', false]], /<img .*alt="scan\.jpeg"/],
     ['![](banner.webp?v=2)', [['banner.webp?v=2', false]], /<img .*loading="lazy"/],
     ['![[loop.gif]]', [['loop.gif', true]], /<img .*alt="loop\.gif"/],
-    ['[手册](guide.pdf)', [], /<span class="unresolved-link" title="暂不支持预览 PDF · guide\.pdf"><span>手册</],
-    ['![[book.PDF#page=3|第三页]]', [], />第三页</],
+    ['[手册](guide.pdf)', [], /<button class="reading-link" title="guide\.pdf"><span>手册</],
+    ['![[book.PDF#page=3|第三页]]', [], /<button class="reading-link" title="book\.PDF#page=3">第三页</],
+    ['> Kubernetes\n>\n> — [第 41 页](/book.pdf#page=41&xy=100.0,200.0)', [], /title="book\.pdf#page=41" data-pdf-source="page=41&amp;xy=100\.0,200\.0"/],
     ['![插图](figure.pdf?v=2)', [], />插图</],
     ['![[paper.pdf]]', [], />paper\.pdf</],
     ['[](docs/empty.pdf)', [], />docs\/empty\.pdf</],

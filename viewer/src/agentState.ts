@@ -11,7 +11,7 @@ export interface AgentMessage {
 
 export interface AgentCardState {
   workspaceScope?: string
-  id: string; tabId: string; selection?: string
+  id: string; tabId: string; selection?: string; initialPrompt?: string; draft?: string; annotationId?: string
   sourcePath?: string; focusNonce?: number; provider: string; runtime?: AgentRuntime; terminal?: string
   agentName: string; policy: PermissionPolicy; sendContext: boolean
   status: 'cancelling' | 'idle' | 'connecting' | 'ready' | 'running' | 'blocked' | 'disconnected' | 'error'
@@ -39,7 +39,7 @@ function upsertTool(list: ToolEvent[] | undefined, next: ToolEvent): ToolEvent[]
 }
 
 export const beginAgentTurn = (card: AgentCardState, turnId: string, text: string, sourcePath?: string): AgentCardState => ({
-  ...card, selection: undefined, turnId, error: '', permissions: [], status: card.sessionId ? 'running' : 'connecting',
+  ...card, selection: undefined, initialPrompt: undefined, draft: undefined, turnId, error: '', permissions: [], status: card.sessionId ? 'running' : 'connecting',
   messages: [...card.messages, {id: turnId + '-user', role: 'user', text, done: true, sourcePath}, {id: turnId, role: 'assistant', text: '', done: false, sourcePath}],
 })
 

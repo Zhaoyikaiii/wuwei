@@ -46,7 +46,7 @@ function check() {
   // Treat renames as deletion + addition so moving a file out of a subsystem also runs its checks.
   const changed = new Set(git(['diff', '--cached', '--no-renames', '--name-only', '-z']).split('\0').filter(Boolean))
   const viewer = [...changed].some(file => file.startsWith('viewer/') && !file.endsWith('.md'))
-  const goChanged = [...changed].some(file => file.endsWith('.go') || file === 'go.mod' || file === 'go.sum')
+  const goChanged = [...changed].some(file => file.endsWith('.go') || file === 'go.mod' || file === 'go.sum' || file.startsWith('skills/'))
   const goStaged = git(['ls-files', '-z', '--', '*.go']).split('\0').filter(file => file && changed.has(file))
   const protoChanged = [...changed].some(file => file.startsWith('proto/'))
   const rustChanged = [...changed].some(file => (file.startsWith('hostd/') && !file.endsWith('.md')) || file.startsWith('proto/'))
@@ -65,7 +65,7 @@ function check() {
     // Check the staged index snapshot without stashing local unstaged edits.
     let paths = ''
     if (goChanged) {
-      paths += git(['ls-files', '-z', '--', 'go.mod', 'go.sum', 'main.go', 'cmd/', 'internal/'])
+      paths += git(['ls-files', '-z', '--', 'go.mod', 'go.sum', 'main.go', 'cmd/', 'internal/', 'skills/'])
     }
     if (viewer) {
       paths += git(['ls-files', '-z', '--', 'viewer/'])

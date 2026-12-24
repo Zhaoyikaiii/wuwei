@@ -1,6 +1,6 @@
 import {useLanguage} from './Language'
 import {tr} from './i18n.ts'
-import {memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSyncExternalStore, useState, type ReactNode, type CSSProperties, type RefObject, type MouseEvent} from 'react'
+import {memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useSyncExternalStore, useState, type ReactNode, type CSSProperties, type RefObject, type MouseEvent} from 'react'
 import {useDesk} from './desk'
 import {copyText, native, readStorage, type Document} from './api'
 import {format, nodeColor, nodeTypeLabel, type GlobalNode} from './globalTypes'
@@ -14,6 +14,10 @@ import type {BlockSpan} from './markdown'
 import {Reading} from './Reading'
 import {headingOffset} from './outline'
 import {ActiveReader} from './NoteOutline'
+import {NoteAnnotations} from './NoteAnnotations'
+import {useExcerpts} from './ExcerptPicker'
+import {pdfExcerpt} from './excerpt'
+import {MarkRequest} from './Annotations'
 import {
   clearHighlightsInElement, findTextMatches, highlightMatchesInElement,
   initialMatchIndex, stepMatchIndex, type DomHighlightMatch, type FindDirection,
@@ -261,6 +265,25 @@ function NotePanels({note, cards, links, revision, open, active, visible}: NoteC
   const [tab, setTab] = useState<Tab>('document'), [linkMode, setLinkMode] = useState<'direct' | 'query'>('direct')
   const [focus, setFocus] = useState(false)
   const docPanelRef = useRef<HTMLDivElement>(null)
+  const {target} = useContext(MarkRequest)
+  const excerpts = useExcerpts()
+  const link = excerpts?.backlink
+  useEffect(() => {
+    if (!active || !link || link.path !== note.path) return
+    if (source || tab !== 'document') { setSource(false); setTab('document'); return }
+    if (!doc && !loadError) return
+    const viewport = docPanelRef.current!
+    const block = viewport.querySelector<HTMLElement>('.inline-block[data-source-line="' + link.line + '"] > blockquote')
+    const match = block && pdfExcerpt(block)
+    if (block && match && match.path === link.pdf && match.text === link.text && match.page === link.page) {
+      viewport.scrollTop = headingOffset(viewport, block) - viewport.clientHeight * 0.3
+      block.animate([{backgroundColor: 'rgba(255,191,0,0.45)'}, {backgroundColor: 'transparent'}], 2600)
+    } else if (!loadError) desk.setIssue(tr('摘录位置已更改，请在笔记中核对'))
+    excerpts.followed()
+  }, [active, link, note.path, source, tab, doc, loadError])
+  useEffect(() => {
+    if (active && target?.path === note.path) { setSource(false); setTab('document') }
+  }, [active, target, note.path])
   const findInputRef = useRef<HTMLInputElement>(null)
   const noteFind = useView(s => s.noteFind)
   const closeNoteFind = useView(s => s.closeNoteFind)
@@ -460,7 +483,8 @@ function NotePanels({note, cards, links, revision, open, active, visible}: NoteC
             </button>
           ))}
         </div>
-        <div className="card-meta" role="status">
+        <div className="card-meta">
+          {doc && tab === 'document' && !source && <NoteAnnotations active={active} path={note.path} panel={docPanelRef} />}
           {chip && <button className="status-chip" data-tone={chip.tone} disabled={busy || !dirty || !!conflict || !!recover} onClick={() => void session.save()} title={tr('点击立即保存')}>{chip.text}</button>}
           {!!issues?.length && <button className="status-chip" data-tone="danger" disabled={!!recover} onClick={() => { setTab('document'); setSource(true); setLintPanel((v) => v + 1) }} title={issues.map((i) => tr('第 {0} 行 · {1}', i.line, i.message)).join('\n')}>Lint · {issues.length}</button>}
           <button type="button" className="card-entity-badge" aria-label={nodeTypeLabel(note.node_type || 'note')} title={tr('查看分类规则与生效属性')} onClick={() => desk.openSchema(note.path)}>

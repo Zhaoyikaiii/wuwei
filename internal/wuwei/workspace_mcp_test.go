@@ -185,7 +185,7 @@ func TestShellWorkspaceMCP(t *testing.T) {
 	}
 	tool(cb, "read_note", noteInput{Path: "A.md"}, nil)
 	tools, err := ca.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 2 {
+	if err != nil || len(tools.Tools) != 3 {
 		t.Fatalf("tool surface %v %v", tools, err)
 	}
 	if err := ca.Subscribe(ctx, &mcp.SubscribeParams{URI: workspaceURI}); err != nil {
@@ -233,6 +233,45 @@ func TestShellWorkspaceMCP(t *testing.T) {
 	wait()
 	var n workspaceNote
 	tool(ca, "read_note", noteInput{Path: "C.md"}, &n)
+	// 同组标注的变化应单独通知订阅者，不改变 Markdown 正文的哈希。
+	empty, err := canvasAnnotations(h.current, ctx, AnnotationRequest{Path: "C.md"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := Annotation{ID: "one", Quote: "Fresh", Note: "补充例子", Line: 1, CreatedAt: 120, UpdatedAt: 240, Context: "这里是上下文"}
+	saved, err := canvasAnnotations(h.current, ctx, AnnotationRequest{Path: "C.md", ExpectedHash: empty.Hash, Items: []Annotation{item}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait()
+	annotated := inspect(ca)
+	if annotated.Version == n.Version || annotated.Cards[1].AnnotationCount != 1 || annotated.Cards[1].AnnotationHash != saved.Hash || annotated.Cards[1].ContentHash != n.ContentHash {
+		t.Fatal(annotated)
+	}
+	var marks AnnotationSet
+	tool(ca, "read_annotations", annotationInput{Path: "C.md"}, &marks)
+	if len(marks.Items) != 1 || marks.Items[0].Note != item.Note || marks.Items[0].Context != "" {
+		t.Fatal(marks)
+	}
+	// 时间游标取修改时间，等于上次游标的标注不重复返回。
+	for _, tc := range []struct {
+		since int64
+		count int
+	}{{119, 1}, {239, 1}, {240, 0}} {
+		var delta AnnotationSet
+		tool(ca, "read_annotations", annotationInput{Path: "C.md", SinceMS: tc.since, IncludeContext: true}, &delta)
+		if len(delta.Items) != tc.count || tc.count > 0 && delta.Items[0].Context != item.Context {
+			t.Fatal(delta)
+		}
+	}
+	prompt, err = h.PromptWorkspace(ctx, root, "a", "t-a")
+	if err != nil || !strings.Contains(prompt, "annotation_count") || strings.Contains(prompt, item.Note) || strings.Contains(prompt, item.Quote) {
+		t.Fatalf("标注正文不能随工作组元数据自动发送: %s %v", prompt, err)
+	}
+	for _, path := range []string{"B.md", "../C.md", "c.md", ""} {
+		tool(ca, "read_annotations", annotationInput{Path: path}, nil)
+	}
+	tool(cb, "read_annotations", annotationInput{Path: "C.md"}, nil)
 	if n.Content != "# Fresh\n" || n.Version == v.Version || n.ContentHash == v.Cards[1].ContentHash {
 		t.Fatalf("stale body %+v", n)
 	}
@@ -241,6 +280,7 @@ func TestShellWorkspaceMCP(t *testing.T) {
 	publish(a, b)
 	wait()
 	tool(ca, "read_note", noteInput{Path: "C.md"}, nil)
+	tool(ca, "read_annotations", annotationInput{Path: "C.md"}, nil)
 	resource, err := ca.ReadResource(ctx, &mcp.ReadResourceParams{URI: workspaceURI})
 	var minimized workspaceView
 	if err != nil || json.Unmarshal([]byte(resource.Contents[0].Text), &minimized) != nil || minimized.ActiveNote != "" || !minimized.Cards[0].Minimized {
@@ -261,6 +301,7 @@ func TestShellWorkspaceMCP(t *testing.T) {
 		t.Fatalf("metadata tools: %v %v", allowed, err)
 	}
 	tool(restricted, "read_note", noteInput{Path: "A.md"}, nil)
+	tool(restricted, "read_annotations", annotationInput{Path: "A.md"}, nil)
 	off := issueWithAccess("a", "off")
 	get(endpoint+"/context", off.Token, 401)
 	if prompt, err := h.PromptWorkspace(ctx, root, "a", "t-a"); err != nil || prompt != "" {

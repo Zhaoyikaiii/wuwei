@@ -2,7 +2,7 @@ import {noteSize, tile, type Rect, type TileHop} from './boardGeometry.ts'
 
 export interface Placement { point?: {x: number; y: number}; from?: string; reverse?: boolean }
 export interface Card extends Rect {
-  path: string; pinned?: boolean; minimized?: boolean
+  path: string; pinned?: boolean; minimized?: boolean; pdfPage?: number
   lockedSize?: boolean; originalSize?: {w: number; h: number}
   tabGroup?: string; tabHost?: boolean
 }
@@ -86,10 +86,11 @@ export function dissolveSoloTabs(items: Card[]) {
   })
 }
 
-function inStack(card: Pick<Card, 'path' | 'pinned'>, target: Card, tabGroup: string): Card {
+function inStack(card: Pick<Card, 'path' | 'pinned' | 'pdfPage'>, target: Card, tabGroup: string): Card {
   const {x, y, w, h} = target
   const next: Card = {path: card.path, x, y, w, h, tabGroup}
   if (card.pinned !== undefined) next.pinned = card.pinned
+  if (card.pdfPage !== undefined) next.pdfPage = card.pdfPage
   if (target.minimized) next.minimized = true
   if (target.lockedSize) next.lockedSize = true
   if (target.originalSize) next.originalSize = target.originalSize
@@ -195,7 +196,7 @@ export function restoreWalk(root: string, raw?: string | null): WalkState {
   try { return restoreLayout(root, JSON.parse(raw)) ?? blank(root) } catch { return blank(root) }
 }
 
-export const walkFields = ['items', 'hops', 'history', 'index', 'path', 'x', 'y', 'w', 'h', 'pinned', 'minimized', 'lockedSize', 'originalSize', 'tabGroup', 'tabHost', 'from', 'to']
+export const walkFields = ['items', 'hops', 'history', 'index', 'path', 'x', 'y', 'w', 'h', 'pinned', 'minimized', 'lockedSize', 'originalSize', 'tabGroup', 'tabHost', 'from', 'to', 'pdfPage']
 export const saveWalk = ({items, hops, history, index}: WalkState) => (items.length ? JSON.stringify({items, hops, history, index}, walkFields) : null)
 
 export function show(card: Card): Card {
@@ -216,6 +217,8 @@ function findTargetHost(state: WalkState, items: Card[], source?: Card): Card | 
 
 export function openCard(state: WalkState, path: string, from: string | undefined, create: (items: Card[], source?: Card) => Rect, reverse = false, atPoint = false): WalkState {
   if (!path) return state
+  const citation = /^(.*\.pdf)#page=([1-9]\d{0,8})$/i.exec(path)
+  if (citation) path = citation[1]
   const source = from ? state.items.find((c) => c.path === from) : undefined, card = state.items.find((c) => c.path === path)
   let items = state.items
   if (card) items = reveal(items, card)
@@ -229,6 +232,7 @@ export function openCard(state: WalkState, path: string, from: string | undefine
     const hop = reverse ? {from: path, to: source.path} : {from: source.path, to: path}
     if (!hops.some((e) => e.from === hop.from && e.to === hop.to)) hops = [...hops, hop]
   }
+  if (citation) items = items.map(c => c.path === path ? {...c, pdfPage: Number(citation[2])} : c)
   return {...visit(state, path, card?.minimized), items, hops, jump: null}
 }
 

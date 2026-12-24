@@ -1,0 +1,30 @@
+[package]
+name = "wuwei-pdf"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+reader-rune-view = { path = "../../build/darkline-src/crates/rune-view" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "892bf014b868f1ff94fcc1f7cd89a0034f00f3ae", default-features = false, features = ["web-browser"] }
+wasm-bindgen = "=0.2.130"
+
+# Cargo only applies patches from the top-level manifest. Use Darkline's
+# matching decoders and CPU rasterizer, including its web font support.
+[patch.crates-io]
+hayro-syntax = { path = "../../build/darkline-src/vendor/hayro-syntax" }
+hayro-interpret = { path = "../../build/darkline-src/vendor/hayro-interpret" }
+hayro-font = { path = "../../build/darkline-src/vendor/hayro-font" }
+hayro-cmap = { path = "../../build/darkline-src/vendor/hayro-cmap" }
+hayro-jpeg2000 = { path = "../../build/darkline-src/vendor/hayro-jpeg2000" }
+hayro-jbig2 = { path = "../../build/darkline-src/vendor/hayro-jbig2" }
+zune-jpeg = { path = "../../build/darkline-src/vendor/zune-jpeg" }
+vello_common = { path = "../../build/darkline-src/vendor/vello_common" }
+vello_cpu = { path = "../../build/darkline-src/vendor/vello_cpu" }
+
+[profile.release]
+opt-level = "s"
+panic = "abort"

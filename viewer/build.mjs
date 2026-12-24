@@ -2,11 +2,13 @@ import {build} from 'esbuild'
 import {readFileSync, readdirSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {copyFile, mkdir} from 'node:fs/promises'
+import {buildDarkline} from './darkline/build.mjs'
 
 const desktop = process.argv.includes('--desktop')
 const dist = desktop ? 'dist-desktop' : 'dist'
 const assets = join(dist, 'assets')
 await mkdir(assets, {recursive: true})
+buildDarkline(assets)
 const result = await build({
   entryPoints: {app: 'src/index.tsx', globalLayout: 'src/globalLayout.worker.ts'},
   outdir: assets,

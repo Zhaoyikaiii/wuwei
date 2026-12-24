@@ -60,6 +60,59 @@ export interface Ancestor {
   depth: number;
 }
 
+/**
+ * Quotes and notes belong to a vault document, independently of its cards.
+ * Line is the Markdown block's first source line, offset counts rendered UTF-16
+ * units within it. PDF lines are [page, x0, y0, x1, y1] in page coordinates.
+ */
+export interface Annotation {
+  deleted_at?: number;
+  replies?: AnnotationReply[];
+  knowledge?: string;
+  review_at?: number;
+  area?: boolean;
+  id: string;
+  quote: string;
+  note: string;
+  line?: number;
+  offset?: number;
+  page?: number;
+  lines?: number[];
+  color?: string;
+  resolved?: boolean;
+  context?: string;
+  created_at?: number;
+  updated_at?: number;
+  source_hash?: string;
+}
+
+export interface AnnotationDeletion {
+  id: string;
+  deleted_at: number;
+}
+
+export interface AnnotationReply {
+  id: string;
+  question: string;
+  answer: string;
+  created_at: number;
+}
+
+export interface AnnotationRequest {
+  path: string;
+  expected_hash?: string;
+  items?: Annotation[];
+}
+
+export interface AnnotationSet {
+  trash?: Annotation[];
+  deleted?: AnnotationDeletion[];
+  path: string;
+  hash: string;
+  items: Annotation[];
+  source_hash?: string;
+}
+
 export interface ArchiveRequest {
   path: string;
   destination: string;
@@ -507,6 +560,18 @@ export interface NoteSchemaExplanation {
   constraints?: SchemaConstraintInfo[];
   effective_properties: SchemaPropertyInfo[];
   guidelines: SchemaGuidelineInfo[];
+}
+
+export interface PDFChunk {
+  size: number;
+  data: string;
+  offset: number;
+  modified: number;
+}
+
+export interface PDFChunkRequest {
+  path: string;
+  offset: number;
 }
 
 export interface ParentGroup {
@@ -1143,6 +1208,8 @@ export interface Workspace {
 }
 
 export interface WorkspaceCardSnapshot {
+  annotation_count?: number;
+  annotation_hash?: string;
   path: string;
   pinned?: boolean;
   minimized?: boolean;
@@ -1197,6 +1264,7 @@ export interface WorkspaceTerminalSnapshot {
 // ---- Services ----
 
 export const Library = {
+  annotations: bind<[string, AnnotationRequest], AnnotationSet>("Library.Annotations", (root: string, req: AnnotationRequest) => [root, req]),
   archiveNote: bind<[string, ArchiveRequest], ArchiveResult>("Library.ArchiveNote", (root: string, req: ArchiveRequest) => [root, req]),
   createCanvasNote: bind<[string, CanvasNoteRequest], EditResult>("Library.CreateCanvasNote", (root: string, req: CanvasNoteRequest) => [root, req]),
   createFolder: bind<[string, string], void>("Library.CreateFolder", (root: string, path: string) => [root, path]),
@@ -1210,6 +1278,7 @@ export const Library = {
   lintVault: bind<[string, LintRequest], LintIssue[]>("Library.LintVault", (root: string, req: LintRequest) => [root, req]),
   moveNote: bind<[string, ArchiveRequest], ArchiveResult>("Library.MoveNote", (root: string, req: ArchiveRequest) => [root, req]),
   note: bind<[string], unknown>("Library.Note", (path: string) => [path]),
+  pdfChunk: bind<[string, PDFChunkRequest], PDFChunk>("Library.PDFChunk", (root: string, req: PDFChunkRequest) => [root, req]),
   portableWorkspace: bind<[PortableRequest], PortableFile>("Library.PortableWorkspace", (req: PortableRequest) => [req]),
   query: bind<[QueryRequest], QueryResult>("Library.Query", (req: QueryRequest) => [req]),
   readAsset: bind<[string, string, string, boolean], string>("Library.ReadAsset", (root: string, origin: string, target: string, wiki: boolean) => [root, origin, target, wiki]),
@@ -1243,6 +1312,7 @@ export const Desktop = {
   consumeWorkspaceActions: bind<[], WorkspaceGroupAction[]>("Desktop.ConsumeWorkspaceActions", () => []),
   copyPath: bind<[string], void>("Desktop.CopyPath", (path: string) => [path]),
   createVault: bind<[string, string], string>("Desktop.CreateVault", (name: string, template: string) => [name, template]),
+  exportAnnotations: bind<[string], void>("Desktop.ExportAnnotations", (markdown: string) => [markdown]),
   /**
    * FileMenu only chooses an action. The viewer still owns draft checks and
    * confirmations, and keeps the path in the vault that opened the menu.
@@ -1269,6 +1339,7 @@ export const Desktop = {
   manageAgentFiles: bind<[AgentFileRequest], AgentFileResult>("Desktop.ManageAgentFiles", (req: AgentFileRequest) => [req]),
   openRecent: bind<[string], string>("Desktop.OpenRecent", (root: string) => [root]),
   preferences: bind<[], Settings>("Desktop.Preferences", () => []),
+  recognizeCrop: bind<[string], string>("Desktop.RecognizeCrop", (data: string) => [data]),
   reconnectMCPTunnel: bind<[string], MCPStatusSnapshot>("Desktop.ReconnectMCPTunnel", (name: string) => [name]),
   removeRecent: bind<[string], string>("Desktop.RemoveRecent", (root: string) => [root]),
   revealPath: bind<[string], void>("Desktop.RevealPath", (relPath: string) => [relPath]),
@@ -1276,6 +1347,7 @@ export const Desktop = {
   setMCPTunnel: bind<[string, string, boolean, number], MCPStatusSnapshot>("Desktop.SetMCPTunnel", (name: string, target: string, enabled: boolean, remotePort: number) => [name, target, enabled, remotePort]),
   /** The viewer owns the saved preference. Match native controls and menus to it. */
   setTheme: bind<[string], void>("Desktop.SetTheme", (preference: string) => [preference]),
+  syncAnnotations: bind<[string, string[]], boolean>("Desktop.SyncAnnotations", (root: string, paths: string[]) => [root, paths]),
   syncWorkspaceState: bind<[WorkspaceStateSnapshot], void>("Desktop.SyncWorkspaceState", (snap: WorkspaceStateSnapshot) => [snap]),
   tryDemo: bind<[], string>("Desktop.TryDemo", () => []),
 } as const;

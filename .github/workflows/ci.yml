@@ -191,7 +191,11 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: viewer/package-lock.json
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
       - run: npm --prefix viewer ci
+      - run: npm --prefix viewer run setup:pdf
       - run: npm --prefix viewer run lint
       - run: npm --prefix viewer test
       - run: npm --prefix viewer run build

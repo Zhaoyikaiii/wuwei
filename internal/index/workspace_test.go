@@ -111,6 +111,59 @@ func TestReplaceTrashAndMedia(t *testing.T) {
 	}
 }
 
+func TestPDFCardAccess(t *testing.T) {
+	_, root := fixture(t)
+	ctx := t.Context()
+	const body = "%PDF-1.7\n"
+	write(t, root, schemaFilename, "ignore: {paths: ['private/**']}\n")
+	write(t, root, "books/My Book.PDF", body)
+	write(t, root, "private/other.pdf", body)
+	write(t, root, "text.pdf", "plain text")
+	for _, tc := range []struct {
+		path string
+		want bool
+	}{
+		{"books/My Book.PDF", true},
+		{"../book.pdf", false},
+		{"/books/My Book.PDF", false},
+		{"private/other.pdf", false},
+		{"missing.pdf", false},
+		{"text.pdf", false},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			if err := CheckPDF(ctx, root, tc.path); (err == nil) != tc.want {
+				t.Fatalf("CheckPDF: %v", err)
+			}
+			part, err := ReadPDFChunk(ctx, root, tc.path, 0)
+			if (err == nil) != tc.want || tc.want && (part.Size != int64(len(body)) || part.Data != base64.StdEncoding.EncodeToString([]byte(body))) {
+				t.Fatal(part, err)
+			}
+			got, err := ReadAsset(ctx, root, tc.path, tc.path, false)
+			if (err == nil) != tc.want || tc.want && got != "data:application/pdf;base64,"+base64.StdEncoding.EncodeToString([]byte(body)) {
+				t.Fatalf("ReadAsset: %v", err)
+			}
+		})
+	}
+	// 大文件的首块和尾块都要保持独立的读取上限。越界访问返回错误。
+	write(t, root, "big.pdf", body+strings.Repeat("a", 33<<20))
+	for _, tc := range []struct {
+		offset int64
+		size   int
+	}{{0, 2 << 20}, {33 << 20, len(body)}, {-1, -1}, {34 << 20, -1}} {
+		part, err := ReadPDFChunk(ctx, root, "big.pdf", tc.offset)
+		if tc.size < 0 {
+			if err == nil {
+				t.Fatal(tc)
+			}
+			continue
+		}
+		if err != nil || part.Size != (33<<20)+int64(len(body)) || len(part.Data) != base64.StdEncoding.EncodedLen(tc.size) {
+			t.Fatal(tc, err)
+		}
+	}
+
+}
+
 func TestRefactorAmbiguityAndRollback(t *testing.T) {
 	s, root := fixture(t)
 	ctx := t.Context()

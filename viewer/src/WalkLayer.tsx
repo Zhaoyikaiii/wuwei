@@ -1,8 +1,11 @@
 import {tr} from './i18n.ts'
 import {useLanguage} from './Language'
 import {useNearCanvas} from './useNearCanvas'
-import {memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject} from 'react'
+import {memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject} from 'react'
 import {CardContent, type Connections} from './CardContent'
+import {isPdf} from './pdf'
+import {MarkRequest} from './Annotations'
+import {PdfCard} from './PdfCard'
 import {Icon} from './Icon'
 import {nodeColor, nodeTypeLabel, type GlobalNode} from './globalTypes'
 import {bounds, connector, noteLimits, type Rect} from './boardGeometry'
@@ -381,12 +384,12 @@ function TabStrip({walk, groupId, groupItems, sheetTabGroup, cards, search, card
   )
 }
 
-type TabBodyProps = Pick<SheetProps, 'walk' | 'links' | 'revision' | 'cards' | 'search' | 'active'> & {
-  path: string; selected: boolean; id?: string; index: number
+type TabBodyProps = Pick<SheetProps, 'walk' | 'links' | 'revision' | 'cards' | 'search' | 'active' | 'onFocusNote'> & {
+  path: string; pdfPage?: number; selected: boolean; id?: string; index: number
 }
 
 // Keep visited editors and scroll positions alive while their tab is hidden.
-const TabBody = memo(function TabBody({walk, links, revision, cards, search, active, path, selected, id, index}: TabBodyProps) {
+const TabBody = memo(function TabBody({walk, links, revision, cards, search, active, onFocusNote, path, pdfPage, selected, id, index}: TabBodyProps) {
   useLanguage()
   const body = useRef<HTMLDivElement>(null)
   const near = useNearCanvas(body, selected && !active)
@@ -398,7 +401,9 @@ const TabBody = memo(function TabBody({walk, links, revision, cards, search, act
   return (
     <div ref={body} className="card-tab-body" hidden={!selected} role={id ? 'tabpanel' : undefined}
       id={id && id + '-panel-' + index} aria-labelledby={id && id + '-tab-' + index}>
-      {(visible || visited) && (note ? <CardContent note={note} cards={cards} links={links} revision={revision} visible={visible} active={active} open={open} />
+      {(visible || visited) && (isPdf(path) ? <PdfCard path={path} page={pdfPage || 1} onPage={walk.setPdfPage}
+        active={active} onActivate={() => { onFocusNote?.(); if (!active) walk.activate(path) }} />
+        : note ? <CardContent note={note} cards={cards} links={links} revision={revision} visible={visible} active={active} open={open} />
         : <div className="missing-card"><p>{tr('当前索引中找不到这篇笔记。')}</p><button className="text-button" onClick={() => search()}>{tr('搜索笔记')}</button></div>)}
     </div>
   )
@@ -411,6 +416,10 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
   const sheetRef = useRef<HTMLElement>(null)
   const id = useId(), tabbed = tabs.length > 1 || !!card.tabHost || attachedTerminals.length > 0
   const [activeTerminalId, setActiveTerminalId] = useState<string | null>(null)
+  const {target} = useContext(MarkRequest)
+  useEffect(() => {
+    if (target?.path === path && target.group === groupId) setActiveTerminalId(null)
+  }, [target, groupId, path])
   const [termDragOver, setTermDragOver] = useState(false)
   const focused = terminals?.activeId
   useEffect(() => {
@@ -464,7 +473,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
   const lockLabel = card.lockedSize && tr('已锁定平铺尺寸（{0}×{1}），点击取消锁定', card.w, card.h)
   const activeTerm = activeTerminalId ? attachedTerminals.find((t) => t.id === activeTerminalId) || null : null
   const activeTermLive = activeTerm ? liveTerminals.get(activeTerm.terminal) : undefined
-  const headerTitle = activeTerm ? (activeTermLive?.title || activeTermLive?.name || activeTerm.title || activeTerm.terminal) : (note?.title || path)
+  const headerTitle = activeTerm ? (activeTermLive?.title || activeTermLive?.name || activeTerm.title || activeTerm.terminal) : (note?.title || (isPdf(path) ? path.split('/').at(-1)! : path))
   const selectCard = (target: EventTarget | null) => {
     if ((target as Element)?.closest('.card-tab-terminal,.card-tab-term')) return
     onFocusNote?.()
@@ -542,7 +551,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
           attachedTerminals={attachedTerminals} liveTerminals={liveTerminals} terminals={terminals} moveTerminalToGroup={moveTerminalToGroup}
           activeTerminalId={activeTerminalId} onSelectNoteTab={selectNoteTab} onSelectTerminalTab={selectTerminalTab} />
       )}
-      {tabs.map((tab, i) => <TabBody key={tab.path} id={tabbed ? id : undefined} index={i} path={tab.path}
+      {tabs.map((tab, i) => <TabBody key={tab.path} id={tabbed ? id : undefined} index={i} path={tab.path} pdfPage={tab.pdfPage} onFocusNote={onFocusNote}
         selected={desk.groupId === groupId && !card.minimized && !activeTerminalId && tab.path === path} active={active && !activeTerminalId && tab.path === path} walk={walk} cards={cards} links={links} revision={revision} search={search} />)}
       {attachedTerminals.map((term) => {
         const live = liveTerminals.get(term.terminal)

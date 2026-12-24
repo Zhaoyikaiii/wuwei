@@ -10,7 +10,7 @@ import {
   type ModelChoice, type PromptRequest, type ProviderInfo, type ProviderUsage, type QueryRequest, type SaveResult,
   type SchemaOverview, type SessionInfo, type SpawnHerdrRequest, type StartRequest, type UsageBucket, type ViewRequest, type ViewRule, type Workspace,
   type VaultReview, type WorkspaceTerminalSnapshot, type WorkflowView, type WorkflowPlan, type WorkflowRunRequest, type WorkflowSave, type WorkflowSimulation,
-  type WorkflowFollowUpRequest, type WorkflowFollowUpState,
+  type WorkflowFollowUpRequest, type WorkflowFollowUpState, type AnnotationRequest, type AnnotationSet, type PDFChunk,
 } from './mygo.ts'
 
 declare const WUWEI_API_ORIGIN: string
@@ -117,6 +117,23 @@ const canvasRpc = <T>(ep: string, root: string, note: object, desktopCall: () =>
 
 export const gitSides = (root: string, note: GitSideRequest) => canvasRpc<GitSides>('git-side', root, note, () => Library.gitSides(root, note))
 export const resolveConflict = (root: string, note: EditRequest) => canvasRpc<SaveResult>('resolve', root, note, () => Library.resolveConflict(root, note))
+export async function pdfBytes(root: string, path: string, signal: AbortSignal) {
+  let bytes: Uint8Array | undefined, offset = 0, modified = 0
+  do {
+    const req = {path, offset}
+    const part = await canvasRpc<PDFChunk>('pdf-chunk', root, req, () => Library.pdfChunk.with({signal})(root, req), signal)
+    signal.throwIfAborted()
+    if (!bytes) { bytes = new Uint8Array(part.size); modified = part.modified }
+    if (modified !== part.modified || bytes.length !== part.size || !part.data) throw Error(tr('PDF 版本已变化'))
+    const data = atob(part.data)
+    for (let i = 0; i < data.length; i++) bytes[offset++] = data.charCodeAt(i)
+  } while (offset < bytes.length)
+  return bytes
+}
+
+export const annotations = (root: string, req: AnnotationRequest, signal?: AbortSignal) =>
+  canvasRpc<AnnotationSet>('annotations', root, req, () => Library.annotations.with({signal})(root, req), signal)
+
 export const editDocument = (root: string, note: EditRequest) => canvasRpc<SaveResult>('edit', root, note, () => Library.editNote(root, note))
 export const createDocument = (root: string, note: CreateRequest) => canvasRpc<EditResult>('create', root, note, () => Library.createNote(root, note))
 export const createCanvasNote = (root: string, note: CanvasNoteRequest) => canvasRpc<EditResult>('new', root, note, () => Library.createCanvasNote(root, note))

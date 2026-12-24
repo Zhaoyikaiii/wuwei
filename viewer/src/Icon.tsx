@@ -2,6 +2,8 @@ import type {ReactNode} from 'react'
 
 const shapes: Record<string, ReactNode> = {
   inbox: <path d="M3 13 6.5 5h11L21 13v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM3 13h5l2 3h4l2-3h5" />,
+  marks: <path d="M6 3h12v18l-6-4-6 4zM9 8h6m-6 4h4" />,
+  highlight: <path d="m14 3 7 7-9 9H5v-7zM5 16l-3 3h3m3-10 7 7M3 22h18" />,
   workflow: <><rect x="2" y="8.5" width="7" height="7" rx="2" /><rect x="15" y="2" width="7" height="7" rx="2" /><rect x="15" y="15" width="7" height="7" rx="2" /><path d="M9 12h3m3-6.5h-1a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1" /></>,
   play: <path d="M6 4v16l14-8z" />,
   pause: <path d="M8 5v14M16 5v14" strokeWidth="3" />,
@@ -25,6 +27,7 @@ const shapes: Record<string, ReactNode> = {
   expand: <path d="M14 4h6v6m0-6-7 7M4 14v6h6m-6 0 7-7" />,
   shrink: <path d="M20 10h-6V4m0 6 7-7M4 14h6v6m0-6-7 7" />,
   resize: <path d="M6 18 18 6m-5 12 5-5" />,
+  quote: <path d="M4 6h6v7a5 5 0 0 1-5 5m-1-12v6h6m4-6h6v7a5 5 0 0 1-5 5m-1-12v6h6" />,
   copy: <><rect x="8" y="8" width="12" height="13" rx="2.2" /><path d="M15 5V4a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h.5" /></>,
   check: <path d="m4 12 5 5L20 6" />,
   chevrons: <path d="m8 9 4-4 4 4m-8 6 4 4 4-4" />,
@@ -51,6 +54,7 @@ const shapes: Record<string, ReactNode> = {
   gitBranch: <><circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="8" r="2.5" /><circle cx="6" cy="18" r="2.5" /><path d="M6 8.5v7M18 10.5c0 4-3 5.5-12 5.5" /></>,
   splitView: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16" /></>,
   close: <path d="m6 6 12 12M18 6 6 18" />,
+  panelLeft: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></>,
   panelRight: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></>,
   arrowUp: <path d="M12 20V4m-7 7 7-7 7 7" />,
   menu: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 5v14" /></>,
