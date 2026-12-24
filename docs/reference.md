@@ -61,6 +61,10 @@ Select a live session linked to a group in this vault to switch groups and open 
 
 Click the clock in the group bar or press `SPC w h` to browse recent, edited and closed notes in this vault. Press `SPC w u` to reopen the last closed note. Edited notes come from local version history.
 
+Right-click a group tab for its actions, or right-click the clock for the current group. Double-click a tab for settings. Closing unpinned cards keeps pinned notes, files and terminals. Quick snapshots use the group name and time. For a background group whose terminals have yet to load, quick snapshots save only the note layout.
+
+Archiving hides the tab and retains the cards and tasks without creating a note or closing terminals. Archiving the last open group creates a blank group. Restore or permanently delete groups under **Archived**. The latest 20 archived groups are retained. Expiration removes the oldest group and its snapshots. Note files remain intact.
+
 Use **Snapshots** to save the current group's cards, tabs, camera, terminal layout and launch target. Each group holds up to 12 snapshots plus one automatic backup before a restore. Restoring skips notes missing from the index and leaves their content untouched. Local snapshots omit terminal input, session credentials and the YOLO switch.
 
 ### Switching devices and closing a vault
@@ -69,7 +73,9 @@ Opening or switching to a vault at a Git repository root triggers a fast-forward
 
 Choose **Workspace history → Devices → Save to vault** for a single export. Auto-save writes immediately when enabled, then after five idle seconds and before normal desktop close or vault switch. Browser tabs opt in separately. Git follows its own schedule. Include `.wuwei/workspace.json` in the sync scope.
 
-The file includes the selected group, note layouts, active card, camera, reading positions, named snapshots and task lists. Theme, reading preferences and shortcuts are optional. Keep secrets out of names and task text. Terminals, launch profiles, drafts and recent activity stay local. A fresh workspace restores layouts automatically. Use **Import layouts** on an existing device and **Apply preferences** for global preferences. A changed file pauses auto-save until you import or explicitly save. Update all devices before sharing layouts.
+Desktop auto-save defaults to on for branches explicitly configured with `wuweiPushOnClose` for the current upstream. Turn it off under **Devices**. After a successful pull on open, updated layouts replace matching local layouts. Existing nonempty card layouts are backed up before replacement. Local launch profiles are preserved. A change during use pauses auto-save until you import or explicitly save.
+
+The file includes the selected group, open and archived groups, archive times, relative note paths, pins, geometry, tabs, links, active cards, camera, reading positions, named snapshots and task lists. Use a named snapshot to preserve earlier layouts. Theme, reading preferences and shortcuts are optional. Keep secrets out of names and task text. Note bodies stay in their original files. Private note paths, terminals, launch profiles, drafts and recent activity stay local. Update all devices before sharing layouts.
 
 Transient network failures on open trigger retries after 15, 30 and 60 seconds. A failed offline push can resume on the next open only for the recorded commit. The status bar shows outgoing and incoming counts. Resolve diverged branches, staged changes and conflicts in the Git panel.
 
@@ -80,7 +86,7 @@ To default to pushing on close in one clone, run `git config --local branch.main
 ### Continuing work and reviewing the vault
 
 - In the terminal picker, open **Resume** and select a configured SSH machine and directory. Check the remote process before rebinding. Default groups match by directory, other groups by group ID. Rebinding revokes the previous workspace grant. Use the target CLI history for a finished Codex or Claude process.
-- Under **Workspace history → Tasks**, track goals, check off steps, inspect live terminals and linked task notes, preview a summary, archive or reactivate the list.
+- Under **Workspace history → Tasks**, track goals, check off steps, inspect live terminals and linked task notes, preview a summary, lock or unlock the list.
 - In vault settings, check for broken links, cycles, duplicates, isolated notes and notes unchanged for 90 days. Optional background review waits 30 seconds after opening or indexing. Schema validation runs separately. Copy the review prompt for an agent to check AGENTS.md or preview a checklist before saving.
 
 ### Terminals, Git, and Agent Tools

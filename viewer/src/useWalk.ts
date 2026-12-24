@@ -1,7 +1,8 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {native, syncWorkspaceState, type HerdrMachine, type WorkspaceTerminalSnapshot} from './api.ts'
 import {place, placeInView, type Rect} from './boardGeometry.ts'
-import {readVisits, recordVisits, visitChanges, visitsKey} from './workspaceHistory.ts'
+import {readVisits, recordVisits, snapshotsKey, visitChanges, visitsKey} from './workspaceHistory.ts'
+import {readingKey} from './portableWorkspace.ts'
 import type {Camera, Point} from './graphDrawing'
 import * as groups from './groupState.ts'
 import type {GroupState, Scope, WorkspaceActionRequest} from './groupState'
@@ -12,6 +13,7 @@ export type {Group, Scope} from './groupState'
 
 const store = () => (native ? localStorage : sessionStorage)
 const keyOf = (root: string) => 'wuwei.walk.v2.' + root
+const newId = () => crypto.randomUUID?.() ?? Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)
 const restore = (root: string) => {
   try { if (root) return groups.restoreGroups(root, store().getItem(keyOf(root)), store().getItem('wuwei.walk.v1.' + root)) } catch {}
   return groups.restoreGroups(root)
@@ -23,20 +25,37 @@ export function useWalk(root: string) {
   const group = groups.current(state), {history, index} = group.walk
   const cards = useMemo(() => canvasLayout(group.walk), [group.walk])
   const active = cards.visible.length ? history[index] : null
-  const previous = useRef<groups.Group | undefined>(undefined)
-  const camera = useRef<{id: string; cam: Camera} | undefined>(undefined)
-  const restoreCamera = useRef<{id: string; cam: Camera} | undefined>(undefined)
   const importedViews = useMemo(() => new Map<string, Camera>(), [root])
+  const previousGroups = useRef(state)
   useEffect(() => {
-    const change = visitChanges(previous.current, group, active)
-    previous.current = group
+    const before = previousGroups.current
+    previousGroups.current = state
+    if (before.root !== root) return
+    const change = visitChanges(groups.current(before), group, active)
+    const previous = new Map(before.groups.map(g => [g.id, g]))
+    for (const next of state.groups) {
+      const prev = previous.get(next.id)
+      previous.delete(next.id)
+      if (next === group || next.archivedAt) continue
+      if (prev && prev.walk.items.length > next.walk.items.length) {
+        change.closed.push(...visitChanges(prev, next, null).closed)
+      }
+    }
+    // 只清理永久删除和超过归档上限的组，归档本身保留快照与阅读位置。
+    for (const id of previous.keys()) {
+      localStorage.removeItem(snapshotsKey(root, id))
+      store().removeItem(readingKey(root, id))
+      importedViews.delete(id)
+    }
     if (!root || (!change.opened && !change.closed.length)) return
     const key = visitsKey(root)
     try {
       const history = readVisits(localStorage.getItem(key))
       localStorage.setItem(key, JSON.stringify(recordVisits(history, change, Date.now())))
     } catch { /* 浏览器禁用本地记录时仍可正常浏览。 */ }
-  }, [root, group, active])
+  }, [state, root, group, active, importedViews])
+  const camera = useRef<{id: string; cam: Camera} | undefined>(undefined)
+  const restoreCamera = useRef<{id: string; cam: Camera} | undefined>(undefined)
   const pending = useRef<GroupState | null>(null), syncNow = useRef(false)
   const viewportCenter = useRef({x: 0, y: 0, width: window.innerWidth, height: window.innerHeight})
   const runtimeMeta = useRef<{machines?: HerdrMachine[]; terminals?: WorkspaceTerminalSnapshot[]}>({})
@@ -87,13 +106,13 @@ export function useWalk(root: string) {
     }
     return {
       viewportCenter, camera, restoreCamera, importedViews, flush,
-      importGroups: (incoming: groups.Group[], active: string, fresh: boolean) => update(prev => {
+      importGroups: (incoming: groups.Group[], active: string, removed: Set<string>) => update(prev => {
         const merged = incoming.map(next => {
           const local = prev.groups.find(g => g.id === next.id)
-          return local ? {...local, name: next.name, color: next.color, walk: next.walk, plan: next.plan ?? local.plan} : next
+          return local ? {...local, name: next.name, color: next.color, walk: next.walk, plan: next.plan, archivedAt: next.archivedAt} : next
         })
-        const other = prev.groups.filter(g => !incoming.some(next => next.id === g.id))
-        return {...prev, selected: active, groups: fresh ? merged : [...merged, ...other]}
+        const other = prev.groups.filter(g => !removed.has(g.id) && !incoming.some(next => next.id === g.id))
+        return {...prev, selected: active, groups: groups.retainGroups([...merged, ...other])}
       }),
       restoreSnapshot: (snapshot: groups.Group, cam?: Camera) => {
         if (snapshot.id !== selected || snapshot.walk.root !== root) return
@@ -106,7 +125,10 @@ export function useWalk(root: string) {
       locate: (path: string) => walk((p) => locateCard(p, path)),
       relocate: (from: string, to: string) => update((p) => groups.relocate(p, from, to)),
       close: (path: string) => walk((p) => closeCard(p, path)),
-      closeUnpinned: () => walk(closeUnpinned),
+      closeUnpinned: (id = selected) => update(p => {
+        const target = p.groups.find(g => g.id === id && !g.archivedAt)
+        return target ? groups.replace(p, {...target, walk: closeUnpinned(target.walk)}) : p
+      }),
       toggleTabHost: (path: string) => walk(p => toggleTabHost(p, path)),
       switchTab: (path: string) => walk(p => switchTab(p, path)),
       detachTab: (path: string, point?: Point) => walk(p => detachTab(p, path, (items, source) => (
@@ -130,11 +152,16 @@ export function useWalk(root: string) {
       setLaunch: (launch: NonNullable<groups.Group['launch']>) => update((p) => groups.setLaunch(p, launch)),
       setDockCollapsed: (collapsed: boolean) => update((p) => groups.setDockCollapsed(p, collapsed)),
       selectGroup: (id: string) => update((p) => groups.selectGroup(p, id)),
+      archiveGroup: (id: string) => {
+        const time = Date.now(), replacement = newId()
+        update(p => groups.archiveGroup(p, id, time, replacement))
+      },
+      restoreArchivedGroup: (id: string) => update(p => groups.restoreArchivedGroup(p, id)),
       createGroup: (name: string, color: number, paths: string[], copy: boolean, sourceId: string) =>
-        update((p) => groups.createGroup(p, crypto.randomUUID?.() ?? Date.now().toString(36) + '-' + Math.random().toString(36).slice(2), name, color, paths, copy, sourceId)),
+        update((p) => groups.createGroup(p, newId(), name, color, paths, copy, sourceId)),
       applyWorkspaceAction: (req: WorkspaceActionRequest) => {
         const w = Math.max(282, Math.min(396, window.innerWidth - 32)), h = Math.max(270, Math.min(470, window.innerHeight - 190))
-        const id = crypto.randomUUID?.() ?? Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)
+        const id = newId()
         syncNow.current = true
         setState((prev) => (prev.root === root ? groups.applyWorkspaceAction(prev, id, req, {w, h}) : prev))
       },
@@ -144,6 +171,7 @@ export function useWalk(root: string) {
     }
   }, [root, selected, importedViews, flush])
 
-  return useMemo(() => ({...group.walk, ...cards, active, group, groups: state.groups, syncRuntimeMeta, commands, ...commands}), [group, state.groups, cards, active, syncRuntimeMeta, commands])
+  return useMemo(() => ({...group.walk, ...cards, active, group, groups: state.groups.filter(g => !g.archivedAt),
+    allGroups: state.groups, syncRuntimeMeta, commands, ...commands}), [group, state.groups, cards, active, syncRuntimeMeta, commands])
 }
 export type Walk = ReturnType<typeof useWalk>

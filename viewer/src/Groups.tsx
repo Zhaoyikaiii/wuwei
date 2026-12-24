@@ -1,7 +1,9 @@
 import {groupActivity} from './workspaceTerminal'
 import type {HerdrInfo, HerdrTerminal} from './api'
 import {terminalLabels} from './agentLabels'
-import {groupLabel} from './groupState'
+import {archiveLimit, archivedGroups, groupLabel} from './groupState'
+import {TerminalMenu as ContextMenu, type MenuPoint} from './TerminalMenu'
+import type {HistoryTab} from './HistoryDialog'
 import {tr} from './i18n.ts'
 import {formatCombo} from './commands'
 import {useView} from './store'
@@ -12,7 +14,7 @@ import {CardPin} from './WalkLayer'
 import {nodeColor, type GlobalNode} from './globalTypes'
 import type {Group, Walk} from './useWalk'
 
-export type GroupAction = {type: 'new'} | {type: 'edit'; groupId: string} | {type: 'transfer'; path?: string}
+export type GroupAction = {type: 'new'} | {type: 'edit' | 'delete'; groupId: string} | {type: 'transfer'; path?: string}
 const colors = [['松绿', '#0d9488'], ['蓝色', '#3b82f6'], ['紫色', '#8b5cf6'], ['琥珀', '#d97706'], ['玫红', '#e11d48'], ['青色', '#0284c7']] as const
 interface GroupProps { walk: Walk; cards: Map<string, GlobalNode> }
 
@@ -61,7 +63,9 @@ function GroupNotes({walk, cards, close}: GroupProps & {close: () => void}) {
   )
 }
 
-export function GroupBar({walk, live, background, cards, show, expanded, setExpanded, onDropTerminal}: GroupProps & {
+export function GroupBar({walk, live, background, cards, show, history, saveSnapshot, expanded, setExpanded, onDropTerminal}: GroupProps & {
+  history: (tab: HistoryTab) => void
+  saveSnapshot: (group: Group) => void
   live: HerdrInfo | null
   background: HerdrTerminal[]
   show: (action: GroupAction) => void; expanded: boolean; setExpanded: (open: boolean) => void
@@ -73,7 +77,15 @@ export function GroupBar({walk, live, background, cards, show, expanded, setExpa
   const labels = {...terminalLabels(), done: tr('已完成')}
   const [overflow, setOverflow] = useState(false)
   const [dragOverId, setDragOverId] = useState<string | null>(null)
-  const settingsHint = tr('右键打开工作组设置')
+  const [menu, setMenu] = useState<(MenuPoint & {id: string}) | null>(null)
+  const target = groups.find(g => g.id === menu?.id)
+  const settingsHint = tr('右键查看工作组操作，双击打开设置')
+  const archived = menu ? archivedGroups(walk.allGroups) : []
+  const unpinned = target?.walk.items.filter(c => !c.pinned).length || 0
+  const openHistory = (tab: HistoryTab) => {
+    if (target && tab !== 'archives' && tab !== 'portable') walk.selectGroup(target.id)
+    history(tab)
+  }
   const leaderKey = useView(s => s.leaderKey)
   const selectGroup = (id: string) => { setExpanded(false); walk.selectGroup(id) }
   const closeNotes = () => { setExpanded(false); trigger.current?.focus({preventScroll: true}) }
@@ -139,16 +151,23 @@ export function GroupBar({walk, live, background, cards, show, expanded, setExpa
                 aria-current={current} aria-expanded={current ? expanded : undefined} aria-controls={current && expanded ? 'group-notes' : undefined}
                 title={tr('{0} · {1} 张卡片{2}', groupLabel(item), total, (current ? tr(' · 查看组内笔记') : i < 9 ? ' · ' + formatCombo(`Alt+Digit${i + 1}`, leaderKey) : '')) + '\n' + hint}
                 aria-description={hint} aria-keyshortcuts="Shift+F10"
-                onContextMenu={e => { e.preventDefault(); edit() }}
+                onContextMenu={e => {
+                  e.preventDefault()
+                  setExpanded(false)
+                  e.currentTarget.focus({preventScroll: true})
+                  setMenu({id: item.id, x: e.clientX, y: e.clientY})
+                }}
                 onKeyDown={e => {
                   if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
                   e.preventDefault()
-                  edit()
+                  const r = e.currentTarget.getBoundingClientRect()
+                  setExpanded(false)
+                  setMenu({id: item.id, x: r.left, y: r.bottom + 4})
                 }}
                 onClick={() => (current ? setExpanded(!expanded) : selectGroup(item.id))} onDoubleClick={edit}>
                 <i style={{background: colors[item.color][1]}} />
                 <span>{groupLabel(item)}</span>
-                {item.plan?.archived ? <small>{tr('已归档')}</small> : !!item.plan?.tasks.length &&
+                {item.plan?.archived ? <small>{tr('清单已锁定')}</small> : !!item.plan?.tasks.length &&
                   <small>{item.plan.tasks.filter(t => t.done).length}/{item.plan.tasks.length}</small>}
                 {state && <small data-activity={state}>{labels[state]}</small>}
               </button>
@@ -157,6 +176,22 @@ export function GroupBar({walk, live, background, cards, show, expanded, setExpa
         })}
       </div>
       {expanded && <GroupNotes walk={walk} cards={cards} close={closeNotes} />}
+      {menu && target && <ContextMenu point={menu} dismiss={setMenu} label={groupLabel(target)} actions={[
+        {label: tr('工作组设置'), icon: 'settings', run: () => show({type: 'edit', groupId: target.id})},
+        {label: tr('工作组任务'), icon: 'list', run: () => openHistory('tasks')},
+        {label: tr('最近关闭'), icon: 'clock', divider: true, run: () => openHistory('closed')},
+        {label: tr('保存工作区快照'), icon: 'layoutGrid', run: () => saveSnapshot(target)},
+        {label: tr('恢复工作区快照'), icon: 'undo', run: () => openHistory('snapshots')},
+        {label: tr('关闭未固定卡片（{0}）', unpinned), icon: 'close', divider: true, disabled: !unpinned,
+          hint: tr('关闭本组中未固定的卡片，保留笔记文件'), run: () => walk.closeUnpinned(target.id)},
+        {label: tr('归档工作组'), icon: 'folder', divider: true, run: () => walk.archiveGroup(target.id),
+          detail: archived.length >= archiveLimit ? tr('归档后将移出最早的记录「{0}」', groupLabel(archived[archived.length - 1])) : undefined,
+          hint: archived.length >= archiveLimit ? tr('归档后将移出最早的记录「{0}」', groupLabel(archived[archived.length - 1])) : tr('隐藏工作组，保留卡片和任务')},
+        {label: tr('已归档工作组（{0}）', archived.length), icon: 'folderOpen', run: () => openHistory('archives')},
+        {label: tr('跨设备工作区'), icon: 'link', run: () => openHistory('portable')},
+        {label: tr('永久删除工作组'), icon: 'trash', danger: true, divider: true, disabled: groups.length < 2,
+          run: () => show({type: 'delete', groupId: target.id})},
+      ]} />}
       {overflow && (
         <label className="icon-button group-jump" title={tr('所有工作组')}>
           <Icon name="down" />
@@ -165,6 +200,17 @@ export function GroupBar({walk, live, background, cards, show, expanded, setExpa
           </select>
         </label>
       )}
+      <button type="button" className="icon-button workspace-history-button"
+        aria-label={tr('工作区历史')} title={tr('工作区历史 · 右键查看当前工作组操作')} onClick={() => history('opened')}
+        onContextMenu={e => {
+          e.preventDefault()
+          setExpanded(false)
+          e.currentTarget.focus({preventScroll: true})
+          const r = e.currentTarget.getBoundingClientRect()
+          setMenu({id: group.id, x: r.right - 224, y: r.bottom + 4})
+        }}>
+        <Icon name="clock" />
+      </button>
     </nav>
   )
 }
@@ -173,15 +219,15 @@ type GroupDialogProps = GroupProps & {action: GroupAction; close: () => void}
 
 export function GroupDialog(props: GroupDialogProps) {
   const {action, walk, close} = props
-  const [sourceId] = useState(action.type === 'edit' ? action.groupId : walk.group.id)
-  const group = walk.groups.find(g => g.id === sourceId)
+  const [sourceId] = useState('groupId' in action ? action.groupId : walk.group.id)
+  const group = walk.allGroups.find(g => g.id === sourceId)
   useEffect(() => { if (!group) close() }, [group, close])
   return group ? <GroupForm {...props} group={group} /> : null
 }
 
 function GroupForm({action, walk, group, cards, close}: GroupDialogProps & {group: Group}) {
   const {groups} = walk, {items} = group.walk, others = groups.filter((g) => g.id !== group.id)
-  const [mode, setMode] = useState<GroupAction['type'] | 'delete'>(action.type)
+  const [mode, setMode] = useState<GroupAction['type']>(action.type)
   const editing = mode === 'edit', removing = mode === 'delete'
   const [target, setTarget] = useState(others[0]?.id || '')
   const [name, setName] = useState(editing ? groupLabel(group) : '')
@@ -194,7 +240,7 @@ function GroupForm({action, walk, group, cards, close}: GroupDialogProps & {grou
 
   const trimmed = name.trim()
   const issue = !creating && !editing ? '' : Array.from(trimmed).length > 32 ? tr('名称最多 32 个字')
-    : groups.some((g) => (!editing || g.id !== group.id) && (groupLabel(g) === trimmed || g.name === trimmed)) ? tr('这个名称已在使用，请换一个。') : ''
+    : walk.allGroups.some((g) => (!editing || g.id !== group.id) && (groupLabel(g) === trimmed || g.name === trimmed)) ? tr('这个名称已在使用，请换一个。') : ''
   const disabled = !removing && (((creating || editing) && (!trimmed || !!issue)) || (mode === 'transfer' && !paths.size))
   const title = removing ? tr('删除工作组') : editing ? tr('工作组设置') : creating ? tr('新建工作组') : tr('整理卡片')
   const submitLabel = removing ? tr('删除工作组') : editing ? tr('保存') : creating ? (paths.size ? (copy ? tr('创建并复制') : tr('创建并移动')) : tr('创建并切换')) : copy ? tr('复制并切换') : tr('移动并切换')
@@ -214,7 +260,7 @@ function GroupForm({action, walk, group, cards, close}: GroupDialogProps & {grou
       <form onSubmit={submit} onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault() }}>
         <div className="modal-head"><h2>{title}</h2><button type="button" className="icon-button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button></div>
         {removing ? (
-          <p className="group-warning">{tr('删除「{0}」会移除这个组的 {1} 张卡片、连线和访问记录。笔记文件和其他工作组都会保留。', groupLabel(group), items.length)}</p>
+          <p className="group-warning">{tr('永久删除「{0}」会移除该组的 {1} 张卡片、任务清单和快照。笔记文件和其他工作组都会保留。', groupLabel(group), items.length)}</p>
         ) : (
           <>
             {mode === 'transfer' && others.length > 0 && (
@@ -271,7 +317,7 @@ function GroupForm({action, walk, group, cards, close}: GroupDialogProps & {grou
         )}
         <div className="modal-actions">
           {editing && others.length > 0 && <button className="text-button group-remove" type="button" onClick={() => setMode('delete')}>{tr('删除工作组')}</button>}
-          <button type="button" className="plain-button" onClick={() => (removing ? setMode('edit') : close())}>{tr('取消')}</button>
+          <button type="button" className="plain-button" onClick={() => (removing && action.type !== 'delete' ? setMode('edit') : close())}>{tr('取消')}</button>
           <button className="primary-button" disabled={disabled} data-danger={removing}>{submitLabel}</button>
         </div>
       </form>

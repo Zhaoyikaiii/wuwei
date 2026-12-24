@@ -4,9 +4,9 @@ import {Modal} from './Search'
 import {Icon} from './Icon'
 import {tr} from './i18n'
 import {useDesk} from './desk'
-import {errorText, type GitStatus, type HerdrInfo} from './api'
+import {errorText, native, type GitStatus, type HerdrInfo} from './api'
 import {terminalLabels, groupTerminals, terminalOrder} from './agentLabels'
-import {groupLabel} from './groupState'
+import {archivedGroups, archiveLimit, groupLabel, type Group} from './groupState'
 import {listHistory} from './noteHistory'
 import {encodeSnapshots, readSnapshots, readVisits, snapshotGroup, snapshotsKey, terminalLayout, visitsKey, type Snapshot} from './workspaceHistory'
 import type {GlobalNode} from './globalTypes'
@@ -17,7 +17,30 @@ import type {usePortableWorkspace} from './usePortableWorkspace'
 
 type Portable = ReturnType<typeof usePortableWorkspace>
 type Props = {walk: Walk; terminals: CanvasTerminalsController; cards: Map<string, GlobalNode>; close: () => void; portable: Portable; live: HerdrInfo | null; git?: GitStatus}
-type Tab = 'opened' | 'edited' | 'closed' | 'snapshots' | 'portable' | 'tasks'
+export type HistoryTab = 'opened' | 'edited' | 'closed' | 'snapshots' | 'portable' | 'tasks' | 'archives'
+
+function captureGroup(walk: Walk, terminals: CanvasTerminalsController, group: Group, name: string, backup = false): Snapshot {
+  const current = walk.camera.current
+  const camera = current?.id === group.id ? current.cam :
+    JSON.parse((native ? localStorage : sessionStorage).getItem('wuwei.camera.v1.' + walk.root) || '{}')[group.id]?.cam
+  const items = terminals.groups[group.id]
+  return {name, time: Date.now(), group, backup, camera, notesOnly: !items,
+    terminals: terminalLayout(items || []), active: items?.find(c => c.id === terminals.activeId)?.terminal}
+}
+
+function writeSnapshots(key: string, next: Snapshot[]) {
+  localStorage.setItem(key, encodeSnapshots(next))
+  window.dispatchEvent(new Event('wuwei:layout-changed'))
+}
+
+export function quickSnapshot(walk: Walk, terminals: CanvasTerminalsController, group: Group) {
+  const key = snapshotsKey(walk.root, group.id)
+  const previous = readSnapshots(walk.root, group.id, localStorage.getItem(key))
+  if (previous.filter(s => !s.backup).length >= 12) throw Error(tr('每组可保留 12 个快照，请先删除旧快照。'))
+  if (terminals.groups[group.id]?.some(t => t.status === 'connecting')) throw Error(tr('请等待终端连接完成'))
+  const name = groupLabel(group) + ' · ' + new Date().toLocaleString()
+  writeSnapshots(key, [captureGroup(walk, terminals, group, name), ...previous])
+}
 
 function TaskPanel({walk, live, git, cards, close}: Pick<Props, 'walk' | 'live' | 'git' | 'cards' | 'close'>) {
   const desk = useDesk()
@@ -36,7 +59,7 @@ function TaskPanel({walk, live, git, cards, close}: Pick<Props, 'walk' | 'live' 
   }
   return <section className="portable-panel task-panel">
     <div><strong>{groupLabel(group)} · {done}/{tasks.length}</strong>
-      <button className="text-button" onClick={() => setPlan({...plan, archived: !archived})}>{archived ? tr('重新激活') : tr('归档任务')}</button>
+      <button className="text-button" onClick={() => setPlan({...plan, archived: !archived})}>{archived ? tr('解锁清单') : tr('锁定清单')}</button>
       <button className="text-button" disabled={!plan.goal && !notes.length && !tasks.length} onClick={summarize}>{tr('预览工作组总结')}</button>
     </div>
     <p>{[group.launch?.machine || tr('本机'), group.launch?.cwd, git?.branch && git.branch + ' ↑' + git.ahead + ' ↓' + git.behind,
@@ -60,7 +83,7 @@ function TaskPanel({walk, live, git, cards, close}: Pick<Props, 'walk' | 'live' 
     </form>}
     {notes.map(n => <button className="text-button" key={n.path} onClick={() => { walk.locate(n.path); close() }}>
       {cards.get(n.path)?.title} · {cards.get(n.path)?.status || tr('任务笔记')}</button>)}
-    <p>{tr('工作目标和清单随跨设备布局保存。归档只锁定清单，保留笔记和终端。')}</p>
+    <p>{tr('工作目标和清单随布局同步。锁定清单后，工作组仍可使用。')}</p>
   </section>
 }
 
@@ -93,7 +116,7 @@ function PortablePanel({portable: p, changed}: {portable: Portable; changed: () 
     {p.saved && <>
       <strong>{tr('库中工作组 · {0}', p.saved.groups.length)}</strong>
       <p>{p.saved.groups.map(g => g.group.name).join(' · ')}</p>
-      <p>{tr('首次打开空白工作区时自动恢复。手动导入会更新同一工作组的笔记布局，保留本机启动配置，并备份原有非空布局。')}</p>
+      <p>{tr('打开知识库时自动导入更新的布局。保留本机启动配置，覆盖前备份同组的非空卡片布局。')}</p>
       <div>
         <button className="plain-button" disabled={busy || !!problem} onClick={() => void run(p.restore, tr('已导入布局'))}>{tr('导入布局')}</button>
         {p.saved.preferences && <button className="plain-button" disabled={busy || !!problem} onClick={() => void run(p.applyPreferences, tr('已应用偏好'))}>{tr('应用偏好')}</button>}
@@ -104,11 +127,14 @@ function PortablePanel({portable: p, changed}: {portable: Portable; changed: () 
   </section>
 }
 
-export function WorkspaceHistory({walk, terminals, cards, close, portable, live, git}: Props) {
+export function WorkspaceHistory({walk, terminals, cards, close, portable, live, git, initialTab, remove}: Props & {
+  initialTab: HistoryTab; remove: (id: string) => void
+}) {
   const desk = useDesk()
   const {root, group} = walk
-  const tabs = {opened: tr('最近访问'), edited: tr('最近编辑'), closed: tr('最近关闭'), tasks: tr('工作组任务'), snapshots: tr('工作区快照'), portable: tr('跨设备')}
-  const [tab, setTab] = useState<Tab>('opened')
+  const tabs = {opened: tr('最近访问'), edited: tr('最近编辑'), closed: tr('最近关闭'), tasks: tr('工作组任务'), snapshots: tr('工作区快照'), archives: tr('已归档'), portable: tr('跨设备')}
+  const [tab, setTab] = useState<HistoryTab>(initialTab)
+  const archived = archivedGroups(walk.allGroups)
   const [query, setQuery] = useState('')
   const [name, setName] = useState('')
   const [error, setError] = useState('')
@@ -132,15 +158,11 @@ export function WorkspaceHistory({walk, terminals, cards, close, portable, live,
   const busy = !terminals.groups[group.id] || terminals.items.some(t => t.status === 'connecting')
 
   function capture(backup = false): Snapshot {
-    const camera = walk.camera.current
-    return {name: backup ? '' : name.trim(), time: Date.now(), group, backup,
-      terminals: terminalLayout(terminals.items), active: terminals.items.find(c => c.id === terminals.activeId)?.terminal,
-      camera: camera?.id === group.id ? camera.cam : undefined}
+    return captureGroup(walk, terminals, group, backup ? '' : name.trim(), backup)
   }
   function save(next: Snapshot[]) {
     try {
-      localStorage.setItem(key, encodeSnapshots(next))
-      window.dispatchEvent(new Event('wuwei:layout-changed'))
+      writeSnapshots(key, next)
       setError('')
       setVersion(v => v + 1)
       return true
@@ -164,11 +186,27 @@ export function WorkspaceHistory({walk, terminals, cards, close, portable, live,
       <button type="button" className="icon-button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>
     </div>
     <div className="history-tabs" role="group" aria-label={heading}>
-      {(Object.keys(tabs) as Tab[]).map(id => <button key={id} type="button" aria-pressed={id === tab}
+      {(Object.keys(tabs) as HistoryTab[]).map(id => <button key={id} type="button" aria-pressed={id === tab}
         onClick={() => { setTab(id); setQuery(''); setError('') }}>{tabs[id]}</button>)}
     </div>
     {(history.error || error) && <p role="alert">{history.error || error}</p>}
     {tab === 'tasks' ? <TaskPanel walk={walk} live={live} git={git} cards={cards} close={close} />
+      : tab === 'archives' ? <>
+        <p>{tr('保留最近 {0} 个归档工作组。移出记录会保留笔记文件。', archiveLimit)}</p>
+        <div className="history-items">
+          {!archived.length && <p>{tr('暂无记录')}</p>}
+          {archived.map(g => <section key={g.id}>
+            <div className="history-info">
+              <strong>{groupLabel(g)}</strong>
+              <small>{new Date(g.archivedAt!).toLocaleString()} · {tr('{0} 张卡片', g.walk.items.length)}</small>
+              <small>{g.walk.items.map(c => cards.get(c.path)?.title || c.path).join(' · ')}</small>
+            </div>
+            <button type="button" className="plain-button" onClick={() => { walk.restoreArchivedGroup(g.id); close() }}>{tr('恢复工作组')}</button>
+            <button type="button" className="icon-button" aria-label={tr('永久删除工作组') + ' · ' + groupLabel(g)}
+              onClick={() => { close(); remove(g.id) }}><Icon name="trash" /></button>
+          </section>)}
+        </div>
+      </>
       : tab === 'portable' ? <PortablePanel portable={portable} changed={() => setVersion(v => v + 1)} /> : tab === 'snapshots' ? <>
       <form className="history-save" onSubmit={e => {
         e.preventDefault()

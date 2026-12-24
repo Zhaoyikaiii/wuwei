@@ -13,8 +13,17 @@ export function readPlan(value?: GroupPlan): GroupPlan | undefined {
       value.tasks.some(t => typeof t?.text !== 'string' || !t.text.trim() || t.text.length > 240 || typeof t.done !== 'boolean')) throw Error(tr('工作组任务格式无效'))
   return {goal: value.goal, archived: value.archived, tasks: value.tasks.map(({text, done}) => ({text, done}))}
 }
-export interface Group { id: string; name: string; color: number; walk: WalkState; scope: Scope; dockCollapsed: boolean; launch?: LaunchProfile; plan?: GroupPlan }
+export interface Group { id: string; name: string; color: number; walk: WalkState; scope: Scope; dockCollapsed: boolean; launch?: LaunchProfile; plan?: GroupPlan; archivedAt?: number }
 export interface GroupState { root: string; selected: string; groups: Group[] }
+
+export const archiveLimit = 20
+export const archivedGroups = (groups: Group[]) =>
+  groups.filter(g => g.archivedAt).sort((a, b) => b.archivedAt! - a.archivedAt!)
+
+export function retainGroups(groups: Group[]) {
+  const expired = new Set(archivedGroups(groups).slice(archiveLimit))
+  return expired.size ? groups.filter(g => !expired.has(g)) : groups
+}
 
 // Localize the built-in label without changing saved names or MCP identifiers.
 export const groupLabel = (group: Pick<Group, 'id' | 'name'>) =>
@@ -34,7 +43,9 @@ export function restoreGroup(root: string, group: Group): Group | null {
     const walk = restoreLayout(root, group.walk)
     const launch = readProfile(group.launch)
     const plan = readPlan(group.plan)
-    return walk && {id, name, color, scope, dockCollapsed, walk, ...(launch && {launch}), ...(plan && {plan})}
+    const {archivedAt} = group
+    if (archivedAt !== undefined && (!Number.isSafeInteger(archivedAt) || archivedAt <= 0 || archivedAt > 8640000000000000)) return null
+    return walk && {id, name, color, scope, dockCollapsed, walk, ...(launch && {launch}), ...(plan && {plan}), ...(archivedAt && {archivedAt})}
   } catch { return null }
 }
 
@@ -47,7 +58,8 @@ export function restoreGroups(root: string, raw?: string | null, legacy?: string
         if (!g || ids.has(g.id) || names.has(g.name)) continue
         ids.add(g.id); names.add(g.name); groups.push(g)
       }
-      if (groups.length) return {root, groups, selected: ids.has(saved.selected) ? saved.selected : groups[0].id}
+      const active = groups.find(g => !g.archivedAt && g.id === saved.selected) || groups.find(g => !g.archivedAt)
+      if (active) return {root, groups: retainGroups(groups), selected: active.id}
     } catch {}
   }
   const group = emptyGroup(root, 'default', '默认', 0)
@@ -56,7 +68,7 @@ export function restoreGroups(root: string, raw?: string | null, legacy?: string
 }
 
 export const saveGroups = (state: GroupState) =>
-  JSON.stringify(state, ['groups', 'selected', 'id', 'name', 'color', 'plan', 'goal', 'tasks', 'text', 'done', 'archived', 'walk', 'launch', 'machine', 'cwd', 'command', 'yolo', 'dockCollapsed', 'scope', 'folder', 'query', 'kind', 'relation', 'connected', 'trail', ...walkFields])
+  JSON.stringify(state, ['groups', 'selected', 'id', 'name', 'color', 'plan', 'goal', 'tasks', 'text', 'done', 'archived', 'archivedAt', 'walk', 'launch', 'machine', 'cwd', 'command', 'yolo', 'dockCollapsed', 'scope', 'folder', 'query', 'kind', 'relation', 'connected', 'trail', ...walkFields])
 
 export const current = (state: GroupState) => state.groups.find((g) => g.id === state.selected)!
 export const replace = (state: GroupState, next: Group): GroupState => ({...state, groups: state.groups.map((g) => (g.id === next.id ? next : g))})
@@ -84,7 +96,26 @@ export function setDockCollapsed(state: GroupState, dockCollapsed: boolean) {
 }
 
 export const selectGroup = (state: GroupState, id: string) =>
-  id === state.selected || !state.groups.some((g) => g.id === id) ? state : {...state, selected: id}
+  id === state.selected || !state.groups.some((g) => g.id === id && !g.archivedAt) ? state : {...state, selected: id}
+
+export function archiveGroup(state: GroupState, id: string, time: number, replacementId: string): GroupState {
+  const target = state.groups.find(g => g.id === id && !g.archivedAt)
+  if (!target) return state
+  const latest = archivedGroups(state.groups)[0]?.archivedAt || 0
+  const next = replace(state, {...target, archivedAt: Math.max(time, latest + 1)})
+  const groups = retainGroups(next.groups)
+  const active = groups.find(g => !g.archivedAt && g.id === state.selected) || groups.find(g => !g.archivedAt)
+  if (active) return {...state, groups, selected: active.id}
+  let name = tr('新工作组')
+  for (let n = 2; groups.some(g => g.name === name); n++) name = tr('新工作组') + ' ' + n
+  return {...state, selected: replacementId, groups: [...groups, emptyGroup(state.root, replacementId, name, pickColor(groups))]}
+}
+
+export function restoreArchivedGroup(state: GroupState, id: string) {
+  const target = state.groups.find(g => g.id === id && g.archivedAt)
+  if (!target) return state
+  return {...replace(state, {...target, archivedAt: undefined}), selected: id}
+}
 
 export function editGroup(state: GroupState, id: string, name: string, color: number) {
   const group = state.groups.find((g) => g.id === id)
@@ -96,7 +127,9 @@ export function removeGroup(state: GroupState, id: string) {
   const i = state.groups.findIndex((g) => g.id === id)
   if (i < 0 || state.groups.length === 1) return state
   const groups = state.groups.filter((g) => g.id !== id)
-  return {...state, groups, selected: state.selected === id ? groups[Math.min(i, groups.length - 1)].id : state.selected}
+  if (state.selected !== id) return {...state, groups}
+  const next = groups.slice(i).find(g => !g.archivedAt) || groups.slice(0, i).reverse().find(g => !g.archivedAt)
+  return next ? {...state, groups, selected: next.id} : state
 }
 
 function mergeCards(source: WalkState, target: WalkState, cards: Card[], paths: Set<string>): WalkState {
@@ -131,6 +164,7 @@ function mergeCards(source: WalkState, target: WalkState, cards: Card[], paths: 
 
 export function transfer(state: GroupState, paths: string[], targetId: string, copy: boolean, sourceId = state.selected): GroupState {
   const source = state.groups.find(g => g.id === sourceId), target = state.groups.find(g => g.id === targetId)
+  if (source?.archivedAt || target?.archivedAt) return state
   if (!source || !target || source === target || !paths.length) return state
   const selected = new Set(paths), cards = source.walk.items.filter((c) => selected.has(c.path))
   if (cards.length !== selected.size) return state
@@ -189,7 +223,7 @@ export function snapshotGroups(state: GroupState): WorkspaceSnapshot {
     available: true,
     root: state.root,
     selected_group: activeGroup.name,
-    groups: state.groups.map((g) => {
+    groups: state.groups.filter(g => !g.archivedAt).map((g) => {
       const hasVisible = g.walk.items.some((c) => !c.minimized)
       const activeNote = hasVisible ? (g.walk.history[g.walk.index] ?? '') : ''
       return {
@@ -222,6 +256,7 @@ export function openGroup(state: GroupState, id: string, req: GroupOpenRequest, 
   const focus = unique[0]
 
   let target = state.groups.find((g) => g.name === name)
+  if (target?.archivedAt) return state
   let nextState = state
   if (target) {
     const color = req.color !== undefined && valid(name, req.color) ? req.color : target.color
@@ -270,6 +305,7 @@ export function openGroup(state: GroupState, id: string, req: GroupOpenRequest, 
 export function applyWorkspaceAction(state: GroupState, id: string, act: WorkspaceActionRequest, size: {w: number; h: number}): GroupState {
   const action = (act.action || 'open').trim()
   const name = (act.name || '').trim()
+  if (name && state.groups.some(g => g.archivedAt && g.name === name)) return state
   const findTarget = () => (name ? state.groups.find((g) => g.name === name) : current(state))
 
   switch (action) {

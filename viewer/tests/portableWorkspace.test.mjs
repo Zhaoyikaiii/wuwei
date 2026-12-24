@@ -37,6 +37,23 @@ test('portable layouts allow only relative notes, named layouts and explicit pre
   assert.equal(snapshots[0].name,'Reading')
 })
 
+test('换机保留最近二十个归档的时间与固定卡片，不会打开已归档组', () => {
+  const archived = Array.from({length:22},(_,i)=>({...local,id:'g'+i, name:'group '+i, archivedAt:i+1,
+    walk:{...local.walk,items:[{...card,pinned:true}]}}))
+  const raw = encodePortable([group,...archived],storage(),undefined,'g12')
+  const imported = decodePortable(target,raw)
+  assert.equal(imported.selected,'default')
+  assert.equal(imported.groups.length,21)
+  assert.equal(imported.groups[1].group.archivedAt,3)
+  assert.equal(imported.groups[1].group.walk.items[0].pinned,true)
+  assert(!raw.includes('private.local'))
+  for (const invalid of [-1, 0, '2026', 1.5]) {
+    const file = JSON.parse(raw)
+    file.groups[1].archivedAt = invalid
+    assert.throws(()=>decodePortable(target,JSON.stringify(file)))
+  }
+})
+
 test('invalid portable files cannot inject startup settings or unsafe paths', () => {
   const file = JSON.parse(encodePortable([local],storage()))
   assert(!file.preferences)

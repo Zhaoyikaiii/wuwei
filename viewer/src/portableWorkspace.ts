@@ -1,5 +1,5 @@
 import {parseLeaderKey, parseStoredKeybindings, type ShortcutSettings} from './commands.ts'
-import {current, readPlan, restoreGroup, restoreGroups, type Group} from './groupState.ts'
+import {current, readPlan, restoreGroup, restoreGroups, retainGroups, type Group} from './groupState.ts'
 import {parsePalette, type Palette, type Theme} from './palettes.ts'
 import {sanitizePrefs, type Preferences} from './writingPreferences.ts'
 import {encodeSnapshots, readSnapshots, snapshotsKey, type Snapshot} from './workspaceHistory.ts'
@@ -10,7 +10,7 @@ import {tr} from './i18n.ts'
 type Settings = ShortcutSettings & {theme: Theme; palette: Palette; writing: Pick<Preferences, 'font' | 'family' | 'leading' | 'width'>}
 type Layout = Pick<WalkState, 'items' | 'hops'>
 type Saved = Layout & {name: string; time: number}
-type PortableGroup = Layout & Pick<Group, 'id' | 'name' | 'color' | 'plan'> & {
+type PortableGroup = Layout & Pick<Group, 'id' | 'name' | 'color' | 'plan' | 'archivedAt'> & {
   snapshots: Saved[]; camera?: Camera; reading?: {path: string; top: number}[]; active?: string
 }
 type Portable = {version: number; groups: PortableGroup[]; preferences?: Settings; selected?: string}
@@ -47,7 +47,7 @@ function settings(raw: Settings): Settings {
 
 export function encodePortable(groups: Group[], storage: Storage, prefs?: Settings, selected?: string, views = storage, live?: {id: string; cam: Camera}) {
   const cameras = JSON.parse(views.getItem('wuwei.camera.v1.' + groups[0].walk.root) || '{}')
-  const file: Portable = {version: 1, selected, groups: groups.map(({id, name, color, walk, plan}) => {
+  const file: Portable = {version: 1, selected, groups: retainGroups(groups).map(({id, name, color, walk, plan, archivedAt}) => {
     const snapshots = readSnapshots(walk.root, id, storage.getItem(snapshotsKey(walk.root, id)))
       .filter(s => !s.backup && s.name.trim()).map(s => ({name: s.name, time: s.time, ...layout(s.group.walk)}))
     const notes = layout(walk)
@@ -57,7 +57,7 @@ export function encodePortable(groups: Group[], storage: Storage, prefs?: Settin
       .map(([path, top]) => ({path, top: Math.round(top)}))
     const active = walk.history[walk.index]
     const position = live?.id === id ? live.cam : cameras[id]?.cam
-    return {id, name, color, plan: readPlan(plan), ...notes, snapshots, camera: camera(position), reading, active: paths.has(active) ? active : undefined}
+    return {id, name, color, archivedAt, plan: readPlan(plan), ...notes, snapshots, camera: camera(position), reading, active: paths.has(active) ? active : undefined}
   }), preferences: prefs && settings(prefs)}
   return JSON.stringify(file, null, 2) + '\n'
 }
@@ -75,7 +75,7 @@ export function decodePortable(root: string, content: string) {
       const {items, hops} = layout(data)
       const history = items.map(c => c.path)
       const active = data === entry ? history.indexOf(entry.active || '') : -1
-      const group = restoreGroup(root, {...base, id, name, color, walk: {
+      const group = restoreGroup(root, {...base, id, name, color, archivedAt: data === entry ? entry.archivedAt : undefined, walk: {
         root, items, hops, history, index: active >= 0 ? active : items.length - 1, jump: null,
       }})
       if (!group || items.length !== data.items.length || hops.length !== data.hops.length) throw invalid
@@ -91,7 +91,10 @@ export function decodePortable(root: string, content: string) {
     const reading = (entry.reading || []).filter(r => paths.has(r.path) && Number.isFinite(r.top) && r.top > 0).slice(0, 80)
     return {group, snapshots, camera: camera(entry.camera), reading}
   })
-  return {groups, selected: file.selected && ids.has(file.selected) ? file.selected : groups[0].group.id,
+  const active = groups.find(g => !g.group.archivedAt && g.group.id === file.selected) || groups.find(g => !g.group.archivedAt)
+  if (!active) throw invalid
+  const keep = new Set(retainGroups(groups.map(g => g.group)))
+  return {groups: groups.filter(g => keep.has(g.group)), selected: active.group.id,
     preferences: file.preferences && settings(file.preferences)}
 }
 

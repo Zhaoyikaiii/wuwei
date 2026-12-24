@@ -38,10 +38,11 @@ func validatePortable(content string) error {
 		Version  int
 		Selected string
 		Groups   []struct {
-			ID, Name string
-			Color    int
-			Active   string
-			Plan     *struct {
+			ID, Name   string
+			ArchivedAt *int64
+			Color      int
+			Active     string
+			Plan       *struct {
 				Goal     string
 				Archived bool
 				Tasks    []struct {
@@ -76,7 +77,13 @@ func validatePortable(content string) error {
 	if len(content) > portableLimit || !json.Valid([]byte(content)) || dec.Decode(&file) != nil || file.Version != 1 || len(file.Groups) == 0 {
 		return invalid
 	}
+	open := false
 	for _, g := range file.Groups {
+		if g.ArchivedAt == nil {
+			open = true
+		} else if *g.ArchivedAt <= 0 || *g.ArchivedAt > 8640000000000000 {
+			return invalid
+		}
 		if g.ID == "" || g.Name == "" || len(g.Snapshots) > 12 {
 			return invalid
 		}
@@ -111,6 +118,9 @@ func validatePortable(content string) error {
 				}
 			}
 		}
+	}
+	if !open {
+		return invalid
 	}
 	return nil
 }

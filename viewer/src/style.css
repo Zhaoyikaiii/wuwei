@@ -231,7 +231,10 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .workspace-heading .popover{text-shadow:none}
 .workspace:has(.global-plot[data-reading=true]) .workspace-heading{background:color-mix(in srgb,var(--graph) 82%,transparent)}
 .group-bar{min-width:0;flex:1;gap:4px;white-space:nowrap;color:var(--muted);font-size:13px}
-.workspace-history-button{margin-left:6px}
+.workspace-history-button{margin-left:auto}
+.terminal-context-menu button small{display:block;margin-top:3px;color:var(--warn);font-size:11px;overflow-wrap:anywhere}
+.history-info small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.history-items>section .history-info{min-width:0;overflow:hidden}
 .inbox-trigger{position:relative}
 .inbox-trigger .launcher-count{background:var(--accent);color:var(--paper)}
 .herdr-inbox{width:min(492px,calc(100vw - 16px));max-height:min(464px,calc(100dvh - 128px))}
@@ -283,7 +286,10 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .workspace-history[open]{display:flex;flex-direction:column;gap:12px}
 .workspace-history .modal-head{margin:0}
 .workspace-history .modal-head span{flex:1;min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:var(--muted);font-size:12px}
-.history-tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;padding:3px;background:var(--soft);border-radius:var(--r-sm)}
+.history-tabs{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;padding:3px;background:var(--soft);border-radius:var(--r-sm)}
+@media(width < 540px){.history-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.group-menu-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:6px 9px;color:var(--muted);font-size:12px;border-bottom:1px solid var(--line)}
+.terminal-context-menu:has(.group-menu-title){width:min(224px,calc(100vw - 16px))}
 .task-panel .vault-close-sync{flex:1;min-width:0;flex-wrap:nowrap}
 .task-panel .vault-close-sync input{flex:none}
 .task-panel input:checked+span{text-decoration:line-through;color:var(--muted)}

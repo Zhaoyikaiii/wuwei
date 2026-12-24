@@ -18,7 +18,7 @@ import {useWalk} from './useWalk'
 import type {Placement} from './walkState'
 import {HerdrInbox, useHerdrInbox} from './Inbox'
 import {readVisits, visitsKey} from './workspaceHistory'
-import {WorkspaceHistory} from './HistoryDialog'
+import {quickSnapshot, WorkspaceHistory, type HistoryTab} from './HistoryDialog'
 import {GroupBar, GroupDialog, type GroupAction} from './Groups'
 import {nodeTypeLabel, normalizeGraph, type GlobalData} from './globalTypes'
 import {api, consumeWorkspaceActions, copyText, errorText, gitApi, native, onIndexEvent, onMenuCommand, onWorkspaceAction, post, revealInFinder, type GitStatus, type Status, type WorkspaceGroupEvent} from './api'
@@ -94,6 +94,12 @@ export default function App() {
   const clear = useCallback(() => setScope(resetFilters), [setScope]), setKind = useCallback((k: string) => setScope({kind: k}), [setScope])
 
   const [dialog, setDialog] = useState<'search' | 'index' | 'help' | 'relations' | 'views' | 'workspaceNotes' | 'workspaceHistory' | 'inbox' | 'usage' | 'git' | 'gitDiff' | null>(null)
+  const [historyTab, setHistoryTab] = useState<HistoryTab>('opened')
+  const openHistory = useCallback((tab: HistoryTab) => {
+    setMenu(null)
+    setHistoryTab(tab)
+    setDialog('workspaceHistory')
+  }, [])
   const [relationAnchorOverride, setRelationAnchorOverride] = useState('')
   const [workflowPanel, setWorkflowPanel] = useState<HTMLElement | null>(null)
   const [workflowSnap, setWorkflowSnap] = useState<WorkflowLiveSnapshot | null>(null)
@@ -1336,7 +1342,7 @@ export default function App() {
         } catch (e) { desk.setIssue(errorText(e)) }
       }, {disabled: !desk.root}),
       make('workspace.inbox', () => { setMenu(null); setDialog('inbox') }, {disabled: !desk.root}),
-      make('workspace.history', () => { setMenu(null); setDialog('workspaceHistory') }, {disabled: !desk.root}),
+      make('workspace.history', () => openHistory('opened'), {disabled: !desk.root}),
       make('workspace.notes', () => { setMenu(null); setDialog('workspaceNotes') }, {disabled: !desk.root}),
       make('group.prev', () => cycleGroup(-1), {disabled: !desk.root || groups.length < 2}),
       make('group.next', () => cycleGroup(1), {disabled: !desk.root || groups.length < 2}),
@@ -1418,7 +1424,7 @@ export default function App() {
   }, [
     keybindings, desk, cards, addCard, workflowSnap, terminals.summary, terminals.running, terminals.pending,
     runTileCommand, walk, canvasTerminals, agents.panelOpen, graph, folder, submitting, theme, toggleThemeMode,
-    groups, group.id, selectGroup, cycleGroup, moveFocusedToAdjacentGroup, recent, openWorkflowDesigner, openSettings, setCanvasOption, search,
+    groups, group.id, selectGroup, cycleGroup, moveFocusedToAdjacentGroup, recent, openWorkflowDesigner, openSettings, setCanvasOption, search, openHistory,
     noteFind, openNoteFind, stepNoteFind, dispatchNoteMotion, breadcrumbPath, copyCurrentPath, revealCurrentPath, locale,
   ])
 
@@ -1503,11 +1509,14 @@ export default function App() {
         <div className="layout">
           <main className="workspace">
             <header className="workspace-heading">
-              {!!walk.root && <GroupBar live={agents.herdr} background={inbox.background} walk={walk} cards={cards} show={showGroup} expanded={menu === 'notes'} setExpanded={(o) => setMenu(o ? 'notes' : null)} onDropTerminal={moveTerminalToGroup} />}
-              {!!walk.root && <button type="button" className="icon-button workspace-history-button"
-                aria-label={tr('工作区历史')} title={tr('工作区历史')} onClick={() => { setMenu(null); setDialog('workspaceHistory') }}>
-                <Icon name="clock" />
-              </button>}
+              {!!walk.root && <GroupBar live={agents.herdr} background={inbox.background} walk={walk} cards={cards} show={showGroup}
+                history={openHistory} saveSnapshot={target => {
+                  try {
+                    quickSnapshot(walk, canvasTerminals, target)
+                    desk.setIssue(tr('已保存工作区快照 · {0}', target.name))
+                  } catch (e) { desk.setIssue(tr('快照保存失败 · {0}', errorText(e))) }
+                }}
+                expanded={menu === 'notes'} setExpanded={(o) => setMenu(o ? 'notes' : null)} onDropTerminal={moveTerminalToGroup} />}
             </header>
             <div className="workspace-body">
               <nav className="canvas-actions" aria-label={tr('画布导航')} onPointerEnter={keepPeek}>
@@ -1748,9 +1757,9 @@ export default function App() {
                     </button>
                   )}
                   {portable.changedElsewhere && <button className="text-button" title={tr('工作区版本已变化，请先导入或手动写入')}
-                    onClick={() => setDialog('workspaceHistory')}>{tr('跨设备布局待处理')}</button>}
+                    onClick={() => openHistory('portable')}>{tr('跨设备布局待处理')}</button>}
                   {portable.file.error && <button className="text-button" title={errorText(portable.file.error)}
-                    onClick={() => setDialog('workspaceHistory')}>{tr('跨设备工作区读取失败')}</button>}
+                    onClick={() => openHistory('portable')}>{tr('跨设备工作区读取失败')}</button>}
                   {gitBar?.is_repo && portable.pull.isFetching ? <span role="status">{tr('正在拉取…')}</span> : (portable.pull.error || gitBarQuery.error) ?
                     <button className="text-button" title={errorText(portable.pull.error || gitBarQuery.error)}
                       onClick={() => void (gitBarQuery.error ? gitBarQuery.refetch() : portable.pull.refetch())}>{tr('拉取失败 · 重试')}</button> : null}
@@ -1826,6 +1835,7 @@ export default function App() {
         )}
         {dialog === 'workspaceHistory' && desk.root && (
           <WorkspaceHistory key={JSON.stringify([walk.root, group.id])} walk={walk} terminals={canvasTerminals} portable={portable} git={gitBar} live={agents.herdr}
+            initialTab={historyTab} remove={groupId => showGroup({type: 'delete', groupId})}
             cards={cards} close={() => setDialog(null)} />
         )}
         {dialog === 'workspaceNotes' && desk.root && (

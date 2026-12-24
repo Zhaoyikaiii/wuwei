@@ -11,9 +11,12 @@ export type TerminalAction = {
   hint?: string
   divider?: boolean
   danger?: boolean
+  disabled?: boolean
+  detail?: string
 }
 
-export function TerminalMenu({point, dismiss, actions, nested}: {
+export function TerminalMenu({point, dismiss, actions, nested, label}: {
+  label?: string
   nested?: boolean
   point: MenuPoint
   dismiss: (value: null) => void
@@ -31,7 +34,7 @@ export function TerminalMenu({point, dismiss, actions, nested}: {
     if (document.activeElement instanceof HTMLElement && !el.contains(document.activeElement)) {
       previous.current = document.activeElement
     }
-    el.querySelector('button')?.focus({preventScroll: true})
+    el.querySelector<HTMLButtonElement>('button:enabled')?.focus({preventScroll: true})
     const close = (e: Event) => {
       if (e.target instanceof Node && el.contains(e.target)) return
       // An unrelated terminal can scroll continuously as output arrives.
@@ -60,7 +63,7 @@ export function TerminalMenu({point, dismiss, actions, nested}: {
       previous.current?.focus({preventScroll: true})
       return
     }
-    const items = Array.from(e.currentTarget.querySelectorAll('button'))
+    const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'))
     const index = items.indexOf(document.activeElement as HTMLButtonElement)
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1
       : e.key === 'ArrowDown' ? (index + 1) % items.length
@@ -71,13 +74,14 @@ export function TerminalMenu({point, dismiss, actions, nested}: {
   }
 
   const content = (
-    <div popover={nested ? 'manual' : undefined} className="file-menu terminal-context-menu" ref={menu} role="menu" aria-label={tr('终端操作')}
+    <div popover={nested ? 'manual' : undefined} className="file-menu terminal-context-menu" ref={menu} role="menu" aria-label={label || tr('终端操作')}
       onKeyDown={keys} onContextMenu={e => { e.preventDefault(); e.stopPropagation() }}>
+      {label && <strong className="group-menu-title" title={label}>{label}</strong>}
       {actions.map(action => (
-        <button key={action.label} type="button" role="menuitem" tabIndex={-1} title={action.hint}
+        <button key={action.label} type="button" role="menuitem" tabIndex={-1} title={action.hint} disabled={action.disabled}
           className={action.danger ? 'danger' : undefined} data-divider={action.divider}
           onClick={() => { dismiss(null); previous.current?.focus({preventScroll: true}); action.run() }}>
-          {action.icon && <Icon name={action.icon} />}<span>{action.label}</span>
+          {action.icon && <Icon name={action.icon} />}<span>{action.label}{action.detail && <small>{action.detail}</small>}</span>
         </button>
       ))}
     </div>

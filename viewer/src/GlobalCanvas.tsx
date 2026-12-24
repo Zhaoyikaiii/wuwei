@@ -31,7 +31,7 @@ function planeTransform(c: Camera, width = 0, height = 0, moving = false) {
   return Math.abs(c.zoom - 1) < 1e-4 ? `translate(${x}px,${y}px)` : `translate(${x}px,${y}px) scale(${c.zoom})`
 }
 
-function createSnapshot({root, groups}: Board['walk']) {
+function createSnapshot({root, allGroups: groups}: Board['walk']) {
   const key = 'wuwei.camera.v1.' + root, store = () => (native ? localStorage : sessionStorage)
   let raw: string | null = null
   try { if (root) raw = store().getItem(key) } catch {}
@@ -109,11 +109,11 @@ export default function GlobalCanvas(props: Props) {
     if ((pct < 50) !== (previous < 50)) setOverview(pct < 50)
   }
 
-  useLayoutEffect(() => { if (prevCards.current !== cards) { prevCards.current = cards; views.invalidate(walk.groups) } }, [views, cards])
+  useLayoutEffect(() => { if (prevCards.current !== cards) { prevCards.current = cards; views.invalidate(walk.allGroups) } }, [views, cards])
   useLayoutEffect(() => {
     for (const [key, cam] of walk.importedViews) views.remember(key, cam)
-    views.prune(walk.groups); save()
-  }, [views, save, id, walk.groups.length, walk.importedViews])
+    views.prune(walk.allGroups); save()
+  }, [views, save, id, walk.allGroups.length, walk.importedViews])
   useLayoutEffect(() => { live.current = {...props, mode, grid, showGraph, hasVisibleCards} })
   useLayoutEffect(() => { controller.current?.update() }, [center, mode, showGraph, labels, minimap, grid, walk.visible, walk.jump, walk.active, hasVisibleCards])
 

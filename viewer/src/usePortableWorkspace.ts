@@ -18,10 +18,16 @@ export function usePortableWorkspace(walk: Walk, desk: ReturnType<typeof useWork
   const applied = useRef('')
   const pending = useRef<Promise<void> | null>(null)
   const autoKey = 'wuwei.portable.auto.' + root
+  const sharedKey = 'wuwei.portable.shared.' + root
   const [autoVersion, bump] = useState(0)
   const views = native ? localStorage : sessionStorage
   // 浏览器标签有各自的画布，不能让后台空白标签沿用另一个标签的写权限。
-  const autoHash = root && views.getItem(autoKey)
+  const preference = root && views.getItem(autoKey)
+  const autoHash = preference === 'off' ? '' : preference
+  const shared = () => JSON.parse(views.getItem(sharedKey) || 'null') as {hash: string; ids: string[]} | null
+  function remember(hash: string, ids: string[]) {
+    views.setItem(sharedKey, JSON.stringify({hash, ids}))
+  }
   const pull = useQuery({
     queryKey: ['vault-open', root], enabled: !!root && !!git, gcTime: 0, staleTime: Infinity, networkMode: 'always',
     retry: false,
@@ -61,33 +67,39 @@ export function usePortableWorkspace(walk: Walk, desk: ReturnType<typeof useWork
   const saved = file.data?.data
   function restore(fresh = false) {
     if (!saved || desk.drafts.unsaved()) throw Error(tr('同步尚未就绪，请稍后重试'))
-    const groups = installPortable(root, saved, walk.groups, localStorage)
+    // 已同步后从库中移除的组不再带回。第一次导入时保留仅在本机创建的其他组。
+    const removed = new Set(fresh ? [walk.group.id] : shared()?.ids || [])
+    const groups = installPortable(root, saved, walk.allGroups.filter(g => !removed.has(g.id) ||
+      saved.groups.some(next => next.group.id === g.id)), localStorage)
     const cameras = JSON.parse(views.getItem('wuwei.camera.v1.' + root) || '{}')
     for (const {group, camera, reading} of saved.groups) {
       if (camera) {
         walk.importedViews.set(group.id, camera)
         cameras[group.id] = {cam: camera}
       }
-      if (reading.length) views.setItem(readingKey(root, group.id), JSON.stringify(reading.map(r => [r.path, r.top])))
+      views.setItem(readingKey(root, group.id), JSON.stringify(reading.map(r => [r.path, r.top])))
     }
     views.setItem('wuwei.camera.v1.' + root, JSON.stringify(cameras))
-    walk.importGroups(groups, saved.selected, fresh)
+    walk.importGroups(groups, saved.selected, removed)
+    remember(file.data!.hash, groups.map(g => g.id))
     if (autoHash && file.data) { views.setItem(autoKey, file.data.hash); bump(v => v + 1) }
   }
   useEffect(() => {
     if (!root) { applied.current = ''; return }
-    if (applied.current === root || !file.isSuccess || !pull.isSuccess) return
+    if (applied.current === root || !file.isSuccess || !pull.isSuccess || pull.isFetching) return
     applied.current = root
     const g = walk.group
-    if (!saved || walk.groups.length !== 1 || g.id !== 'default' || g.name !== '默认' || g.launch || g.plan || g.walk.items.length || g.scope.trail.length) return
+    const fresh = walk.allGroups.length === 1 && g.id === 'default' && g.name === '默认' &&
+      !g.launch && !g.plan && !g.walk.items.length && !g.scope.trail.length
     try {
-      const marker = 'wuwei.portable.restored.' + root
-      const storage = native ? localStorage : sessionStorage
-      if (storage.getItem(marker)) return
-      restore(true)
-      storage.setItem(marker, '1')
+      const hash = file.data.hash
+      if (saved && (shared()?.hash ?? autoHash) !== hash) restore(fresh)
+      if (preference === null && native && git?.push_on_close) {
+        views.setItem(autoKey, hash)
+        bump(v => v + 1)
+      }
     } catch (e) { desk.setIssue(errorText(e)) }
-  }, [root, file.isSuccess, saved, walk, desk])
+  }, [root, file.isSuccess, saved, walk, desk, pull.isSuccess, pull.isFetching])
 
   const changedElsewhere = !!autoHash && !!file.data && autoHash !== file.data.hash
   async function save(include: boolean, automatic = false, enable = !!autoHash) {
@@ -97,12 +109,13 @@ export function usePortableWorkspace(walk: Walk, desk: ReturnType<typeof useWork
     if (automatic && previous.hash !== views.getItem(autoKey)) throw Error(tr('工作区版本已变化，请先导入或手动写入'))
     window.dispatchEvent(new Event('wuwei:flush-reading'))
     const {theme, palette, leaderKey, keybindings} = useView.getState()
-    const content = encodePortable(walk.groups, localStorage, include ? {theme, palette, leaderKey, keybindings, writing: desk.prefs} : undefined, walk.group.id, views, walk.camera.current)
+    const content = encodePortable(walk.allGroups, localStorage, include ? {theme, palette, leaderKey, keybindings, writing: desk.prefs} : undefined, walk.group.id, views, walk.camera.current)
     if (automatic && previous.content === content) return
     const data = decodePortable(root, content)
     setSaving(true)
     pending.current = request({root, content, expected_hash: previous.hash}).then(result => {
       cache.setQueryData(key, {hash: result.content_hash, data, content})
+      remember(result.content_hash, data.groups.map(g => g.group.id))
       if (enable) views.setItem(autoKey, result.content_hash)
       void cache.invalidateQueries({queryKey: ['git-status-bar', root]})
     })
@@ -113,18 +126,18 @@ export function usePortableWorkspace(walk: Walk, desk: ReturnType<typeof useWork
   }
   async function toggleAuto(enabled: boolean, include: boolean) {
     if (enabled) await save(include, false, true)
-    else views.removeItem(autoKey)
+    else views.setItem(autoKey, 'off')
     bump(v => v + 1)
   }
   async function flush() {
     walk.flush()
     if (pending.current) await pending.current
-    if (views.getItem(autoKey)) await save(!!saved?.preferences, true)
+    if (autoHash && !pull.isError) await save(!!saved?.preferences, true)
   }
   const writeChanges = useEffectEvent(() => { void flush().catch(e => desk.setIssue(errorText(e))) })
   const theme = useView(s => s.theme), palette = useView(s => s.palette)
   const leader = useView(s => s.leaderKey), bindings = useView(s => s.keybindings)
-  const enabled = !!autoHash && !!saved && !changedElsewhere && !pull.isFetching && !pull.isError && !file.isError
+  const enabled = !!autoHash && !!file.data && !changedElsewhere && !pull.isFetching && !pull.isError && !file.isError
   useEffect(() => {
     if (!enabled) return
     let timer: number
@@ -132,7 +145,7 @@ export function usePortableWorkspace(walk: Walk, desk: ReturnType<typeof useWork
     schedule()
     window.addEventListener('wuwei:layout-changed', schedule)
     return () => { clearTimeout(timer); window.removeEventListener('wuwei:layout-changed', schedule) }
-  }, [root, enabled, autoVersion, walk.groups, walk.group.id, desk.prefs, theme, palette, leader, bindings])
+  }, [root, enabled, autoVersion, walk.allGroups, walk.group.id, desk.prefs, theme, palette, leader, bindings])
   function applyPreferences() {
     const p = saved?.preferences
     if (!p) return

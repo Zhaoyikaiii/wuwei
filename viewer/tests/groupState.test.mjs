@@ -20,6 +20,9 @@ import {
   current,
   createGroup,
   applyWorkspaceAction,
+  archiveGroup,
+  archivedGroups,
+  restoreArchivedGroup,
   snapshotGroups,
   editGroup,
   selectGroup,
@@ -44,6 +47,38 @@ function board() {
 const legacy = saveWalk(board())
 const initial = () => restoreGroups('vault', null, legacy)
 const paths = (walk) => walk.items.map((c) => c.path)
+
+test('归档保留卡片和清单，切换组和删除不能选中归档', () => {
+  for (const variant of ['only','current','background']) {
+    let s = initial()
+    s.groups[0].plan = {goal:'读完', archived:false, tasks:[]}
+    if (variant !== 'only') s = createGroup(s,'other','Other',1)
+    if (variant === 'current') s = selectGroup(s,'default')
+    const next = archiveGroup(s,'default',10,'fresh')
+    const saved = restoreGroups('vault',saveGroups(next))
+    assert.equal(saved.selected,variant === 'only' ? 'fresh' : 'other')
+    assert.deepEqual(archivedGroups(saved.groups).map(g=>g.id),['default'])
+    assert.equal(selectGroup(saved,'default'),saved)
+    assert.equal(removeGroup(saved,saved.selected),saved)
+    assert.equal(applyWorkspaceAction(saved,'new',{action:'open',name:'默认',paths:['E']},{w:300,h:240}),saved)
+    const back = restoreArchivedGroup(saved,'default')
+    assert.deepEqual(paths(current(back).walk),['A','B','C','D'])
+    assert.deepEqual(current(back).plan,current(selectGroup(s,'default')).plan)
+    assert.equal(archivedGroups(back.groups).length,0)
+  }
+})
+
+test('归档容量仅计算已归档组，同一毫秒操作也按归档顺序保留最近二十条', () => {
+  let s = initial()
+  for (let i = 1; i <= 24; i++) {
+    s = createGroup(s,'g'+i,'group '+i,1)
+    s = archiveGroup(s,'g'+i,100,'unused')
+  }
+  assert.equal(s.groups.length,21)
+  assert.equal(s.selected,'default')
+  assert.deepEqual(archivedGroups(s.groups).map(g=>g.id),Array.from({length:20},(_,i)=>'g'+(24-i)))
+  assert.equal(archivedGroups(restoreArchivedGroup(s,'g5').groups).length,19)
+})
 
 test('v1 imports into the default group. Empty groups, scopes and Dock state survive v2 reload', () => {
   const migrated = initial()

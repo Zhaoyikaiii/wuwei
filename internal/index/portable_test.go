@@ -6,6 +6,21 @@ import (
 	"testing"
 )
 
+func TestPortableArchive(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		valid bool
+	}{
+		{`{"id":"a","name":"A"},{"id":"b","name":"B","archivedAt":1234}`, true},
+		{`{"id":"a","name":"A","archivedAt":1234}`, false},
+		{`{"id":"a","name":"A"},{"id":"b","name":"B","archivedAt":-1}`, false},
+	} {
+		if err := validatePortable(`{"version":1,"groups":[` + tc.value + `]}`); (err == nil) != tc.valid {
+			t.Fatalf("%s: %v", tc.value, err)
+		}
+	}
+}
+
 func TestPortableWorkspace(t *testing.T) {
 	var s Store
 	root := t.TempDir()
