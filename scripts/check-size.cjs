@@ -128,52 +128,47 @@ function listDiffFiles(range) {
   return out.split('\0').filter(Boolean)
 }
 
-function runCheck({files, staged = false, diffRange = '', github = false, rootDir = process.cwd()} = {}) {
-  let targets = files && files.length ? files : null
-  if (!targets) {
-    if (staged) targets = listStagedFiles()
-    else if (diffRange) targets = listDiffFiles(diffRange)
-    else targets = listTrackedFiles()
-  }
+function resolveTargets({files, staged, diffRange}) {
+  if (files && files.length) return files
+  if (staged) return listStagedFiles()
+  if (diffRange) return listDiffFiles(diffRange)
+  return listTrackedFiles()
+}
 
-  const withDelta = staged || Boolean(diffRange)
+function collectWarnings(targets, {withDelta, rootDir}) {
   const warnings = []
   for (const raw of targets) {
     const rel = normalizePath(raw)
     if (!classifyFile(rel)) continue
     const diskPath = rootDir === process.cwd() ? rel : join(rootDir, rel)
     if (!existsSync(diskPath)) continue
-    const content = readFileSync(diskPath, 'utf8')
     const prevLines = withDelta ? readHeadLines(rel) : null
-    const finding = evaluateFile(rel, content, prevLines)
+    const finding = evaluateFile(rel, readFileSync(diskPath, 'utf8'), prevLines)
     if (finding) warnings.push(finding)
   }
+  return warnings.sort((a, b) => b.lines - a.lines || a.file.localeCompare(b.file))
+}
 
-  warnings.sort((a, b) => b.lines - a.lines || a.file.localeCompare(b.file))
-
-  if (github) {
-    for (const w of warnings) {
-      const level = w.severity === 'high' ? '强烈建议拆分' : '建议考虑拆分'
-      const msg = `${w.label} 文件共 ${w.lines} 行${formatDelta(w.delta)}，超过提醒阈值 ${w.limit} 行（${level}）`
-      console.log(`::warning file=${w.file},line=1,title=File size advisory::${msg}`)
-    }
-    return warnings
+function printGithubWarnings(warnings) {
+  for (const w of warnings) {
+    const level = w.severity === 'high' ? '强烈建议拆分' : '建议考虑拆分'
+    const msg = `${w.label} 文件共 ${w.lines} 行${formatDelta(w.delta)}，超过提醒阈值 ${w.limit} 行（${level}）`
+    console.log(`::warning file=${w.file},line=1,title=File size advisory::${msg}`)
   }
+}
 
+function printTerminalWarnings(warnings, {staged, diffRange}) {
   if (!warnings.length) {
     if (!staged && !diffRange) {
       console.log('size-lint: no source files exceed advisory thresholds.')
     }
-    return warnings
+    return
   }
-
   const yellow = process.stdout.isTTY ? '\x1b[33m' : ''
   const red = process.stdout.isTTY ? '\x1b[31m' : ''
   const reset = process.stdout.isTTY ? '\x1b[0m' : ''
-  const header = staged
-    ? `size-lint (advisory, non-blocking): ${warnings.length} staged file(s) exceed split thresholds:`
-    : `size-lint (advisory, non-blocking): ${warnings.length} file(s) exceed split thresholds:`
-  console.log(`${yellow}${header}${reset}`)
+  const scope = staged ? 'staged file(s)' : 'file(s)'
+  console.log(`${yellow}size-lint (advisory, non-blocking): ${warnings.length} ${scope} exceed split thresholds:${reset}`)
 
   for (const w of warnings) {
     const color = w.severity === 'high' ? red : yellow
@@ -183,7 +178,13 @@ function runCheck({files, staged = false, diffRange = '', github = false, rootDi
       `  ${color}${tag}${reset} [${w.label.padEnd(10)}] ${String(w.lines).padStart(5)} lines${formatDelta(w.delta).padEnd(8)} (>${w.limit})  ${w.file}  — ${hint}`,
     )
   }
+}
 
+function runCheck({files, staged = false, diffRange = '', github = false, rootDir = process.cwd()} = {}) {
+  const targets = resolveTargets({files, staged, diffRange})
+  const warnings = collectWarnings(targets, {withDelta: staged || Boolean(diffRange), rootDir})
+  if (github) printGithubWarnings(warnings)
+  else printTerminalWarnings(warnings, {staged, diffRange})
   return warnings
 }
 
