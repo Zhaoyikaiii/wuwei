@@ -319,6 +319,9 @@ export default function App() {
     kanban.open(view, walk.active || center || '')
     setSidebar(null)
   }
+  const openDefaultBoard = () => {
+    if (kanban.preferred) openBoard(kanban.preferred)
+  }
   const addCard = useCallback((path: string) => {
     setMenu(null); setWorkflowsFocused(false); clearPeekTimer(); setHoverPeek(false); open(path); closeDrawer()
   }, [open, closeDrawer, clearPeekTimer])
@@ -1185,6 +1188,7 @@ export default function App() {
   const shortcutOf = (id: CommandId) => resolveShortcut(id, keybindings)
   const paletteCombo = shortcutOf('palette.open')
   const viewsCombo = shortcutOf('sidebar.views')
+  const boardCombo = shortcutOf('views.board')
   const schemaCombo = shortcutOf('sidebar.schema')
   const wfCombo = shortcutOf('sidebar.workflows')
   const settingsCombo = shortcutOf('sidebar.settings')
@@ -1288,6 +1292,7 @@ export default function App() {
       make('vault.grep', () => search('', false, 'search', 'grep'), {disabled: !desk.root}),
       make('note.relations', () => { setMenu(null); setRelationAnchorOverride(''); setDialog('relations') }, {disabled: !desk.root || !relationAnchor}),
       make('views.picker', () => { setMenu(null); setDialog('views') }, {disabled: !desk.root}),
+      make('views.board', openDefaultBoard, {disabled: !kanban.preferred}),
       make('note.openTarget', openTarget, {disabled: !desk.root}),
       make('note.findForward', () => {
         if (activeOpenNote) { setMenu(null); openNoteFind(activeOpenNote, 'forward') }
@@ -1471,7 +1476,7 @@ export default function App() {
     return items
   }, [
     keybindings, desk, cards, addCard, workflowSnap, terminals.summary, terminals.running, terminals.pending, inbox.rows, inbox.setHistory, inbox.setTarget,
-    runTileCommand, walk, canvasTerminals, panel, agents.panelOpen, graph, folder, submitting, theme, toggleThemeMode,
+    runTileCommand, walk, canvasTerminals, panel, openDefaultBoard, agents.panelOpen, graph, folder, submitting, theme, toggleThemeMode,
     groups, group.id, selectGroup, cycleGroup, moveFocusedToAdjacentGroup, recent, openWorkflowDesigner, openSettings, setCanvasOption, search, openHistory,
     noteFind, openNoteFind, stepNoteFind, dispatchNoteMotion, breadcrumbPath, copyCurrentPath, revealCurrentPath, locale,
   ])
@@ -1505,6 +1510,10 @@ export default function App() {
           if (!open) inbox.setTarget('')
           setHubOpen(open)
         }} />
+      <button className="icon-button" aria-label={tr('打开默认看板')} disabled={!kanban.preferred}
+        data-active={!!panel?.rect && panel.name === kanban.preferred?.name} aria-keyshortcuts={toAriaKeyShortcuts(boardCombo, leaderKey)}
+        title={kanban.preferred ? withShortcutHint(tr('打开看板 · {0}', kanban.preferred.name), boardCombo, leaderKey) : tr('暂无可用的看板视图')}
+        onClick={openDefaultBoard}><Icon name="kanban" /></button>
       <button className="icon-button filter-button" aria-label={tr('筛选')} aria-expanded={menu === 'filter'} data-active={hasFilter}
         aria-keyshortcuts={toAriaKeyShortcuts(filterCombo, leaderKey)}
         title={withShortcutHint(tr('筛选'), filterCombo, leaderKey)} onClick={() => setMenu(menu === 'filter' ? null : 'filter')}><Icon name="funnel" /></button>

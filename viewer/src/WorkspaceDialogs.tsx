@@ -1054,6 +1054,7 @@ export function HelpModal({close, onCustomize}: {close: () => void; onCustomize?
         [tr('全局全文搜索'), keyOf('vault.grep')],
         [tr('当前笔记关系树（Relation）'), keyOf('note.relations')],
         [tr('快捷视图树（Quick Views）'), keyOf('views.picker')],
+        [tr('打开默认看板'), keyOf('views.board')],
         [tr('快速打开目标笔记 / 链接'), keyOf('note.openTarget')],
         [tr('当前笔记内查找（正向 / 倒序）'), `${keyOf('note.findForward')} · ${keyOf('note.findBackward')}`],
         [tr('笔记内查找：下一个 / 上一个'), `${keyOf('note.findNext')} · ${keyOf('note.findPrev')}`],

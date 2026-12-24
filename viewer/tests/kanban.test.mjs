@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {boardFields, boardColumns, boardEdit, canMove, boardDefaults, boardParents} from '../src/kanban.ts'
+import {boardFields, boardColumns, boardEdit, canMove, boardDefaults, boardParents, defaultBoard} from '../src/kanban.ts'
 
 const status = {type: 'enum', values: ['todo', 'in_progress', 'blocked', 'done'],
   transitions: {todo: ['in_progress'], done: []}}
@@ -10,6 +10,17 @@ const schema = {
   entities: [{entity: 'task', properties: {status}}],
 }
 const item = {entity: 'task', path: 'A.md', title: 'A', value: 'todo'}
+
+test('default board uses the workgroup pin, then the configured layout, then an all-status task view', () => {
+  const todo = {name: 'todo', entity: 'task', where: {status: 'todo'}}
+  const tasks = {name: 'tasks', entity: 'task'}
+  const saved = {name: 'project', layout: 'kanban'}
+  for (const [views, pinned, expected] of [
+    [[todo, tasks, saved], 'todo', todo], [[todo, tasks, saved], 'deleted', saved],
+    [[todo, tasks], undefined, tasks], [[todo], undefined, todo], [[], 'deleted', undefined],
+  ]) assert.equal(defaultBoard(schema, views, pinned), expected)
+  assert.equal(defaultBoard({}, [saved]), undefined)
+})
 
 test('board uses task enum order, retaining empty lanes, old values and missing values', () => {
   assert.deepEqual(boardFields(schema, 'task'), ['status', 'priority'])

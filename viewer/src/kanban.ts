@@ -29,6 +29,14 @@ export function boardFields(schema: Schema, entity?: string, folder?: string) {
 
 const statusRank = (key: string) => key === 'status' ? 2 : key.endsWith('_status') ? 1 : 0
 
+export function defaultBoard(schema: Schema, views: ViewRule[], pinned?: string) {
+  const available = views.filter(v => boardFields(schema, v.entity, v.folder).length > 0)
+  return available.find(v => v.name === pinned)
+    ?? available.find(v => v.layout === 'kanban')
+    ?? available.find(v => v.entity === 'task' && !Object.hasOwn(v.where || {}, 'status'))
+    ?? available[0]
+}
+
 export function boardDefaults(schema: Schema, view: ViewRule, field: string, value: string, folder: string) {
   const values: Record<string,string> = {[field]: value}
   for (const [key, filter] of Object.entries(view.where || {})) {

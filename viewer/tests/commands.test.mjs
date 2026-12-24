@@ -102,7 +102,7 @@ test('prefix conflict detection catches both exact and prefix collisions', () =>
 
   // 录制、恢复默认及切换 Leader 都必须先完整预览，取消时不改变原配置。
   for (const [edit, overrides, expected] of [
-    [{id:'palette.open', sequence:'g'}, {}, ['note.relations','views.picker','note.openTarget','note.scrollTop','dock.focus','agent.workspace','help.shortcuts']],
+    [{id:'palette.open', sequence:'g'}, {}, ['note.relations','views.picker','views.board','note.openTarget','note.scrollTop','dock.focus','agent.workspace','help.shortcuts']],
     [{id:'palette.open'}, {'palette.open':'', 'palette.commands':'<Leader> KeyF KeyF'}, ['palette.commands']],
     [{leader:'Comma'}, {'palette.commands':'Comma KeyF'}, ['palette.commands']],
     [{id:'palette.open', sequence:''}, {}, []],
@@ -160,6 +160,7 @@ test('all default Neovim COMMAND_DEFS have zero exact or prefix collisions acros
     assert.deepEqual(stepSequence(['KeyG'], 'KeyM', bindings), {status: 'match', id: 'dock.focus'})
     assert.deepEqual(stepSequence([], 'Mod+ArrowUp', bindings), {status: 'match', id: 'dock.restore'})
     assert.deepEqual(stepSequence(['KeyG'], 'KeyV', bindings), {status: 'match', id: 'views.picker'})
+    assert.deepEqual(stepSequence(['KeyG'], 'KeyB', bindings), {status: 'match', id: 'views.board'})
     assert.deepEqual(stepSequence(['KeyG'], 'KeyR', bindings), {status: 'match', id: 'note.relations'})
     assert.deepEqual(stepSequence(['KeyG'], 'Space', bindings), {status: 'match', id: 'note.openTarget'})
     assert.deepEqual(stepSequence(['KeyG'], 'KeyG', bindings), {status: 'match', id: 'note.scrollTop'})

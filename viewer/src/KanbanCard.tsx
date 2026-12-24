@@ -5,7 +5,7 @@ import {CardResizeHandles, useCardDrag} from './WalkLayer'
 import {useDesk} from './desk'
 import {Icon} from './Icon'
 import {tr} from './i18n'
-import {boardColumns, boardDefaults, boardEdit, boardFields, boardParents, canMove} from './kanban'
+import {boardColumns, boardDefaults, boardEdit, boardFields, boardParents, canMove, defaultBoard} from './kanban'
 import {propertyRuleFor} from './queryBuilder'
 import type {BoardItem, ViewRule} from './mygo'
 import type {Rect} from './boardGeometry'
@@ -46,6 +46,9 @@ export function useKanban(walk: Walk, desk: ReturnType<typeof useDesk>, data: Gl
   if (state.key !== key) set(load())
   const sheet = state.key === key ? state.sheet : null
   const view = desk.info.views.find(v => v.name === sheet?.name)
+  const preferred = useMemo(() => defaultBoard(desk.schema, desk.info.views,
+    sheet?.pinned ? sheet.name : readStorage<Sheet | null>(key, null)?.name),
+  [desk.schema, desk.info.views, key, sheet?.pinned, sheet?.name])
   function change(next: Sheet | null, reopen = false) {
     // 临时查看另一个视图时保留已固定的看板，关闭临时看板即可回来。
     const restorePinned = !next && !sheet?.pinned ? load().sheet : null
@@ -72,7 +75,7 @@ export function useKanban(walk: Walk, desk: ReturnType<typeof useDesk>, data: Gl
     tile: (rect: Rect) => change({...sheet, rect, restore: undefined}, !walk.visible.length),
     card: <KanbanCard key={JSON.stringify([key, sheet.name])} {...{sheet, view, data, walk, change, days, docked, focus, minimize, restore}} />,
   } : null
-  return {open, panel, minimize}
+  return {open, panel, minimize, preferred}
 }
 
 function KanbanCard({sheet, view, data, walk, change, days, docked, focus, minimize, restore}: {

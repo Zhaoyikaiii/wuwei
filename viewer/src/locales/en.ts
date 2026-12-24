@@ -1,5 +1,9 @@
 // Chinese source messages are the keys. Numbered placeholders may be reordered.
 export const english = {
+  "打开默认看板": "Open default board",
+  "打开看板 · {0}": "Open board · {0}",
+  "暂无可用的看板视图": "No board views available",
+  "优先打开当前工作组固定的看板，其次打开默认布局为看板的快捷视图": "Open the pinned board for this workgroup, then fall back to a Quick View with a board layout.",
   "未开始": "Not started",
   "复习中": "Reviewing",
   "学习状态": "Study status",
