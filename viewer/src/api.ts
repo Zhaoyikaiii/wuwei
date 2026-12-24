@@ -186,6 +186,9 @@ export const agentApi = {
     await (native ? Agent.close(card_id) : webPost('agent/close', {card_id}))
   },
   herdr: (root: string, group = '') => (native ? Agent.herdr(root, group) : request<HerdrInfo>('/api/agent/herdr?' + new URLSearchParams({root, group}))),
+  sessionReports: (group_id: string, highlights: boolean, signal?: AbortSignal) => native
+    ? Agent.sessionReports.with({signal})({group_id, highlights})
+    : webPost<import('./mygo').SessionReport[]>('agent/session-reports', {group_id, highlights}, signal),
   usage: (signal?: AbortSignal) => (native ? Agent.usage.with({signal})() : request<AgentUsageSnapshot>('/api/agent/usage', {signal})),
   inbox: (signal?: AbortSignal) => native ? Agent.herdrInbox.with({signal})() : request<HerdrInboxItem[]>('/api/agent/herdr/inbox', {signal}),
   externalHerdr: (root: string, group = '') => (native ? Agent.externalHerdr(root, group) : request<HerdrTerminal[]>('/api/agent/herdr/external?' + new URLSearchParams({root, group}))),

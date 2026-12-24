@@ -57,7 +57,7 @@ export function groupSummary(group: Group, cards: Map<string, GlobalNode>, live:
     section(tr('笔记'), notes.map(n => '[[/' + n.path + ']]')),
     section(tr('会话'), [...sessions].filter(Boolean).map(s => s.replace(/[\r\n]/g, ' ').replace(/[<>[\]]/g, ''))),
   ].filter(Boolean).join('\n\n')
-  return {body, title: tr('预览工作组总结'), suggestedPath: tr('工作组总结') + '-' + new Date().toISOString().slice(0, 10) + '.md'}
+  return {body, summaryGroup: group.id, title: tr('预览工作组总结'), suggestedPath: tr('工作组总结') + '-' + new Date().toISOString().slice(0, 10) + '.md'}
 }
 
 function TaskPanel({walk, live, git, cards, close}: Pick<Props, 'walk' | 'live' | 'git' | 'cards' | 'close'>) {

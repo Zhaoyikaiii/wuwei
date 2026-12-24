@@ -114,6 +114,10 @@ func (a *Agent) Herdr(vaultRoot, groupID string) acp.HerdrStatus {
 	}
 	return st
 }
+func (a *Agent) SessionReports(ctx context.Context, req acp.SessionReportRequest) ([]acp.SessionReport, error) {
+	return a.manager.SessionReports(ctx, a.desktop.Preferences().Root, req)
+}
+
 func (a *Agent) HerdrInbox(ctx context.Context) ([]acp.HerdrInboxItem, error) {
 	return a.manager.HerdrInbox(ctx, a.desktop.Preferences().Root)
 }

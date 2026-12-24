@@ -1875,6 +1875,7 @@ export default function App() {
         )}
         {dialog === 'usage' && (
           <AgentUsageModal
+            walk={walk}
             close={() => setDialog(null)}
             onOpenWorkspaceAgent={desk.root ? openWorkspaceAgent : undefined}
           />

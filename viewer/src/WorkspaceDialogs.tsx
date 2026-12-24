@@ -1,3 +1,4 @@
+import {SessionHighlights} from './SessionReports'
 import {AgentFiles} from './AgentFiles'
 import {LaunchSettings} from './LaunchSettings'
 import {groupLabel} from './groupState'
@@ -274,6 +275,7 @@ function FileDialog({job, moved}: {job: Job; moved: (from: string, to: string) =
               </div>
             ))}
           </div>
+          {ai.summaryGroup && <SessionHighlights root={root} group={ai.summaryGroup} append={value => setBody(prev => prev.trimEnd() + '\n\n' + value)} />}
           <label>{tr('笔记正文（可微调后再写入）')}<textarea className="ai-save-body" rows={8} value={body} onChange={(e) => setBody(e.target.value)} /></label>
         </>
       )}

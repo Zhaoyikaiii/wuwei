@@ -59,6 +59,14 @@ Each row shows the binding reported by Herdr. **Open** switches to the group and
 
 Each session identifies its local or remote machine. The machine filter shows connection states. Selecting a machine also shows its host name when available. Linking a session leaves its process on the original machine. If a registered remote disconnects, select it, choose **Reconnect**, then open an available session.
 
+### Group usage and session digests
+
+Open **Inbox → Usage → Group usage** and select a group in the current vault. Wuwei counts Codex and Claude Code sessions still listed by Herdr and explicitly linked to that group. Each machine counts a given client and session ID once. Totals cover the full session, including usage before linking. Unavailable sessions show a reason and are excluded from the total.
+
+Preview a summary from the group menu or its task list. Choose the option to extract highlights from linked sessions. Wuwei uses keywords to group recent assistant replies into progress, risks and next steps. It combines duplicate excerpts and labels their sources. Review the wording and any sensitive details, select the points to add to the draft and edit before saving. Only saving writes a note. Archiving alone never extracts highlights.
+
+Both actions require Python 3 and readable CLI logs on the machine running the session. Usage queries return no conversation text. When you request highlights, remote machines return only excerpts and totals. Wuwei makes no model calls and excludes unsaved excerpts from workspace sync.
+
 ### Workspace history and snapshots
 
 Click the clock in the group bar or press `SPC w h` to browse recent, edited and closed notes in this vault. Press `SPC w u` to reopen the last closed note. Edited notes come from local version history.

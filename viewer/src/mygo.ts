@@ -852,6 +852,21 @@ export interface SessionInfo {
   mcp_command: string;
 }
 
+export interface SessionReport {
+  address: string;
+  machine?: string;
+  title: string;
+  provider?: string;
+  tokens: number | null;
+  highlights?: string[];
+  issue?: string;
+}
+
+export interface SessionReportRequest {
+  group_id: string;
+  highlights?: boolean;
+}
+
 export interface Settings {
   recent?: string[];
   root: string;
@@ -1289,6 +1304,7 @@ export const Agent = {
   respondPermission: bind<[string, string], void>("Agent.RespondPermission", (reqID: string, optID: string) => [reqID, optID]),
   saveConfig: bind<[Config], void>("Agent.SaveConfig", (cfg: Config) => [cfg]),
   sendHerdrKeys: bind<[string, string[]], void>("Agent.SendHerdrKeys", (t: string, keys: string[]) => [t, keys]),
+  sessionReports: bind<[SessionReportRequest], SessionReport[]>("Agent.SessionReports", (req: SessionReportRequest) => [req]),
   setPolicy: bind<[string, string], void>("Agent.SetPolicy", (cardID: string, policy: string) => [cardID, policy]),
   spawnHerdr: bind<[SpawnHerdrRequest], HerdrTerminal>("Agent.SpawnHerdr", (req: SpawnHerdrRequest) => [req]),
   start: bind<[StartRequest], SessionInfo>("Agent.Start", (req: StartRequest) => [req]),

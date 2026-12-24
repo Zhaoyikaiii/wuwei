@@ -983,6 +983,9 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, st)
 	})
+	mux.HandleFunc("POST /api/agent/session-reports", agentPost(h, http.StatusOK, func(ctx context.Context, m *acp.Manager, req acp.SessionReportRequest) (any, error) {
+		return m.SessionReports(ctx, h.activeRoot(), req)
+	}))
 	mux.HandleFunc("GET /api/agent/herdr/inbox", func(w http.ResponseWriter, r *http.Request) {
 		list, err := h.ensureAgent().HerdrInbox(r.Context(), h.activeRoot())
 		if err != nil {

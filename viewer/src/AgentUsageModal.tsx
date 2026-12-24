@@ -1,4 +1,7 @@
-import {useEffect, useMemo} from 'react'
+import {useEffect, useMemo, useState} from 'react'
+import {SessionTotals, useSessionReports} from './SessionReports'
+import {groupLabel} from './groupState'
+import type {Walk} from './useWalk'
 import {useQuery} from '@tanstack/react-query'
 import {Modal} from './Search'
 import {Icon} from './Icon'
@@ -74,15 +77,20 @@ function groupBuckets(buckets: UsageBucket[]): {group: string; description?: str
   return out
 }
 
-export function AgentUsageModal({close, onOpenWorkspaceAgent}: {close: () => void; onOpenWorkspaceAgent?: () => void}) {
-  const {data, error, isFetching, refetch} = useQuery({
+export function AgentUsageModal({walk, close, onOpenWorkspaceAgent}: {walk: Walk; close: () => void; onOpenWorkspaceAgent?: () => void}) {
+  const [group, select] = useState('')
+  const session = useSessionReports(walk.root, group, false)
+  const quota = useQuery({
     queryKey: ['agent-usage'],
+    enabled: !group,
     queryFn: ({signal}) => agentApi.usage(signal),
     staleTime: 15_000,
     gcTime: 60_000,
     refetchOnWindowFocus: false,
   })
 
+  const {data, error} = quota
+  const {refetch, isFetching} = group ? session : quota
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
@@ -109,7 +117,7 @@ export function AgentUsageModal({close, onOpenWorkspaceAgent}: {close: () => voi
       <header className="usage-head">
         <div className="usage-head-title">
           <h2>{tr('Agent 用量与剩余额度')}</h2>
-          {data?.checked_at && <small>{tr('更新于 {0}', formatClock(data.checked_at))}</small>}
+          {!group && data?.checked_at && <small>{tr('更新于 {0}', formatClock(data.checked_at))}</small>}
         </div>
         <div className="usage-head-actions">
           {onOpenWorkspaceAgent && (
@@ -127,8 +135,15 @@ export function AgentUsageModal({close, onOpenWorkspaceAgent}: {close: () => voi
         </div>
       </header>
 
+      {walk.root && <div className="usage-tabs">
+        <button type="button" aria-pressed={!group} onClick={() => select('')}>{tr('客户端额度')}</button>
+        <button type="button" aria-pressed={!!group} onClick={() => select(walk.group.id)}>{tr('工作组用量')}</button>
+        {group && <select aria-label={tr('筛选工作组')} value={group} onChange={e => select(e.target.value)}>
+          {walk.allGroups.map(g => <option key={g.id} value={g.id}>{groupLabel(g)}{g.archivedAt && ' · ' + tr('已归档')}</option>)}
+        </select>}
+      </div>}
       <div className="usage-body">
-        {error ? (
+        {group ? <SessionTotals report={session} /> : error ? (
           <p className="inline-error usage-empty" role="alert">{errorText(error)}</p>
         ) : !data && isFetching ? (
           <p className="usage-empty" role="status">{tr('正在读取各 Agent 剩余额度…')}</p>
