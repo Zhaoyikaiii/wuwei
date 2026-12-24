@@ -1,3 +1,5 @@
+@import "./writing.css";
+
 :root{
   color-scheme:light dark;
   --bg:light-dark(#fbfaf7,#21211f);
@@ -719,8 +721,7 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .source-editor .cm-editor{height:100%;min-height:0;background:var(--paper);color:var(--ink);outline:none;font-size:var(--writing-font);user-select:text}
 .source-editor .cm-scroller{font-family:var(--mono);line-height:1.8;overflow:auto;padding:0 max(10px,calc((100% - var(--writing-width) - 54px)/2))}
 .source-editor .cm-content{padding:12px 8px 56px;caret-color:var(--accent)}.source-editor .cm-gutters{background:transparent;border:none;color:var(--faint);font-size:11px}
-.source-editor .cm-activeLine{background:var(--hover)}.source-editor .cm-tooltip,.source-editor .cm-panels,.inline-source .cm-tooltip{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-xs)}
-.source-editor .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--selected);color:var(--ink)}
+.source-editor .cm-activeLine{background:var(--hover)}.source-editor .cm-panels{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-xs)}
 .inline-source{color:var(--ink);user-select:text;cursor:text}
 .inline-source[data-heading]{letter-spacing:-.018em}
 .inline-source[data-heading]:first-child{margin-top:0}
@@ -732,7 +733,6 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .inline-source .cm-editor .cm-line.cm-preview-item{padding-inline-start:var(--item-indent);text-indent:-1.45em}
 .inline-source .cm-preview-marker{display:inline-block;min-width:1.45em;text-indent:0;text-align:center;font-variant-numeric:tabular-nums;color:var(--ink)}
 .inline-source .cm-line input[type=checkbox]{cursor:pointer}
-.inline-source .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--selected);color:var(--ink)}
 .properties{font-size:12px;color:var(--text);display:grid;gap:6px;padding:4px 0}
 .property-row{display:grid;grid-template-columns:minmax(72px,26%) minmax(0,1fr) 26px;gap:6px;align-items:center}
 .property-row>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}

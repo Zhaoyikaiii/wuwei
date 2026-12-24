@@ -3,7 +3,7 @@ import {deleteMarkupBackward, insertNewlineContinueMarkupCommand, markdown, mark
 import {Prec, type EditorState, type Range, type StateCommand} from '@codemirror/state'
 import {Decoration, keymap, ViewPlugin, WidgetType, type EditorView, type ViewUpdate} from '@codemirror/view'
 import {tr} from './i18n.ts'
-import {liveBlock} from './livePreview.ts'
+import {liveBlock, previewDocument} from './livePreview.ts'
 
 const nextItem = insertNewlineContinueMarkupCommand({nonTightLists: false})
 export const continueList: StateCommand = ({state, dispatch}) => nextItem({
@@ -71,6 +71,20 @@ export function inlineDecorations(state: EditorState) {
   const touches = (from: number, to: number) => selection.from <= to && selection.to >= from
   const ranges: Range<Decoration>[] = []
   const numbers = new Map<number, number>()
+  if (block.from === block.to && selection.empty && !state.doc.lineAt(block.from).length) {
+    ranges.push(Decoration.line({attributes: {'data-write-hint': tr('输入 / 插入内容或模板')}}).range(block.from))
+  }
+  // Match the reader's paragraph margin while the selection crosses blocks.
+  // Blank lines inside a list or fenced code block keep their normal height.
+  if (selection.to > state.doc.lineAt(selection.from).to) {
+    const {blocks} = previewDocument(state.doc)
+    for (let i = 1; i < blocks.length && blocks[i].from <= block.to; i++) {
+      const gap = blocks[i - 1].to + 1
+      if (gap > block.from && gap + 1 === blocks[i].from) {
+        ranges.push(Decoration.line({class: 'cm-preview-gap'}).range(gap))
+      }
+    }
+  }
 
   // Keep replacements out of the selection. Markdown stays intact for keyboard
   // navigation, copy, undo and IME, including when a selection crosses blocks.
@@ -128,7 +142,10 @@ export function inlineDecorations(state: EditorState) {
       const bar = wiki ? state.sliceDoc(from + 1, labelEnd).indexOf('|') : -1
       const labelStart = bar < 0 ? from + 1 : from + bar + 2
       if (labelStart >= labelEnd) return
-      ranges.push(hidden.range(start, labelStart), link.range(labelStart, labelEnd), hidden.range(labelEnd, end))
+      const style = wiki ? Decoration.mark({class: 'cm-preview-link', attributes: {
+        'data-wiki': state.sliceDoc(from + 1, labelEnd).split('|')[0],
+      }}) : link
+      ranges.push(hidden.range(start, labelStart), style.range(labelStart, labelEnd), hidden.range(labelEnd, end))
     }
   }})
   return Decoration.set(ranges, true)

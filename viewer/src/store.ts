@@ -9,7 +9,7 @@ import {parsePalette, type Palette, type Theme} from './palettes.ts'
 
 export type Sidebar = 'views' | 'workflows' | 'terminal' | 'settings'
 export type SettingsTab = 'vault' | 'writing' | 'appearance' | 'shortcuts' | 'machines' | 'agent' | 'mcp' | 'skill' | 'agent-rules'
-type CanvasOption = 'graph' | 'labels' | 'grid' | 'minimap'
+type CanvasOption = 'graph' | 'labels' | 'grid' | 'minimap' | 'typewriter'
 
 export interface NoteFindState {
   path: string
@@ -87,6 +87,7 @@ export const useView = create<ViewState>(set => ({
   labels: canvasOption('labels'),
   grid: canvasOption('grid'),
   minimap: canvasOption('minimap'),
+  typewriter: canvasOption('typewriter'),
   setCanvasOption: (key, enabled) => {
     try { localStorage.setItem('wuwei.canvas.' + key, String(enabled)) } catch {}
     set({[key]: enabled})

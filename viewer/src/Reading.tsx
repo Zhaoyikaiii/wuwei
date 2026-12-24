@@ -13,6 +13,7 @@ import {pdfExcerpt} from './excerpt'
 import {useExcerpts} from './ExcerptPicker'
 import {pdfLink} from './pdf'
 import {Icon} from './Icon'
+import {imageLayout} from './writingBlocks'
 import {NoteOutline} from './NoteOutline'
 import {headingOffset, headingTargets} from './outline'
 
@@ -66,7 +67,7 @@ function CodeBlock({language, code}: {language: string; code: string}) {
   return <pre><code dangerouslySetInnerHTML={{__html: highlight.highlight(code, {language: lang, ignoreIllegals: true}).value}} /></pre>
 }
 
-function Asset({origin, target, wiki, label}: {origin: string; target: string; wiki: boolean; label: string}) {
+function Asset({origin, target, wiki, label, raw}: {raw?: string; origin: string; target: string; wiki: boolean; label: string}) {
   const {root, revision} = useDesk()
   const [src, setSrc] = useState(''), [error, setError] = useState('')
   useEffect(() => {
@@ -79,7 +80,10 @@ function Asset({origin, target, wiki, label}: {origin: string; target: string; w
   }, [root, origin, target, wiki, revision])
   if (error) return <span className="unresolved-link" title={error}>{target}</span>
   if (!src) return <span>{label || target}…</span>
-  return <img loading="lazy" src={src} alt={label || target} width={/^\d+$/.test(label) ? Number(label) : undefined} />
+  const {caption, width, align} = imageLayout(label)
+  const image = <img loading="lazy" src={src} alt={caption || target} width={width} data-image-source={raw} data-image-label={label} />
+  if (!width) return image
+  return <span className="writing-image" data-align={align}>{image}{caption && <span>{caption}</span>}</span>
 }
 
 interface Props {
@@ -169,7 +173,7 @@ export function Reading({doc, open, children, toggleTask, block, live, messageLi
     return target
   }
 
-  function link(target: string, label: ReactNode, key: number, kind: string) {
+  function link(target: string, label: ReactNode, key: number, kind: string, raw?: string) {
     // AI messages may link to indexed notes but must not load local embeds or create notes.
     if (messageLink && !webURL(target)) {
       const path = messageLink(target)
@@ -198,7 +202,7 @@ export function Reading({doc, open, children, toggleTask, block, live, messageLi
     }
     if ((kind === 'image' || kind === 'embed' || kind === 'markdown') && !/^https?:/i.test(target)) {
       if (/\.(png|jpe?g|webp|gif)([?#]|$)/i.test(target))
-        return <Asset key={key} origin={doc.path} target={target} wiki={kind === 'embed'} label={typeof label === 'string' ? label : ''} />
+        return <Asset key={key} origin={doc.path} target={target} wiki={kind === 'embed'} raw={raw} label={typeof label === 'string' && label !== target ? label : ''} />
     }
     const ref = byRaw.get(kind + '\0' + target.trim()) ?? (kind === 'wikilink' ? byRaw.get('property\0' + target.trim()) : undefined)
     const resolved = (path: string) => {
@@ -234,7 +238,7 @@ export function Reading({doc, open, children, toggleTask, block, live, messageLi
         case 'wiki': {
           if (insideLink) return t.raw
           const embed = t.raw.startsWith('!'), [target, ...alias] = t.raw.slice(embed ? 3 : 2, -2).split('|')
-          return link(target, alias.join('|').trim() || target, i, embed ? 'embed' : 'wikilink')
+          return link(target, alias.join('|').trim() || target, i, embed ? 'embed' : 'wikilink', t.raw)
         }
         case 'formula': {
           const isBlock = t.raw.startsWith('$$')
@@ -259,7 +263,7 @@ export function Reading({doc, open, children, toggleTask, block, live, messageLi
         case 'code': return <CodeBlock key={i} code={t.text} language={t.lang || ''} />
         case 'codespan': return <code key={i}>{t.text}</code>
         case 'link': return link(t.href, t.text && nodes(t.tokens, true), i, 'markdown')
-        case 'image': return insideLink ? t.text : link(t.href, t.text || t.href, i, 'image')
+        case 'image': return insideLink ? t.text : link(t.href, t.text || t.href, i, 'image', t.raw)
         case 'br': return <br key={i} />
         case 'hr': return <hr key={i} />
         case 'list': {

@@ -75,7 +75,7 @@ export function canvasDrafts(root: string, services: Services) {
     if (current && !current.pending()) await current.load()
     services.refresh()
   }
-  return {get, unsaved, flush, sourceHash, insertExcerpt, reloadOpen: (path: string) => sessions.get(path)?.load()}
+  return {get, peek: (path: string) => sessions.get(path)?.snapshot().doc, unsaved, flush, sourceHash, insertExcerpt, reloadOpen: (path: string) => sessions.get(path)?.load()}
 }
 
 export type CanvasDraft = ReturnType<typeof createSession>

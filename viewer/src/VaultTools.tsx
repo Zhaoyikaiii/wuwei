@@ -1,11 +1,11 @@
 import {useEffect, useState} from 'react'
 import {useQuery, useMutation, useQueryClient} from '@tanstack/react-query'
-import {copyText, createDocument, editDocument, errorText, lintDocument, native, reviewVault} from './api'
+import {copyText, createDocument, errorText, lintDocument, native, reviewVault} from './api'
 import {readNote, useDesk} from './desk'
 import {Library} from './mygo'
 import {tr} from './i18n'
-import {agentFileDiff} from './agentFileDiff'
-import {listHistory, readHistory, recoveryDrafts, remember} from './noteHistory'
+import {restoreVersion, VersionDiff} from './VersionDiff'
+import {listHistory, readHistory, recoveryDrafts} from './noteHistory'
 
 type Source = 'draft' | 'history' | 'trash'
 type Entry = {path: string; time?: number; read: () => Promise<string | undefined>}
@@ -15,18 +15,6 @@ async function entries(root: string, source: Source): Promise<Entry[]> {
   if (source === 'trash') return (await Library.trashList(root)).sort((a, b) => b.modified - a.modified)
     .map(t => ({path: t.path, time: t.modified, read: () => Library.trashPreview(root, t.id)}))
   return (await listHistory(root)).map(v => ({path: v.path, time: v.time, read: () => readHistory(root, v.id)}))
-}
-
-function VersionDiff({current, previous}: {current: string; previous: string}) {
-  const large = current.split('\n', 5001).length + previous.split('\n', 5001).length > 5000
-  return <>
-    <div className="agent-columns"><strong>{tr('当前版本')}</strong><strong>{tr('历史版本')}</strong></div>
-    <div className="agent-diff version-diff" tabIndex={0}>
-      {large ? <div className="agent-columns"><pre>{current}</pre><pre>{previous}</pre></div> :
-        agentFileDiff(current, previous).map((row, i) => <div className="agent-columns" key={i} data-change={row.changed}>
-          <code>{row.left}</code><code>{row.right}</code></div>)}
-    </div>
-  </>
 }
 
 function Recover({source}: {source: Source}) {
@@ -46,13 +34,8 @@ function Recover({source}: {source: Source}) {
   const restore = useMutation({mutationFn: async (copy: boolean) => {
     const {path, content, current} = preview.data!
     if (!copy && source === 'history') {
-      if (!current || !desk.clean()) throw Error(tr('请先处理未保存的笔记'))
-      // 先保留可撤回的版本，基于预览时的哈希写回，避免覆盖预览后的外部修改。
-      try { await remember(root, path, current.content) }
-      catch { throw Error(tr('本机未能保存笔记历史版本')) }
-      if (!desk.clean()) throw Error(tr('请先处理未保存的笔记'))
-      const res = await editDocument(root, {path, content, expected_hash: current.content_hash})
-      if (res.conflict) throw Error(tr('文件已变化，请重新读取'))
+      if (!current) throw Error(tr('文件已变化，请重新读取'))
+      await restoreVersion(root, current, content, () => desk.clean())
       return {path}
     }
     const dest = copy ? tr('{0} 副本 {1}.md', path.replace(/\.md$/i, ''), Date.now()) : path

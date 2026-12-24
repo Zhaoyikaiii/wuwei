@@ -1,15 +1,19 @@
 import {useLanguage} from './Language'
-import {tr, type Message} from './i18n.ts'
+import {tr} from './i18n.ts'
 import {useLayoutEffect, useRef, type RefObject} from 'react'
-import {autocompletion, type CompletionContext} from '@codemirror/autocomplete'
+import {autocompletion, completionStatus, type CompletionContext} from '@codemirror/autocomplete'
 import {EditorView, keymap, lineNumbers, highlightActiveLine, type Command} from '@codemirror/view'
 import {Compartment, EditorState, Prec, type Text} from '@codemirror/state'
-import {defaultKeymap, history, historyKeymap, redo, undo} from '@codemirror/commands'
+import {defaultKeymap, history, historyKeymap} from '@codemirror/commands'
 import {SearchQuery, search, searchKeymap, setSearchQuery} from '@codemirror/search'
 import {isCaseSensitiveQuery} from './noteFind'
 import {editorHighlight} from './editorHighlight.ts'
 import {markdown} from '@codemirror/lang-markdown'
 import {syntaxTree} from '@codemirror/language'
+import {useView} from './store'
+import {centerLine, completionLayer, followCaret} from './writingViewport'
+import {formats, pasteAddress, slashCommands, writingKeys} from './writingCommands'
+import {previewSelection} from './previewSelection'
 import {inlinePreview, previewMarkdown} from './inlinePreview'
 import {yamlFrontmatter} from '@codemirror/lang-yaml'
 import {lintGutter, openLintPanel, setDiagnostics} from '@codemirror/lint'
@@ -21,7 +25,10 @@ import {betweenParagraphs, cursorKey, draftBody, draftPosition, liveBlock, norma
 
 function completions(get: () => ReturnType<typeof useWorkspace>) {
   return autocompletion({
+    tooltipClass: () => 'writing-completion',
     override: [(ctx: CompletionContext) => {
+      const slash = slashCommands(ctx)
+      if (slash) return slash
       const {nodes, info, schema} = get()
       const wiki = ctx.matchBefore(/\[\[[^[\]\n|#]*$/)
       if (wiki) {
@@ -48,17 +55,6 @@ function completions(get: () => ReturnType<typeof useWorkspace>) {
   })
 }
 
-const wrap = (l: string, r = l): Command => (view) => {
-  const {from, to} = view.state.selection.main
-  view.dispatch({changes: {from, to, insert: l + view.state.sliceDoc(from, to) + r}, selection: {anchor: from + l.length, head: to + l.length}, scrollIntoView: true})
-  view.focus(); return true
-}
-const headingCmd: Command = (view) => {
-  const line = view.state.doc.lineAt(view.state.selection.main.from), old = line.text.match(/^#{1,6} /)?.[0] || ''
-  view.dispatch({changes: {from: line.from, to: line.from + old.length, insert: old === '## ' ? '' : '## '}})
-  view.focus(); return true
-}
-const formats: [Message, string, Command][] = [['粗体', 'Mod-b', wrap('**')], ['标题', 'Mod-Shift-h', headingCmd], ['代码块', 'Mod-Alt-c', wrap('\n```\n', '\n```\n')], ['撤销', 'Mod-z', undo], ['重做', 'Mod-Shift-z', redo]]
 const editorLanguage = new Compartment()
 const editorChinese = EditorState.phrases.of({
   Find: '查找', Replace: '替换', next: '下一处', previous: '上一处', all: '全部',
@@ -67,8 +63,6 @@ const editorChinese = EditorState.phrases.of({
   'on line': '所在行', 'replaced match on line $': '已替换第 $ 行的匹配', 'replaced $ matches': '已替换 $ 处',
   'Go to line': '跳转到行', go: '跳转', Diagnostics: '诊断', 'No diagnostics': '没有诊断信息', Completions: '补全建议',
 })
-const formatting = keymap.of(formats.map(([, key, run]) => ({key, run})))
-
 const encode = (file: File) => new Promise<string>((res, rej) => {
   const r = new FileReader()
   r.onload = () => res(String(r.result).split(',')[1]); r.onerror = () => rej(r.error); r.readAsDataURL(file)
@@ -77,8 +71,9 @@ const encode = (file: File) => new Promise<string>((res, rej) => {
 export interface Edit {
   body: ReturnType<typeof writingBody>
   offset: number
+  start?: Command
   view: RefObject<EditorView | null>
-  preview: (doc: Text, block: ActiveBlock) => void
+  preview: (doc: Text, block: ActiveBlock, pointer?: boolean) => void
 }
 
 export interface SourceFindTarget {
@@ -93,6 +88,7 @@ export function CardEditor({session, open, edit, heading, finish, changed, curso
   changed?: (content: string) => void; cursor: RefObject<number>; lintPanel?: number; find?: SourceFindTarget | null
 }) {
   const {locale} = useLanguage()
+  const typewriter = useView(s => s.typewriter)
   const desk = useDesk(), mount = useRef<HTMLDivElement>(null), cm = useRef<EditorView | null>(null)
   const live = useRef({desk, open, changed}); live.current = {desk, open, changed}
   const {doc, issues} = session.snapshot(), content = doc!.content
@@ -129,19 +125,25 @@ export function CardEditor({session, open, edit, heading, finish, changed, curso
       state: EditorState.create({
         doc: raw, selection: {anchor: Math.min(edit?.offset ?? cursor.current, raw.length)},
         extensions: [
-          EditorView.lineWrapping, history(),
+          EditorView.lineWrapping, history(), completionLayer(mount.current!),
           edit ? [
             previewMarkdown, liveBlock, inlinePreview, pendingGap.init(() => edit.body.gap),
-            betweenParagraphs,
+            betweenParagraphs, previewSelection(edit.body.prefix),
             EditorView.decorations.compute([liveBlock, 'doc'], previewDecorations),
-            EditorView.scrollMargins.of(() => ({top: 24, bottom: 32})), previewKeys,
+            // Keyboard padding would make a drag accelerate before reaching the edge.
+            EditorView.scrollMargins.of(v => v.contentDOM.matches(':active') ? null : {top: 24, bottom: 32}), previewKeys,
           ]
             : [lineNumbers(), highlightActiveLine(), yamlFrontmatter({content: markdown()}), lintGutter(), search()],
           editorLanguage.of([]),
-          editorHighlight, completions(() => live.current.desk), formatting,
+          editorHighlight, completions(() => live.current.desk), writingKeys,
           keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, {key: 'Mod-s', run: () => { void session.save(); return true }}]),
           Prec.high(EditorView.domEventHandlers({
-            paste: (e, v) => upload(v, e.clipboardData?.files, v.state.selection.main.from),
+            compositionend(_event, view) {
+              if (useView.getState().typewriter) centerLine(view)
+              return false
+            },
+            paste: (e, v) => upload(v, e.clipboardData?.files, v.state.selection.main.from) ||
+              pasteAddress(e.clipboardData?.getData('text/plain') || '')(v),
             drop: (e, v) => upload(v, e.dataTransfer?.files, v.posAtCoords({x: e.clientX, y: e.clientY}) ?? v.state.selection.main.from),
             click(e, v) {
               const pos = v.posAtCoords({x: e.clientX, y: e.clientY})
@@ -168,7 +170,11 @@ export function CardEditor({session, open, edit, heading, finish, changed, curso
           })),
           EditorView.updateListener.of((u) => {
             cursor.current = offset + draftPosition(u.state)
-            if (edit && previewChanged(u)) edit.preview(u.state.doc, u.state.field(liveBlock))
+            if ((u.docChanged || u.selectionSet || u.focusChanged) && u.state.selection.main.empty &&
+                useView.getState().typewriter) centerLine(u.view)
+            if (edit && previewChanged(u)) {
+              edit.preview(u.state.doc, u.state.field(liveBlock), u.transactions.some(tr => tr.isUserEvent('select.pointer')))
+            }
             if (!u.docChanged) return
             for (const up of uploads) up.at = u.changes.mapPos(up.at, 1)
             if (syncing) return
@@ -181,7 +187,8 @@ export function CardEditor({session, open, edit, heading, finish, changed, curso
     cm.current = view; cursor.current = offset + view.state.selection.main.head
     if (edit) {
       edit.view.current = view
-      openGap(view)
+      if (edit.start) edit.start(view)
+      else openGap(view)
     } else session.check()
     let prev = content
     const unsub = session.subscribe(() => {
@@ -211,6 +218,11 @@ export function CardEditor({session, open, edit, heading, finish, changed, curso
       unsub(); destroyed = true; view.destroy(); cm.current = null
     }
   }, [session, edit])
+
+  useLayoutEffect(() => {
+    if (typewriter && cm.current) return followCaret(cm.current)
+    return undefined
+  }, [typewriter, session, edit])
 
   useLayoutEffect(() => {
     const attrs = EditorView.contentAttributes.of({'aria-label': edit ? tr('实时预览') : tr('编辑笔记源码')})
@@ -246,10 +258,10 @@ export function CardEditor({session, open, edit, heading, finish, changed, curso
 
   return (
     <>
-      {!edit && <div className="source-tools">{formats.map(([title, key, run]) => <button key={key} title={tr(title) + ' · ' + key} onClick={() => cm.current && run(cm.current)}>{tr(title)}</button>)}</div>}
+      {!edit && <div className="source-tools">{formats.map(([title, key, run]) => <button key={key} title={tr(title) + ' · ' + key} onMouseDown={e => e.preventDefault()} onClick={() => { if (cm.current) { run(cm.current); cm.current.focus() } }}>{tr(title)}</button>)}</div>}
       <div ref={mount} data-heading={heading} className={edit ? 'inline-source' : 'source-editor'}
         onKeyDownCapture={(e) => {
-          if (edit && e.key === 'Escape' && !e.nativeEvent.isComposing && !cm.current?.composing && !e.currentTarget.querySelector('.cm-tooltip-autocomplete')) {
+          if (edit && e.key === 'Escape' && !e.nativeEvent.isComposing && cm.current && !cm.current.composing && !completionStatus(cm.current.state)) {
             e.preventDefault(); e.stopPropagation()
             e.currentTarget.closest<HTMLElement>('.card-body-scroll')?.focus({preventScroll: true})
             finish?.()

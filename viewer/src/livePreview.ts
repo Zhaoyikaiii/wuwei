@@ -292,7 +292,8 @@ function vertical(step: -1 | 1, extend: boolean) {
     const line = state.doc.lineAt(sel.head)
     if (edge < line.from || edge > line.to) return false
     const caret = view.coordsAtPos(sel.head, sel.assoc || 1), boundary = view.coordsAtPos(edge, step < 0 ? 1 : -1)
-    if (caret && boundary && Math.abs(caret.top - boundary.top) > 1) return false
+    // Inline code and links may have different font metrics on the same row.
+    if (caret && boundary && (caret.bottom <= boundary.top || boundary.bottom <= caret.top)) return false
     const pos = adjacentLine(state.doc, sel.head, step)
     if (pos === undefined) return false
     const goal = sel.goalColumn ?? (caret && caret.left - view.contentDOM.getBoundingClientRect().left)

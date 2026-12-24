@@ -98,3 +98,12 @@ test('Enter continues tasks unchecked, renumbers ordered lists and exits one lev
     assert.equal(continueList({state: editor(doc), dispatch: assert.fail}), false)
   }
 })
+
+test('only paragraph separators shrink while dragging over multiple blocks', () => {
+  const doc = '开头\n\n~~~\n甲\n\n乙\n~~~\n\n末尾'
+  const gaps = []
+  inlineDecorations(editor(doc, doc.length, 0)).between(0, doc.length, (from, _to, d) => {
+    if (d.spec.class === 'cm-preview-gap') gaps.push(from)
+  })
+  assert.deepEqual(gaps, [doc.indexOf('\n\n') + 1, doc.lastIndexOf('\n\n') + 1])
+})
