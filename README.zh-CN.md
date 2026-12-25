@@ -1,10 +1,17 @@
 # Wuwei
 
-[English](README.md) · [使用参考](docs/reference.zh-CN.md)
+[English](README.md) · [下载桌面版](https://github.com/Zhaoyikaiii/wuwei/releases/latest) · [快速开始](#快速开始) · [使用参考](docs/reference.zh-CN.md)
 
-在同一张无限画布上读 PDF、写 Markdown、沿双链展开笔记。把论文和读书笔记并排放好，划选原文即可把摘录写进指定段落，点击出处就能回到原页。
+**Wuwei 是一个本地优先的知识工作台。** 在同一张无限画布上阅读 PDF、编写 Markdown，还可以让 AI Agent 帮你梳理笔记。
 
-**笔记保留在原文件夹。** 直接打开 Markdown 文件夹或 Obsidian 知识库，随时可以换用其他编辑器。搜索索引保存在库外，可从本地文件重建。
+直接打开已有的 Markdown 文件夹或 Obsidian 知识库，无需导入。也可以打开内置的 CS329Z 示例库，一边看课程大纲，一边读讲义。
+
+![Wuwei 的无限画布上并排显示 CS329Z 课程大纲和 Agent Architecture 图文讲义](docs/images/wuwei-canvas-dark.jpg)
+
+- **无限画布**　把课程大纲留在左侧，沿链接展开讲义和相关笔记。[自动分栏](#试读两篇笔记)会随卡片的增减调整布局。
+- **PDF 摘录**　在笔记中选好段落，再到论文里[连续划选原文](#从-pdf-摘录到笔记)。摘录会按顺序写入，点击出处就能回到原页。
+- **本地 Markdown**　笔记保留在原文件夹，随时可以用其他编辑器修改。搜索索引保存在库外，可从本地文件重建。
+- **AI Agent 协作**　通过 [MCP](docs/reference.zh-CN.md#mcp) 接入 Codex 或 Claude Code。打开示例库后，试着问它「我还有哪些课没开始学？请查一下『待开始讲次』共享视图。」
 
 ## 快速开始
 
@@ -22,10 +29,16 @@ curl -fsSL https://raw.githubusercontent.com/Zhaoyikaiii/wuwei/main/scripts/inst
 irm https://raw.githubusercontent.com/Zhaoyikaiii/wuwei/main/scripts/install.ps1 | iex
 ```
 
-**macOS 也可以使用 Homebrew**　[独立维护的 Cask](https://github.com/Zhaoyikaiii/homebrew-wuwei/blob/main/Casks/wuwei.rb) 可能晚于 GitHub 发布版更新。
+**Homebrew（Apple 芯片）**　使用 [Wuwei Cask](https://github.com/Zhaoyikaiii/homebrew-wuwei/blob/main/Casks/wuwei.rb) 安装并启动应用。
 
 ```sh
 brew install --cask Zhaoyikaiii/wuwei/wuwei && open -a Wuwei
+```
+
+已通过 Homebrew 安装的用户可以直接升级。
+
+```sh
+brew upgrade --cask Zhaoyikaiii/wuwei/wuwei
 ```
 
 也可手动下载 [GitHub Releases](https://github.com/Zhaoyikaiii/wuwei/releases/latest) 中以 `wuwei-desktop-` 开头的压缩包，解压后运行。
@@ -35,8 +48,6 @@ brew install --cask Zhaoyikaiii/wuwei/wuwei && open -a Wuwei
 1. 启动后选择「体验 CS329Z 示例库」，或点击「打开 Markdown 或 Obsidian 文件夹…」使用自己的笔记。
 2. 在示例库的「快捷视图 → 待开始讲次」中打开 **Agent Architecture** 和 **History of Agents**。
 3. 点击画布底部的「平铺卡片」，或在画布上依次按 `空格`、`f`、`m`。从旁边的箭头选择「左右分栏」，以后增减卡片时会自动调整布局。
-
-![Wuwei 深色画布上平铺的 CS329Z 课程大纲与图文讲义](docs/images/wuwei-canvas-dark.jpg)
 
 ## 从 PDF 摘录到笔记
 

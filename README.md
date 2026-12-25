@@ -1,10 +1,17 @@
 # Wuwei
 
-[简体中文](README.zh-CN.md) · [Reference](docs/reference.md)
+[简体中文](README.zh-CN.md) · [Download the desktop app](https://github.com/Zhaoyikaiii/wuwei/releases/latest) · [Quick start](#quick-start) · [Reference](docs/reference.md)
 
-Read PDFs and write Markdown side by side on an infinite canvas. Select a passage in a paper to insert it into your notes, then follow its source link back to the page.
+**Wuwei is a local-first knowledge workspace for Markdown, PDFs and AI agents.** Read a paper, draft a note and explore related ideas on the same infinite canvas.
 
-**Your notes stay in their original folder.** Open an existing Markdown folder or Obsidian vault and keep using your favorite editor. Wuwei stores its search index outside the vault and can rebuild it from your files.
+Open an existing Markdown folder or Obsidian vault without importing anything. Or try the built-in CS329Z demo to read a lecture alongside the course outline.
+
+![The CS329Z course outline and the illustrated Agent Architecture lecture side by side on Wuwei’s infinite canvas](docs/images/wuwei-canvas-dark.jpg)
+
+- **Infinite canvas.** Keep the outline in view as you follow links to lectures and related notes. [Columns](#read-two-notes-side-by-side) adjust as you open and close cards.
+- **PDF excerpts.** Choose a paragraph in your note, then [select passages in a paper](#collect-passages-from-a-pdf). Wuwei inserts them in order with links back to the original pages.
+- **Local Markdown.** Your notes stay in their original folder, so you can keep using your favorite editor. Wuwei stores its search index outside the vault and can rebuild it from your files.
+- **AI agents.** Connect Codex or Claude Code through [MCP](docs/reference.md#mcp). In the demo, ask your agent, “Which lectures haven’t I started yet? Check the 待开始讲次 shared view.”
 
 ## Quick Start
 
@@ -22,10 +29,16 @@ curl -fsSL https://raw.githubusercontent.com/Zhaoyikaiii/wuwei/main/scripts/inst
 irm https://raw.githubusercontent.com/Zhaoyikaiii/wuwei/main/scripts/install.ps1 | iex
 ```
 
-**Homebrew on Apple silicon** is also available. The [separately maintained cask](https://github.com/Zhaoyikaiii/homebrew-wuwei/blob/main/Casks/wuwei.rb) can lag behind GitHub releases.
+**Homebrew (Apple silicon)** — Install and launch Wuwei with the [Homebrew cask](https://github.com/Zhaoyikaiii/homebrew-wuwei/blob/main/Casks/wuwei.rb).
 
 ```sh
 brew install --cask Zhaoyikaiii/wuwei/wuwei && open -a Wuwei
+```
+
+If you installed Wuwei with Homebrew, run this command to upgrade.
+
+```sh
+brew upgrade --cask Zhaoyikaiii/wuwei/wuwei
 ```
 
 For a manual install, download the `wuwei-desktop-` archive for your system from [GitHub Releases](https://github.com/Zhaoyikaiii/wuwei/releases/latest) and extract it.
@@ -35,8 +48,6 @@ For a manual install, download the `wuwei-desktop-` archive for your system from
 1. Choose **Try the CS329Z demo** on the welcome screen, or **Open a Markdown or Obsidian folder…** to work with your own files.
 2. In the demo, select **Quick views → 待开始讲次** (lectures to start). Open **Agent Architecture** and **History of Agents**.
 3. Click **Tile cards** below the canvas, or press `Space`, `f`, then `m` on the canvas. Choose **Columns** from the adjacent menu to keep the layout updated as you open and close cards.
-
-![The CS329Z course outline and an illustrated lecture tiled side by side on Wuwei’s dark canvas](docs/images/wuwei-canvas-dark.jpg)
 
 ## Collect passages from a PDF
 
