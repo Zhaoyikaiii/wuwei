@@ -8,7 +8,7 @@ import type {FindDirection} from './noteFind.ts'
 import {parsePalette, type Palette, type Theme} from './palettes.ts'
 
 export type Sidebar = 'views' | 'workflows' | 'terminal' | 'settings'
-export type SettingsTab = 'vault' | 'writing' | 'appearance' | 'shortcuts' | 'machines' | 'agent' | 'mcp' | 'skill' | 'agent-rules'
+export type SettingsTab = 'vault' | 'writing' | 'appearance' | 'shortcuts' | 'machines' | 'agent' | 'mcp' | 'skill' | 'agent-rules' | 'auxiliary'
 type CanvasOption = 'graph' | 'labels' | 'grid' | 'minimap' | 'typewriter'
 
 export interface NoteFindState {

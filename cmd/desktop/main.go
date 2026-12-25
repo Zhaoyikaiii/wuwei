@@ -20,6 +20,7 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"wuwei.local/app/examples"
 	"wuwei.local/app/internal/acp"
+	"wuwei.local/app/internal/auxiliary"
 	"wuwei.local/app/internal/wuwei"
 )
 
@@ -785,7 +786,7 @@ func run() error {
 	defer cancelApp()
 	d.library = wuwei.NewLibrary(appCtx, dataDir, d.config.Model)
 	d.agent = newAgent(d)
-	mygo.Bind(d.library, d, d.agent)
+	mygo.Bind(d.library, d, d.agent, auxiliary.NewAssistant(func() string { return d.Preferences().Root }))
 	// 生成绑定时 Run 直接返回，不执行 OnQuit。此路径不启动任何后台服务。
 	if os.Getenv("MYGO_GENERATE") != "" {
 		return app.Run()

@@ -11,6 +11,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/yuin/goldmark v1.8.8
+	github.com/zalando/go-keyring v0.2.6
 	go.abhg.dev/goldmark/wikilink v0.6.0
 	golang.org/x/sys v0.51.0
 	google.golang.org/grpc v1.86.0
@@ -20,10 +21,13 @@ require (
 )
 
 require (
+	al.essio.dev/pkg/shellescape v1.5.1 // indirect
+	github.com/danieljoos/wincred v1.2.2 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/eliben/go-sentencepiece v0.7.0 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
+	github.com/godbus/dbus/v5 v5.1.0 // indirect
 	github.com/gofrs/flock v0.13.2 // indirect
 	github.com/gomlx/compute v0.1.45 // indirect
 	github.com/gomlx/compute-cuda v0.1.10 // indirect

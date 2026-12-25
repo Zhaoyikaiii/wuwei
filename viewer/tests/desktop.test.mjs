@@ -158,11 +158,22 @@ test('desktop vault controls create blank vaults without presets and offer the d
   }
 })
 
+test('auxiliary model settings have a separate desktop-only tab', async () => {
+  const desktop = await vaultRenderer(true)
+  const web = await vaultRenderer(false)
+  for (const [locale, name] of [['zh-CN', '辅助模型'], ['en', 'Auxiliary model']]) {
+    const html = desktop(locale, undefined, 'auxiliary')
+    assert.match(html, new RegExp('role="tab" aria-selected="true"[^>]*aria-label="' + name + '"'))
+    assert.ok(html.includes('role="tabpanel" aria-label="' + name + '"'))
+    assert.ok(!web(locale, undefined, 'vault').includes(name))
+  }
+})
+
 test('Agent settings group launch options, MCP and Skill under one top-level tab', async () => {
   const render = await vaultRenderer(true)
   const tabs = Array.from(render('en', undefined, 'vault')
     .matchAll(/role="tab"[^>]*aria-label="([^"]+)"/g), m => m[1])
-  assert.deepEqual(tabs, ['Vault', 'Writing &amp; search', 'Appearance', 'Shortcuts', 'Machines &amp; terminals', 'Agent'])
+  assert.deepEqual(tabs, ['Vault', 'Writing &amp; search', 'Appearance', 'Shortcuts', 'Machines &amp; terminals', 'Auxiliary model', 'Agent'])
   for (const section of ['agent', 'mcp', 'skill', 'agent-rules']) {
     const html = render('zh-CN', undefined, section)
     assert.match(html, /role="tab" aria-selected="true"[^>]*aria-label="Agent"/)

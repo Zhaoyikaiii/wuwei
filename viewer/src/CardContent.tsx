@@ -1,4 +1,5 @@
 import {useLanguage} from './Language'
+import {TextActions} from './AuxiliaryModel'
 import {flushSync} from 'react-dom'
 import {tr} from './i18n.ts'
 import {memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useSyncExternalStore, useState, type ReactNode, type CSSProperties, type RefObject, type MouseEvent} from 'react'
@@ -626,6 +627,7 @@ function NotePanels({note, cards, links, revision, open, active, visible}: NoteC
           {doc && tab === 'document' && <TypewriterToggle compact />}
           <button className="text-button edit-card" disabled={!doc || !!recover} aria-pressed={source && tab === 'document'} onClick={() => { setSource(!source || tab !== 'document'); setTab('document'); setLintPanel(0) }}>{source && tab === 'document' ? tr('阅读') : tr('源码')}</button>
           <button className="icon-button" type="button" disabled={!doc} title={tr('专注写作')} aria-label={tr('专注写作')} onClick={() => setFocus(true)}><Icon name="expand" /></button>
+          {native && doc && tab === 'document' && <TextActions key={desk.root} root={desk.root} panel={docPanelRef} />}
           <CopyPath path={note.path} />
         </div>
       </div>

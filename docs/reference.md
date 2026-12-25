@@ -45,6 +45,16 @@ Press `⌘N` (`Ctrl+N` on Windows/Linux) or double-click blank canvas space to s
 
 Choose **Related notes → ＋ Link new note** to create a linked note with a choice of relation and direction. Right-click notes to move, archive or trash them. Settings include schema management and local BGE model selection.
 
+### Translate, polish and summarize with an auxiliary model
+
+In **Settings → Auxiliary model** on desktop, enter the base URL of an OpenAI-compatible Chat Completions service (for example, `https://api.openai.com/v1`), the model ID and the API key. Remote services require HTTPS. Local loopback services can use HTTP. **Test connection** sends a fixed test message and may incur provider charges. Click **Save** to apply the configuration.
+
+Select text in a note, the source editor or focus mode and click **Translate, polish and summarize** in the toolbar. You can also type directly in the dialog. Choose an action and, for translations, a target language. Review the text, destination and model, then click the action button to send up to 16,000 characters. Preview or copy the result. The original note stays unchanged.
+
+Wuwei calls the auxiliary model directly without starting an agent. Each vault has its own configuration. **Save** encrypts the API key, base URL and model name together in `.wuwei/auxiliary/model.enc` inside the current vault. Wuwei adds Git ignore rules for this file and temporary files. The system credential manager stores the decryption key by vault path on this device. Keep a copy of the original API key so that you can configure it again after moving the vault or switching computers.
+
+Choose **Copy previous settings to this vault** to import an older desktop configuration. The original credential remains in system storage. Leave the key blank to keep it when changing models. Changing the base URL requires re-entering the key. Choose **Remove** and confirm to delete the encrypted file and its local decryption key for this vault only.
+
 ### Tabbed Reading Container
 
 Click **Set as tab reading area** in the header of any note card. For example, leave your outline on the left and use the card on the right for reading. Each group can have one reading area. Unless it's minimized, notes you open from links or search appear as tabs in that card. If the note is already open, Wuwei focuses its existing card or tab.

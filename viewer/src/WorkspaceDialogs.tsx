@@ -1,4 +1,5 @@
 import {SessionHighlights} from './SessionReports'
+import {AuxiliarySettings} from './AuxiliaryModel'
 import {AgentFiles} from './AgentFiles'
 import {LaunchSettings} from './LaunchSettings'
 import {groupLabel} from './groupState'
@@ -61,6 +62,7 @@ const settingsTabs = (): {id: SettingsTab; label: string; icon?: string}[] => [
   {id: 'appearance', label: tr('外观'), icon: 'sun'},
   {id: 'shortcuts', label: tr('快捷键'), icon: 'code'},
   {id: 'machines', label: tr('机器与终端'), icon: 'terminal'},
+  ...(native ? [{id: 'auxiliary' as const, label: tr('辅助模型'), icon: 'languages'}] : []),
   {id: 'agent', label: tr('Agent')},
 ]
 
@@ -87,6 +89,7 @@ function SettingsFinder({open, close, hasVault}: {
     rows.unshift(['git', tr('Git 提交与同步'), tr('自动同步与提交范围'), 'push pull merge commit sync 排除 文件 推送 拉取 冲突'])
     rows.splice(2, 0, ['recovery', tr('恢复与检查'), native ? tr('草稿、历史版本与回收站') : tr('历史版本'), 'draft history review 孤立 重复 失效 草稿 知识库检查'])
   }
+  if (native) rows.push(['auxiliary', tr('辅助模型'), tr('翻译、润色与摘要'), 'OpenAI API key base url model translate summary'])
   const results = rows.filter(row => query.trim().toLowerCase().split(/\s+/).every(word => row.join(' ').toLowerCase().includes(word)))
   return <Modal title={tr('搜索设置')} close={close} className="settings-finder">
     <div className="flex-row">
@@ -380,6 +383,7 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, appearance
         <div key={files ? 'agent-files' : tab} className="settings-body" data-files={files || undefined}>
           {tab === 'vault' && <VaultSettings {...vault} />}
           {tab === 'appearance' && appearance}
+          {native && tab === 'auxiliary' && <AuxiliarySettings key={desk.root} root={desk.root} />}
           {tab === 'shortcuts' && <ShortcutsSettings />}
           {tab === 'writing' && (
             <div id="settings-content" className="settings-pane" role="tabpanel" aria-label={tr('写作与搜索')}>

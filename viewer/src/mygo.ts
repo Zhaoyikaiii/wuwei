@@ -543,6 +543,14 @@ export interface ModelChoice {
   name: string;
 }
 
+export interface ModelSettings {
+  base_url: string;
+  model: string;
+  configured: boolean;
+  legacy?: boolean;
+  locked?: boolean;
+}
+
 export interface NoteSchemaExplanation {
   path: string;
   entity: string;
@@ -1383,6 +1391,17 @@ export const Agent = {
   unbindHerdr: bind<[string], void>("Agent.UnbindHerdr", (terminal: string) => [terminal]),
   usage: bind<[], AgentUsageSnapshot>("Agent.Usage", () => []),
   watchHerdr: bind<[HerdrWatchRequest], HerdrFrame>("Agent.WatchHerdr", (req: HerdrWatchRequest) => [req]),
+} as const;
+
+/** Assistant is bound only to the desktop renderer and the active vault. */
+export const Assistant = {
+  clear: bind<[string], void>("Assistant.Clear", (root: string) => [root]),
+  /** ImportLegacy copies the previous desktop credential only on explicit request. */
+  importLegacy: bind<[string], ModelSettings>("Assistant.ImportLegacy", (root: string) => [root]),
+  run: bind<[string, ModelSettings, string, string, string], string>("Assistant.Run", (root: string, expected: ModelSettings, task: string, target: string, text: string) => [root, expected, task, target, text]),
+  save: bind<[string, string, string, string], ModelSettings>("Assistant.Save", (root: string, baseURL: string, model: string, key: string) => [root, baseURL, model, key]),
+  settings: bind<[string], ModelSettings>("Assistant.Settings", (root: string) => [root]),
+  testConnection: bind<[string, string, string, string], void>("Assistant.TestConnection", (root: string, baseURL: string, model: string, key: string) => [root, baseURL, model, key]),
 } as const;
 
 // ---- Events ----

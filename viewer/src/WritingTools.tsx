@@ -9,7 +9,8 @@ import {useDesk} from './desk'
 import {useView} from './store'
 import {format} from './globalTypes'
 import type {CanvasDraft} from './canvasDraft'
-import {errorText, readStorage} from './api'
+import {TextActions} from './AuxiliaryModel'
+import {errorText, native, readStorage} from './api'
 import {writingStats} from './writingBlocks'
 
 function NoteVersions({session, close}: {session: CanvasDraft; close: () => void}) {
@@ -90,6 +91,7 @@ export function TypewriterToggle({compact = false}: {compact?: boolean}) {
 export function FocusWriter({session, content, close, children}: {
   session: CanvasDraft; content: string; close: () => void; children: ReactNode
 }) {
+  const {root} = useDesk()
   const [prefs, setPrefs] = useState(() => readStorage('wuwei.focusWriter', {dim: false}))
   function toggle(key: keyof typeof prefs) {
     const next = {...prefs, [key]: !prefs[key]}
@@ -102,6 +104,7 @@ export function FocusWriter({session, content, close, children}: {
       <button className="text-button" aria-pressed={prefs.dim} onMouseDown={e => e.preventDefault()}
         onClick={() => toggle('dim')}>{tr('段落聚焦')}</button>
       <TypewriterToggle />
+      {native && <TextActions key={root} root={root} />}
       <button className="icon-button" title="Esc" aria-label={tr('退出专注阅读')} onClick={close}><Icon name="close" /></button>
     </header>
     <div className="card-body-scroll note-scroll" tabIndex={0} data-dim={prefs.dim}>{children}</div>

@@ -30,6 +30,7 @@ const shapes: Record<string, ReactNode> = {
   quote: <path d="M4 6h6v7a5 5 0 0 1-5 5m-1-12v6h6m4-6h6v7a5 5 0 0 1-5 5m-1-12v6h6" />,
   copy: <><rect x="8" y="8" width="12" height="13" rx="2.2" /><path d="M15 5V4a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h.5" /></>,
   check: <path d="m4 12 5 5L20 6" />,
+  languages: <path d="M2 5h12M8 2v3m3 0c-1 5-4 9-9 12m2-9c1 3 3 6 6 7m2 6 5-12 5 12m-8-4h6" />,
   chevrons: <path d="m8 9 4-4 4 4m-8 6 4 4 4-4" />,
   plus: <path d="M5 12h14M12 5v14" />,
   minus: <path d="M5 12h14" />,
