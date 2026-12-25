@@ -2,6 +2,7 @@ import {useEffect, useState, type RefObject} from 'react'
 import {createPortal} from 'react-dom'
 import type {Command, EditorView} from '@codemirror/view'
 import {inlineFormats, pasteAddress, webAddress} from './writingCommands'
+import {selectionToolbarTops} from './writingViewport'
 import {tr} from './i18n.ts'
 import {readNote, useDesk} from './desk'
 import {frontmatter, resolveWiki} from './vault'
@@ -13,10 +14,8 @@ type Props = {
   format: (range: Range, run: Command) => void
 }
 
-function place(rect: DOMRect, width: number, height: number, above: boolean): Anchor {
-  const x = Math.max(8, Math.min(innerWidth - width - 8, (rect.left + rect.right - width) / 2))
-  const top = rect.top - height - 7, bottom = rect.bottom + 7
-  return {x, y: Math.max(8, (above && top >= 8) || bottom + height > innerHeight ? top : bottom)}
+function centerX(rect: DOMRect, width: number) {
+  return Math.max(8, Math.min(innerWidth - width - 8, (rect.left + rect.right - width) / 2))
 }
 
 export function WritingOverlay({host, view, origin, format}: Props) {
@@ -43,7 +42,7 @@ export function WritingOverlay({host, view, origin, format}: Props) {
       const bounds = body.closest('.card-body-scroll')!.getBoundingClientRect()
       if (!rect.width || rect.bottom < bounds.top || rect.top > bounds.bottom) return setSelection(undefined)
       clearPeek()
-      const point = place(rect, 166, 36, true)
+      const point = {x: centerX(rect, 166), y: selectionToolbarTops(rect, innerHeight).format}
       if (bounds.width > 182) point.x = Math.max(bounds.left + 8, Math.min(point.x, bounds.right - 174))
       setSelection({...point, range: range.cloneRange()})
     }
@@ -61,7 +60,9 @@ export function WritingOverlay({host, view, origin, format}: Props) {
           const title = note.title || path.split('/').pop()!.replace(/\.md$/i, '')
           const excerpt = frontmatter(note.content).body.trim().replace(/^# .*\n/, '').trim().slice(0, 320)
             .replace(/^#+\s*/gm, '').replace(/[*_\x60]/g, '').replace(/\[\[([^\]|]+\|)?([^\]]+)\]\]/g, '$2')
-          setPeek({...place(anchor.getBoundingClientRect(), 310, 148, false), title, excerpt: excerpt || path})
+          const rect = anchor.getBoundingClientRect()
+          const y = rect.bottom + 155 > innerHeight ? rect.top - 155 : rect.bottom + 7
+          setPeek({x: centerX(rect, 310), y: Math.max(8, y), title, excerpt: excerpt || path})
         } catch { /* A missing or inaccessible link still uses its normal click handler. */ }
       }, 340)
     }

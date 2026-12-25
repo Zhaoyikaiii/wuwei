@@ -5,6 +5,7 @@ import {annotations, errorText} from './api'
 import {colorLabel, colors, knowledgeBody, location, markColor, outdated, sortMarks, type MarkColor} from './annotationModel'
 import {useExcerpts} from './ExcerptPicker'
 import {useDesk} from './desk'
+import {selectionToolbarTops} from './writingViewport'
 import {tr} from './i18n'
 import {Icon} from './Icon'
 import type {AgentController} from './useAgentCards'
@@ -175,7 +176,11 @@ export function MarkButtons({state, active, selected, frame, pdf, capture}: {
       const rect = el?.getBoundingClientRect()
       const x = rect && el ? rect.left + e.clientX * rect.width / el.clientWidth : e.clientX
       const y = rect && el ? rect.top + e.clientY * rect.height / el.clientHeight : e.clientY
-      setPoint({x: Math.max(Math.min(164, innerWidth / 2), Math.min(innerWidth - 164, x)), y: y > 94 ? y - (innerWidth < 480 ? 78 : 54) : y + 20})
+      const selection = !pdf && window.getSelection()
+      const top = selection && selection.rangeCount && !selection.isCollapsed
+        ? selectionToolbarTops(selection.getRangeAt(0).getBoundingClientRect(), innerHeight).excerpt
+        : y > 94 ? y - (innerWidth < 480 ? 78 : 54) : y + 20
+      setPoint({x: Math.max(Math.min(164, innerWidth / 2), Math.min(innerWidth - 164, x)), y: top})
     }, options)
     return () => ctl.abort()
   }, [enabled, frame, pdf])

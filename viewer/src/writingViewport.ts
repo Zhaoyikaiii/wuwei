@@ -1,5 +1,13 @@
 import {repositionTooltips, tooltips, type EditorView} from '@codemirror/view'
 
+// 格式栏高 36px，摘录栏预留 40px。窗口边缘放不下时，两栏在同侧分行显示。
+export function selectionToolbarTops({top, bottom}: Pick<DOMRect, 'top' | 'bottom'>, height: number) {
+  const above = top - 44, below = bottom + 8, limit = height - 48
+  if (above < 8 && below + 48 <= limit) return {format: below, excerpt: below + 48}
+  if (below > limit && above >= 56) return {format: above, excerpt: above - 48}
+  return {format: Math.max(8, above), excerpt: Math.min(limit, below)}
+}
+
 // The canvas scales and clips its cards. Use the window (or the active native
 // dialog) as CodeMirror's positioning root so a list can extend past a card.
 export function completionLayer(mount: HTMLElement) {

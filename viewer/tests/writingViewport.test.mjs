@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {centerLine, scrollDelta, writingInset} from '../src/writingViewport.ts'
+import {centerLine, scrollDelta, selectionToolbarTops, writingInset} from '../src/writingViewport.ts'
 
 test('centering uses the card viewport and compensates for canvas zoom', () => {
   for (const zoom of [0.5, 1, 1.25, 2]) {
@@ -42,4 +42,15 @@ test('only the focused caret follows typing, including at a wrapped line boundar
   centerLine(view)
   assert.equal(panel.scrollTop, 490)
   assert.equal(writingInset(panel), 0)
+})
+
+test('笔记选文的格式栏和摘录栏均可点击，贴近窗口边缘时不重叠', () => {
+  for (const [name, top, bottom] of [
+    ['单行', 120, 142], ['靠近顶部', 14, 34], ['靠近底部', 551, 574], ['跨屏选文', -100, 630],
+  ]) {
+    const {format, excerpt} = selectionToolbarTops({top, bottom}, 580)
+    assert.ok(format >= 8 && format + 36 <= 572, name)
+    assert.ok(excerpt >= 8 && excerpt + 40 <= 572, name)
+    assert.ok(format + 36 < excerpt || excerpt + 40 < format, name)
+  }
 })
