@@ -151,11 +151,15 @@ export function MarkButtons({state, active, selected, frame, pdf, capture}: {
 }) {
   const toolbar = useContext(MarkToolbar)
   const enabled = active && !!toolbar
+  const collecting = pdf && !!state.excerpts?.receiver
+  const undoAction = collecting ? state.excerpts?.undoCollection : state.undo
+  const undoLabel = collecting ? tr('撤销上次摘录') : tr('撤销删除标注')
   const [point, setPoint] = useState<{x: number; y: number}>()
   const shortcut = useEffectEvent((e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.repeat || state.disabled || document.querySelector('dialog[open]')) return
     if (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable],.herdr-screen')) return
-    const undo = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyZ' && state.undo
+    const undo = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyZ' &&
+      (!collecting || e.currentTarget === frame) && undoAction
     const alt = e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey
     const action = alt && selected && e.code === 'KeyQ' && state.excerpts && !state.binding ? 'append'
       : alt && selected && e.code === 'KeyH' ? 'highlight' : alt && (selected || pdf) && e.code === 'KeyM' ? 'note' : undefined
@@ -219,8 +223,8 @@ export function MarkButtons({state, active, selected, frame, pdf, capture}: {
       {state.excerpts && <button title={selected ? citeTitle : tr('设置摘录目标')} aria-label={selected ? tr('追加到笔记') : tr('设置摘录目标')}
         disabled={state.disabled || state.excerpts.busy || !!state.binding} onMouseDown={e => e.preventDefault()}
         onClick={() => selected ? cite(false) : state.excerpts?.configure()}><Icon name="quote" /></button>}
-      {state.undo && <button title={tr('撤销删除标注') + ' (Ctrl+Z)'} aria-label={tr('撤销删除标注')} disabled={state.disabled}
-        onClick={() => void state.undo!()}><Icon name="undo" /></button>}
+      {undoAction && <button title={undoLabel + (navigator.platform.startsWith('Mac') ? ' (⌘Z)' : ' (Ctrl+Z)')}
+        aria-label={undoLabel} disabled={state.disabled} onClick={() => void undoAction()}><Icon name="undo" /></button>}
     </>, toolbar)}
     {enabled && selected && point && !state.disabled && !state.listing && (!pdf || !state.excerpts?.receiver || state.binding) && createPortal(
       <div className="mark-float" style={{left: point.x, top: point.y}} onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.preventDefault()}>

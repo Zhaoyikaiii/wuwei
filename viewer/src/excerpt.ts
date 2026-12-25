@@ -19,6 +19,16 @@ export function referenceQueries(pdf: string) {
   return [...new Set([name, excerptURL(name)].map(s => (s + '#page=').slice(-1000)))]
 }
 
+function excerptFragment(mark: Annotation) {
+  let fragment = mark.page ? '#page=' + mark.page : ''
+  if (mark.page && mark.lines?.length) {
+    const end = mark.lines.at(-5)!
+    fragment += '&xy=' + mark.lines.slice(1, mark.area ? 5 : 3).map(n => n.toFixed(1)).join(',')
+    if (end > mark.page) fragment += '&end=' + end
+  }
+  return fragment
+}
+
 export function formatExcerpt({path, mark, result}: Excerpt, plain: boolean) {
   // Treat selected text as text, even when a PDF contains Markdown syntax.
   const escape = (text: string) => text.replace(/[\\[\]*_~<>#|$!\x60]/g, '\\$&')
@@ -26,12 +36,7 @@ export function formatExcerpt({path, mark, result}: Excerpt, plain: boolean) {
   if (plain && !mark.area) return result ? result.text.trim() : text
   const label = escape(path.split('/').at(-1)!.replace(/\.md$/i, ''))
   const url = excerptURL(path)
-  let fragment = mark.page ? '#page=' + mark.page : ''
-  if (mark.page && mark.lines?.length) {
-    const end = mark.lines.at(-5)!
-    fragment += '&xy=' + mark.lines.slice(1, mark.area ? 5 : 3).map(n => n.toFixed(1)).join(',')
-    if (end > mark.page) fragment += '&end=' + end
-  }
+  const fragment = excerptFragment(mark)
   const link = '[' + label + ' · ' + location(mark) + '](/' + url + fragment + ')'
   const quote = escape(text).split('\n').map(line => '> ' + line).join('\n') + '\n>\n> — ' + link
   // Keep generated text outside the original block so PDF matching uses only the selection.
@@ -49,7 +54,7 @@ export function insertExcerpt(doc: Document, excerpt: string, section?: Section)
     const next = headings.slice(index + 1).find(h => h.level <= headings[index].level)
     if (next) at = content.split('\n', next.line - 1).join('\n').length + 1
   }
-  return insertAtPoint({content,at}, excerpt).content
+  return insertAtPoint({content,at}, excerpt)
 }
 
 // Editor offsets count LF as one character. Anchor the quote between Markdown
@@ -75,6 +80,22 @@ export function insertAtPoint(point: {content:string; at:number}, excerpt: strin
   const head = before + gap + excerpt.replace(/\r?\n/g, newline) + newline
   const tail = after && !/^\r?\n/.test(after) ? newline + after : after
   return {content:head + tail, at:head.length, line:head.split('\n').length - 1}
+}
+
+// A collection only inserts text. Keep its offsets, not a copy of the note per drag.
+type Insertion = {at:number; line:number; length:number; previous?:Insertion}
+export type CollectionPoint = ReturnType<typeof excerptPoint> & {previous?: Insertion}
+
+export function collectExcerpt(point: CollectionPoint, text: string): CollectionPoint {
+  const next = insertAtPoint(point, text)
+  const {at, line, previous} = point
+  return {...next, previous:{at, line, length:next.content.length - point.content.length, previous}}
+}
+
+export function undoExcerpt({content, previous: last}: CollectionPoint): CollectionPoint | undefined {
+  if (!last) return
+  const {at, line, length, previous} = last
+  return {at, line, previous, content:content.slice(0, at) + content.slice(at + length)}
 }
 
 // DOM offsets count UTF-16 code units. Darkline counts Unicode characters,
@@ -115,6 +136,29 @@ function pdfPosition(page: number, fragment?: string) {
   const hint = coords && (coords.length === 2 || coords.length === 4) && coords.every(Number.isFinite) ? coords : []
   const last = Number(params.get('end'))
   return {page, last: Number.isSafeInteger(last) && last > page && last <= 999999999 ? last : page, hint}
+}
+
+// Use the line of this insertion even if an earlier copy has identical text.
+export function insertedLink(path: string, {path:pdf, mark}: Excerpt, text: string, endLine: number): Backlink | undefined {
+  if (!mark.page) return
+  const quote = mark.quote.trim()
+  const range = excerptRange(quote)
+  if (!range) return
+  return {path, pdf, quote, title:path, text:range.text, line:endLine - text.split('\n').length + 1,
+    ...pdfPosition(mark.page, excerptFragment(mark).slice(1))}
+}
+
+// Use the open draft, including unsaved selections. A code example containing
+// the same Markdown link isn't an excerpt.
+export function existingExcerpt(doc: Document, {path, mark}: Excerpt) {
+  if (!mark.page || !mark.lines?.length) return
+  const fragment = excerptFragment(mark)
+  if (!doc.content.includes(fragment + ')')) return
+  const {last, hint} = pdfPosition(mark.page, fragment.slice(1))
+  const quote = mark.quote.trim().replace(/\r\n?/g, '\n')
+  return pdfReferences(doc, path).excerpts.find(link =>
+    link.page === mark.page && link.last === last && link.quote === quote &&
+    link.hint.length === hint.length && hint.every((v,i) => v === link.hint[i]))
 }
 
 // Only quotes get text overlays. Ordinary citations still belong in the chapter list.

@@ -296,6 +296,50 @@ function ChapterSummary({reader, page, top, marks, links, flash, follow}: Props)
   </div>
 }
 
+export function PdfExcerpts({links, page, follow, source, close, edit}: {
+  links: Backlink[]; page: number; follow: (link: Backlink) => void; source: (link: Backlink) => void
+  close: () => void; edit?: () => void
+}) {
+  const [filter, setFilter] = useState('')
+  const [current, setCurrent] = useState(false)
+  const query = filter.trim().toLowerCase()
+  const results = links.filter(link => (!current || (link.page <= page && page <= link.last)) &&
+    (!query || [link.quote, link.title, link.path].some(value => value.toLowerCase().includes(query))))
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => { input.current?.focus({preventScroll:true}) }, [])
+  return <aside className="pdf-nav pdf-references" aria-label={tr('关联笔记')} onKeyDown={e => {
+    e.stopPropagation()
+    if (e.key === 'Escape' && !e.nativeEvent.isComposing) { e.preventDefault(); close() }
+  }}>
+    <header>
+      <button aria-pressed={!current} onClick={() => setCurrent(false)}>{tr('全部')}</button>
+      <button aria-pressed={current} onClick={() => setCurrent(true)}>{tr('仅本页')}</button>
+      <small>{tr('摘录 {0}', results.length)}</small>
+      <button className="icon-button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>
+    </header>
+    <input type="search" ref={input} aria-label={tr('搜索摘录或笔记')} placeholder={tr('搜索摘录或笔记')}
+      value={filter} onChange={e => setFilter(e.target.value)} onKeyDown={e => {
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing && results.length) follow(results[0])
+      }} />
+    <div className="pdf-nav-list">
+      {edit && <button className="pdf-page-result" onClick={edit}>{tr('编辑标注')}</button>}
+      {!results.length && <p>{tr('没有找到匹配的结果。')}</p>}
+      {results.map(link => {
+        const label = link.page === link.last ? tr('第 {0} 页',link.page) : tr('第 {0}–{1} 页',link.page,link.last)
+        const at = link.quote.toLowerCase().indexOf(query)
+        return <div className="pdf-reference-row" key={link.path + ':' + link.line}>
+          <button className="pdf-page-result" title={link.path} onClick={() => follow(link)}>
+            <small>{label} · {link.title}</small>
+            <span>{query && at >= 0 ? <>{at > 28 && '…'}{link.quote.slice(Math.max(0,at-28),at)}<mark>{link.quote.slice(at,at+query.length)}</mark>{link.quote.slice(at+query.length,at+query.length+100)}</> : link.quote.slice(0,128)}</span>
+          </button>
+          <button className="icon-button" aria-label={tr('回到原文')} title={tr('回到原文') + ' · ' + label}
+            onClick={() => source(link)}><Icon name="focus" /></button>
+        </div>
+      })}
+    </div>
+  </aside>
+}
+
 export function PdfNavigation(props: Props) {
   const {mode, change} = props
   return <aside className="pdf-nav" aria-label={tr('PDF 导航')} onKeyDown={e => {

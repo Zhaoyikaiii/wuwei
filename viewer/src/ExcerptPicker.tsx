@@ -3,7 +3,7 @@ import {createPortal} from 'react-dom'
 import {useQuery} from '@tanstack/react-query'
 import {errorText, post, readStorage} from './api'
 import {readNote, useDesk} from './desk'
-import {destinationKey, excerptPoint, formatExcerpt, insertAtPoint, insertExcerpt, pdfExcerpt, type PdfExcerpt, type Backlink, type Destination, type Excerpt, type Section} from './excerpt'
+import {collectExcerpt, destinationKey, excerptPoint, existingExcerpt, formatExcerpt, insertedLink, insertExcerpt, pdfExcerpt, undoExcerpt, type CollectionPoint, type PdfExcerpt, type Backlink, type Destination, type Excerpt, type Section} from './excerpt'
 import type {CanvasDraft} from './canvasDraft'
 import {isPdf} from './pdf'
 import {fuzzyFindNotesByName} from './cardSpatial'
@@ -13,11 +13,12 @@ import {Modal} from './Search'
 import type {QueryResult} from './mygo'
 import type {Board} from './WalkLayer'
 
-type Receiver = {path:string; session:CanvasDraft; point:ReturnType<typeof excerptPoint>}
+type Receiver = {path:string; session:CanvasDraft; point:CollectionPoint}
 interface Controls {
   canReceive: boolean
   receiver?: Receiver
   receive: (target?: Receiver) => void
+  undoCollection?: () => void
   backlink?: Backlink
   follow: (link: Backlink) => void
   followed: () => void
@@ -41,15 +42,21 @@ export function ReceiveExcerpts({path, session, cursor, panel}: {
   const {doc, recover, conflict, uploads, error} = session.snapshot()
   const here = controls.receiver?.path === path ? controls.receiver : undefined
   const label = here ? tr('停止连续摘录') : tr('从 PDF 连续摘录到此处')
-  return <button type="button" className="icon-button excerpt-receive" aria-label={label} aria-pressed={!!here}
-    title={here ? tr('第 {0} 行后 · 点击停止连续摘录',here.point.line) : label + ' · ' + tr('先点击正文或空行，再开启连续摘录。未放置光标时追加到末尾。')}
-    disabled={!here && (!doc || !!recover || !!conflict || !!uploads || !!error || controls.busy)}
-    onMouseDown={e => e.preventDefault()} onClick={e => {
-      if (here) { controls.receive(); return }
-      const pos = panel.current?.querySelector('.cm-editor') ? cursor.current : undefined
-      e.currentTarget.focus({preventScroll:true})
-      controls.receive({path, session, point:excerptPoint(doc!.content, pos)})
-    }}><Icon name="quote" /></button>
+  const disabled = !doc || !!recover || !!conflict || !!uploads || !!error || controls.busy
+  const place = (button: HTMLButtonElement) => {
+    const pos = panel.current?.querySelector('.cm-editor') ? cursor.current : undefined
+    button.focus({preventScroll:true})
+    controls.receive({path, session, point:excerptPoint(doc!.content, pos)})
+  }
+  return <>
+    <button type="button" className="icon-button excerpt-receive" aria-label={label} aria-pressed={!!here}
+      title={here ? tr('第 {0} 行后 · 点击停止连续摘录',here.point.line) : label + ' · ' + tr('先点击正文或空行，再开启连续摘录。未放置光标时追加到末尾。')}
+      disabled={!here && disabled} onMouseDown={e => e.preventDefault()}
+      onClick={e => here ? controls.receive() : place(e.currentTarget)}><Icon name="quote" /></button>
+    {here && <button type="button" className="icon-button" aria-label={tr('移动摘录位置')} disabled={disabled}
+      title={tr('将摘录位置移到光标处，未放置光标时移到末尾')}
+      onMouseDown={e => e.preventDefault()} onClick={e => place(e.currentTarget)}><Icon name="cursor" /></button>}
+  </>
 }
 
 export function ExcerptProvider({board, children}: {board: Board; children: ReactNode}) {
@@ -80,7 +87,7 @@ export function ExcerptProvider({board, children}: {board: Board; children: Reac
   const [busy, setBusy] = useState(false)
   const writing = useRef(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState<{scope: string; path: string}>()
+  const [notice, setNotice] = useState<{scope: string; path: string; collected?: boolean; link?: Backlink; duplicate?: {link: Backlink; excerpt: Excerpt}}>()
   useEffect(() => { setRequest(undefined); setNotice(undefined) }, [scope])
   const [saved, setSaved] = useState(() => ({scope, value: readStorage<Destination | null>(scope, null)}))
   if (saved.scope !== scope) setSaved({scope, value: readStorage<Destination | null>(scope, null)})
@@ -94,15 +101,50 @@ export function ExcerptProvider({board, children}: {board: Board; children: Reac
   const receiver = canReceive && pinned?.scope === scope && opened.has(pinned.path) &&
     board.walk.visible.some(c => c.path === pinned.path) ? pinned : undefined
   useEffect(() => {
-    if (pinned && !receiver) setPinned(undefined)
+    if (pinned && !receiver) {
+      setPinned(undefined)
+      setNotice(prev => prev?.duplicate ? undefined : prev)
+    }
   }, [pinned, receiver])
   function receive(next?: Receiver) {
+    setNotice(undefined)
     setPinned(next && {...next, scope})
   }
+  function collectionDraft({session, point}: Receiver) {
+    const state = session.snapshot()
+    if (state.doc?.content !== point.content || state.recover || state.conflict || state.error || state.uploads) {
+      receive()
+      boardError(tr('目标笔记已变化，连续摘录已停止。请重新指定位置。'))
+      return
+    }
+    return state.doc
+  }
+  function replaceCollection({session, path}: Receiver, next: CollectionPoint) {
+    session.replace(next.content)
+    receive({session, path, point:next})
+  }
+  function appendCollection(dest: Receiver, excerpt: Excerpt, allowDuplicate = false) {
+    const doc = collectionDraft(dest)
+    if (!doc) return false
+    const link = !allowDuplicate && existingExcerpt(doc, excerpt)
+    if (link) {
+      setNotice({scope, path:dest.path, duplicate:{link, excerpt}})
+    } else {
+      const text = formatExcerpt(excerpt, false)
+      const next = collectExcerpt(dest.point, text)
+      replaceCollection(dest, next)
+      setNotice({scope, path:dest.path, collected:true, link:insertedLink(dest.path, excerpt, text, next.line)})
+    }
+    return true
+  }
+  const undoCollection = receiver?.point.previous ? () => {
+    const next = undoExcerpt(receiver.point)
+    if (next && collectionDraft(receiver)) replaceCollection(receiver, next)
+  } : undefined
   const active = request?.scope === scope ? request : undefined
   useEffect(() => {
     if (!notice) return
-    const timer = window.setTimeout(() => setNotice(undefined), 4200)
+    const timer = window.setTimeout(() => setNotice(undefined), notice.duplicate ? 8000 : 4200)
     return () => clearTimeout(timer)
   }, [notice])
 
@@ -130,8 +172,14 @@ export function ExcerptProvider({board, children}: {board: Board; children: Reac
       check()
       if (excerpt) {
         const text = formatExcerpt(excerpt, plain)
-        await drafts.insertExcerpt(path, doc => { check(); return insertExcerpt(doc, text, section) })
-        setNotice({scope, path})
+        let link: Backlink | undefined
+        await drafts.insertExcerpt(path, doc => {
+          check()
+          const next = insertExcerpt(doc, text, section)
+          if (!plain || excerpt.mark.area) link = insertedLink(path, excerpt, text, next.line)
+          return next.content
+        })
+        setNotice({scope, path, link})
       }
       setRequest(undefined)
       if (pin) remember(dest)
@@ -147,7 +195,7 @@ export function ExcerptProvider({board, children}: {board: Board; children: Reac
       board.walk.locate(path)
   }
   const controls: Controls = {
-    canReceive, receiver, receive,
+    canReceive, receiver, receive, undoCollection,
     backlink, followed: () => setBacklink(undefined),
     follow: link => {
       preview(undefined)
@@ -163,18 +211,7 @@ export function ExcerptProvider({board, children}: {board: Board; children: Reac
     target, busy, configure: () => show({scope}),
     capture: (excerpt, choose, clear) => {
       if (!choose && receiver && excerpt.mark.page) {
-        const {session,path,point} = receiver
-        const state = session.snapshot()
-        if (state.doc?.content !== point.content || state.recover || state.conflict || state.error || state.uploads) {
-          receive()
-          boardError(tr('目标笔记已变化，连续摘录已停止。请重新指定位置。'))
-          return
-        }
-        const next = insertAtPoint(point, formatExcerpt(excerpt, false))
-        session.replace(next.content)
-        receive({session,path,point:next})
-        setNotice({scope,path})
-        clear()
+        if (appendCollection(receiver, excerpt)) clear()
         return
       }
       const req = {scope, excerpt, clear}
@@ -182,15 +219,25 @@ export function ExcerptProvider({board, children}: {board: Board; children: Reac
       else show(req)
     },
   }
+  const duplicate = notice?.duplicate
   return <Excerpts value={controls}>
     {children}
     {active && createPortal(<Picker board={board} opened={opened} preference={preference} request={active}
       busy={busy} error={error} close={() => { if (!writing.current) setRequest(undefined) }}
       forget={() => { remember(); setRequest(undefined) }}
       submit={(dest, pin, section) => void submit(active, dest, pin, section)} />, document.body)}
-    {notice?.scope === scope && createPortal(<div className="excerpt-notice" role="status">
-      <span>{tr('已追加到 {0}', basename(notice.path))}</span>
-      <button className="text-button" onClick={() => { board.walk.locate(notice.path); setNotice(undefined) }}>{tr('查看笔记')}</button>
+    {notice?.scope === scope && (!duplicate || receiver) && createPortal(<div className="excerpt-notice" role="status">
+      <span>{duplicate ? tr('「{0}」中已有这条摘录', basename(notice.path)) : tr('已追加到 {0}', basename(notice.path))}</span>
+      {notice.collected && undoCollection && <button className="text-button" onClick={undoCollection}
+        title={tr('撤销上次摘录')}>{tr('撤销')}</button>}
+      {duplicate && receiver ? <>
+        <button className="text-button" onClick={() => { controls.follow(duplicate.link); setNotice(undefined) }}>{tr('定位已有摘录')}</button>
+        <button className="text-button" onClick={() => appendCollection(receiver, duplicate.excerpt, true)}>{tr('仍然追加')}</button>
+      </> : <button className="text-button" onClick={() => {
+        if (notice.link) controls.follow(notice.link)
+        else board.walk.locate(notice.path)
+        setNotice(undefined)
+      }}>{tr('查看笔记')}</button>}
     </div>, document.body)}
   </Excerpts>
 }

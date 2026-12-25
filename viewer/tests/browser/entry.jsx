@@ -12,7 +12,8 @@ import {useCanvasTerminals} from '../../src/useCanvasTerminals'
 import {TileControls} from '../../src/TileControls'
 import {PdfTranslation} from '../../src/PdfTranslation'
 import {PdfCard} from '../../src/PdfCard'
-import {ExcerptProvider, ReceiveExcerpts} from '../../src/ExcerptPicker'
+import {MarkToolbar} from '../../src/Annotations'
+import {ExcerptProvider, ReceiveExcerpts, useExcerpts} from '../../src/ExcerptPicker'
 import {destinationKey, pdfReferences} from '../../src/excerpt'
 import {TextActions} from '../../src/AuxiliaryModel'
 import '../../src/style.css'
@@ -91,23 +92,34 @@ function TestTiles() {
   </div>
 }
 
+function TestBacklink() {
+  window.linked = useExcerpts()?.backlink
+  return null
+}
+
 function TestPdf() {
+  const [toolbar, setToolbar] = useState(null)
   window.askPdf = req => requestWorkspacePdf({root:'demo', group:'test', path:'book.pdf', navigate:false, ...req})
   const [page,setPage] = useState(1)
   const target = {path:'demo.md',title:'Demo'}
   const items = [target,{path:'book.pdf'}]
   const [visible, setVisible] = useState(items)
   window.showCards = paths => setVisible(items.filter(card => paths.includes(card.path)))
-  const workspace = {walk:{items,visible},cards:new Map([[target.path,target]])}
+  const workspace = {walk:{items,visible,open:path => { window.opened = path },viewportCenter:{current:{width:1600,height:800}}},
+    cards:new Map([[target.path,target]])}
   const drafts = {insertExcerpt:async (path,insert) => {
     const content = insert({path,content:'Original'})
     window.appended = content
     window.source = pdfReferences({path,content},'book.pdf').excerpts[0]
   }}
   return <Desk.Provider value={{...desk,drafts,setIssue: message => { window.issue = message }}}><ExcerptProvider board={workspace}>
+    <TestBacklink />
     {location.search === '?collect' && <Example />}
     <div style={{display:'flex',height:'90vh',width:location.search === '?collect'?'45vw':'96vw',marginLeft:location.search === '?collect'?'52vw':0}}>
-    <PdfCard path="book.pdf" page={page} groupId="test" active onActivate={()=>{}} onPage={(_,n)=>setPage(n)} />
+    <MarkToolbar value={toolbar}>
+      <PdfCard path="book.pdf" page={page} groupId="test" active onActivate={()=>{}} onPage={(_,n)=>setPage(n)} />
+    </MarkToolbar>
+    {location.search === '?collect' && <span ref={setToolbar} style={{position:'fixed',bottom:10}} />}
   </div></ExcerptProvider></Desk.Provider>
 }
 

@@ -71,6 +71,12 @@ Back and Forward restore jumps within the card, including positions on one page.
 
 Open a note and PDF side by side. Click a blank line or paragraph in the note, then choose the quote icon (Collect PDF selections here) in the note toolbar. A line marks the insertion point after the current block or at the end if there is no caret. Drag over text or draw an area in the PDF. Each release inserts the next excerpt with a source link. Press Esc in the PDF or click × beside the destination name to stop. Collection also stops when you switch groups, hide the destination note or hide the last PDF.
 
+Click Undo in the confirmation or press Ctrl+Z (⌘Z on macOS) in the PDF to remove one excerpt at a time. To move the insertion point, click another paragraph or blank line in the note and choose the pointer icon beside the quote icon. Moving the insertion point or stopping collection keeps existing excerpts and clears the undo history. If the note changes independently, the next undo or insertion stops collection to protect those edits.
+
+During collection, Wuwei skips an excerpt already in the destination note if its PDF, page range, coordinates and text match. Choose Show existing excerpt to find it or Append anyway to keep a copy. You can also keep selecting other passages.
+
+After inserting a linked PDF excerpt, choose View note to jump to the new paragraph. The quote icon in the PDF toolbar opens a list you can search by excerpt text, note title or path. Choose This page to include only excerpts that cover the current page. Click a result to open the note at that paragraph or press Enter to open the first result. The target icon on the right takes you back to the passage in the PDF.
+
 When using Area on its own, drag a rectangle on one page. Releasing the pointer appends the text and a link to the default note, or opens the note picker if needed. Area links always retain page coordinates, even in plain text mode. Click the link to revisit the box. Illustrations without text keep a region link without an image attachment.
 
 ### Translate PDF pages

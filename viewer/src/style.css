@@ -571,8 +571,6 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .card-tab .close-tab:enabled:hover{color:var(--danger)}
 .card-tab-body{display:flex;flex:1;flex-direction:column;min-height:0}
 .pdf-card{position:relative;display:flex;flex:1;min-width:0;min-height:0;flex-direction:column;container-type:inline-size}
-.pdf-card .pdf-references{width:min(310px,90%);--mark-color:#14877c}
-.pdf-references button:hover{background:var(--selected)}
 .pdf-excerpt-miss{position:absolute;z-index:2;top:48px;left:50%;transform:translateX(-50%);background:var(--raised);color:var(--text);padding:6px 12px;border-radius:var(--r-md);box-shadow:var(--float);pointer-events:none;font-size:13px}
 .pdf-card iframe{flex:1;width:100%;min-height:0;border:0}
 .pdf-controls{display:flex;flex:none;align-items:center;justify-content:safe center;gap:2px;height:36px;border-bottom:1px solid var(--line);color:var(--muted);font:12px var(--mono);font-variant-numeric:tabular-nums;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
@@ -2897,6 +2895,11 @@ mark.note-find-hit[data-current=true]{background:var(--accent);color:var(--paper
 .pdf-nav header .icon-button{margin-left:auto}
 .pdf-nav input{margin:10px 10px 6px;min-width:0;flex:none;height:30px;padding:0 8px;color:var(--ink);background:var(--raised);border:1px solid var(--line);border-radius:var(--r-sm)}
 .pdf-nav input:focus{outline:none;border-color:var(--accent)}
+.pdf-nav.pdf-references{left:auto;right:8px}
+.pdf-reference-row{display:flex;align-items:center;gap:4px}
+.pdf-reference-row .pdf-page-result{min-width:0;overflow-wrap:anywhere}
+.pdf-reference-row .icon-button{flex:none;color:var(--muted)}
+.pdf-reference-row .icon-button:hover{color:var(--accent)}
 .pdf-nav-list{min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 6px 8px;scrollbar-width:thin}
 .pdf-heading,.pdf-page-result{border-radius:var(--r-xs);text-align:left}
 .pdf-heading:hover,.pdf-page-result:hover{background:var(--hover)}

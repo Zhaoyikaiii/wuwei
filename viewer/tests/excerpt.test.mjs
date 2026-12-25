@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {destinationKey, excerptPoint, insertAtPoint, excerptRange, referenceQueries, pdfReferences, formatExcerpt, insertExcerpt} from '../src/excerpt.ts'
+import {collectExcerpt, destinationKey, excerptPoint, existingExcerpt, undoExcerpt, excerptRange, referenceQueries, pdfReferences, formatExcerpt, insertedLink, insertExcerpt} from '../src/excerpt.ts'
 
 test('each vault and group owns its own excerpt destination', () => {
   assert.notEqual(destinationKey('a','b'), destinationKey('a','c'))
@@ -26,13 +26,13 @@ test('append preserves the original Markdown including line endings', () => {
     ['# Title', '# Title\n\nquote\n'],
     ['hello\n', 'hello\n\nquote\n'],
     ['---\r\ntitle: original\r\n---\r\n\r\n', '---\r\ntitle: original\r\n---\r\n\r\nquote\r\n'],
-  ]) assert.equal(insertExcerpt({content:before}, 'quote'), expected)
+  ]) assert.equal(insertExcerpt({content:before}, 'quote').content, expected)
 })
 
 test('section insertion follows subsections and checks the selected revision', () => {
   const doc = {content_hash:'v1', content:'# T\r\n## One\r\n### Sub\r\nText\r\n## Two\r\nEnd',
     headings:[{line:1,level:1},{line:2,level:2},{line:3,level:3},{line:5,level:2}]}
-  assert.equal(insertExcerpt(doc, 'one\ntwo', {line:2, hash:'v1'}), '# T\r\n## One\r\n### Sub\r\nText\r\n\r\none\r\ntwo\r\n\r\n## Two\r\nEnd')
+  assert.equal(insertExcerpt(doc, 'one\ntwo', {line:2, hash:'v1'}).content, '# T\r\n## One\r\n### Sub\r\nText\r\n\r\none\r\ntwo\r\n\r\n## Two\r\nEnd')
   for (const section of [{line:2,hash:'old'}, {line:4,hash:'v1'}]) assert.throws(() => insertExcerpt(doc,'no',section))
 })
 
@@ -46,10 +46,15 @@ test('连续摘录保持原有段落、代码块和换行符，下一条紧跟�
     ['',0,'',''],
   ]) {
     const point = excerptPoint(input,cursor)
-    const one = insertAtPoint(point,'> first')
-    const two = insertAtPoint(one,'> second')
+    const one = collectExcerpt(point,'> first')
+    const two = collectExcerpt(one,'> second')
     const br = input.includes('\r') ? '\r\n' : '\n'
     assert.equal(two.content,before + '> first' + br + br + '> second' + br + after)
+    assert.deepEqual(undoExcerpt(two), one)
+    const original = undoExcerpt(one)
+    assert.deepEqual(original, {...point,previous:undefined})
+    assert.equal(undoExcerpt(original), undefined)
+    assert.deepEqual(collectExcerpt(original,'> first'), one)
   }
 })
 
@@ -74,6 +79,40 @@ test('PDF links keep a page and compact position hint for repeated text', () => 
     const mark = {quote: 'test', page: 6, lines}
     assert.ok(formatExcerpt({path: 'book.pdf', mark}, false).endsWith('(/book.pdf#page=6' + suffix + ')'))
   }
+})
+
+test('查看笔记定位到新插入的副本，跨行摘录和译文按实际 Markdown 行号定位', () => {
+  const clip = {path:'book.pdf',mark:{page:3,lines:[3,10,20,30,40],quote:'one\n😀 two'}}
+  const original = formatExcerpt(clip, false)
+  for (const [br,result] of [['\n',undefined], ['\r\n',{label:'译文',text:'一\n二'}]]) {
+    const doc = {path:'note.md',content:original.replaceAll('\n',br) + br + br + '## Next'}
+    const text = formatExcerpt({...clip,result},false)
+    const next = collectExcerpt(excerptPoint(doc.content,0), text)
+    const link = insertedLink(doc.path, clip, text, next.line)
+    const refs = pdfReferences({...doc,content:next.content},clip.path).excerpts
+    assert.equal(refs.length,2)
+    assert.equal(link.line,refs[1].line)
+    assert.equal(link.text,refs[1].text)
+  }
+})
+
+test('仅拦截当前笔记里来源、位置和文字都相同的 PDF 摘录', () => {
+  const path = 'books/测试 A (1).pdf'
+  const mark = {quote:'one [a] *hi*\nKubernetes', page:6, lines:[6,10,20,40,40]}
+  const clip = {path, mark}
+  const block = formatExcerpt(clip, false)
+  const box = {...mark, area:true}
+  for (const [content, selection, line] of [
+    [block, clip, 1],
+    ['# Title\r\n\r\n' + block.replaceAll('\n','\r\n'), clip, 3],
+    ['~~~\n' + block + '\n~~~', clip, undefined],
+    [block, {...clip, path:'other/测试 A (1).pdf'}, undefined],
+    [block, {path, mark:{...mark, quote:'one'}}, undefined],
+    [block, {path, mark:{...mark, lines:[6,10,21,40,40]}}, undefined],
+    [block, {path, mark:{...mark, lines:[...mark.lines,7,1,2,3,4]}}, undefined],
+    [block, {path, mark:box}, undefined],
+    [formatExcerpt({path,mark:box}, false), {path,mark:box}, 1],
+  ]) assert.equal(existingExcerpt({content,path:'demo.md'}, selection)?.line, line)
 })
 
 test('only PDF excerpts in rendered note blocks become backlinks', () => {

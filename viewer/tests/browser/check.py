@@ -322,6 +322,26 @@ def check(page, url):
             assert frame.bounding_box() == before, (width,panel)
         page.locator(".pdf-nav").get_by_role("button", name="关闭", exact=True).click()
         assert frame.bounding_box() == before
+        click("摘录 1")
+        panel = page.locator(".pdf-references")
+        expect(panel).to_be_visible()
+        assert frame.bounding_box() == before
+        click("仅本页")
+        expect(panel).to_contain_text("没有找到匹配的结果")
+        click("全部")
+        field = panel.get_by_role("searchbox")
+        for term, count in [("missing",0), ("Demo.md",1), ("rollOUT",1)]:
+            field.fill(term)
+            expect(panel.locator(".pdf-reference-row")).to_have_count(count)
+        expect(panel.locator("mark")).to_have_text("Rollout")
+        if width == 450:
+            click("回到原文")
+            page.wait_for_function("window.previewed?.[0] === 3 && previewed[2] === 'Rollout'")
+        else:
+            field.press("Enter")
+            page.wait_for_function("window.linked?.line === 1 && linked.path === 'demo.md'")
+        expect(panel).to_have_count(0)
+        assert frame.bounding_box() == before
     page.set_viewport_size(original)
     click("PDF 目录")
     page.get_by_role("searchbox").fill("1.2")
@@ -376,6 +396,8 @@ def check(page, url):
         assert page.evaluate("source.quote") == quote
         assert page.evaluate("source.hint") == [10,30,160,120]
         assert page.evaluate("appended.startsWith('Original') && !appended.includes('data:image')")
+        click("查看笔记")
+        page.wait_for_function("linked.quote === source.quote && linked.line === source.line")
     page.evaluate("window.noOutline = true")
     click("PDF 目录")
     expect(page.locator(".pdf-nav")).to_contain_text("此 PDF 没有内置目录")
@@ -393,17 +415,54 @@ def check(page, url):
     expect(page.locator(".pdf-receiving")).to_be_visible()
     expect(page.locator(".inline-block + .excerpt-anchor + .inline-block")).to_have_text("Next paragraph")
     rect = page.locator(".pdf-window iframe").bounding_box()
-    for text in ["Alpha","Beta"]:
+    def collect(text):
         page.evaluate("q=>window.picked=q",text)
         page.mouse.move(rect["x"]+40,rect["y"]+80)
         page.mouse.down()
         page.mouse.move(rect["x"]+180,rect["y"]+80,steps=4)
         page.mouse.up()
         page.wait_for_function("q=>getText().includes('> '+q)",arg=text)
+    for text in ["Alpha","Beta"]:
+        collect(text)
     collected = page.evaluate("getText()")
     assert collected.index("First paragraph") < collected.index("> Alpha") < collected.index("> Beta") < collected.index("Next paragraph")
     assert collected.count("#page=2&xy=") == 2
     expect(page.locator(".excerpt-anchor + .inline-block")).to_have_text("Next paragraph")
+    # 重复摘录默认跳过。主动追加的副本可单独撤销，不能动原文和插入点。
+    for action in ["定位已有摘录","仍然追加"]:
+        collect("Alpha")
+        expect(page.locator(".excerpt-notice")).to_contain_text("已有这条摘录")
+        assert page.evaluate("getText()") == collected
+        click(action)
+        if action == "仍然追加":
+            assert page.evaluate("getText()").count("> Alpha") == 2
+            click("查看笔记")
+            page.wait_for_function("linked.line === 11 && linked.quote === 'Alpha'")
+            click("撤销上次摘录")
+        else:
+            assert page.evaluate("window.opened") == "demo.md"
+            assert page.evaluate("linked.line") == 3
+        assert page.evaluate("getText()") == collected
+    page.mouse.click(rect["x"]+20,rect["y"]+80)
+    # 在 PDF 内逐条撤销，然后从原插入点继续。移动标线后不再撤销前一个位置的摘录。
+    keyboard.press("Control+z")
+    page.wait_for_function("!getText().includes('> Beta')")
+    assert "> Alpha" in page.evaluate("getText()")
+    collect("Beta")
+    click("撤销")
+    click("撤销上次摘录")
+    assert page.evaluate("getText()") == "First paragraph\n\nNext paragraph"
+    for text in ["Alpha","Beta"]:
+        collect(text)
+    assert page.evaluate("getText()") == collected
+    page.get_by_text("Next paragraph",exact=True).click()
+    click("移动摘录位置")
+    expect(page.get_by_role("button",name="撤销上次摘录")).to_have_count(0)
+    collect("Gamma")
+    assert page.evaluate("getText()").startswith(collected + "\n\n> Gamma")
+    click("撤销")
+    # 将键盘焦点交还给 PDF。
+    page.mouse.click(rect["x"]+20,rect["y"]+80)
     keyboard.press("Escape")
     expect(page.locator(".pdf-receiving")).to_have_count(0)
     expect(page.locator(".excerpt-anchor")).to_have_count(0)
@@ -427,6 +486,19 @@ def check(page, url):
     expect(page.locator(".pdf-receiving")).to_have_count(0)
     assert "连续摘录已停止" in page.evaluate("window.issue")
     assert page.evaluate("getText()") == collected + "!"
+    # 撤销前正文已变，不能按旧位置删除，也不能用整篇旧内容覆盖手动修改。
+    page.evaluate("window.issue = ''")
+    click("从 PDF 连续摘录到此处")
+    collect("Delta")
+    page.get_by_text("First paragraph", exact=True).click()
+    keyboard.press("End")
+    keyboard.type("?")
+    page.wait_for_function("getText().startsWith('First paragraph?')")
+    edited = page.evaluate("getText()")
+    click("撤销上次摘录")
+    expect(page.locator(".pdf-receiving")).to_have_count(0)
+    assert "连续摘录已停止" in page.evaluate("window.issue")
+    assert page.evaluate("getText()") == edited
     assert not errors, errors
 
 
@@ -456,6 +528,7 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
           clear_selection(){},
           find_page:(page,q)=>page>1 && q==='rollout' ? {ranges:page===2?[1,8,12,19]:[2,9],match:q} : undefined,
           show_match:(...args)=>{ parent.target=args; if(args[0]) show(args[0]) },
+          preview_excerpt:(...args)=>{ if (args[0]) parent.previewed=args },
           set_links(){}, set_marks(){}, search_quote(){}
         }
       }

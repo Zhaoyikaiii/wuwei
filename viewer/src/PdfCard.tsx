@@ -10,7 +10,7 @@ import {packPdfMarks} from './pdfMarks'
 import {registerPdf} from './workspaceSearch'
 import {pdfRequest} from './pdfChapters'
 import {PdfTranslation} from './PdfTranslation'
-import {PdfNavigation, type PdfMode, type PdfNavigator} from './PdfNavigation'
+import {PdfExcerpts, PdfNavigation, type PdfMode, type PdfNavigator} from './PdfNavigation'
 import {MarkButtons, MarkPanel, useAnnotations} from './Annotations'
 
 const actions = ['highlight', 'note', 'terminal', 'append', 'choose', 'translate'] as const
@@ -56,6 +56,7 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
   const page = requested ?? (saved && Number.isSafeInteger(saved.page) && saved.page > 0 ? saved.page : 1)
   const [translating, setTranslating] = useState(false)
   const [navigation, setNavigation] = useState<PdfMode>()
+  const [choices, setChoices] = useState<'all' | {links: Backlink[]; mark?: number}>()
   const [areaMode, setAreaMode] = useState(false)
   const [box, setBox] = useState<number[]>()
   const directoryOpen = !!navigation && navigation !== 'search'
@@ -69,6 +70,7 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
   })
   function navigate(mode?: PdfMode) {
     onActivate()
+    setChoices(undefined)
     setSectionTop(offset.current)
     setNavigation(mode)
     if (mode) { setAreaMode(false); setBox(undefined) }
@@ -82,7 +84,7 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
   const receiver = excerpts?.receiver
   const readerKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey) return
-    const dismiss = e.key === 'Escape' && (navigation || areaMode || receiver)
+    const dismiss = e.key === 'Escape' && (navigation || areaMode || choices || receiver)
     if (!dismiss && (!(e.ctrlKey || e.metaKey) || e.code !== 'KeyF')) return
     if (e.currentTarget === window && (!active || document.querySelector('dialog[open]') ||
       (e.target instanceof Element && !card.current?.contains(e.target) && e.target.closest('input,textarea,[contenteditable],.herdr-screen')))) return
@@ -91,7 +93,8 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
     e.preventDefault()
     e.stopPropagation()
     if (dismiss) {
-      if (!navigation && !areaMode) excerpts?.receive()
+      if (!navigation && !areaMode && !choices) excerpts?.receive()
+      setChoices(undefined)
       setNavigation(undefined)
       setAreaMode(false)
       setBox(undefined)
@@ -128,15 +131,22 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
   const backlinks = useQuery({
     queryKey: ['pdf-backlinks', root, path, revision],
     queryFn: ({signal}) => readBacklinks(path, signal), retry: false,
+    placeholderData: previous => previous,
   })
-  const [choices, setChoices] = useState<{links: Backlink[]; mark?: number}>()
+  const chosenMark = choices && choices !== 'all' && choices.mark !== undefined ? marks[choices.mark] : undefined
+  function showExcerpts(next: typeof choices) {
+    navigate()
+    setAreaMode(false)
+    setBox(undefined)
+    setChoices(next)
+  }
   const follow = (link: Backlink) => { setChoices(undefined); excerpts?.follow(link) }
   const hit = useEffectEvent((indices: Uint32Array, mark?: number) => {
     const links = Array.from(indices, i => backlinks.data?.excerpts[i]).filter((l): l is Backlink => !!l)
     if (links.length === 1 && mark === undefined) follow(links[0])
-    else if (links.length) setChoices({links, mark})
+    else if (links.length) showExcerpts({links, mark})
   })
-  useEffect(() => { setChoices(undefined) }, [backlinks.data, marks])
+  useEffect(() => { setChoices(prev => prev === 'all' ? prev : undefined) }, [backlinks.data, marks])
   useEffect(() => {
     if (!reader) return
     const texts: string[] = [], positions: number[] = []
@@ -325,7 +335,7 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
         {!!backlinks.data?.excerpts.length && <button className="icon-button" aria-expanded={!!choices}
           aria-label={tr('摘录 {0}', backlinks.data.excerpts.length)}
           title={tr('摘录 {0}', backlinks.data.excerpts.length) + ' · ' + tr('查看引用此 PDF 的笔记')}
-          onClick={() => setChoices(choices ? undefined : {links: backlinks.data!.excerpts})}>
+          onClick={() => showExcerpts(choices ? undefined : 'all')}>
           <Icon name="quote" /></button>}
         <MarkButtons state={state} active={active} selected={view.selected} pdf frame={frame} capture={action => {
           if (view.selected) reader?.capture(actions.indexOf(action))
@@ -335,17 +345,17 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
       <MarkPanel state={state} active={active} ready={!!reader} pdf position={m => (m.page! - 1) / Math.max(1, view.count - 1)}
         visible={m => m.page === view.page} search={text => reader?.search_quote(text)} jump={m => reader?.jump(m.page!, m.lines?.[2])} />
       {backlinks.error && <div className="mark-issue">{tr('读取关联笔记失败 · {0}', errorText(backlinks.error))}</div>}
-      {choices && <aside className="mark-margin pdf-references" onKeyDown={e => { if (e.key === 'Escape') setChoices(undefined) }}>
-        <header>{tr('关联笔记')}<button className="icon-button" aria-label={tr('关闭')} onClick={() => setChoices(undefined)}><Icon name="close" /></button></header>
-        {choices.mark !== undefined && marks[choices.mark] && <button onClick={() => { state.edit(marks[choices.mark!]); setChoices(undefined) }}>{tr('编辑标注')}</button>}
-        {choices.links.map(link => <button key={link.path + ':' + link.line} title={link.path} onClick={() => follow(link)}>
-          <small>{tr('第 {0} 页', link.page)} · {link.title}</small>{link.quote.slice(0, 96)}
-        </button>)}
-      </aside>}
       {missed && <div className="pdf-excerpt-miss" role="status">{tr('无法唯一定位摘录原文')}</div>}
       {!view.count && <div className="pdf-status" role={error ? 'alert' : 'status'}>{error ? tr('无法打开 PDF · {0}', error) : tr('正在打开 PDF…')}</div>}
       <div className="pdf-spread">
       <div className="pdf-primary">
+      {choices && <PdfExcerpts links={choices === 'all' ? backlinks.data?.excerpts ?? [] : choices.links}
+        page={view.page} follow={follow} close={() => setChoices(undefined)}
+        edit={chosenMark && (() => { state.edit(chosenMark); setChoices(undefined) })}
+        source={link => {
+          setChoices(undefined)
+          excerpts?.preview({...link, path:link.pdf, start:0, end:Array.from(link.text).length, selection:false})
+        }} />}
       {navigation && reader && <PdfNavigation reader={reader} page={view.page} top={sectionTop} count={view.count}
         bookmarkKey={'wuwei.pdf.bookmarks.' + JSON.stringify([root,path])} marks={marks} links={backlinks.data?.all ?? []}
         follow={follow} flash={state.setFlash}
