@@ -45,6 +45,32 @@ function ModelForm({root, settings, onSave}: {root: string; settings: ModelSetti
   const [confirm, setConfirm] = useState(false)
   const [notice, setNotice] = useState(''), [issue, setIssue] = useState('')
   const reusable = settings.configured && base.trim().replace(/\/+$/, '').replace(/\/chat\/completions$/, '') === settings.base_url
+  const [revision, refresh] = useState(0)
+  const [models, setModels] = useState<string[]>([])
+  const [manual, setManual] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [listError, setListError] = useState('')
+  const canList = !!base.trim() && (reusable || !!key.current?.value.trim())
+  useEffect(() => {
+    setModels([]); setListError(''); setLoading(false)
+    if (settings.locked || !base.trim() || (!reusable && !key.current?.value.trim())) return
+    const ctl = new AbortController()
+    setLoading(true)
+    // 输入暂停后再读取密钥，避免将其放入 React 状态或查询缓存。
+    const timer = window.setTimeout(async () => {
+      try {
+        const ids = await Assistant.listModels.with({signal: ctl.signal})(root, base, key.current!.value)
+        if (ctl.signal.aborted) return
+        setModels(ids)
+        if (ids.length === 1) setModel(current => current || ids[0])
+      } catch (e) {
+        if (!ctl.signal.aborted) setListError(errorText(e))
+      } finally {
+        if (!ctl.signal.aborted) setLoading(false)
+      }
+    }, 550)
+    return () => { window.clearTimeout(timer); ctl.abort() }
+  }, [root, settings, base, reusable, revision])
   const reset = () => { setIssue(''); setNotice(''); setConfirm(false) }
   const submit = async (action: 'save' | 'test' | 'clear' | 'import') => {
     if (busy || (settings.locked && action !== 'clear')) return
@@ -61,7 +87,7 @@ function ModelForm({root, settings, onSave}: {root: string; settings: ModelSetti
         : await Assistant.clear(root).then(() => Assistant.settings(root))
       if (key.current) key.current.value = ''
       setBase(next.base_url || defaults.base_url)
-      setModel(next.model)
+      setModel(next.model); setManual(false)
       setNotice(next.configured ? tr('辅助模型已保存到当前知识库') : tr('已移除当前知识库的辅助模型和密钥'))
       onSave(next)
     } catch (e) { setIssue(errorText(e)) }
@@ -80,21 +106,42 @@ function ModelForm({root, settings, onSave}: {root: string; settings: ModelSetti
     {!settings.locked && <>
       <label>{tr('服务地址（Base URL）')}
         <input type="url" required spellCheck={false} value={base} placeholder={defaults.base_url}
-          disabled={busy} onChange={e => setBase(e.target.value)} />
-      </label>
-      <label>{tr('模型名称')}
-        <input required spellCheck={false} placeholder={tr('填写服务商提供的模型 ID')} value={model}
-          disabled={busy} onChange={e => setModel(e.target.value)} />
+          disabled={busy} onChange={e => {
+            // 切换服务时，未保存的密钥也不能跟着发给新地址。
+            key.current!.value = ''
+            setBase(e.target.value); setManual(false)
+            setModel(e.target.value.trim() === settings.base_url ? settings.model : '')
+          }} />
       </label>
       <label>API Key
         <input type="password" ref={key} required={!reusable} autoComplete="new-password" disabled={busy}
+          onChange={() => { refresh(n => n + 1); setManual(false) }}
           placeholder={reusable ? tr('已保存，留空保留原密钥') : tr('输入 API Key')} />
       </label>
+      <div className="auxiliary-model">
+        <label>{tr('模型名称')}
+          {manual || listError ? <input required spellCheck={false} value={model} disabled={busy}
+            placeholder={tr('填写服务商提供的模型 ID')} onChange={e => setModel(e.target.value)} />
+            : <select required value={model} disabled={busy || !models.length} aria-busy={loading}
+              onChange={e => setModel(e.target.value)}>
+              <option value="" disabled>{loading ? tr('正在获取模型…') : canList ? tr('选择模型') : tr('请先填写服务地址和 API Key')}</option>
+              {model && !models.includes(model) && <option value={model}>{model}</option>}
+              {models.map(id => <option key={id} value={id}>{id}</option>)}
+            </select>}
+        </label>
+        <button type="button" className="icon-button" disabled={busy || !canList || loading}
+          title={tr('刷新模型列表')} aria-label={tr('刷新模型列表')} onClick={() => { setManual(false); refresh(n => n + 1) }}>
+          <Icon name="refresh" />
+        </button>
+        {!listError && <button type="button" className="text-button" disabled={busy}
+          onClick={() => setManual(!manual)}>{manual ? tr('选择模型') : tr('自定义模型 ID')}</button>}
+      </div>
+      {listError && <p role="alert">{tr('获取模型列表失败，可手动输入模型 ID · {0}', listError)}</p>}
       <p>{tr('更换地址时需重新输入密钥。测试连接会发送一条简短的测试消息。')}</p>
     </>}
     <div className="flex-row">
-      {!settings.locked && <button type="submit" className="primary-button" disabled={busy}>{tr('保存')}</button>}
-      {!settings.locked && <button type="button" className="plain-button" disabled={busy} onClick={() => void submit('test')}>{tr('测试连接')}</button>}
+      {!settings.locked && <button type="submit" className="primary-button" disabled={busy || !model.trim()}>{tr('保存')}</button>}
+      {!settings.locked && <button type="button" className="plain-button" disabled={busy || !model.trim()} onClick={() => void submit('test')}>{tr('测试连接')}</button>}
       {(settings.configured || settings.locked) && <button type="button" className="text-button" disabled={busy}
         onClick={() => confirm ? void submit('clear') : setConfirm(true)}>{confirm ? tr('确认移除密钥') : tr('移除')}</button>}
       {confirm && <button type="button" className="text-button" onClick={reset}>{tr('取消')}</button>}

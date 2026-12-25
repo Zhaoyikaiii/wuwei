@@ -1398,6 +1398,8 @@ export const Assistant = {
   clear: bind<[string], void>("Assistant.Clear", (root: string) => [root]),
   /** ImportLegacy copies the previous desktop credential only on explicit request. */
   importLegacy: bind<[string], ModelSettings>("Assistant.ImportLegacy", (root: string) => [root]),
+  /** ListModels uses the draft connection without saving it or submitting any text. */
+  listModels: bind<[string, string, string], string[]>("Assistant.ListModels", (root: string, baseURL: string, key: string) => [root, baseURL, key]),
   run: bind<[string, ModelSettings, string, string, string], string>("Assistant.Run", (root: string, expected: ModelSettings, task: string, target: string, text: string) => [root, expected, task, target, text]),
   save: bind<[string, string, string, string], ModelSettings>("Assistant.Save", (root: string, baseURL: string, model: string, key: string) => [root, baseURL, model, key]),
   settings: bind<[string], ModelSettings>("Assistant.Settings", (root: string) => [root]),

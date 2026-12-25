@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -95,6 +96,74 @@ func TestDesktopActions(t *testing.T) {
 	}
 }
 
+func TestListModels(t *testing.T) {
+	keyring.MockInit()
+	const catalog = `{"data":[{"id":"zeta"},{"id":" alpha "},{"id":"zeta"},{"id":""}]}`
+	const first = `{"data":[{"id":"a/b+"}],"has_more":true,"last_id":"a/b+"}`
+	// 所有请求只发到测试服务。首次填写、重用密钥和替换密钥都不应写入配置。
+	for _, tc := range []struct {
+		name, key, body string
+		saved           bool
+		status          int
+		want            []string
+	}{
+		{"首次加载并去重排序", "draft-key", catalog, false, 200, []string{"alpha", "zeta"}},
+		{"复用同一地址的密钥", "", catalog, true, 200, []string{"alpha", "zeta"}},
+		{"新密钥覆盖旧密钥并翻页", "draft-key", first, true, 200, []string{"a/b+", "second"}},
+		{"空列表", "draft-key", `{"data":[]}`, false, 200, nil},
+		{"缺少模型标识", "draft-key", `{"data":[{}]}`, false, 200, nil},
+		{"分页缺少游标", "draft-key", `{"data":[{"id":"one"}],"has_more":true}`, false, 200, nil},
+		{"无效响应", "draft-key", "draft-key", false, 200, nil},
+		{"鉴权失败", "draft-key", "draft-key", false, 401, nil},
+		{"禁止重定向", "draft-key", "draft-key", false, 307, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			a := NewAssistant(func() string { return root })
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "GET" || r.URL.Path != "/v1/models" || r.ContentLength != 0 {
+					t.Errorf("unexpected model request %s %s", r.Method, r.URL)
+				}
+				key := tc.key
+				if key == "" {
+					key = "saved-key"
+				}
+				if r.Header.Get("Authorization") != "Bearer "+key {
+					t.Error("wrong credential")
+				}
+				if r.URL.RawQuery != "" {
+					if r.URL.Query().Get("after") != "a/b+" {
+						t.Error("incorrect cursor")
+					}
+					_, _ = io.WriteString(w, `{"data":[{"id":"second"}]}`)
+					return
+				}
+				w.Header().Set("Location", "/other")
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			base := server.URL + "/v1"
+			if tc.saved {
+				if _, err := a.Save(root, base, "previous", "saved-key"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := a.ListModels(t.Context(), root, base+"/chat/completions/", tc.key)
+			if !slices.Equal(got, tc.want) || (err != nil) != (tc.want == nil) {
+				t.Fatalf("models = %v, err = %v", got, err)
+			}
+			if err != nil && strings.Contains(err.Error(), "draft-key") {
+				t.Error("leaked provider response")
+			}
+			c, err := readCredential(root)
+			if err != nil || (tc.saved && (c.Model != "previous" || c.Key != "saved-key")) || (!tc.saved && c.Key != "") {
+				t.Error("listing persisted draft settings")
+			}
+		})
+	}
+}
+
 func TestRejectUnsafeConfigurationAndInput(t *testing.T) {
 	keyring.MockInit()
 	root := t.TempDir()
@@ -114,6 +183,11 @@ func TestRejectUnsafeConfigurationAndInput(t *testing.T) {
 	} {
 		if _, err := a.Save(root, tc[0], tc[1], tc[2]); err == nil {
 			t.Errorf("accepted invalid configuration %s", tc[0])
+		}
+	}
+	for _, base := range []string{"https://other.example.org/v1", "https://example.org/v2"} {
+		if _, err := a.ListModels(t.Context(), root, base, ""); err == nil || !strings.Contains(err.Error(), "API Key") {
+			t.Fatal("list reused an existing credential at another base URL")
 		}
 	}
 	if err := a.TestConnection(t.Context(), root, "https://other.example.org", "model", ""); err == nil || !strings.Contains(err.Error(), "API Key") {

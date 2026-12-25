@@ -47,7 +47,7 @@ Choose **Related notes → ＋ Link new note** to create a linked note with a ch
 
 ### Translate, polish and summarize with an auxiliary model
 
-In **Settings → Auxiliary model** on desktop, enter the base URL of an OpenAI-compatible Chat Completions service (for example, `https://api.openai.com/v1`), the model ID and the API key. Remote services require HTTPS. Local loopback services can use HTTP. **Test connection** sends a fixed test message and may incur provider charges. Click **Save** to apply the configuration.
+In **Settings → Auxiliary model** on desktop, enter the base URL of an OpenAI-compatible Chat Completions service (for example, `https://api.openai.com/v1`) and the API key. Wuwei automatically requests /models at that address. Choose a chat model from the list. A single result is selected if the field is empty. Refresh the list or enter a custom model ID as needed. Re-enter the key after changing the service address. Remote services require HTTPS. Local loopback services can use HTTP. **Test connection** sends a fixed test message and may incur provider charges. Click **Save** to apply the configuration.
 
 Select text in a note, the source editor or focus mode and click **Translate, polish and summarize** in the toolbar. You can also type directly in the dialog. Choose an action and, for translations, a target language. Review the text, destination and model, then click the action button to send up to 16,000 characters. Preview or copy the result. The original note stays unchanged.
 

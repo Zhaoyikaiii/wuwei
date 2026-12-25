@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -93,6 +94,19 @@ func (a *Assistant) Settings(root string) (ModelSettings, error) {
 }
 
 func (a *Assistant) prepare(root, baseURL, model, key string) (credential, error) {
+	model = strings.TrimSpace(model)
+	if model == "" {
+		return credential{}, errors.New("请填写模型名称")
+	}
+	c, err := a.connection(root, baseURL, key)
+	if err != nil {
+		return credential{}, err
+	}
+	c.Model = model
+	return c, nil
+}
+
+func (a *Assistant) connection(root, baseURL, key string) (credential, error) {
 	if err := a.checkRoot(root); err != nil {
 		return credential{}, err
 	}
@@ -104,10 +118,6 @@ func (a *Assistant) prepare(root, baseURL, model, key string) (credential, error
 	local := strings.EqualFold(u.Hostname(), "localhost") || net.ParseIP(u.Hostname()).IsLoopback()
 	if u.Scheme != "https" && !(local && u.Scheme == "http") {
 		return credential{}, errors.New("请使用 HTTPS，只有本机服务可使用 HTTP")
-	}
-	model = strings.TrimSpace(model)
-	if model == "" {
-		return credential{}, errors.New("请填写模型名称")
 	}
 	key = strings.TrimSpace(key)
 	if key == "" {
@@ -123,7 +133,7 @@ func (a *Assistant) prepare(root, baseURL, model, key string) (credential, error
 	if strings.ContainsAny(key, " \t\r\n") {
 		return credential{}, errors.New("API Key 不能包含空格或换行")
 	}
-	return credential{BaseURL: baseURL, Model: model, Key: key}, nil
+	return credential{BaseURL: baseURL, Key: key}, nil
 }
 
 func (a *Assistant) Save(root, baseURL, model, key string) (ModelSettings, error) {
@@ -231,24 +241,11 @@ func (c credential) complete(ctx context.Context, instruction, text string) (str
 	if err != nil {
 		return "", err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/chat/completions", bytes.NewReader(body))
+	resp, err := c.request(ctx, http.MethodPost, "/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return "", errors.New("服务地址无效")
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.Key)
-	resp, err := client.Do(req)
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return "", errors.New("辅助模型请求超时")
-		}
-		return "", errors.New("无法连接辅助模型，请检查地址和网络")
+		return "", err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		// Upstream errors may echo the supplied key or source text.
-		return "", fmt.Errorf("辅助模型请求失败 (HTTP %d)", resp.StatusCode)
-	}
 	var result struct {
 		Choices []struct {
 			Finish  string `json:"finish_reason"`
@@ -268,4 +265,78 @@ func (c credential) complete(ctx context.Context, instruction, text string) (str
 		return "", errors.New("模型未返回文本，请检查模型设置")
 	}
 	return choice.Message.Content, nil
+}
+
+func (c credential) request(ctx context.Context, method, path string, body io.Reader) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, body)
+	if err != nil {
+		return nil, errors.New("服务地址无效")
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Key)
+	resp, err := client.Do(req)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, errors.New("辅助模型请求超时")
+		}
+		return nil, errors.New("无法连接辅助模型，请检查地址和网络")
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		// Upstream errors may echo the supplied key or source text.
+		return nil, fmt.Errorf("辅助模型请求失败 (HTTP %d)", resp.StatusCode)
+	}
+	return resp, nil
+}
+
+// ListModels uses the draft connection without saving it or submitting any text.
+func (a *Assistant) ListModels(ctx context.Context, root, baseURL, key string) ([]string, error) {
+	a.mu.Lock()
+	c, err := a.connection(root, baseURL, key)
+	a.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	seen := make(map[string]bool)
+	var ids []string
+	path := "/models"
+	for {
+		resp, err := c.request(ctx, http.MethodGet, path, nil)
+		if err != nil {
+			return nil, err
+		}
+		var page struct {
+			Data    []struct{ ID string } `json:"data"`
+			HasMore bool                  `json:"has_more"`
+			LastID  string                `json:"last_id"`
+		}
+		err = json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&page)
+		resp.Body.Close()
+		if err != nil || page.Data == nil {
+			return nil, errors.New("服务未返回有效的模型列表")
+		}
+		before := len(ids)
+		for _, item := range page.Data {
+			if id := strings.TrimSpace(item.ID); id != "" && !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+		if !page.HasMore {
+			break
+		}
+		if page.LastID == "" || len(ids) == before {
+			return nil, errors.New("模型列表分页无效")
+		}
+		path = "/models?after=" + url.QueryEscape(page.LastID)
+	}
+	if len(ids) == 0 {
+		return nil, errors.New("服务未返回可用模型")
+	}
+	sort.Strings(ids)
+	return ids, nil
 }

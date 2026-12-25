@@ -693,8 +693,11 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .auxiliary-dialog .flex-row,.auxiliary-form .flex-row{flex-wrap:wrap;gap:8px}
 .auxiliary-dialog .flex-row>.icon-button{margin-left:auto}
 .auxiliary-form label{display:grid;gap:5px;font-size:12px;color:var(--text);min-width:0}
-.auxiliary-form input,.auxiliary-dialog :is(select,textarea){min-width:0;height:32px;padding:0 8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-xs);font:inherit;font-size:13px}
-.auxiliary-form input{width:100%;font-family:var(--mono)}
+.auxiliary-form :is(input,select),.auxiliary-dialog :is(select,textarea){min-width:0;height:32px;padding:0 8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-xs);font:inherit;font-size:13px}
+.auxiliary-form :is(input,select){width:100%;font-family:var(--mono)}
+.auxiliary-model{display:flex;align-items:flex-end;gap:4px}
+.auxiliary-model label{flex:1}
+.auxiliary-model button{flex:none;height:32px}
 .auxiliary-dialog textarea{width:100%;resize:vertical;height:clamp(90px,20vh,160px);padding:8px 10px;line-height:1.6;user-select:text}
 .auxiliary-dialog p,.auxiliary-form p{color:var(--muted);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
 .auxiliary-submit{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
