@@ -2,14 +2,15 @@ import {useEffect, useEffectEvent, useRef, useState} from 'react'
 import {useQuery} from '@tanstack/react-query'
 import {Desktop, type QueryResult} from './mygo'
 import {excerptQuery, noteExcerpts, type Backlink} from './excerpt'
-import {errorText, native, pdfBytes, post} from './api'
+import {errorText, native, pdfBytes, post, readStorage} from './api'
 import {readNote, useDesk} from './desk'
 import {tr} from './i18n'
 import {Icon} from './Icon'
 import {packPdfMarks} from './pdfMarks'
 import {MarkButtons, MarkPanel, useAnnotations} from './Annotations'
 
-const actions = ['highlight', 'note', 'terminal', 'append', 'choose'] as const
+const actions = ['highlight', 'note', 'terminal', 'append', 'choose', 'translate'] as const
+interface PdfPosition {page: number; zoom?: number; left: number; top: number}
 interface Reader {
   jump(page: number, top?: number): void
   area(x: number, y: number, endX: number, endY: number): void
@@ -23,16 +24,18 @@ interface Reader {
   set_marks(data: Float32Array): void
 }
 interface ReaderWindow extends Window {
-  openPdf(data: Uint8Array, page: number, report: (page: number, count: number, zoom: number, selected: boolean, first: number, last: number) => void,
+  openPdf(data: Uint8Array, page: number, report: (page: number, count: number, zoom: number, selected: boolean, first: number, last: number,
+    fitWidth: boolean, left: number, top: number) => void,
     selection: (text: string, lines: Float32Array, action: number, context: string, error: string) => void, edit: (index: number) => void,
     area: (rect: Float32Array, text: string, width: number, height: number, pixels: Uint8Array) => void, excerpt: (found: boolean) => void,
-    links: (indices: Uint32Array, mark?: number) => void): Promise<Reader>
+    links: (indices: Uint32Array, mark?: number) => void, position?: Partial<PdfPosition>): Promise<Reader>
 }
-interface Props {path: string; page: number; onPage: (path: string, page: number) => void; active: boolean; onActivate: () => void}
+interface Props {groupId: string; path: string; page?: number; onPage: (path: string, page: number) => void; active: boolean; onActivate: () => void}
 
 export function PdfCard(props: Props) {
   const {root} = useDesk()
-  return <PdfReader key={JSON.stringify([root, props.path])} {...props} root={root} />
+  const positionKey = 'wuwei.pdf.view.' + JSON.stringify([root, props.groupId, props.path])
+  return <PdfReader key={positionKey} {...props} root={root} positionKey={positionKey} />
 }
 
 async function readBacklinks(path: string, signal: AbortSignal) {
@@ -43,7 +46,9 @@ async function readBacklinks(path: string, signal: AbortSignal) {
   return links.flat().sort((a, b) => a.page - b.page || a.path.localeCompare(b.path) || a.line - b.line)
 }
 
-function PdfReader({path, page, onPage, root, active, onActivate}: Props & {root: string}) {
+function PdfReader({positionKey, path, page: requested, onPage, root, active, onActivate}: Props & {root: string; positionKey: string}) {
+  const [saved] = useState(() => readStorage<PdfPosition | null>(positionKey, null))
+  const page = requested ?? (saved && Number.isSafeInteger(saved.page) && saved.page > 0 ? saved.page : 1)
   const [frame, setFrame] = useState<ReaderWindow>()
   const [view, setView] = useState({page, first: page, last: page, count: 0, zoom: 0, selected: false})
   const [error, setError] = useState('')
@@ -112,6 +117,16 @@ function PdfReader({path, page, onPage, root, active, onActivate}: Props & {root
     if (!frame) return
     const ctl = new AbortController()
     const {signal} = ctl
+    let pending: PdfPosition | undefined, timer: number | undefined
+    function flush() {
+      clearTimeout(timer)
+      timer = undefined
+      if (!pending) return
+      try { localStorage.setItem(positionKey, JSON.stringify(pending)) } catch {}
+      pending = undefined
+    }
+    window.addEventListener('pagehide', flush, {signal})
+    window.addEventListener('wuwei:flush-reading', flush, {signal})
     // The frame takes focus on startup. Activate the card only on actual input.
     frame.addEventListener('pointerdown', activate, {capture: true, signal})
     frame.addEventListener('keydown', activate, {capture: true, signal})
@@ -120,8 +135,20 @@ function PdfReader({path, page, onPage, root, active, onActivate}: Props & {root
       const bytes = await pdfBytes(root, path, signal)
       if (signal.aborted) return
       const initial = current.current.page
-      const handle = await host.openPdf(bytes, initial, (n, count, scale, selected, first, last) => {
-        if (signal.aborted) return
+      // An explicit page link wins over the old offset, but keeps the preferred zoom.
+      let position: Partial<PdfPosition> = {}
+      if (saved?.zoom && Number.isFinite(saved.zoom) && saved.zoom > 0) position.zoom = saved.zoom
+      if (saved?.page === initial && Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
+        position.left = saved.left
+        position.top = saved.top
+      }
+      const handle = await host.openPdf(bytes, initial, (n, count, scale, selected, first, last, fitWidth, left, top) => {
+        if (signal.aborted || !host.innerWidth || !host.innerHeight) return
+        const next = {page: n, zoom: fitWidth ? undefined : scale, left, top}
+        if (next.page !== position.page || next.zoom !== position.zoom || left !== position.left || top !== position.top) {
+          position = pending = next
+          timer ??= window.setTimeout(flush, 350)
+        }
         const zoom = Math.round(scale * 100)
         setView(prev => prev.page === n && prev.count === count && prev.zoom === zoom && prev.selected === selected && prev.first === first && prev.last === last
           ? prev : {page: n, count, zoom, selected, first, last})
@@ -133,14 +160,14 @@ function PdfReader({path, page, onPage, root, active, onActivate}: Props & {root
         if (!signal.aborted) capture(quote, lines, action, context, message)
       }, index => { if (!signal.aborted) edit(index) }, (...args) => { if (!signal.aborted) region(...args) },
       found => { if (!signal.aborted) setMissed(!found) },
-      (indices, mark) => { if (!signal.aborted) hit(indices, mark) })
+      (indices, mark) => { if (!signal.aborted) hit(indices, mark) }, position)
       if (signal.aborted) return
       setReader(handle)
       if (current.current.page !== initial) handle.jump(current.current.page)
     }
     load(frame).catch(e => { if (!signal.aborted) setError(errorText(e)) })
-    return () => { ctl.abort(); setReader(undefined) }
-  }, [frame, root, path])
+    return () => { ctl.abort(); flush(); setReader(undefined) }
+  }, [frame, root, path, positionKey, saved])
 
   useEffect(() => {
     reader?.set_marks(packPdfMarks(marks, state.flash, state.sourceHash))

@@ -34,21 +34,21 @@ import {
 import {useView} from './store'
 
 export interface Connections { incoming: Map<string, string[]>; outgoing: Map<string, string[]> }
-interface NoteContentProps { note: GlobalNode; cards: Map<string, GlobalNode>; links: Connections; revision: number; visible: boolean; open: (path: string) => void }
+interface NoteContentProps { groupId: string; note: GlobalNode; cards: Map<string, GlobalNode>; links: Connections; revision: number; visible: boolean; open: (path: string) => void }
 
 const interactive = 'a,button,input,summary,textarea,select,.note-embed,.inline-source'
 
 interface Preview extends ActiveBlock {page: Document; tokens: ReturnType<typeof previewDocument>['tokens']; pointer?: boolean}
 
-const CanvasReading = memo(function CanvasReading({session, current, blocked, open, cursor, fresh, visible, count, showLinks}: {
-  session: CanvasDraft; current: Document; blocked: boolean; open: (path: string) => void; cursor: RefObject<number>
+export const CanvasReading = memo(function CanvasReading({groupId, session, current, blocked, open, cursor, fresh, visible, count, showLinks}: {
+  groupId: string; session: CanvasDraft; current: Document; blocked: boolean; open: (path: string) => void; cursor: RefObject<number>
   fresh: boolean; visible: boolean; count: number; showLinks: () => void
 }) {
   const {locale} = useLanguage()
   const [edit, setEdit] = useState<Edit>(), lastText = useRef(''), bodyRef = useRef<HTMLDivElement>(null)
   const [frame, setFrame] = useState<Preview>(), view = useRef<EditorView | null>(null)
   const [suspended, setSuspended] = useState(false)
-  const {root, groupId} = useDesk()
+  const {root} = useDesk()
   const tools = useBlockTools(session, blocked)
   const positions = 'wuwei.reading.v1.' + JSON.stringify([root, groupId])
   const scrollTop = useRef(0), restoredScroll = useRef(false), folds = useRef<boolean[]>([])
@@ -109,7 +109,8 @@ const CanvasReading = memo(function CanvasReading({session, current, blocked, op
   }, [visible, suspended, positions, current.path])
   useLayoutEffect(() => {
     if (!cursor.current) {
-      const saved = readStorage<number[]>(cursorKey(root, current.path), [])
+      const saved = readStorage<number[] | null>(cursorKey(root, current.path, groupId), null)
+        ?? readStorage<number[]>(cursorKey(root, current.path), [])
       if (Array.isArray(saved) && saved[1] === normalize(current.content).length && Number.isInteger(saved[0]) && saved[0] >= 0 && saved[0] <= saved[1]) cursor.current = saved[0]
     }
     if (!cursor.current || fresh || restoredScroll.current) return
@@ -262,7 +263,7 @@ const CanvasReading = memo(function CanvasReading({session, current, blocked, op
   }, [content, editing, blocked, begin, finish, session])
   const reading = useMemo(() => {
     if (asleep) return null
-    const editor = editing && <CardEditor session={session} edit={editing} heading={preview?.heading} open={open} cursor={cursor} finish={finish} changed={(v) => { lastText.current = v }} />
+    const editor = editing && <CardEditor groupId={groupId} session={session} edit={editing} heading={preview?.heading} open={open} cursor={cursor} finish={finish} changed={(v) => { lastText.current = v }} />
     return <>
       <Reading doc={page} open={open} {...handlers} live={preview && {...preview, editor}}>
         {count > 0 && <button className="text-button show-note-links" onClick={showLinks}><Icon name="link" />{tr('查看 {0} 篇关联笔记', format(count))}<Icon name="right" /></button>}
@@ -273,12 +274,13 @@ const CanvasReading = memo(function CanvasReading({session, current, blocked, op
         <span>{page.content.trim() ? tr('点击继续写作') : tr('点击开始写作')}</span>
       </button>}
     </>
-  }, [asleep, page, preview, editing, session, open, cursor, finish, handlers, blocked, begin, count, showLinks, locale])
+  }, [asleep, page, preview, editing, groupId, session, open, cursor, finish, handlers, blocked, begin, count, showLinks, locale])
   return <div className="live-reading" ref={bodyRef} {...tools.events} onMouseDown={startBetween} onBlur={event => {
     const body = event.currentTarget, editor = view.current
     if (!editor || body.contains(event.relatedTarget)) return
     requestAnimationFrame(() => {
-      if (editor === view.current && !body.contains(document.activeElement)) finish()
+      // Keep the selected range and undo stack while the text actions dialog owns focus.
+      if (editor === view.current && !body.contains(document.activeElement) && !document.activeElement?.closest('.auxiliary-dialog')) finish()
     })
   }}>{reading}
     {!blocked && visible && !asleep && <WritingOverlay host={bodyRef} view={view} format={formatSelection} />}
@@ -403,7 +405,7 @@ function Panel({id, visible, tab, children, source, panelRef}: {id: string; visi
 const statusChip = ({uploads, busy, conflict, recover, dirty}: ReturnType<CanvasDraft['snapshot']>) =>
   uploads ? {text: tr('上传中…'), tone: 'busy'} : busy ? {text: tr('保存中…'), tone: 'busy'} : conflict ? {text: tr('冲突'), tone: 'danger'} : recover ? {text: tr('待恢复'), tone: 'warn'} : dirty ? {text: tr('未保存'), tone: 'accent'} : null
 
-function NotePanels({note, cards, links, revision, open, active, visible}: NoteContentProps & {active: boolean}) {
+function NotePanels({groupId, note, cards, links, revision, open, active, visible}: NoteContentProps & {active: boolean}) {
   const desk = useDesk(), id = useId(), session = useMemo(() => desk.drafts.get(note.path), [desk.drafts, note.path])
   const snapshot = useSyncExternalStore(session.subscribe, session.snapshot), {doc, busy, dirty, recover, conflict, issues, loadError} = snapshot
   useEffect(() => { void session.load(revision, desk.changedPaths) }, [session, revision, desk.changedPaths])
@@ -644,7 +646,7 @@ function NotePanels({note, cards, links, revision, open, active, visible}: NoteC
         </div>
       </div>
       {focus && doc && <FocusWriter session={session} content={doc.content} close={() => setFocus(false)}>
-        <CanvasReading session={session} current={doc} blocked={!!recover} cursor={cursor} fresh={false} visible={true}
+        <CanvasReading groupId={groupId} session={session} current={doc} blocked={!!recover} cursor={cursor} fresh={false} visible={true}
           open={path => { setFocus(false); open(path) }} count={count} showLinks={() => { setFocus(false); showLinks() }} />
         <DraftAlerts session={session} />
       </FocusWriter>}
@@ -698,10 +700,10 @@ function NotePanels({note, cards, links, revision, open, active, visible}: NoteC
       )}
       <Panel id={id + 'document'} tab="document" visible={tab === 'document'} source={source} panelRef={docPanelRef}>
         {focus ? null : !doc ? (!loadError && <p className="empty-inline" role="status">{tr('正在读取正文…')}</p>)
-          : source ? <CardEditor session={session} open={open} cursor={cursor} lintPanel={lintPanel} find={sourceFindTarget} />
+          : source ? <CardEditor groupId={groupId} session={session} open={open} cursor={cursor} lintPanel={lintPanel} find={sourceFindTarget} />
           : (
             <ActiveReader value={active ? showDocument : null}>
-              <CanvasReading session={session} current={doc} blocked={!!recover} open={open} cursor={cursor} fresh={fresh}
+              <CanvasReading groupId={groupId} session={session} current={doc} blocked={!!recover} open={open} cursor={cursor} fresh={fresh}
                 visible={visible || findOpen} count={count} showLinks={showLinks} />
             </ActiveReader>
           )}

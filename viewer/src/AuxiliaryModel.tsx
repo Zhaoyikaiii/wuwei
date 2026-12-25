@@ -162,19 +162,24 @@ export function AuxiliarySettings({root}: {root: string}) {
 }
 
 function selectedText(scope: Element | null) {
-  if (!scope) return ''
+  if (!scope) return {text: ''}
   const editor = scope.querySelector('.cm-editor.cm-focused')
   const view = editor && EditorView.findFromDOM(editor as HTMLElement)
   if (view) {
     const {from, to} = view.state.selection.main
-    return view.state.sliceDoc(from, to)
+    const doc = view.state.doc
+    const replace = (insert: string) => {
+      if (!view.dom.isConnected || view.state.doc !== doc) throw Error(tr('原文已更改，请重新选中文字'))
+      view.dispatch({changes: {from, to, insert}, userEvent: 'input.replace', scrollIntoView: true})
+    }
+    return {text: view.state.sliceDoc(from, to), view, replace: from < to ? replace : undefined}
   }
   const sel = window.getSelection()
-  return sel && !sel.isCollapsed && scope.contains(sel.anchorNode) && scope.contains(sel.focusNode) ? sel.toString() : ''
+  return {text: sel && !sel.isCollapsed && scope.contains(sel.anchorNode) && scope.contains(sel.focusNode) ? sel.toString() : ''}
 }
 
 export function TextActions({root, panel}: {root: string; panel?: RefObject<HTMLDivElement | null>}) {
-  const [source, setSource] = useState<string | null>(null)
+  const [source, setSource] = useState<ReturnType<typeof selectedText> | null>(null)
   const label = tr('翻译、润色与摘要')
   return <>
     <button type="button" className="icon-button auxiliary-open" aria-label={label} title={label}
@@ -182,41 +187,86 @@ export function TextActions({root, panel}: {root: string; panel?: RefObject<HTML
         const scope = panel ? panel.current : e.currentTarget.closest('.focus-reader')?.querySelector('.reading')
         setSource(selectedText(scope ?? null))
       }}><Icon name="languages" /></button>
-    {source !== null && createPortal(<TextDialog root={root} source={source} close={() => setSource(null)} />, document.body)}
+    {source && createPortal(<TextDialog root={root} source={source.text} replace={source.replace} close={() => {
+      setSource(null)
+      const view = source.view
+      if (view) requestAnimationFrame(() => { if (view.dom.isConnected) view.focus() })
+    }} />, document.body)}
   </>
 }
 
-function TextDialog({root, source, close}: {root: string; source: string; close: () => void}) {
+type TextDialogProps = {
+  root: string; source: string; close: () => void
+  annotate?: (result: string) => void
+  append?: (label: string, result: string) => void
+  replace?: (result: string) => void
+}
+
+export function TextDialog({root, source, close, annotate, append, replace}: TextDialogProps) {
   const {settings, setSettings, issue} = useSettings(root)
   const signal = useRequestSignal()
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(source)
   const [task, setTask] = useState('translate')
   const [target, setTarget] = useState<string>(getLocale())
+  const [usePublic, setUsePublic] = useState(false)
+  const [from, setFrom] = useState('')
+  const [fallback, setFallback] = useState(false)
+  const [web, setWeb] = useState(false)
+  const [via, setVia] = useState('')
   const [result, setResult] = useState(''), [error, setError] = useState('')
   const [busy, setBusy] = useState(false), [copied, setCopied] = useState(false)
   const count = Array.from(text).length
   const action = task === 'translate' ? tr('翻译') : task === 'polish' ? tr('润色') : tr('摘要')
-  const reset = () => { setResult(''); setError(''); setCopied(false) }
-  const run = async () => {
-    if (busy || !settings?.configured || !text.trim() || count > 16000) return
-    reset()
-    setBusy(true)
-    try { setResult(await Assistant.run.with({signal: signal()})(root, settings, task, target, text)) }
-    catch (e) { setError(errorText(e)) }
-    finally { setBusy(false) }
+  const translating = task === 'translate'
+  const external = translating && (usePublic || !settings?.configured)
+  const sourceLang = from || (target === 'en' ? 'zh-CN' : 'en')
+  const bytes = new TextEncoder().encode(text).length
+  const publicReady = bytes <= 500 && sourceLang !== target
+  const canFallback = translating && settings?.configured && publicReady
+  const model = settings?.configured ? settings.base_url + ' · ' + settings.model : ''
+  const provider = external ? 'MyMemory' : model
+  const backup = external ? model : 'MyMemory'
+  const reset = () => {
+    setResult(''); setError(''); setCopied(false); setVia(''); setWeb(false); setFallback(false)
   }
-  const title = editing || settings?.configured === false ? tr('辅助模型') : tr('翻译、润色与摘要')
+  const run = async () => {
+    if (busy || !text.trim() || count > 16000 || (external ? !publicReady : !model)) return
+    setResult(''); setError(''); setCopied(false); setWeb(false); setVia(provider)
+    setBusy(true)
+    const request = signal()
+    const translate = (useMemory: boolean) => useMemory
+      ? Assistant.translatePublic.with({signal: request})(root, sourceLang, target, text)
+      : Assistant.run.with({signal: request})(root, settings!, task, target, text)
+    try {
+      setResult(await translate(external))
+    } catch (e) {
+      if (request.aborted) return
+      if (!canFallback || !fallback) {
+        setError(errorText(e))
+        return
+      }
+      setVia(backup)
+      try { setResult(await translate(!external)) }
+      catch (second) {
+        if (!request.aborted) setError(errorText(e) + ' · ' + errorText(second))
+      }
+    } finally { setFallback(false); setBusy(false) }
+  }
+  const title = editing ? tr('辅助模型') : tr('翻译、润色与摘要')
+  const resultLabel = web ? tr('Google 翻译') : via === 'MyMemory' ? 'MyMemory' : 'AI · ' + action
+  const google = translating && !busy && text.trim() && count <= 5000
+    ? 'https://translate.google.com/?' + new URLSearchParams({sl:'auto', tl:target, text, op:'translate'}) : ''
   return <Modal title={title} className="auxiliary-dialog" close={close}>
     <header className="modal-head">
       <h2>{title}</h2>
       <button type="button" className="icon-button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>
     </header>
-    {issue ? <div role="alert" className="inline-error">{issue}</div>
-      : !settings ? <p>{tr('正在处理…')}</p>
-      : !settings.configured || editing ? <>
-        <ModelForm root={root} settings={settings} onSave={next => { setSettings(next); setEditing(false); reset() }} />
-        {settings.configured && <button className="text-button" onClick={() => setEditing(false)}>{tr('取消')}</button>}
+    {issue && <div role="alert" className="inline-error">{issue}</div>}
+    {!settings && !issue ? <p>{tr('正在处理…')}</p>
+      : settings && editing ? <>
+        <ModelForm root={root} settings={settings} onSave={next => { setSettings(next); setEditing(false); setUsePublic(false); reset() }} />
+        <button className="text-button" onClick={() => setEditing(false)}>{tr('取消')}</button>
       </> : <>
         <div className="flex-row">
           <select disabled={busy} aria-label={tr('文本操作')} value={task} onChange={e => { reset(); setTask(e.target.value) }}>
@@ -224,28 +274,64 @@ function TextDialog({root, source, close}: {root: string; source: string; close:
             <option value="polish">{tr('润色')}</option>
             <option value="summarize">{tr('摘要')}</option>
           </select>
-          {task === 'translate' && <select disabled={busy} aria-label={tr('目标语言')} value={target}
-            onChange={e => { reset(); setTarget(e.target.value) }}>
+          {translating && <select disabled={busy} aria-label={tr('翻译服务')} value={external ? 'public' : 'model'}
+            onChange={e => { reset(); setUsePublic(e.target.value === 'public') }}>
+            {settings?.configured && <option value="model">{tr('辅助模型')}</option>}
+            <option value="public">{tr('MyMemory · 免密钥')}</option>
+          </select>}
+          {translating && <select disabled={busy} aria-label={tr('目标语言')} value={target}
+            onChange={e => { reset(); setTarget(e.target.value); if (from === e.target.value) setFrom('') }}>
             {targets.map(([id, language]) => <option key={id} value={id} lang={id}>{language}</option>)}
           </select>}
-          <button className="icon-button" aria-label={tr('辅助模型')} disabled={busy} onClick={() => setEditing(true)}>
+          <button className="icon-button" aria-label={tr('辅助模型')} disabled={busy || !settings} onClick={() => setEditing(true)}>
             <Icon name="settings" /></button>
         </div>
+        {translating && (external || fallback) && <div className="flex-row auxiliary-language">
+          <label>{tr('原文语言')} <select disabled={busy} aria-label={tr('原文语言')} value={sourceLang}
+            onChange={e => { setFrom(e.target.value); setResult(''); setError(''); setWeb(false) }}>
+            {targets.map(([id, language]) => <option key={id} value={id} disabled={id === target}>{language}</option>)}
+          </select></label>
+          <p>{tr('MyMemory 可能长期保存选文，仅用于公开文本。')}</p>
+        </div>}
         <textarea aria-label={tr('待处理文本')} placeholder={tr('在笔记里选中文字后打开，或直接在此输入')} value={text}
           readOnly={busy} onChange={e => { reset(); setText(e.target.value) }} />
+        {canFallback && <label className="auxiliary-backup">
+          <input type="checkbox" checked={fallback} disabled={busy} onChange={e => setFallback(e.target.checked)} />
+          {tr('本次失败时，将选文发给 {0} 重试一次', backup)}
+        </label>}
         <div className="auxiliary-submit">
-          <p>{tr('仅将上方文本发送至 {0}', settings.base_url)} · {settings.model}</p>
-          <small data-over={count > 16000}>{count} / 16000</small>
-          <button className="primary-button" disabled={busy || !text.trim() || count > 16000}
+          {provider ? <p>{tr('发送至 {0}', busy ? via : provider)}</p> : <p>{tr('润色和摘要需要先配置辅助模型')}</p>}
+          {external ? <small data-over={!publicReady}>{tr('{0} / 500 字节', bytes)}</small>
+            : <small data-over={count > 16000}>{count} / 16000</small>}
+          {provider ? <button className="primary-button" disabled={busy || !text.trim() || count > 16000 || (external && !publicReady)}
             onClick={() => void run()}>{busy ? tr('正在处理…') : action}</button>
+            : <button className="plain-button" disabled={!settings} onClick={() => setEditing(true)}>{tr('辅助模型')}</button>}
         </div>
+        {external && bytes > 500 && <p>{tr('选文超过 MyMemory 限制，请缩短或换用其他服务。')}</p>}
         {error && <div role="alert" className="inline-error">{error}</div>}
-        {result && <>
-          <div className="auxiliary-result" role="status" dir="auto">{result}</div>
-          <button className="plain-button auxiliary-copy" onClick={async () => {
-            try { await copyText(result); setCopied(true) }
-            catch (e) { setError(errorText(e)) }
-          }}><Icon name={copied ? 'check' : 'copy'} />{copied ? tr('已复制') : tr('复制')}</button>
+        {translating && count > 5000 && <p>{tr('Google 翻译网页版每次最多 5,000 个字符。')}</p>}
+        {google && <div className="auxiliary-web">
+          <a href={google} target="_blank" rel="noopener noreferrer" onClick={() => {
+            reset(); setWeb(true)
+          }}>{tr('用 Google 翻译打开')} ↗</a>
+          <p>{tr('浏览器会在网址中包含选文，可将译文粘贴回来。')}</p>
+        </div>}
+        {web && <textarea aria-label={tr('粘贴译文')} placeholder={tr('粘贴译文')} value={result}
+          onChange={e => { setResult(e.target.value); setCopied(false) }} />}
+        {result.trim() && <>
+          {!web && <div className="auxiliary-result" role="status" dir="auto"><p>{tr('结果来自 {0}', via)}</p>{result}</div>}
+          <div className="auxiliary-actions">
+            {text === source && annotate && <button className="plain-button" onClick={() => annotate(result)}>{tr('添加批注')}</button>}
+            {text === source && append && <button className="plain-button" onClick={() => append(resultLabel, result)}>{tr('追加到笔记')}</button>}
+            {text === source && replace && <button className="plain-button" onClick={() => {
+              try { replace(result); close() }
+              catch (e) { setError(errorText(e)) }
+            }}>{tr('替换选文')}</button>}
+            <button className="plain-button" onClick={async () => {
+              try { await copyText(result); setCopied(true) }
+              catch (e) { setError(errorText(e)) }
+            }}><Icon name={copied ? 'check' : 'copy'} />{copied ? tr('已复制') : tr('复制')}</button>
+          </div>
         </>}
       </>}
   </Modal>

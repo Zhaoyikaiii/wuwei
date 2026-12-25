@@ -47,9 +47,17 @@ Choose **Related notes → ＋ Link new note** to create a linked note with a ch
 
 ### Translate, polish and summarize with an auxiliary model
 
+The desktop app also supports translation without an API key. Check the destination before sending sensitive text.
+
+- **Google Translate** opens in your browser. The selection (up to 5,000 characters) appears in the URL and may remain in browser history. Paste the translation back into Wuwei to use the result.
+- **MyMemory** returns translations to Wuwei. Select the source language and send up to 500 UTF-8 bytes per request. The [anonymous quota](https://mymemory.translated.net/doc/usagelimits.php) is 5,000 characters per day. Only send public text because the service may retain it long term.
+- **Fallback** is available when the model is configured and the selection fits the MyMemory limit. Opt in for one request to retry once with the other provider on failure. Google Translate only opens on click. Polishing and summarizing use the configured model exclusively.
+
 In **Settings → Auxiliary model** on desktop, enter the base URL of an OpenAI-compatible Chat Completions service (for example, `https://api.openai.com/v1`) and the API key. Wuwei automatically requests /models at that address. Choose a chat model from the list. A single result is selected if the field is empty. Refresh the list or enter a custom model ID as needed. Re-enter the key after changing the service address. Remote services require HTTPS. Local loopback services can use HTTP. **Test connection** sends a fixed test message and may incur provider charges. Click **Save** to apply the configuration.
 
-Select text in a note, the source editor or focus mode and click **Translate, polish and summarize** in the toolbar. You can also type directly in the dialog. Choose an action and, for translations, a target language. Review the text, destination and model, then click the action button to send up to 16,000 characters. Preview or copy the result. The original note stays unchanged.
+Select text in a note, the source editor or focus mode and click **Translate, polish and summarize** in the toolbar. You can also type directly in the dialog. Choose an action and, for translations, a target language. Review the text, destination and model, then click the action button to send up to 16,000 characters. Preview or copy the result. With a selection in the editor, choose **Replace selection** to apply the result in one undoable edit. If you edit the input in the dialog, you can only copy the result.
+
+Select text in a PDF or a rendered note and choose **Translate** on the floating toolbar. After sending and reviewing the result, choose **Add note** to edit and save an annotation, or **Append to note** to select a destination and section. Keeping the source link saves the original quote and its citation above the result. Plain text mode appends only the result.
 
 Wuwei calls the auxiliary model directly without starting an agent. Each vault has its own configuration. **Save** encrypts the API key, base URL and model name together in `.wuwei/auxiliary/model.enc` inside the current vault. Wuwei adds Git ignore rules for this file and temporary files. The system credential manager stores the decryption key by vault path on this device. Keep a copy of the original API key so that you can configure it again after moving the vault or switching computers.
 

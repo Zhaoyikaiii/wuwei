@@ -1406,6 +1406,11 @@ export const Assistant = {
   save: bind<[string, string, string, string], ModelSettings>("Assistant.Save", (root: string, baseURL: string, model: string, key: string) => [root, baseURL, model, key]),
   settings: bind<[string], ModelSettings>("Assistant.Settings", (root: string) => [root]),
   testConnection: bind<[string, string, string, string], void>("Assistant.TestConnection", (root: string, baseURL: string, model: string, key: string) => [root, baseURL, model, key]),
+  /**
+   * TranslatePublic only looks up a short selection. Never reuse model credentials,
+   * and do not return transport errors that may contain the selection in the URL.
+   */
+  translatePublic: bind<[string, string, string, string], string>("Assistant.TranslatePublic", (root: string, source: string, target: string, text: string) => [root, source, target, text]),
 } as const;
 
 // ---- Events ----

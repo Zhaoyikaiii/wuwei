@@ -5,7 +5,7 @@ import {frontmatter} from './vault.ts'
 import {location} from './annotationModel.ts'
 import {tr} from './i18n.ts'
 
-export type Excerpt = {path: string; mark: Annotation}
+export type Excerpt = {path: string; mark: Annotation; result?: {label: string; text: string}}
 export type Destination = {path: string; plain: boolean}
 export type Section = {line: number; hash: string}
 
@@ -14,11 +14,11 @@ export const destinationKey = (root: string, group: string) => 'wuwei.excerpt.' 
 const excerptURL = (path: string) => path.split('/').map(s => encodeURIComponent(s).replaceAll('(', '%28').replaceAll(')', '%29')).join('/')
 export const excerptQuery = (path: string) => '](/' + excerptURL(path) + '#page='
 
-export function formatExcerpt({path, mark}: Excerpt, plain: boolean) {
+export function formatExcerpt({path, mark, result}: Excerpt, plain: boolean) {
   // Treat selected text as text, even when a PDF contains Markdown syntax.
   const escape = (text: string) => text.replace(/[\\[\]*_~<>#|$!\x60]/g, '\\$&')
   const text = mark.quote.trim().replace(/\r\n?/g, '\n')
-  if (plain) return text
+  if (plain) return result ? result.text.trim() : text
   const label = escape(path.split('/').at(-1)!.replace(/\.md$/i, ''))
   const url = excerptURL(path)
   let fragment = mark.page ? '#page=' + mark.page : ''
@@ -28,7 +28,11 @@ export function formatExcerpt({path, mark}: Excerpt, plain: boolean) {
     if (end > mark.page) fragment += '&end=' + end
   }
   const link = '[' + label + ' · ' + location(mark) + '](/' + url + fragment + ')'
-  return escape(text).split('\n').map(line => '> ' + line).join('\n') + '\n>\n> — ' + link
+  const quote = escape(text).split('\n').map(line => '> ' + line).join('\n') + '\n>\n> — ' + link
+  // Keep generated text outside the original block so PDF matching uses only the selection.
+  if (!result) return quote
+  const body = result.text.trim().split(/\r?\n/).map(line => '> ' + escape(line)).join('\n')
+  return quote + '\n\n> **' + result.label + '**\n>\n' + body
 }
 
 export function insertExcerpt(doc: Document, excerpt: string, section?: Section) {

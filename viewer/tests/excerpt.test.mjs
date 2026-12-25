@@ -10,7 +10,10 @@ test('each vault and group owns its own excerpt destination', () => {
 test('excerpt links point back to a PDF page or Markdown note and preserve multiline text', () => {
   const clip = {path: 'A folder/A (1).pdf', mark: {quote: 'one\n[[link]]', page: 6}}
   assert.equal(formatExcerpt(clip, true), 'one\n[[link]]')
+  const translated = {...clip, result: {label:'AI · 翻译', text:'译文\n[[link]]'}}
+  assert.equal(formatExcerpt(translated, true), translated.result.text)
   const quoted = formatExcerpt(clip, false)
+  assert.equal(formatExcerpt(translated, false), quoted + '\n\n> **AI · 翻译**\n>\n> 译文\n> \\[\\[link\\]\\]')
   assert.match(quoted, /\/A%20folder\/A%20%281%29.pdf#page=6\)/)
   assert.ok(quoted.startsWith('> one\n> \\[\\[link\\]\\]\n>\n> — '))
   const note = formatExcerpt({path: 'Folder/Note.md', mark: {quote:'A', line:3}}, false)
@@ -64,6 +67,9 @@ test('only PDF excerpts in rendered note blocks become backlinks', () => {
   // 既有的页码链接不需要迁移。定位时按和笔记渲染器相同的行号计算，排除代码块及其他来源。
   for (const [content, lines] of [
     [block, [1]],
+    // 译文包含 Markdown 时也只用原文匹配 PDF，跨页坐标和摘录行号保持不变。
+    [formatExcerpt({path: pdf, mark: {quote, page: 6, lines:[6,10,20,40,40]},
+      result: {label: 'MyMemory', text: '译文\n[[another]]'}}, false), [1]],
     ['---\r\na: 1\r\n---\r\n\r\n' + block.replaceAll('\n','\r\n'), [5]],
     [block.replace('&xy=10.0,20.0', ''), [1]],
     [block + '\n\n' + block, [1,6]],

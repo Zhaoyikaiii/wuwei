@@ -5,7 +5,17 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_name = reportPdfView)]
-    fn report(page: usize, count: usize, zoom: f32, selected: bool, first: usize, last: usize);
+    fn report(
+        page: usize,
+        count: usize,
+        zoom: f32,
+        selected: bool,
+        first: usize,
+        last: usize,
+        fit_width: bool,
+        left: f32,
+        top: f32,
+    );
     #[wasm_bindgen(js_name = reportPdfSelection)]
     fn selection(text: &str, lines: &[f32], action: u8, context: &str, error: &str);
     #[wasm_bindgen(js_name = reportPdfExcerpt)]
@@ -144,13 +154,17 @@ fn render(state: &State, cx: &mut Cx<State>) -> El {
         v.scroll[1] - 1.,
         v.scroll[1] + pdf.viewport()[1] / v.pinch.min(1.) + 1.,
     );
+    let page = pdf.current_page();
     report(
-        pdf.current_page() + 1,
+        page + 1,
         pdf.page_count(),
         pdf.zoom(),
         selected(pdf),
         visible.start + 1,
         visible.end,
+        pdf.fit() == Fit::Width,
+        v.scroll[0] / l.zoom,
+        (v.scroll[1] - l.page_rect(page).y0) / l.zoom,
     );
     let body = rune::col().w_full().h_full().child(
         reader_rune_view::view(state, |s| &s.pdf, |s| &mut s.pdf)
@@ -222,6 +236,9 @@ impl Reader {
         page: usize,
         width: f32,
         height: f32,
+        zoom: Option<f32>,
+        left: Option<f32>,
+        top: Option<f32>,
     ) -> Result<Reader, JsError> {
         if !reader_core::install_web_standard_fonts(fonts) || !reader_core::install_web_cmaps(cmaps)
         {
@@ -235,7 +252,18 @@ impl Reader {
         if pdf.page_count() == 0 {
             return Err(JsError::new("PDF has no pages"));
         }
-        pdf.go_to_page(page.saturating_sub(1));
+        if let Some(scale) = zoom {
+            pdf.set_zoom(scale);
+        }
+        // Restore in page units after layout, even if fit-to-width now uses a different scale.
+        let index = page.saturating_sub(1).min(pdf.page_count() - 1);
+        if let (Some(x), Some(y)) = (left, top) {
+            let scale = pdf.zoom();
+            let origin = pdf.layout().page_rect(index).y0;
+            pdf.scroll_to([x * scale, origin + y * scale]);
+        } else {
+            pdf.go_to_page(index);
+        }
         let spec = AppSpec {
             setup: Some(|s: &mut State, waker| s.pdf.setup(waker)),
             poll: Some(|s, _, tx: &mut Tx| {

@@ -14,7 +14,7 @@
     if (!response.ok) throw Error(name + ' · ' + response.status)
     return new Uint8Array(await response.arrayBuffer())
   }
-  window.openPdf = async (data, page, report, selection, edit, area, excerpt, links) => {
+  window.openPdf = async (data, page, report, selection, edit, area, excerpt, links, position) => {
     const [, fonts, cmaps] = await Promise.all([
       init(), bytes('standard-fonts.bin'), bytes('cmaps.brotli'),
     ])
@@ -24,7 +24,8 @@
     window.reportPdfArea = area
     window.reportPdfExcerpt = excerpt
     window.openPdfLinks = links
-    const reader = new Reader(data, fonts, cmaps, page, innerWidth, innerHeight)
+    const reader = new Reader(data, fonts, cmaps, page, innerWidth, innerHeight,
+      position?.zoom, position?.left, position?.top)
     document.addEventListener('click', e => {
       if (e.detail === 1) reader.hit(e.clientX, e.clientY)
     })

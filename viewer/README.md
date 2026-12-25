@@ -8,9 +8,11 @@ Wuwei Viewer 可以在 MyGo 桌面应用或浏览器中浏览 Markdown 图谱、
 
 `just lint` 还会检查 Go 与 Rust 格式，并运行 `go vet` 和 Clippy。`just test` 会运行 Go、前端、Rust 及 Git 钩子测试。
 
+在仓库根目录运行 `npm --prefix viewer run test:browser` 可用 Chromium 验证实时编辑、跨段选区、输入法、工作组光标恢复和模型结果替换。首次使用需运行 `python -m pip install playwright` 和 `python -m playwright install chromium`。测试使用内存笔记和模拟模型。
+
 ## 在卡片中阅读 PDF
 
-点击 Markdown 笔记中的本地 PDF 链接即可在画布中阅读。链接末尾的 `#page=113` 使用从 1 开始的 PDF 页码。同一工作组的多个引用会打开同一张卡片。可输入页码、翻页、缩放，点击缩放百分比可按宽度显示。工作组保存当前页码。Wuwei MCP 的 `manage_workspace_group` 也接受相对库根的 PDF 路径。
+点击 Markdown 笔记中的本地 PDF 链接即可在画布中阅读。链接末尾的 `#page=113` 使用从 1 开始的 PDF 页码。同一工作组的多个引用会打开同一张卡片。可输入页码、翻页、缩放，点击缩放百分比可按宽度显示。本机按知识库、工作组和 PDF 路径记住页码、页内位置和缩放方式。跳转到其他页时保留缩放，从目标页开始阅读。Wuwei MCP 的 `manage_workspace_group` 也接受相对库根的 PDF 路径。
 
 阅读器使用 [Darkline 的 PdfView](https://github.com/anomalyco/darkline/tree/cfb2ce39fa9278f567c508d6320617edb2903108/crates/rune-view)，以 WebAssembly 在本地运行。阅读器按 2 MiB 分块读取库内无密码的 PDF，单本最大 128 MiB。打开前需在内存中组装整本文件，仍遵守知识库排除规则。
 
@@ -33,6 +35,10 @@ Wuwei Viewer 可以在 MyGo 桌面应用或浏览器中浏览 Markdown 图谱、
 ### 选文去向
 
 在 PDF 或笔记中拖选文字，浮栏提供「追加到笔记」和「填入终端」。选择「填入终端」后，选一个工作组终端，检查预览，再点「填入终端」。引用包含库内相对路径、PDF 页码范围或 Markdown 段落起始行和所选原文。多行选文会合并为一行。自行补充问题并按回车提交。取消预览不会向终端写入选文。
+
+### 划词翻译
+
+桌面版选中 PDF 或笔记阅读区的文字，点击浮栏的「翻译」。核对选文、模型和服务地址后，再点击「翻译」发送。可以改为润色或摘要。「添加批注」会把结果填入批注草稿，点保存后才写入。「追加到笔记」可选择目标和小节，带出处时保留原文和单独的处理结果，纯文本模式只写入结果。手工修改了待处理文本后，结果只可复制。
 
 ### 追加到已有笔记
 

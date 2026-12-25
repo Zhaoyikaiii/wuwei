@@ -5,7 +5,7 @@ import {blockSpans, lex} from './markdown.ts'
 import {frontmatter} from './vault.ts'
 
 export const normalize = (s: string) => s.replace(/\r\n/g, '\n')
-export const cursorKey = (root: string, path: string) => 'wuwei.cursor.v1.' + JSON.stringify([root, path])
+export const cursorKey = (root: string, path: string, group?: string) => 'wuwei.cursor.v1.' + JSON.stringify(group === undefined ? [root, path] : [root, group, path])
 
 function paragraphGap(text: string) {
   return !text.trim() || text.endsWith('\n\n') ? '' : text.endsWith('\n') ? '\n' : '\n\n'

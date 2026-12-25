@@ -1,7 +1,8 @@
 import {createContext, useContext, useEffect, useEffectEvent, useRef, useState} from 'react'
 import {createPortal} from 'react-dom'
 import {useQuery, useQueryClient, type QueryClient} from '@tanstack/react-query'
-import {annotations, errorText} from './api'
+import {annotations, errorText, native} from './api'
+import {TextDialog} from './AuxiliaryModel'
 import {colorLabel, colors, knowledgeBody, location, markColor, outdated, sortMarks, type MarkColor} from './annotationModel'
 import {useExcerpts} from './ExcerptPicker'
 import {useDesk} from './desk'
@@ -12,7 +13,7 @@ import type {AgentController} from './useAgentCards'
 import type {Annotation, AnnotationSet} from './mygo'
 
 const none: Annotation[] = []
-export type Capture = 'highlight' | 'note' | 'terminal' | 'append' | 'choose'
+export type Capture = 'highlight' | 'note' | 'terminal' | 'append' | 'choose' | 'translate'
 export type MarkTarget = {group: string; path: string; id: string}
 export const MarkToolbar = createContext<HTMLSpanElement | null>(null)
 export const MarkRequest = createContext<{
@@ -55,6 +56,7 @@ export function useAnnotations(path: string, clearSelection: () => void) {
     if (data?.items.length || data?.trash?.length) localStorage.setItem('wuwei.mark.path.' + JSON.stringify([root, path]), '1')
   }, [root, path, data])
   const [draft, setDraft] = useState<Annotation>()
+  const [selection, setSelection] = useState<Annotation>()
   const [listing, setListing] = useState(false)
   const [issue, setIssue] = useState('')
   const [saving, setSaving] = useState(false)
@@ -114,7 +116,8 @@ export function useAnnotations(path: string, clearSelection: () => void) {
       setBinding(undefined)
     } else if (action === 'append' || action === 'choose') {
       excerpts?.capture({path, mark}, action === 'choose', clearSelection)
-    } else if (action === 'terminal') shareNote?.(path, anchor)
+    } else if (action === 'translate') setSelection(mark)
+    else if (action === 'terminal') shareNote?.(path, anchor)
     else if (action === 'note') { editing.current = data; setDraft(mark) }
     else void save(mark)
   }
@@ -123,7 +126,13 @@ export function useAnnotations(path: string, clearSelection: () => void) {
     if (!draft && !saving && data) { editing.current = data; setIssue(''); setDraft(mark) }
   }
   const last = trash.find(m => m.id === deleted.at(-1))
-  return {path, excerpts, loaded: !!data, binding, setBinding, trash, bin, setBin, sourceHash: data?.source_hash, marks, draft, listing, issue: error ? tr('无法读取标注 · {0}', errorText(error)) : issue,
+  const appendResult = excerpts && selection ? (label: string, text: string) => {
+    excerpts.capture({path, mark: selection, result: {label, text}}, true, () => {
+      setSelection(undefined)
+      clearSelection()
+    })
+  } : undefined
+  return {root, selection, setSelection, appendResult, path, excerpts, loaded: !!data, binding, setBinding, trash, bin, setBin, sourceHash: data?.source_hash, marks, draft, listing, issue: error ? tr('无法读取标注 · {0}', errorText(error)) : issue,
     saving, disabled: !data || saving || !!draft, stale, flash, setFlash, ask, explain, shareNote,
     undo: last && !marks.some(m => m.id === last.id) ? () => save(last, false, true) : undefined,
     save, begin, edit, setIssue, setListing, cancel}
@@ -184,6 +193,7 @@ export function MarkButtons({state, active, selected, frame, pdf, capture}: {
     }, options)
     return () => ctl.abort()
   }, [enabled, frame, pdf])
+  const selection = state.selection
   const dest = state.excerpts?.target?.path
   const quick = dest && dest !== state.path ? dest : ''
   const citeTitle = (quick ? tr('追加到 {0}', quick) : tr('追加到笔记')) + ' (Alt+Q)'
@@ -194,6 +204,12 @@ export function MarkButtons({state, active, selected, frame, pdf, capture}: {
   const highlight = tr('选中文字后高亮') + ' (Alt+H)'
   const comment = (pdf && !selected ? tr('批注当前页') : tr('批注所选文字')) + ' (Alt+M)'
   return <>
+    {enabled && selection && createPortal(<TextDialog root={state.root} source={selection.quote}
+      close={() => state.setSelection(undefined)} append={state.appendResult}
+      annotate={note => {
+        state.edit({...selection, note})
+        state.setSelection(undefined)
+      }} />, document.body)}
     {enabled && createPortal(<>
       <i />
       <button className="mark-highlight" title={highlight} aria-label={tr('高亮')} disabled={!selected || state.disabled}
@@ -209,6 +225,8 @@ export function MarkButtons({state, active, selected, frame, pdf, capture}: {
     {enabled && selected && point && !state.disabled && !state.listing && createPortal(
       <div className="mark-float" style={{left: point.x, top: point.y}} onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.preventDefault()}>
         {state.binding ? <button className="text-button" onClick={() => capture('note')}>{tr('绑定到这里')}</button> : <>
+        {native && <button className="text-button" title={tr('翻译、润色与摘要')}
+          onClick={() => { setPoint(undefined); capture('translate') }}>{tr('翻译')}</button>}
         {state.excerpts && <div className="excerpt-split">
           <button className="text-button" disabled={state.excerpts.busy} title={citeTitle} onClick={() => cite(false)}>
             {quick ? tr('追加到 {0}', quick.split('/').at(-1)!.replace(/\.md$/i, '')) : tr('追加到笔记')}

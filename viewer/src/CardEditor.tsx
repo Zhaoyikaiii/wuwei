@@ -84,8 +84,8 @@ export interface SourceFindTarget {
   seq: number
 }
 
-export function CardEditor({session, open, edit, heading, finish, changed, cursor, lintPanel, find}: {
-  session: CanvasDraft; open: (path: string) => void; edit?: Edit; heading?: number; finish?: () => void
+export function CardEditor({groupId, session, open, edit, heading, finish, changed, cursor, lintPanel, find}: {
+  groupId: string; session: CanvasDraft; open: (path: string) => void; edit?: Edit; heading?: number; finish?: () => void
   changed?: (content: string) => void; cursor: RefObject<number>; lintPanel?: number; find?: SourceFindTarget | null
 }) {
   const {locale} = useLanguage()
@@ -99,6 +99,7 @@ export function CardEditor({session, open, edit, heading, finish, changed, curso
     const raw = edit?.body.doc ?? normalize(content), offset = edit?.body.offset ?? 0
     const full = edit?.body.full ?? ((v: string) => v.replaceAll('\n', lineBreak))
     let destroyed = false, syncing = false
+    let saveCursor: number | undefined
     const uploads = new Set<{at: number}>()
 
     function upload(view: EditorView, files: FileList | undefined, at: number) {
@@ -171,6 +172,10 @@ export function CardEditor({session, open, edit, heading, finish, changed, curso
           })),
           EditorView.updateListener.of((u) => {
             cursor.current = offset + draftPosition(u.state)
+            if (u.docChanged || u.selectionSet) {
+              clearTimeout(saveCursor)
+              saveCursor = window.setTimeout(remember, 350)
+            }
             if ((u.docChanged || u.selectionSet || u.focusChanged) && u.state.selection.main.empty &&
                 useView.getState().typewriter) centerLine(u.view)
             if (edit && previewChanged(u)) {
@@ -203,21 +208,25 @@ export function CardEditor({session, open, edit, heading, finish, changed, curso
       finally { syncing = false }
     })
     view.focus(); view.dispatch({scrollIntoView: true})
-    const remember = () => {
+    function remember() {
+      clearTimeout(saveCursor)
       const current = session.snapshot().doc
       if (!current) return
       const length = normalize(current.content).length
       try {
-        localStorage.setItem(cursorKey(desk.root, path), JSON.stringify([Math.min(cursor.current, length), length]))
+        localStorage.setItem(cursorKey(desk.root, path, groupId), JSON.stringify([Math.min(cursor.current, length), length]))
       } catch {}
     }
+    window.addEventListener('wuwei:flush-reading', remember)
     window.addEventListener('pagehide', remember)
     return () => {
-      remember(); window.removeEventListener('pagehide', remember)
+      remember()
+      window.removeEventListener('wuwei:flush-reading', remember)
+      window.removeEventListener('pagehide', remember)
       if (edit) edit.view.current = null
       unsub(); destroyed = true; view.destroy(); cm.current = null
     }
-  }, [session, edit])
+  }, [session, edit, groupId])
 
   useLayoutEffect(() => {
     if (typewriter && cm.current) return followCaret(cm.current)
