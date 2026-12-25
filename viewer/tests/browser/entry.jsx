@@ -9,6 +9,7 @@ import {useWalk} from '../../src/useWalk'
 import {Search} from '../../src/Search'
 import {registerPdf} from '../../src/workspaceSearch'
 import {useCanvasTerminals} from '../../src/useCanvasTerminals'
+import {TileControls} from '../../src/TileControls'
 import {PdfTranslation} from '../../src/PdfTranslation'
 import {TextActions} from '../../src/AuxiliaryModel'
 import '../../src/style.css'
@@ -70,6 +71,20 @@ function TestPortable() {
     initialTab="portable" close={()=>{}} />
 }
 
+function TestTiles() {
+  const walk = useWalk('tiles')
+  const terminals = useCanvasTerminals('tiles', walk.group.id, null, '', () => [], () => ({x:0,y:0}))
+  window.walk = walk
+  window.terms = terminals
+  return <div style={{position:'relative',height:680}}>
+    <div className="global-plot" style={{inset:0}}>
+      <div className="canvas-toolbar" style={{top:610,bottom:'auto'}}>
+        <div className="canvas-tools"><TileControls walk={walk} terminals={terminals} /></div>
+      </div>
+    </div>
+  </div>
+}
+
 let app = <Example />
 if (location.hash === '#merge') {
   const card = path => ({path,x:0,y:0,w:320,h:400})
@@ -82,6 +97,10 @@ if (location.hash === '#merge') {
   window.vault = {version:1,selected:'vault',groups:[{id:'vault',name:'Reading',color:1,
     items:[card('b.md'),card('c.md')],hops:[],snapshots:[]}]}
   app = <TestPortable />
+} else if (location.hash === '#tiles') {
+  const term = {terminal:'shell',machine:'',w:380,h:400,x:400,y:0}
+  localStorage.setItem('wuwei.canvas-terms.v2.tiles.default', JSON.stringify([term]))
+  app = <TestTiles />
 } else if (location.hash === '#pages') {
   app = <TestPages />
 } else if (location.hash === '#search') {

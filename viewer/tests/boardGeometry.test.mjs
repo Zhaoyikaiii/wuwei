@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {bounds, canvasPoint, connector, noteLimits, place, tile} from '../src/boardGeometry.ts'
+import {bounds, canvasPoint, connector, noteLimits, place, tileLayout} from '../src/boardGeometry.ts'
 import {cardCamera, readingArea, tilingArea} from '../src/boardViewport.ts'
+
+function tile(count, width, height, hops = [], sizes = [], active) {
+  return tileLayout(width, height, Array.from({length:count}, (_, i) => sizes[i]), hops, active).rects
+}
 
 test('center the first card and continue from the last card by default', () => {
   const first = place([], undefined, 300, 200)

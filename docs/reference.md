@@ -45,6 +45,12 @@ Press `⌘N` (`Ctrl+N` on Windows/Linux) or double-click blank canvas space to s
 
 Choose **Related notes → ＋ Link new note** to create a linked note with a choice of relation and direction. Right-click notes to move, archive or trash them. Settings include schema management and local BGE model selection.
 
+### Tile cards
+
+Click the tile button on the bottom toolbar or press `SPC f m` to arrange visible notes, PDFs and terminals together. A tab group occupies one tile. Resizing a card locks its tile size. Click the lock in its title bar to release it.
+
+Use the arrow next to the tile button to choose **Columns**, **Rows** or **Grid** for this group. Cards reflow when you open, close, minimize or restore them and when you resize the window. Columns respect locked widths and rows respect locked heights. The last remaining card fills the canvas and releases its size lock. Choose **Free layout** to stop automatic tiling and keep the current positions.
+
 ### Search the workspace
 
 Press `Ctrl+K` or `⌘K` and enter a keyword in Entities using full-text or hybrid search. Choose notes, PDF, highlights and comments, terminals or groups. Use the arrow keys and Enter to open a result. Expanding the query filters switches to note search.

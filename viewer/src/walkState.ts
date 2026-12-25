@@ -1,4 +1,4 @@
-import {noteSize, tile, type Rect, type TileHop} from './boardGeometry.ts'
+import {noteSize, tileLayout, type Rect, type TileHop, type Tiling} from './boardGeometry.ts'
 
 export interface Placement { point?: {x: number; y: number}; from?: string; reverse?: boolean }
 export interface Card extends Rect {
@@ -74,6 +74,10 @@ export function newTabGroup(items: Card[], path: string) {
   let id = base
   for (let i = 2; used.has(id); i++) id = base + ':' + i
   return id
+}
+
+export function sheetTabGroupId(items: Card[], card: Card): string {
+  return card.tabGroup || newTabGroup(items, card.path)
 }
 
 export function dissolveSoloTabs(items: Card[]) {
@@ -327,28 +331,33 @@ export function change(state: WalkState, path: string, {x, y, w, h}: Rect): Walk
   return {...state, items}
 }
 
-export function tileCards(state: WalkState, width: number, height: number): WalkState {
-  const {sheets, canvasHops} = canvasLayout(state)
+type TileCard = Rect & {lockedSize?: boolean}
+
+// 一个标签组只占一个分区。所有独立卡片共用同一次布局和取景。
+export function planTiles(state: WalkState, width: number, height: number, peers: TileCard[] = [], mode?: Tiling, focusedPeer = -1) {
+  const {sheets, visible, canvasHops} = canvasLayout(state)
   const index = new Map<string, number>()
-  const lockedSizes: (Card | undefined)[] = []
-  for (const {card, tabs} of sheets) {
-    if (card.minimized) continue
-    for (const tab of tabs) index.set(tab.path, lockedSizes.length)
-    lockedSizes.push(card.lockedSize ? card : undefined)
-  }
-  if (!index.size) return state
+  sheets.filter(s => !s.card.minimized).forEach(({tabs}, i) => {
+    for (const tab of tabs) index.set(tab.path, i)
+  })
+  const cards = [...visible, ...peers]
+  const active = focusedPeer >= 0 ? visible.length + focusedPeer : index.get(state.history[state.index])
   const hops: TileHop[] = canvasHops.map(({from, to}) => [index.get(from)!, index.get(to)!])
-  const to = state.history[state.index], active = index.get(to)
-  const rects = tile(lockedSizes.length, width, height, hops, lockedSizes, active)
-  const allLocked = lockedSizes.every(Boolean)
-  const items = state.items.map((card) => {
+  const {rects, locks} = tileLayout(width, height, cards.map(c => c.lockedSize ? c : undefined), hops, active, mode)
+  const tiles = rects.map((rect, i): TileCard => locks[i] ? {...rect, lockedSize: true} : rect)
+  return {index, tiles, peers: tiles.slice(visible.length)}
+}
+
+export function tileCards(state: WalkState, width: number, height: number, plan = planTiles(state, width, height)): WalkState {
+  const {index, tiles} = plan
+  if (!tiles.length) return state
+  const items = state.items.map(card => {
     const i = index.get(card.path)
     if (i === undefined) return card
-    const {originalSize, ...rest} = card
-    // A solo locked card or a peer stretched by an all-locked layout no longer keeps a manual size lock.
-    if (allLocked && (lockedSizes.length === 1 || i !== active)) delete rest.lockedSize
-    return {...rest, ...rects[i]}
+    const {originalSize, lockedSize, ...rest} = card
+    return {...rest, ...tiles[i]}
   })
+  const to = state.history[state.index] ?? ''
   return {...state, items, jump: {to, fit: true, tiled: true}}
 }
 

@@ -39,10 +39,10 @@ export function recordVisits(before: Visits, change: ReturnType<typeof visitChan
   }
 }
 
-export type StoredTerminal = Pick<CanvasTerminalCard, 'terminal' | 'machine' | 'title' | 'program' | 'cwd' | 'x' | 'y' | 'w' | 'h' | 'tabGroup' | 'originalRect' | 'minimized'>
+export type StoredTerminal = Pick<CanvasTerminalCard, 'terminal' | 'machine' | 'title' | 'program' | 'cwd' | 'x' | 'y' | 'w' | 'h' | 'tabGroup' | 'originalRect' | 'minimized' | 'lockedSize'>
 export function terminalLayout(items: StoredTerminal[]): StoredTerminal[] {
-  return items.map(({terminal, machine, title, program, cwd, x, y, w, h, tabGroup, originalRect, minimized}) =>
-    ({terminal, machine, title, program, cwd, x, y, w, h, tabGroup, originalRect, minimized}))
+  return items.map(({terminal, machine, title, program, cwd, x, y, w, h, tabGroup, originalRect, minimized, lockedSize}) =>
+    ({terminal, machine, title, program, cwd, x, y, w, h, tabGroup, originalRect, minimized, lockedSize}))
 }
 
 export type Snapshot = {name: string; time: number; group: Group; terminals: StoredTerminal[]; active?: string; camera?: Camera; backup?: boolean; notesOnly?: boolean}
@@ -50,7 +50,7 @@ export type Snapshot = {name: string; time: number; group: Group; terminals: Sto
 // 仅持久化布局和启动目标。会话凭据、终端输入、运行时 ID 和审批模式不随快照保存。
 export function encodeSnapshots(items: Snapshot[]) {
   return JSON.stringify(items, ['name', 'time', 'group', 'terminals', 'active', 'camera', 'zoom', 'backup', 'notesOnly',
-    'id', 'color', 'walk', 'scope', 'dockCollapsed', 'launch', 'machine', 'cwd', 'command',
+    'id', 'color', 'walk', 'tiling', 'scope', 'dockCollapsed', 'launch', 'machine', 'cwd', 'command',
     'folder', 'query', 'kind', 'relation', 'connected', 'trail', 'terminal', 'title', 'program', 'originalRect', ...walkFields])
 }
 

@@ -52,16 +52,16 @@ test('tile and navigation hints keep the platform shortcut when switching langua
     'zh-CN': '已锁定平铺尺寸（400×300），点击取消锁定',
   }
   const cases = [
-    ['en', 'darwin', 2, 'Tile 2 note cards (⌥T)', 'Tile note cards', 'Click a wiki link / ⌥← · ⌥→'],
-    ['en', 'win32', 1, 'Tile 1 note card (Alt+T)', 'Tile note cards', 'Click a wiki link / Alt+← · Alt+→'],
-    ['zh-CN', 'darwin', 2, '平铺 2 张笔记卡片 (⌥T)', '平铺笔记卡片', '点正文双链 / ⌥← · ⌥→'],
-    ['zh-CN', 'linux', 3, '平铺 3 张笔记卡片 (Alt+T)', '平铺笔记卡片', '点正文双链 / Alt+← · Alt+→'],
+    ['en', 'darwin', 2, 'Tile 2 cards (⌥T)', 'Tile cards', 'Click a wiki link / ⌥← · ⌥→'],
+    ['en', 'win32', 1, 'Tile 1 card (Alt+T)', 'Tile cards', 'Click a wiki link / Alt+← · Alt+→'],
+    ['zh-CN', 'darwin', 2, '平铺 2 张卡片 (⌥T)', '平铺卡片', '点正文双链 / ⌥← · ⌥→'],
+    ['zh-CN', 'linux', 3, '平铺 3 张卡片 (Alt+T)', '平铺卡片', '点正文双链 / Alt+← · Alt+→'],
   ]
   for (const [locale, platform, count, title, label, history] of cases) {
     setLanguage(locale)
     const {tile, back, forward} = shortcutKeys(platform)
-    assert.equal(tr('平铺 {0} 张笔记卡片 ({1})', count, tile), title)
-    assert.equal(tr('平铺笔记卡片'), label)
+    assert.equal(tr('平铺 {0} 张卡片 ({1})', count, tile), title)
+    assert.equal(tr('平铺卡片'), label)
     assert.equal(tr('已锁定平铺尺寸（{0}×{1}），点击取消锁定', 400, 300), sizeHints[locale])
     assert.equal(tr('点正文双链 / {0} · {1}', back, forward), history)
   }

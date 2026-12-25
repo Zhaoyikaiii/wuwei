@@ -10,6 +10,7 @@ import type {GlobalData} from './globalTypes'
 import {Icon} from './Icon'
 import {TerminalPicker} from './TerminalPicker'
 import {WalkLayer, WalkBar, WalkDock, type Board} from './WalkLayer'
+import {independentTerminals} from './TileControls'
 import {OutlineHost} from './NoteOutline'
 import {MarkRequest, MarkToolbar, type MarkTarget} from './Annotations'
 import {AssistantTrigger} from './ReadingAssistant'
@@ -302,7 +303,8 @@ export default function GlobalCanvas(props: Props) {
       animation = requestAnimationFrame(tick)
     }
     function frameCards(action: CardAction) {
-      const next = walkCamera(plot, live.current.board.walk, action)
+      const {walk, terminals} = live.current.board
+      const next = walkCamera(plot, walk, action, independentTerminals(walk, terminals))
       if (next) move(next)
     }
     function revealNode(force: boolean) {
@@ -320,10 +322,10 @@ export default function GlobalCanvas(props: Props) {
       } else if (restore?.id === id && w.group.id === id) {
         w.restoreCamera.current = undefined
         move(restore.cam, false)
-      } else if (w.visible.length && w.jump !== lastJump) {
+      } else if (live.current.hasVisibleCards && w.jump !== lastJump) {
         hover = -1
         frameCards('jump')
-      } else if (w.docked.length > docked && w.visible.length === 1) frameCards('locate')
+      } else if (w.docked.length > docked && w.visible.length === 1 && !w.group.tiling && !independentTerminals(w, live.current.board.terminals).length) frameCards('locate')
       lastJump = w.jump
       docked = w.docked.length
       if (!live.current.showGraph) hover = -1
@@ -365,7 +367,7 @@ export default function GlobalCanvas(props: Props) {
           resizeTimer = window.setTimeout(() => {
             resizeTimer = undefined
             if (!drag && !moving()) {
-              if (sheets().length) frameCards('resize')
+              if (live.current.hasVisibleCards) frameCards('resize')
               else revealNode(false)
             }
             draw()
@@ -378,7 +380,8 @@ export default function GlobalCanvas(props: Props) {
     function action(a: Action) {
       hover = -1
       notifyNavigation(false)
-      if (sheets().length && a !== 'in' && a !== 'out') return frameCards(a)
+      if (a === 'fit' && live.current.hasVisibleCards) return frameCards(a)
+      if (sheets().length && (a === 'reset' || a === 'locate')) return frameCards(a)
       if (a === 'fit' || a === 'reset') {
         if (a === 'reset') { moved.clear(); p = project(result, p.width, p.height) }
         const next = initial()
@@ -537,7 +540,7 @@ export default function GlobalCanvas(props: Props) {
           <button ref={zoomBtn} className="zoom-value" title={walk.visible.length ? tr('恢复阅读比例') : tr('重置缩放和节点位置')} disabled={busy} onClick={() => controller.current?.action('reset')}>100%</button>
           {control('in', 'plus', tr('放大画布'))}
           <i />
-          {control('fit', 'fit', walk.visible.length ? tr('查看所有卡片') : tr('适应全图'))}
+          {control('fit', 'fit', hasVisibleCards ? tr('查看所有卡片') : tr('适应全图'))}
           {(showGraph ? (center || walk.active) : !!(walk.visible.length && walk.active)) && control('locate', 'focus', tr('定位选中笔记'))}
         </div>
         <div className="canvas-tools">

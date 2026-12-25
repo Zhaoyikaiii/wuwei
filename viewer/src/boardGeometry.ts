@@ -250,10 +250,28 @@ function tileGrid(width: number, height: number, locks: LockedSizes) {
   return rows.extent < columns.extent || (rows.extent === columns.extent && rows.covered > columns.covered) ? rows.rects : columns.rects
 }
 
-export function tile(count: number, width: number, height: number, hops: readonly TileHop[] = [], lockedSizes: LockedSizes = [], active = -1): Rect[] {
-  if (!count) return []
+export type Tiling = 'columns' | 'rows' | 'grid'
+
+// 分栏只锁定分割方向上的尺寸。保留一个可伸缩的分区，最后一张卡片始终铺满。
+function splitTiles(mode: 'columns' | 'rows', width: number, height: number, sizes: LockedSizes): Rect[] {
+  const columns = mode === 'columns'
+  const min = columns ? noteSize.minW : noteSize.minH
+  const axis = columns ? 'w' : 'h'
+  const flexible = sizes.map(s => !s)
+  const lengths = sizes.map(s => s ? Math.round(s[axis]) : min)
+  const required = span(lengths, tileGap)
+  const {w, h} = tileSize(width, height, columns ? required : noteSize.minW, columns ? noteSize.minH : required)
+  let offset = 0
+  return tracks(columns ? w : h, tileGap, lengths, flexible).map(length => {
+    const rect = columns ? {x: offset, y: 0, w: length, h} : {x: 0, y: offset, w, h: length}
+    offset += length + tileGap
+    return rect
+  })
+}
+
+export function tileLayout(width: number, height: number, sizes: LockedSizes, hops: readonly TileHop[], active = -1, mode?: Tiling) {
+  const count = sizes.length
   const {minW, minH} = noteSize
-  const sizes = Array.from({length: count}, (_, i) => lockedSizes[i])
   const allLocked = sizes.every(Boolean)
   const locks = sizes.map((size, i) => {
     if (!size || (allLocked && (count === 1 || i !== active))) return undefined
@@ -261,14 +279,18 @@ export function tile(count: number, width: number, height: number, hops: readonl
   })
   width = Math.floor(width)
   height = Math.floor(height)
-  const rects = hops.length ? tileHops(hopColumns(count, hops, width), width, height, locks) : tileGrid(width, height, locks)
+  let rects: Rect[]
+  if (!count) rects = []
+  else if (mode === 'columns' || mode === 'rows') rects = splitTiles(mode, width, height, locks)
+  else if (!mode && hops.length) rects = tileHops(hopColumns(count, hops, width), width, height, locks)
+  else rects = tileGrid(width, height, locks)
   const {w, h} = bounds(rects)
   const left = Math.round(-Math.max(w, width) / 2), top = Math.round(-Math.max(h, height) / 2)
   for (const rect of rects) {
     rect.x += left
     rect.y += top
   }
-  return rects
+  return {rects, locks}
 }
 
 export function place(cards: readonly Rect[], source: Rect | undefined, w: number, h: number): Rect {

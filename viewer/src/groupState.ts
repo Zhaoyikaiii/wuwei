@@ -1,6 +1,6 @@
 import {readProfile, type LaunchProfile} from './workspaceTerminal.ts'
 import {tr} from './i18n.ts'
-import {bounds, place} from './boardGeometry.ts'
+import {bounds, place, type Tiling} from './boardGeometry.ts'
 import {closeCards, closeUnpinned, dissolveSoloTabs, newTabGroup, openCard, restoreLayout, restoreWalk, show, togglePin, walkFields, type Card, type WalkState} from './walkState.ts'
 
 interface Filters { folder: string; query: string; kind: string; relation: string; connected: boolean }
@@ -13,7 +13,7 @@ export function readPlan(value?: GroupPlan): GroupPlan | undefined {
       value.tasks.some(t => typeof t?.text !== 'string' || !t.text.trim() || t.text.length > 240 || typeof t.done !== 'boolean')) throw Error(tr('工作组任务格式无效'))
   return {goal: value.goal, archived: value.archived, tasks: value.tasks.map(({text, done}) => ({text, done}))}
 }
-export interface Group { id: string; name: string; color: number; walk: WalkState; scope: Scope; dockCollapsed: boolean; launch?: LaunchProfile; plan?: GroupPlan; archivedAt?: number }
+export interface Group { id: string; name: string; color: number; walk: WalkState; scope: Scope; dockCollapsed: boolean; launch?: LaunchProfile; plan?: GroupPlan; archivedAt?: number; tiling?: Tiling }
 export interface GroupState { root: string; selected: string; groups: Group[] }
 
 export const archiveLimit = 20
@@ -43,9 +43,10 @@ export function restoreGroup(root: string, group: Group): Group | null {
     const walk = restoreLayout(root, group.walk)
     const launch = readProfile(group.launch)
     const plan = readPlan(group.plan)
-    const {archivedAt} = group
+    const {archivedAt, tiling} = group
+    if (tiling !== undefined && tiling !== 'columns' && tiling !== 'rows' && tiling !== 'grid') return null
     if (archivedAt !== undefined && (!Number.isSafeInteger(archivedAt) || archivedAt <= 0 || archivedAt > 8640000000000000)) return null
-    return walk && {id, name, color, scope, dockCollapsed, walk, ...(launch && {launch}), ...(plan && {plan}), ...(archivedAt && {archivedAt})}
+    return walk && {id, name, color, scope, dockCollapsed, walk, ...(tiling && {tiling}), ...(launch && {launch}), ...(plan && {plan}), ...(archivedAt && {archivedAt})}
   } catch { return null }
 }
 
@@ -69,7 +70,7 @@ export function restoreGroups(root: string, raw?: string | null, legacy?: string
 }
 
 export const saveGroups = (state: GroupState) =>
-  JSON.stringify(state, ['groups', 'selected', 'id', 'name', 'color', 'plan', 'goal', 'tasks', 'text', 'done', 'archived', 'archivedAt', 'walk', 'launch', 'machine', 'cwd', 'repository', 'command', 'yolo', 'dockCollapsed', 'scope', 'folder', 'query', 'kind', 'relation', 'connected', 'trail', ...walkFields])
+  JSON.stringify(state, ['groups', 'selected', 'id', 'name', 'color', 'tiling', 'plan', 'goal', 'tasks', 'text', 'done', 'archived', 'archivedAt', 'walk', 'launch', 'machine', 'cwd', 'repository', 'command', 'yolo', 'dockCollapsed', 'scope', 'folder', 'query', 'kind', 'relation', 'connected', 'trail', ...walkFields])
 
 export const current = (state: GroupState) => state.groups.find((g) => g.id === state.selected)!
 export const replace = (state: GroupState, next: Group): GroupState => ({...state, groups: state.groups.map((g) => (g.id === next.id ? next : g))})

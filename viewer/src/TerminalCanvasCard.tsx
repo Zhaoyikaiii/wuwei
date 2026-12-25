@@ -7,7 +7,7 @@ import {machineAccent} from './HerdrHub'
 import {Icon} from './Icon'
 import type {HerdrTerminal} from './api'
 import {useDesk} from './desk'
-import type {Rect} from './boardGeometry'
+import {noteLimits, type Rect} from './boardGeometry'
 import {CardResizeHandles, findGroupTabAt, findNoteCardAt, useCardDrag} from './WalkLayer'
 import type {CanvasTerminalCard} from './useCanvasTerminals'
 import {groupLabel} from './groupState'
@@ -34,7 +34,7 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
   overview: boolean
   otherGroups?: Group[]
   tabHosts?: {tabGroup: string; title: string}[]
-  onMove: (rect: Rect) => void
+  onMove: (rect: Rect, lockedSize?: boolean) => void
   onMoveToGroup?: (targetGroupId: string) => void
   onAttachToTabGroup?: (tabGroup: string) => void
   onActivate: () => void
@@ -71,7 +71,8 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
       }
     },
   } : undefined), [onMoveToGroup, onAttachToTabGroup])
-  const frame = useCardDrag(cardRef, card, {minW: 360, maxW: Infinity, minH: 240, maxH: Infinity}, onMove, undefined, drop)
+  const frame = useCardDrag(cardRef, card, noteLimits(card.w, card.h), onMove, undefined, drop)
+  const lockLabel = card.lockedSize && tr('已锁定平铺尺寸（{0}×{1}），点击取消锁定', card.w, card.h)
   const color = machineAccent(card.machine, !card.machine)
   const status = liveTerm?.status || (card.status === 'ready' ? 'idle' : card.status)
   const title = liveTerm?.title || liveTerm?.name || card.title || card.terminal
@@ -99,6 +100,8 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
         <i className="herdr-status-dot" data-status={status} title={status} />
         <h2 title={[title, card.terminal, cwd].filter(Boolean).join(' · ')}>{title}</h2>
         <code className="herdr-addr">{card.terminal}</code>
+        {lockLabel && <button className="icon-button card-size-lock" aria-pressed="true" aria-label={lockLabel} title={lockLabel}
+          onClick={() => onMove(card, false)}><Icon name="lock" /></button>}
         <button type="button" className="icon-button" title={tr('隐藏终端（收到 Dock，保持后台连接）')} aria-label={tr('隐藏终端')} onClick={onMinimize}>
           <Icon name="minus" />
         </button>

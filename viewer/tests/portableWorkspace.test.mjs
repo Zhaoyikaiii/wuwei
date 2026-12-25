@@ -36,12 +36,13 @@ const local = {...group, launch:{machine:'host', cwd:source, command:'codex', yo
 test('按文件中的工作组和活动卡片打开，本地卡片只进入恢复快照', () => {
   for (const [name, localId] of [['同名独立组','device'], ['同一工作组','vault']]) {
     const left = {...group, id:localId, name:'Reading', walk:{...group.walk, items:[card], history:[card.path],index:0}}
-    const remote = {...group,id:'vault',name:'Reading',walk:{...group.walk,
+    const remote = {...group,id:'vault',name:'Reading',tiling:'columns',walk:{...group.walk,
       items:[{...card,path:'book.pdf'},{...card,path:'guide.md'}],history:['book.pdf','guide.md'],index:0}}
     const store = storage()
     const file = decodePortable(source,encodePortable([remote],store,undefined,'vault'))
     const opened = installPortable(source,file,[left],store)
     assert.deepEqual(opened.map(g=>g.id),['vault'],name)
+    assert.equal(opened[0].tiling, 'columns', name)
     assert.deepEqual(opened[0].walk.items.map(c=>c.path),['book.pdf','guide.md'],name)
     assert.equal(opened[0].walk.history[opened[0].walk.index],'book.pdf',name)
     const again = installPortable(source,file,opened,store)

@@ -17,7 +17,8 @@ import {
 } from './commands'
 import {useCallback, useDeferredValue, useEffect, useEffectEvent, useMemo, useRef, useState} from 'react'
 import GlobalCanvas from './GlobalCanvas'
-import {resizeFocusedNote, tileVisibleNotes, toggleFullscreenNote, toggleFullscreenTerminal} from './WalkLayer'
+import {resizeFocusedNote, toggleFullscreenNote, toggleFullscreenTerminal} from './WalkLayer'
+import {tileCanvas} from './TileControls'
 import {useWalk} from './useWalk'
 import type {Placement} from './walkState'
 import {HerdrInbox, useHerdrInbox} from './Inbox'
@@ -701,7 +702,7 @@ export default function App() {
   }, [theme, setTheme])
   const runTileCommand = useCallback(() => {
     const plot = document.querySelector<HTMLElement>('.global-plot')
-    if (plot) tileVisibleNotes(plot, walk, canvasTerminals)
+    if (plot) tileCanvas(plot, walk, canvasTerminals)
   }, [walk, canvasTerminals])
 
   const runResizeFocused = useCallback((delta: 1 | -1) => {
@@ -1331,7 +1332,7 @@ export default function App() {
       make('git.commit', () => { setMenu(null); setDialog('git') }, {disabled: !desk.root}),
       make('git.diff', () => { setMenu(null); setDialog('gitDiff') }, {disabled: !desk.root}),
       make('git.push', () => void runGitQuickAction('push'), {disabled: !desk.root}),
-      make('canvas.tile', runTileCommand, {disabled: !desk.root || !walk.visible.length}),
+      make('canvas.tile', runTileCommand, {disabled: !desk.root || (!walk.visible.length && !canvasTerminals.visible.length)}),
       make('canvas.dockAll', () => { walk.minimizeAll(); canvasTerminals.minimizeAll() }, {disabled: !desk.root || (!walk.visible.length && !canvasTerminals.visible.length)}),
       make('canvas.restoreAll', () => { walk.restoreAll(); canvasTerminals.restoreAll() }, {disabled: !desk.root || (!walk.docked.length && !canvasTerminals.docked.length)}),
       make('canvas.graph', () => setCanvasOption('graph', !graph), {disabled: !desk.root, badge: graph ? tr('已开启') : tr('已关闭')}),

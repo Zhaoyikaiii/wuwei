@@ -1087,7 +1087,7 @@ export function HelpModal({close, onCustomize}: {close: () => void; onCustomize?
         [tr('居中当前卡片 / 最小化当前笔记'), `${keyOf('card.center')} · ${command.trim()}+↓ / ${keyOf('card.minimize')}`],
         [tr('切换到最小化区 / 恢复笔记'), `${keyOf('dock.focus')} · ${keyOf('dock.restore')}`],
         [tr('关闭当前笔记卡片'), `${command.trim()}+W / ${keyOf('card.close')}`],
-        [tr('平铺笔记卡片'), keyOf('canvas.tile')],
+        [tr('平铺卡片'), keyOf('canvas.tile')],
         [tr('全部卡片收起 / 展开 Dock'), `${keyOf('canvas.dockAll')} · ${keyOf('canvas.restoreAll')}`],
         [tr('新建笔记'), tr('双击空白处 / {0}', keyOf('note.create'))],
         ...(native ? [[tr('新建文件夹'), keyOf('folder.create')] as [string, string]] : []),

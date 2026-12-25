@@ -129,7 +129,7 @@ export function useWalk(root: string) {
         update(prev => {
           const merged = incoming.map(next => {
             const local = prev.groups.find(g => g.id === next.id)
-            return local ? {...local, name: next.name, color: next.color, walk: next.walk, plan: next.plan, archivedAt: next.archivedAt} : next
+            return local ? {...next, scope: local.scope, dockCollapsed: local.dockCollapsed, launch: local.launch} : next
           })
           return {...prev, selected: active, groups: merged}
         })
@@ -162,7 +162,8 @@ export function useWalk(root: string) {
       togglePin: (path: string) => walk((p) => togglePin(p, path)),
       toggleSizeLock: (path: string) => walk((p) => toggleSizeLock(p, path)),
       change: (path: string, rect: Rect) => walk((p) => change(p, path, rect)),
-      tile: (width: number, height: number) => walk((p) => tileCards(p, width, height)),
+      tile: (width: number, height: number, plan?: Parameters<typeof tileCards>[3]) => walk((p) => tileCards(p, width, height, plan)),
+      setTiling: (tiling: groups.Group['tiling']) => update(p => groups.replace(p, {...groups.current(p), tiling})),
       resizeFocused: (path: string, width: number, height: number, delta: 1 | -1) => walk((p) => resizeFocused(p, path, width, height, delta)),
       toggleSize: (path: string, width: number, height: number) => walk((p) => toggleSize(p, path, width, height)),
       step: (delta: number) => walk((p) => step(p, delta)),

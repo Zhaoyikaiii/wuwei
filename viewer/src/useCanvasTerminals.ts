@@ -3,7 +3,7 @@ import {tr} from './i18n'
 import {agentApi, errorText, native, type HerdrInfo, type HerdrTerminal} from './api'
 import {terminalLayout, type StoredTerminal} from './workspaceHistory'
 import {liveTerminal, resumeAgent, resumeArgs, terminalRetryDelay} from './workspaceTerminal'
-import {place, type Rect} from './boardGeometry'
+import {noteSize, place, type Rect} from './boardGeometry'
 import type {Point} from './graphDrawing'
 
 export interface CanvasTerminalCard {
@@ -19,6 +19,7 @@ export interface CanvasTerminalCard {
   h: number
   tabGroup?: string
   originalRect?: Rect
+  lockedSize?: boolean
   minimized?: boolean
   sessionId?: string
   generation?: number
@@ -41,7 +42,8 @@ export interface CanvasTerminalsController {
   attachToTabGroup: (idOrAddress: string, tabGroup: string) => void
   rebindTabGroup: (fromGroup: string, toGroup: string) => void
   detachFromTabGroup: (id: string, point?: Point) => void
-  move: (id: string, rect: Rect) => void
+  move: (id: string, rect: Rect, lockedSize?: boolean) => void
+  applyTiles: (tiles: Map<string, Rect & {lockedSize?: boolean}>) => void
   activate: (id: string) => void
   deactivate: () => void
   toggleFullscreen: (id: string, area: {width: number; height: number}, center?: Point) => void
@@ -80,8 +82,9 @@ function loadStored(root: string, groupId: string): CanvasTerminalCard[] {
         cwd: item.cwd || '',
         x: Number.isFinite(item.x) ? item.x : 80,
         y: Number.isFinite(item.y) ? item.y : 80,
-        w: Number.isFinite(item.w) ? Math.max(360, item.w) : 560,
-        h: Number.isFinite(item.h) ? Math.max(240, item.h) : 400,
+        w: Number.isFinite(item.w) ? Math.max(noteSize.minW, item.w) : 560,
+        h: Number.isFinite(item.h) ? Math.max(noteSize.minH, item.h) : 400,
+        lockedSize: item.lockedSize === true,
         tabGroup: typeof item.tabGroup === 'string' && item.tabGroup.trim() ? item.tabGroup : undefined,
         minimized: !!item.minimized,
         originalRect: item.originalRect && [item.originalRect.x, item.originalRect.y, item.originalRect.w, item.originalRect.h].every(Number.isFinite)
@@ -231,7 +234,7 @@ export function useCanvasTerminals(
       const live = previous.find(c => c.terminal === layout.terminal && c.machine === layout.machine)
       return live
         ? {...live, x: layout.x, y: layout.y, w: layout.w, h: layout.h, minimized: layout.minimized,
-          tabGroup: layout.tabGroup, originalRect: layout.originalRect}
+          tabGroup: layout.tabGroup, originalRect: layout.originalRect, lockedSize: layout.lockedSize}
         : {...layout, id: uid(), status: 'disconnected'}
     })
     updateGroup(gKey, () => restored)
@@ -381,12 +384,24 @@ export function useCanvasTerminals(
     setActiveByGroup((prev) => ({...prev, [gKey]: id}))
   }, [gKey, noteRects, updateGroup])
 
-  const move = useCallback((id: string, rect: Rect) => {
+  const move = useCallback((id: string, rect: Rect, lockedSize?: boolean) => {
     updateGroup(gKey, (prev) => prev.map((c) => {
       if (c.id !== id) return c
       const next: CanvasTerminalCard = {...c, x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.w), h: Math.round(rect.h)}
-      if (next.w !== c.w || next.h !== c.h) delete next.originalRect
+      const resized = next.w !== c.w || next.h !== c.h
+      next.lockedSize = lockedSize ?? (resized || c.lockedSize)
+      if (resized || lockedSize !== undefined) delete next.originalRect
       return next
+    }))
+  }, [gKey, updateGroup])
+
+  // 同一次平铺只写一次布局，避免保存各分区尚未全部更新的中间状态。
+  const applyTiles = useCallback((tiles: Map<string, Rect & {lockedSize?: boolean}>) => {
+    updateGroup(gKey, prev => prev.map(card => {
+      const rect = tiles.get(card.id)
+      if (!rect) return card
+      const {originalRect, lockedSize, ...rest} = card
+      return {...rest, ...rect}
     }))
   }, [gKey, updateGroup])
 
@@ -403,6 +418,7 @@ export function useCanvasTerminals(
       return {
         ...c,
         minimized: false,
+        lockedSize: false,
         originalRect: {x: c.x, y: c.y, w: c.w, h: c.h},
         x: Math.round(pt.x - w / 2),
         y: Math.round(pt.y - h / 2),
@@ -499,5 +515,5 @@ export function useCanvasTerminals(
   const visible = items.filter((c) => !c.minimized)
   const docked = items.filter((c) => c.minimized)
 
-  return {items, groups: switchingVault ? {} : byGroup, currentGroupId: gKey, visible, docked, activeId, reconnect, restoreLayout, place: placeCard, attachToTabGroup, rebindTabGroup, detachFromTabGroup, move, activate, deactivate, toggleFullscreen, minimize, restore, minimizeAll, restoreAll, remove, removeByAddress, transferToGroup, hasTerminal, isMinimized, hideByAddress}
+  return {items, groups: switchingVault ? {} : byGroup, currentGroupId: gKey, visible, docked, activeId, reconnect, restoreLayout, place: placeCard, attachToTabGroup, rebindTabGroup, detachFromTabGroup, move, applyTiles, activate, deactivate, toggleFullscreen, minimize, restore, minimizeAll, restoreAll, remove, removeByAddress, transferToGroup, hasTerminal, isMinimized, hideByAddress}
 }

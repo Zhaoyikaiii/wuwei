@@ -501,6 +501,14 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .global-camera button[aria-pressed=true]{color:var(--accent);background:var(--active)}
 .global-camera button.zoom-value{width:48px;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}
 .tile-all{position:relative}
+.canvas-tools .tile-options{width:18px}
+.tile-options .icon{width:13px}
+.tile-menu{width:200px;padding:5px}
+.tile-menu strong,.tile-menu small{padding:6px 8px;color:var(--muted);font-size:12px;line-height:1.5}
+.tile-menu small{border-top:1px solid var(--hairline);margin-top:4px}
+.tile-menu button{display:flex;align-items:center;justify-content:space-between;padding:6px 8px;border-radius:var(--r-xs)}
+.tile-menu button[aria-pressed=true]{color:var(--accent);background:var(--active)}
+.tile-menu button:hover{background:var(--hover)}
 .tile-all::after{
   content:attr(aria-description) / "";position:absolute;bottom:calc(100% + var(--popover-gap) + 4px);right:0;pointer-events:none;
   padding:4px 8px;border-radius:var(--r-xs);background:var(--raised);box-shadow:var(--float);color:var(--text);

@@ -42,6 +42,7 @@ func validatePortable(content string) error {
 			ArchivedAt *int64
 			Color      int
 			Active     string
+			Tiling     string
 			Plan       *struct {
 				Goal     string
 				Archived bool
@@ -79,6 +80,11 @@ func validatePortable(content string) error {
 	}
 	open := false
 	for _, g := range file.Groups {
+		switch g.Tiling {
+		case "", "columns", "rows", "grid":
+		default:
+			return invalid
+		}
 		if g.ArchivedAt == nil {
 			open = true
 		} else if *g.ArchivedAt <= 0 || *g.ArchivedAt > 8640000000000000 {

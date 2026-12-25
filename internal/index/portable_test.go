@@ -11,6 +11,8 @@ func TestPortableArchive(t *testing.T) {
 		value string
 		valid bool
 	}{
+		{`{"id":"a","name":"A","tiling":"columns"},{"id":"b","name":"B","tiling":"rows"},{"id":"c","name":"C","tiling":"grid"}`, true},
+		{`{"id":"a","name":"A","tiling":"unknown"}`, false},
 		{`{"id":"a","name":"A"},{"id":"b","name":"B","archivedAt":1234}`, true},
 		{`{"id":"a","name":"A","archivedAt":1234}`, false},
 		{`{"id":"a","name":"A"},{"id":"b","name":"B","archivedAt":-1}`, false},

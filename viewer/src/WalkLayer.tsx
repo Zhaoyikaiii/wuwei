@@ -9,13 +9,14 @@ import {selectedAnchor} from './NoteAnnotations'
 import {PdfCard} from './PdfCard'
 import {Icon} from './Icon'
 import {nodeColor, nodeTypeLabel, type GlobalNode} from './globalTypes'
-import {bounds, connector, noteLimits, type Rect} from './boardGeometry'
+import {connector, noteLimits, type Rect} from './boardGeometry'
 import {beginCardDrag, resizeCorners, type CardLimits, type ResizeCorner} from './cardDrag.ts'
 import {tilingArea} from './boardViewport'
-import {formatCombo, resolveShortcut, toAriaKeyShortcuts, withShortcutHint} from './commands'
+import {resolveShortcut, toAriaKeyShortcuts, withShortcutHint} from './commands'
 import {useView} from './store'
 import type {Card, Group, Walk} from './useWalk'
-import {canvasLayout, newTabGroup, tileCards} from './walkState'
+import {canvasLayout, newTabGroup, sheetTabGroupId} from './walkState'
+import {independentTerminals, TileControls} from './TileControls'
 import type {AgentController} from './useAgentCards'
 import type {CanvasTerminalCard, CanvasTerminalsController} from './useCanvasTerminals'
 import {agentApi, type HerdrTerminal} from './api'
@@ -47,10 +48,6 @@ export function findGroupTabAt(clientX: number, clientY: number): HTMLElement | 
     if (tab && tab.dataset.current !== 'true') return tab
   }
   return null
-}
-
-export function sheetTabGroupId(items: Card[], card: Card): string {
-  return card.tabGroup || newTabGroup(items, card.path)
 }
 
 export function findNoteCardAt(clientX: number, clientY: number, excludeEl?: HTMLElement | null): HTMLElement | null {
@@ -689,7 +686,7 @@ export const WalkLayer = memo(function WalkLayer({board, plane, overview = false
                   overview={overview}
                   otherGroups={groups.filter((g) => g.id !== gid)}
                   tabHosts={tabHosts}
-                  onMove={(rect) => board.terminals!.move(card.id, rect)}
+                  onMove={(rect, lockedSize) => board.terminals!.move(card.id, rect, lockedSize)}
                   onMoveToGroup={board.moveTerminalToGroup ? (targetGroupId) => board.moveTerminalToGroup!(card.terminal, targetGroupId, gid) : undefined}
                   onAttachToTabGroup={(tabGroup) => board.terminals!.attachToTabGroup(card.id, tabGroup)}
                   onActivate={() => board.terminals!.activate(card.id)}
@@ -725,49 +722,6 @@ export const WalkLayer = memo(function WalkLayer({board, plane, overview = false
   )
 })
 
-export function computeTerminalTileRects(
-  area: {width: number; height: number},
-  noteBounds: Rect,
-  termCount: number,
-): Rect[] {
-  if (termCount <= 0) return []
-  const GAP = 14
-  const x = Math.round(noteBounds.x + noteBounds.w + GAP)
-  const y = Math.round(noteBounds.y)
-  const w = Math.max(320, Math.round(area.width - noteBounds.w - GAP))
-  const totalH = Math.max(240, Math.round(area.height))
-  const rowH = Math.max(200, Math.floor((totalH - GAP * (termCount - 1)) / termCount))
-  return Array.from({length: termCount}, (_, i) => ({
-    x,
-    y: y + i * (rowH + GAP),
-    w,
-    h: i === termCount - 1 ? totalH - i * (rowH + GAP) : rowH,
-  }))
-}
-
-export function tileVisibleNotes(plot: Element, walk: Walk, terminals?: CanvasTerminalsController) {
-  const area = tilingArea(plot)
-  const hostedTabGroups = new Set(walk.sheets.filter((s) => !s.card.minimized).map((s) => sheetTabGroupId(walk.items, s.card)))
-  const visTerms = (terminals?.visible || []).filter((t) => !t.tabGroup || !hostedTabGroups.has(t.tabGroup))
-  if (visTerms.length > 0 && walk.visible.length > 0 && area.width >= 760) {
-    const GAP = 14
-    const termW = Math.min(540, Math.max(360, Math.round(area.width * 0.34)))
-    const noteW = Math.max(360, area.width - termW - GAP)
-    const preview = tileCards(walk, noteW, area.height)
-    const tiledNotes = preview.items.filter(c => !c.minimized)
-    const noteBounds = tiledNotes.length
-      ? bounds(tiledNotes)
-      : {x: Math.round(-noteW / 2), y: Math.round(-area.height / 2), w: noteW, h: area.height}
-    walk.tile(noteW, area.height)
-    const termRects = computeTerminalTileRects(area, noteBounds, visTerms.length)
-    visTerms.forEach((t, i) => {
-      if (termRects[i]) terminals!.move(t.id, termRects[i])
-    })
-    return
-  }
-  walk.tile(area.width, area.height)
-}
-
 export function resizeFocusedNote(plot: Element, walk: Walk, path: string, delta: 1 | -1) {
   const area = tilingArea(plot)
   walk.resizeFocused(path, area.width, area.height, delta)
@@ -787,14 +741,11 @@ export const WalkBar = memo(function WalkBar({board}: {board: Board}) {
   const leaderKey = useView(s => s.leaderKey)
   const keybindings = useView(s => s.keybindings)
   const {walk, terminals} = board, {visible, history, index} = walk
-  const tileCount = canvasLayout(walk).sheets.length
-  const visibleCount = visible.length + (terminals?.visible.length || 0)
-  if (!visibleCount && history.length < 2) return null
-  const tileCombo = resolveShortcut('canvas.tile', keybindings)
+  const visibleCount = visible.length + independentTerminals(walk, terminals).length
+  if (!visibleCount && history.length < 2 && !walk.group.tiling) return null
   const backCombo = resolveShortcut('canvas.back', keybindings)
   const forwardCombo = resolveShortcut('canvas.forward', keybindings)
   const dockCombo = resolveShortcut('canvas.dockAll', keybindings)
-  const tileText = formatCombo(tileCombo, leaderKey)
   return (
     <div className="walk-controls">
       {history.length > 1 && (
@@ -803,14 +754,7 @@ export const WalkBar = memo(function WalkBar({board}: {board: Board}) {
           <button className="icon-button" aria-label={tr('下一个访问的笔记')} aria-keyshortcuts={toAriaKeyShortcuts(forwardCombo, leaderKey)} title={withShortcutHint(tr('前进'), forwardCombo, leaderKey)} disabled={index >= history.length - 1} onClick={() => walk.step(1)}><Icon name="right" /></button>
         </div>
       )}
-      {tileCount > 0 && (
-        <button className="icon-button tile-all" aria-label={tr('平铺笔记卡片')} aria-keyshortcuts={toAriaKeyShortcuts(tileCombo, leaderKey)}
-          title={tileText ? tr('平铺 {0} 张笔记卡片 ({1})', tileCount, tileText) : tr('平铺笔记卡片')}
-          aria-description={tileText ? tr('平铺 {0} 张笔记卡片 ({1})', tileCount, tileText) : tr('平铺笔记卡片')}
-          onClick={(e) => tileVisibleNotes(e.currentTarget.closest('.global-plot')!, walk, terminals)}>
-          <Icon name="layoutGrid" />
-        </button>
-      )}
+      {(visibleCount > 0 || walk.group.tiling) && <TileControls key={walk.group.id} walk={walk} terminals={terminals} />}
       {visibleCount > 0 && <button className="icon-button dock-all" aria-keyshortcuts={toAriaKeyShortcuts(dockCombo, leaderKey)} title={withShortcutHint(tr('将 {0} 张卡片收进 Dock', visibleCount), dockCombo, leaderKey)} aria-label={tr('全部收起到 Dock')}
         onClick={() => { walk.minimizeAll(); terminals?.minimizeAll() }}><Icon name="dock" /></button>}
     </div>

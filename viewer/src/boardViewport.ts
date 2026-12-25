@@ -56,14 +56,17 @@ export function cardCamera(plot: Element, rect: Rect & Pick<Card, 'originalSize'
 
 export type CardAction = 'locate' | 'fit' | 'reset' | 'jump' | 'resize'
 
-export function walkCamera(plot: Element, {visible, active, jump}: Pick<Walk, 'visible' | 'active' | 'jump'>, action: CardAction) {
+export function walkCamera(plot: Element, {visible, active, jump}: Pick<Walk, 'visible' | 'active' | 'jump'>, action: CardAction, peers: Rect[] = []) {
   if (action === 'jump' || action === 'resize') {
     if (!jump || (action === 'resize' && !jump.fit)) return
     action = jump.fit ? 'fit' : 'locate'
   }
-  return action === 'fit'
-    ? cardCamera(plot, visible.length === 1 ? visible[0] : bounds(visible), jump?.tiled)
-    : cardCamera(plot, visible.find(c => c.path === active)!)
+  if (action === 'fit') {
+    const cards = [...visible, ...peers]
+    return cardCamera(plot, cards.length === 1 ? cards[0] : bounds(cards), jump?.tiled)
+  }
+  const current = visible.find(c => c.path === active)
+  return current && cardCamera(plot, current)
 }
 
 // Keep the current passage visible when the right panel narrows the canvas.
