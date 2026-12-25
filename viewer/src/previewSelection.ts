@@ -39,7 +39,7 @@ function indexAfter(article: Element, y: number) {
 export function blockAfterGap(article: HTMLElement, y: number) {
   const {children} = article, low = indexAfter(article, y)
   const prev = children[low - 1], next = children[low]
-  const block = '.inline-block,.inline-source'
+  const block = '.inline-block,.inline-source,.reading-gap'
   if (prev?.matches(block) && next?.matches(block) && prev.getBoundingClientRect().bottom <= y) return next
   return undefined
 }

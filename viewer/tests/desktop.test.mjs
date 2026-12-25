@@ -289,6 +289,11 @@ test('canvas preferences restore independently and still work without storage', 
     return [graph, labels, grid, minimap]
   }
   assert.deepEqual(options(), [true, true, false, true])
+  // 普通编辑保持阅读位置，主动开启打字机滚动后才居中。
+  assert.equal(useView.getState().typewriter, false)
+  useView.getState().setCanvasOption('typewriter', true)
+  const reloaded = await import('../src/store.ts?typewriter')
+  assert.equal(reloaded.useView.getState().typewriter, true)
   useView.getState().setCanvasOption('graph', false)
   assert.equal(storage.get('wuwei.canvas.graph'), 'false')
   useView.getState().setCanvasOption('labels', false)
@@ -296,4 +301,7 @@ test('canvas preferences restore independently and still work without storage', 
   local.setItem = () => { throw new Error('storage disabled') }
   useView.getState().setCanvasOption('grid', true)
   assert.deepEqual(options(), [false, false, true, true])
+  local.getItem = () => { throw new Error('storage disabled') }
+  const unavailable = await import('../src/store.ts?no-storage')
+  assert.equal(unavailable.useView.getState().typewriter, false)
 })

@@ -139,9 +139,9 @@ function backFromGap(view: EditorView) {
   const {state} = view, gap = state.field(pendingGap), sel = state.selection.main
   const slot = emptySlot(state)
   if (slot && !view.composing) {
-    const prev = adjacentLine(state.doc, slot.at, -1)
-    if (prev === undefined) return false
-    view.dispatch({selection: {anchor: state.doc.lineAt(prev).to}, userEvent: 'select', scrollIntoView: true})
+    let number = state.doc.lineAt(slot.at).number - 1
+    while (number > 1 && !state.doc.line(number).text.trim()) number--
+    view.dispatch({selection: {anchor: state.doc.line(number).to}, userEvent: 'select', scrollIntoView: true})
     return true
   }
   const end = state.doc.length - gap
@@ -274,9 +274,8 @@ export function previewDecorations(state: EditorState) {
 
 export function adjacentLine(doc: Text, pos: number, step: -1 | 1) {
   const line = doc.lineAt(pos)
-  let number = line.number + step
+  const number = line.number + step
   if (number < 1 || number > doc.lines) return
-  while (!doc.line(number).text.trim() && number + step >= 1 && number + step <= doc.lines) number += step
   const next = doc.line(number)
   const column = Math.min(pos - line.from, next.length)
   if (!column || column === next.length) return next.from + column

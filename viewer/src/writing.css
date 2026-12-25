@@ -1,16 +1,16 @@
-.mark-tools,.wiki-peek{
+.mark-tools{
   position:fixed;z-index:500;background:var(--raised);color:var(--ink);border:1px solid var(--line);
-  box-shadow:0 2px 8px var(--hairline);border-radius:var(--r-sm);font-size:13px
+  box-shadow:0 2px 8px var(--hairline);border-radius:var(--r-sm);font-size:13px;
+  padding:3px;display:flex;gap:2px
 }
-.mark-tools{padding:3px;display:flex;gap:2px}
 .mark-tools button{width:30px;height:28px;border-radius:var(--r-xs);display:grid;place-items:center}
 .mark-tools button:hover,.grid-commands button:hover,.grid-commands button[aria-pressed=true]{color:var(--ink);background:var(--hover)}
 .mark-tools .icon{width:15px;height:15px}
-.wiki-peek{width:min(310px,90vw);padding:10px 12px;line-height:1.6;overflow-wrap:anywhere;pointer-events:none}
-.wiki-peek strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:600}
-.wiki-peek div{margin-top:4px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;color:var(--text);white-space:pre-line}
 .live-reading .reading-link[data-note-path]:hover::after{display:none}
 .live-reading .inline-block{position:relative}
+.live-reading .inline-block>p{white-space:pre-line}
+.live-reading .reading>.reading-gap{cursor:text}
+.live-reading .reading>.reading-gap[data-rows="0"],.live-reading .reading>.reading-gap+*{margin-top:0}
 .live-reading .block-handle{
   position:absolute;opacity:0;left:-15px;top:0;width:15px;height:24px;cursor:grab;color:var(--muted);
   border-radius:var(--r-xs);transition:opacity .12s;display:grid;place-items:center
@@ -98,6 +98,37 @@ dialog.modal.focus-reader.focus-writer[open]{
 .cm-tooltip.writing-completion ul[role=listbox]>li{padding:4px 8px;line-height:1.5}
 .cm-tooltip.writing-completion .cm-completionDetail{font-style:normal;color:var(--muted);font-size:11px}
 .cm-tooltip.writing-completion ul[role=listbox] li[aria-selected=true]{background:var(--selected);color:var(--ink)}
+.cm-tooltip.writing-completion.slash-menu{
+  background:var(--raised);border-color:var(--line);border-radius:9px;box-shadow:var(--elev)
+}
+.cm-tooltip.writing-completion.slash-menu>ul[role=listbox]{
+  width:min(282px,calc(100vw - 20px));max-height:min(440px,60dvh);padding:5px;
+  scrollbar-width:thin;scrollbar-color:var(--line) transparent
+}
+.cm-tooltip.slash-menu ul[role=listbox]>completion-section{
+  display:block;padding:5px 10px 6px;border:0;color:var(--muted);user-select:none;opacity:1;font-size:11.5px;line-height:16px;font-weight:500
+}
+.cm-tooltip.slash-menu ul[role=listbox]>li+completion-section{
+  border-top:1px solid var(--hairline);margin-top:5px;padding-top:9px
+}
+.cm-tooltip.slash-menu ul[role=listbox]>li{
+  display:flex;align-items:center;gap:10px;min-height:32px;padding:4px 10px;
+  border-radius:5px;line-height:20px;color:var(--ink)
+}
+@media(max-height:760px){
+  .cm-tooltip.slash-menu ul[role=listbox]>li{min-height:29px}
+}
+.cm-tooltip.slash-menu .cm-completionIcon{display:none}
+.cm-tooltip.slash-menu .slash-icon{
+  width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;
+  stroke-linecap:round;stroke-linejoin:round;color:var(--muted);pointer-events:none
+}
+.cm-tooltip.slash-menu .cm-completionLabel{overflow:hidden;text-overflow:ellipsis;font-weight:500}
+.cm-tooltip.slash-menu .cm-completionDetail{margin-left:auto;color:var(--faint);font:12px/20px var(--mono)}
+.cm-tooltip.slash-menu .cm-completionDetail::before{content:"/"}
+.cm-tooltip.slash-menu ul[role=listbox]>li:hover{background:var(--hover)}
+.cm-tooltip.slash-menu ul[role=listbox]>li[aria-selected=true]{background:var(--active);color:var(--ink)}
+.cm-tooltip.slash-menu li[aria-selected=true] :is(.slash-icon,.cm-completionDetail){color:var(--accent)}
 .inline-source .cm-line[data-write-hint]{position:relative}
 .inline-source .cm-line[data-write-hint]::after{
   content:attr(data-write-hint);position:absolute;inset:0 0 0 3px;color:var(--faint);font-size:12px;

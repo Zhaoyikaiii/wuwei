@@ -123,7 +123,7 @@ const CanvasReading = memo(function CanvasReading({session, current, blocked, op
   const editing = edit && !blocked && lastText.current === current.content ? edit : undefined
   useEffect(() => { if (edit && !editing) finish() }, [edit, editing])
 
-  const begin = useCallback((position?: number, start?: Command) => {
+  const begin = useCallback((position?: number, start?: Edit['start']) => {
     if (blocked) return
     const current = session.snapshot().doc!, body = writingBody(current.content, position === undefined)
     const offset = position === undefined ? body.doc.length : Math.max(0, Math.min(position - body.offset, body.doc.length))
@@ -193,22 +193,34 @@ const CanvasReading = memo(function CanvasReading({session, current, blocked, op
   }
   function startBetween(event: MouseEvent<HTMLDivElement>) {
     const article = event.currentTarget.firstElementChild
-    if (blocked || event.button !== 0 || event.target !== article || !(article instanceof HTMLElement)) return
-    const next = blockAfterGap(article, event.clientY)
+    if (blocked || event.button !== 0 || !(article instanceof HTMLElement)) return
+    const el = event.target
+    const next = el === article ? blockAfterGap(article, event.clientY)
+      : el instanceof HTMLElement && el.matches('.reading-gap') ? el : null
     if (!next) return
     const cm = view.current, body = editing?.body ?? writingBody(content, false)
     const doc = cm?.state.doc ?? body.doc
-    const line = cm && next === cm.dom.parentElement
-      ? doc.lineAt(cm.state.field(liveBlock).from).number
-      : Number(next.getAttribute('data-source-line')) - body.prefix.split('\n').length + 1
-    if (!(line > 1 && line <= doc.lines)) return
-    if (doc.line(line - 1).length) return
-    const spare = line > 3 && !doc.line(line - 2).length && !doc.line(line - 3).length
-    const gap = doc.line(line - (spare ? 2 : 1))
+    const headerLines = body.prefix.split('\n').length - 1
+    const blank = next.matches('.reading-gap')
+    let pos: number
+    if (blank) {
+      const rect = next.getBoundingClientRect(), rows = Number(next.getAttribute('data-rows'))
+      // 段距对应上一个段落后的首个空行，余下的行按画布缩放后的高度定位。
+      const row = el === article ? -1 : Math.min(rows - 1, Math.floor((event.clientY - rect.top) * rows / rect.height))
+      const start = next.getAttribute('data-gap-start')
+      const first = start === null ? 1 : content.slice(0, Number(start)).split('\n').length - headerLines + 2
+      pos = doc.line(first + row).from
+    } else {
+      const line = cm && next === cm.dom.parentElement
+        ? doc.lineAt(cm.state.field(liveBlock).from).number
+        : Number(next.getAttribute('data-source-line')) - headerLines
+      if (!(line > 1 && line <= doc.lines) || doc.line(line - 1).length) return
+      pos = doc.line(line - 1).from
+    }
     event.preventDefault()
-    if (!cm) return begin(body.offset + gap.from)
-    cm.dispatch({selection: {anchor: gap.from}, scrollIntoView: true})
-    openGap(cm)
+    if (!cm) return begin(body.offset + pos, blank ? undefined : openGap)
+    cm.dispatch({selection: {anchor: pos}, scrollIntoView: true})
+    if (!blank) openGap(cm)
     cm.focus()
   }
   const handlers = useMemo(() => {
@@ -269,7 +281,7 @@ const CanvasReading = memo(function CanvasReading({session, current, blocked, op
       if (editor === view.current && !body.contains(document.activeElement)) finish()
     })
   }}>{reading}
-    {!blocked && visible && !asleep && <WritingOverlay host={bodyRef} view={view} origin={current.path} format={formatSelection} />}
+    {!blocked && visible && !asleep && <WritingOverlay host={bodyRef} view={view} format={formatSelection} />}
     {tools.dialog}
   </div>
 })

@@ -61,6 +61,16 @@ test('list indentation moves selected subtrees together and leaves ordinary Tab 
 test('slash commands match in both languages, insert a dated template and keep the caret in its first field', () => {
   const options = v => slashCommands(new CompletionContext(v.state, v.state.selection.main.head, false))
   for (const doc of ['https://example.org/', '段落 /', '~~~md\n/']) assert.equal(options(editor(doc)), null)
+  const all = options(editor('/')).options
+  assert.deepEqual([...new Set(all.map(o => o.section.name))], ['基础内容', '写作模板'])
+  assert.equal(all.filter(o => o.section.rank === 0).length, 8)
+  assert.equal(all.filter(o => o.section.rank === 1).length, 3)
+  for (const [query, command] of [['/h2','heading'], ['/task','todo'], ['/表','table'], ['/meeting','meeting']]) {
+    const first = options(editor(query)).options[0]
+    assert.equal(first.detail, command)
+    assert.equal(first.type, 'slash')
+    assert.equal(first.section, undefined)
+  }
   const v = editor('开头\n\n/meeting'), result = options(v)
   assert.equal(result.options.length, 1)
   result.options[0].apply(v, result.options[0], result.from, v.state.doc.length)

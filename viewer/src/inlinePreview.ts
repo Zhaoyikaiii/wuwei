@@ -142,10 +142,7 @@ export function inlineDecorations(state: EditorState) {
       const bar = wiki ? state.sliceDoc(from + 1, labelEnd).indexOf('|') : -1
       const labelStart = bar < 0 ? from + 1 : from + bar + 2
       if (labelStart >= labelEnd) return
-      const style = wiki ? Decoration.mark({class: 'cm-preview-link', attributes: {
-        'data-wiki': state.sliceDoc(from + 1, labelEnd).split('|')[0],
-      }}) : link
-      ranges.push(hidden.range(start, labelStart), style.range(labelStart, labelEnd), hidden.range(labelEnd, end))
+      ranges.push(hidden.range(start, labelStart), link.range(labelStart, labelEnd), hidden.range(labelEnd, end))
     }
   }})
   return Decoration.set(ranges, true)

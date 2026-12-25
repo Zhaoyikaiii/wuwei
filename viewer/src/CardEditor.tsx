@@ -1,8 +1,8 @@
 import {useLanguage} from './Language'
 import {tr} from './i18n.ts'
 import {useLayoutEffect, useRef, type RefObject} from 'react'
-import {autocompletion, completionStatus, type CompletionContext} from '@codemirror/autocomplete'
-import {EditorView, keymap, lineNumbers, highlightActiveLine, type Command} from '@codemirror/view'
+import {autocompletion, completionStatus, currentCompletions, type CompletionContext} from '@codemirror/autocomplete'
+import {EditorView, keymap, lineNumbers, highlightActiveLine} from '@codemirror/view'
 import {Compartment, EditorState, Prec, type Text} from '@codemirror/state'
 import {defaultKeymap, history, historyKeymap} from '@codemirror/commands'
 import {SearchQuery, search, searchKeymap, setSearchQuery} from '@codemirror/search'
@@ -11,7 +11,7 @@ import {editorHighlight} from './editorHighlight.ts'
 import {markdown} from '@codemirror/lang-markdown'
 import {syntaxTree} from '@codemirror/language'
 import {useView} from './store'
-import {centerLine, completionLayer, followCaret} from './writingViewport'
+import {centerLine, completionLayer, followCaret, slashIcon} from './writingViewport'
 import {formats, pasteAddress, slashCommands, writingKeys} from './writingCommands'
 import {previewSelection} from './previewSelection'
 import {inlinePreview, previewMarkdown} from './inlinePreview'
@@ -21,11 +21,12 @@ import {errorText, uploadAsset} from './api'
 import type {CanvasDraft} from './canvasDraft'
 import {useDesk, type useWorkspace} from './desk'
 import {resolveWiki, suggestions} from './vault'
-import {betweenParagraphs, cursorKey, draftBody, draftPosition, liveBlock, normalize, openGap, pendingGap, previewChanged, previewDecorations, previewKeys, type ActiveBlock, type writingBody} from './livePreview'
+import {betweenParagraphs, cursorKey, draftBody, draftPosition, liveBlock, normalize, pendingGap, previewChanged, previewDecorations, previewKeys, type ActiveBlock, type writingBody} from './livePreview'
 
 function completions(get: () => ReturnType<typeof useWorkspace>) {
   return autocompletion({
-    tooltipClass: () => 'writing-completion',
+    tooltipClass: state => currentCompletions(state)[0]?.type === 'slash' ? 'writing-completion slash-menu' : 'writing-completion',
+    addToOptions: [{position: 30, render: slashIcon}],
     override: [(ctx: CompletionContext) => {
       const slash = slashCommands(ctx)
       if (slash) return slash
@@ -71,7 +72,7 @@ const encode = (file: File) => new Promise<string>((res, rej) => {
 export interface Edit {
   body: ReturnType<typeof writingBody>
   offset: number
-  start?: Command
+  start?: (view: EditorView) => void
   view: RefObject<EditorView | null>
   preview: (doc: Text, block: ActiveBlock, pointer?: boolean) => void
 }
@@ -187,8 +188,7 @@ export function CardEditor({session, open, edit, heading, finish, changed, curso
     cm.current = view; cursor.current = offset + view.state.selection.main.head
     if (edit) {
       edit.view.current = view
-      if (edit.start) edit.start(view)
-      else openGap(view)
+      edit.start?.(view)
     } else session.check()
     let prev = content
     const unsub = session.subscribe(() => {

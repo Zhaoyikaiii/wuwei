@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {EditorState, Text} from '@codemirror/state'
 import {history, redo, undo} from '@codemirror/commands'
+import {blankRows} from '../src/markdown.ts'
 import {
   activeBlock, adjacentLine, betweenParagraphs, draftBody, draftPosition, liveBlock, openGap, pendingGap, previewChanged, previewDecorations, previewDocument, writingBody,
 } from '../src/livePreview.ts'
@@ -81,12 +82,25 @@ test('returning to a previous paragraph does not commit a pending blank line', (
   assert.equal(draftBody(tr.state), '文末。')
 })
 
-test('vertical movement skips blank separators, clamps columns and respects surrogate pairs', () => {
+test('连续回车保留空行，段间首个空行沿用原来的段距', () => {
+  for (const [gap, leading, trailing, rows] of [
+    ['\n', false, false, 0], ['\n\n', false, false, 0], ['\n\n\n', false, false, 1],
+    ['\r\n\r\n\r\n\r\n', false, false, 2], ['\n \n\t\n', false, false, 1],
+    ['\n\n', true, false, 2], ['\n\n', false, true, 1], ['\n\n', true, true, 2],
+    ['\n[ref]: path\n\n', false, false, 0], ['\n'.repeat(50), false, false, 48],
+  ]) assert.equal(blankRows(gap, leading, trailing), rows)
+})
+
+test('vertical movement visits each empty line, clamps columns and respects surrogate pairs', () => {
   const doc = Text.of(['abcd', '', '', '🌲树', '', '末尾'])
   assert.equal(adjacentLine(doc, 0, -1), undefined)
-  assert.equal(adjacentLine(doc, 1, 1), doc.line(4).from + 2)
-  assert.equal(adjacentLine(doc, 4, 1), doc.line(4).to)
-  assert.equal(adjacentLine(doc, doc.line(4).from, -1), 0)
+  for (let n = 1; n < doc.lines; n++) {
+    assert.equal(adjacentLine(doc, doc.line(n).from, 1), doc.line(n + 1).from)
+    assert.equal(adjacentLine(doc, doc.line(n + 1).from, -1), doc.line(n).from)
+  }
+  const pair = Text.of(['abcd', '🌲树'])
+  assert.equal(adjacentLine(pair, 1, 1), pair.line(2).from + 2)
+  assert.equal(adjacentLine(pair, 4, 1), pair.line(2).to)
   assert.equal(adjacentLine(doc, doc.length, 1), undefined)
 })
 

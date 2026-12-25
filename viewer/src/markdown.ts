@@ -82,3 +82,10 @@ export function blockSpans(content: string, body: string, tokens: Token[]) {
     return t.type === 'def' ? null : span
   })
 }
+
+// 正文首部的空行全部保留，段间的第一个空行由段距表示，末尾单个换行是行终止符。
+export function blankRows(gap: string, leading: boolean, trailing: boolean) {
+  const reserved = leading ? 0 : trailing ? 1 : 2
+  if (gap.length <= reserved || /[^\r\n\t ]/.test(gap)) return 0
+  return Math.max(0, gap.split('\n').length - 1 - reserved)
+}

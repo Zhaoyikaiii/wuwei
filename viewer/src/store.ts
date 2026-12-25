@@ -62,8 +62,11 @@ interface ViewState extends Record<CanvasOption, boolean> {
 const wideLayout = typeof matchMedia === 'function' ? matchMedia('(min-width:800px)') : {matches: true}
 const {theme, palette} = typeof document !== 'undefined' ? document.documentElement.dataset : {}
 
-function canvasOption(key: CanvasOption) {
-  try { return localStorage.getItem('wuwei.canvas.' + key) !== 'false' } catch { return true }
+function canvasOption(key: CanvasOption, fallback = true) {
+  try {
+    const saved = localStorage.getItem('wuwei.canvas.' + key)
+    return saved == null ? fallback : saved === 'true'
+  } catch { return fallback }
 }
 
 function readLeaderKey(): LeaderKey {
@@ -87,7 +90,7 @@ export const useView = create<ViewState>(set => ({
   labels: canvasOption('labels'),
   grid: canvasOption('grid'),
   minimap: canvasOption('minimap'),
-  typewriter: canvasOption('typewriter'),
+  typewriter: canvasOption('typewriter', false),
   setCanvasOption: (key, enabled) => {
     try { localStorage.setItem('wuwei.canvas.' + key, String(enabled)) } catch {}
     set({[key]: enabled})

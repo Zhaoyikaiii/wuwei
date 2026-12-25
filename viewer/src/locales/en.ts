@@ -31,6 +31,8 @@ export const english = {
   "仅将上方文本发送至 {0}": "Only the text above goes to {0}",
   "原文有变化，请复制这次编辑的 Markdown 后重新打开。": "The note changed. Copy your edited Markdown before reopening it.",
   "本次编辑": "Your edited Markdown",
+  "基础内容": "Basic blocks",
+  "写作模板": "Writing templates",
   "输入 / 插入内容或模板": "Type / for blocks and templates",
   "斜体": "Italic",
   "删除线": "Strikethrough",

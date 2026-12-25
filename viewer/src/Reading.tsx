@@ -4,7 +4,7 @@ import type {Token} from 'marked'
 import katex from 'katex'
 import highlight from 'highlight.js/lib/common'
 import DOMPurify from 'dompurify'
-import {lex, taskOffsets, blockSpans, type BlockSpan} from './markdown'
+import {lex, taskOffsets, blockSpans, blankRows, type BlockSpan} from './markdown'
 import {useDesk, readNote} from './desk'
 import {frontmatter, resolveWiki, section} from './vault'
 import {errorText, native, readAsset, type Document} from './api'
@@ -155,7 +155,7 @@ export function Reading({doc, open, children, toggleTask, block, live, messageLi
   const body = useMemo(() => {
     const {body: source} = frontmatter(doc.content), tokens = live?.tokens ?? (source.trim() ? lex(source) : [])
     return {
-      spans: blockSpans(doc.content, source, tokens), tokens,
+      start: doc.content.length - source.length, spans: blockSpans(doc.content, source, tokens), tokens,
       tasks: taskOffsets(source, tokens).map((i) => (i < 0 ? -1 : i + doc.content.length - source.length)),
     }
   }, [doc.content, live?.tokens])
@@ -309,15 +309,33 @@ export function Reading({doc, open, children, toggleTask, block, live, messageLi
   }, [body, block, toggleTask, open, byRaw, doc.path, doc.headings, ancestors, marks, excerpts, desk?.groupId, messageLink, locale])
 
   function renderBody() {
-    if (!live && !body.tokens.length) return children
+    if (!live && !body.tokens.length && (!block || body.start === doc.content.length)) return children
     if (!block) return rendered
     const before: ReactNode[] = [], after: ReactNode[] = []
+    function space(list: ReactNode[], end?: number, next?: number) {
+      const gap = doc.content.slice(end ?? body.start, next)
+      const rows = blankRows(gap, end === undefined, next === undefined)
+      // 光标和相邻正文只有一个换行时，不再额外增加段距。
+      const adjacent = next !== undefined && live && live.from === live.to && (next === live.from || end === live.to) && gap === '\n'
+      if (!rows && !adjacent) return
+      list.push(<div key={'gap-' + end} className="reading-gap" aria-hidden="true"
+        data-gap-start={end} data-rows={rows} style={{height: rows + 'lh'}} />)
+    }
+    let beforeEnd: number | undefined, afterEnd = live?.to
     rendered.forEach((node, i) => {
       const span = body.spans[i]
       if (!node) return
-      if (!live || !span || span.end < live.from) before.push(node)
-      else if (span.start > live.to) after.push(node)
+      if (!live || !span || span.end < live.from) {
+        if (span) { space(before, beforeEnd, span.start); beforeEnd = span.end }
+        before.push(node)
+      } else if (span.start > live.to) {
+        space(after, afterEnd, span.start)
+        after.push(node)
+        afterEnd = span.end
+      }
     })
+    space(before, beforeEnd, live?.from)
+    if (live) space(after, afterEnd)
     // Keep the same editor DOM node mounted as the caret changes paragraphs.
     return <>{before}{live?.editor}{after}</>
   }

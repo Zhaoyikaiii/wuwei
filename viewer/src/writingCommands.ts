@@ -1,7 +1,7 @@
 import {EditorState, Prec, type StateCommand} from '@codemirror/state'
 import {syntaxTree} from '@codemirror/language'
 import {keymap, type Command} from '@codemirror/view'
-import {acceptCompletion, closeBrackets, closeBracketsKeymap, completionStatus, type CompletionContext, type Completion} from '@codemirror/autocomplete'
+import {acceptCompletion, closeBrackets, closeBracketsKeymap, completionStatus, type CompletionContext, type Completion, type CompletionSection} from '@codemirror/autocomplete'
 import {undo, redo} from '@codemirror/commands'
 import {tr, type Message} from './i18n.ts'
 
@@ -135,21 +135,24 @@ function dateLabel() {
   return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-')
 }
 
+type WritingCommand = [label: string, aliases: string, template: string, section: CompletionSection]
+
 // A single caret marker keeps the first editable position independent of locale.
-export function writingCommands() {
+export function writingCommands(): WritingCommand[] {
   const date = dateLabel()
+  const blocks = {name: tr('基础内容'), rank: 0}, templates = {name: tr('写作模板'), rank: 1}
   return [
-    [tr('标题'), 'heading h2', '## \0'],
-    [tr('待办列表'), 'todo task', '- [ ] \0'],
-    [tr('无序列表'), 'bullet', '- \0'],
-    [tr('有序列表'), 'number', '1. \0'],
-    [tr('引用'), 'quote', '> \0'],
-    [tr('代码块'), 'code', fence + '\n\0\n' + fence],
-    [tr('表格'), 'table', '| \0' + tr('项目') + ' | ' + tr('说明') + ' |\n| --- | --- |\n|  |  |'],
-    [tr('分隔线'), 'divider', '---\n\n\0'],
-    [tr('会议记录'), 'meeting', '## ' + tr('会议记录') + ' · ' + date + '\n\n' + tr('议题') + ' · \0\n\n### ' + tr('结论') + '\n\n- \n\n### ' + tr('下一步') + '\n\n- [ ] '],
-    [tr('日记'), 'journal', '## ' + date + '\n\n### ' + tr('今天的记录') + '\n\n\0\n\n### ' + tr('明天的计划') + '\n\n- [ ] '],
-    [tr('复盘'), 'review', '## ' + tr('复盘') + ' · ' + date + '\n\n### ' + tr('进展') + '\n\n\0\n\n### ' + tr('遇到的问题') + '\n\n- \n\n### ' + tr('下一步') + '\n\n- [ ] '],
+    [tr('标题'), 'heading h2', '## \0', blocks],
+    [tr('待办列表'), 'todo task', '- [ ] \0', blocks],
+    [tr('无序列表'), 'bullet', '- \0', blocks],
+    [tr('有序列表'), 'number', '1. \0', blocks],
+    [tr('引用'), 'quote', '> \0', blocks],
+    [tr('代码块'), 'code', fence + '\n\0\n' + fence, blocks],
+    [tr('表格'), 'table', '| \0' + tr('项目') + ' | ' + tr('说明') + ' |\n| --- | --- |\n|  |  |', blocks],
+    [tr('分隔线'), 'divider', '---\n\n\0', blocks],
+    [tr('会议记录'), 'meeting', '## ' + tr('会议记录') + ' · ' + date + '\n\n' + tr('议题') + ' · \0\n\n### ' + tr('结论') + '\n\n- \n\n### ' + tr('下一步') + '\n\n- [ ] ', templates],
+    [tr('日记'), 'journal', '## ' + date + '\n\n### ' + tr('今天的记录') + '\n\n\0\n\n### ' + tr('明天的计划') + '\n\n- [ ] ', templates],
+    [tr('复盘'), 'review', '## ' + tr('复盘') + ' · ' + date + '\n\n### ' + tr('进展') + '\n\n\0\n\n### ' + tr('遇到的问题') + '\n\n- \n\n### ' + tr('下一步') + '\n\n- [ ] ', templates],
   ]
 }
 
@@ -158,13 +161,14 @@ export function slashCommands(ctx: CompletionContext) {
   const input = ctx.state.sliceDoc(line.from, ctx.pos)
   if (!/^\/[\p{L}\p{N}]*$/u.test(input) || ctx.pos !== line.to || literal(ctx.state, ctx.pos)) return null
   const query = input.slice(1).toLowerCase()
-  const starts = ([label, alias]: string[]) => Number(label.toLowerCase().startsWith(query) || alias.startsWith(query))
+  const starts = ([label, alias]: WritingCommand) => Number(label.toLowerCase().startsWith(query) || alias.startsWith(query))
   const options = writingCommands().filter(([label, alias]) => (label + ' ' + alias).toLowerCase().includes(query))
     .sort((a, b) => starts(b) - starts(a))
   return {
     from: line.from, filter: false,
-    options: options.map(([label, detail, template]) => ({
-      label, detail,
+    options: options.map(([label, aliases, template, section]) => ({
+      label, type: 'slash', detail: aliases.split(' ')[0],
+      section: query ? undefined : section,
       apply(view: Parameters<Command>[0], _option: Completion, from: number, to: number) {
         const {state} = view
         if (!/^\/[\p{L}\p{N}]*$/u.test(state.sliceDoc(from, to))) return
