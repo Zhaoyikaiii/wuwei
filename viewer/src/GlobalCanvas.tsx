@@ -81,7 +81,8 @@ export default function GlobalCanvas(props: Props) {
   const markRequest = useMemo(() => ({
     target: markTarget?.group === id ? markTarget : undefined,
     open: walk.open, select: setMarkTarget, done: () => setMarkTarget(undefined), ask: props.board.agents?.askAboutMarks,
-  }), [id, markTarget, walk.open, props.board.agents?.askAboutMarks])
+    shareNote: props.board.agents?.shareNote,
+  }), [id, markTarget, walk.open, props.board.agents?.askAboutMarks, props.board.agents?.shareNote])
   const [minimapActive, setMinimapActive] = useState(false)
   const [navSignal, setNavSignal] = useState(0)
   const minimapTimer = useRef<number | undefined>(undefined)

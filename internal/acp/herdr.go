@@ -680,6 +680,14 @@ func (m *Manager) SpawnWorkflowHerdr(ctx context.Context, req SpawnHerdrRequest)
 	return m.spawnHerdr(ctx, req)
 }
 
+func herdrPromptFlag(arg string) bool {
+	switch arg {
+	case "-i", "-p", "--prompt", "--print", "--prompt-interactive":
+		return true
+	}
+	return false
+}
+
 func (m *Manager) spawnHerdr(ctx context.Context, req SpawnHerdrRequest) (HerdrTerminal, error) {
 	c, err := m.herdrClient(ctx)
 	if err != nil {
@@ -806,11 +814,15 @@ func (m *Manager) spawnHerdr(ctx context.Context, req SpawnHerdrRequest) (HerdrT
 		} else {
 			argv := append([]string{cmdText}, req.Args...)
 			if prompt != "" {
-				switch argv[len(argv)-1] {
-				case "-i", "-p", "--prompt", "--print", "--prompt-interactive":
-					// The prompt is the value of this flag.
-				default:
-					if !slices.Contains(argv, "--") {
+				// agy 不接受位置参数，首条提问需要显式进入交互模式。
+				interactive := !workflow && workspaceCommand(cmdText) == "agy"
+				if interactive && argv[len(argv)-1] == "--" {
+					argv = argv[:len(argv)-1]
+				}
+				if !herdrPromptFlag(argv[len(argv)-1]) {
+					if interactive {
+						argv = append(argv, "--prompt-interactive")
+					} else if !slices.Contains(argv, "--") {
 						argv = append(argv, "--")
 					}
 				}

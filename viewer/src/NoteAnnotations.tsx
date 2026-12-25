@@ -21,7 +21,7 @@ function offsetIn(block: HTMLElement, node: Node, offset: number) {
   return before.toString().length
 }
 
-function selectedAnchor(root: HTMLElement): Anchor | undefined {
+export function selectedAnchor(root: HTMLElement): Anchor | undefined {
   const selection = window.getSelection()
   if (!selection?.rangeCount || selection.isCollapsed) return
   const range = selection.getRangeAt(0)

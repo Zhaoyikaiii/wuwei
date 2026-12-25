@@ -5,6 +5,7 @@ import {memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMem
 import {CardContent, type Connections} from './CardContent'
 import {isPdf} from './pdf'
 import {MarkRequest} from './Annotations'
+import {selectedAnchor} from './NoteAnnotations'
 import {PdfCard} from './PdfCard'
 import {Icon} from './Icon'
 import {nodeColor, nodeTypeLabel, type GlobalNode} from './globalTypes'
@@ -533,7 +534,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
           onMouseDown={e => e.preventDefault()} onClick={() => {
             const sel = window.getSelection()
             const inside = sel && sheetRef.current?.contains(sel.anchorNode) && sheetRef.current?.contains(sel.focusNode)
-            agents.shareNote(path, inside ? sel.toString() : '')
+            agents.shareNote(path, inside ? selectedAnchor(sheetRef.current!) ?? {quote: sel.toString()} : undefined)
           }}><Icon name="terminal" /></button>}
         {lockLabel && <button className="icon-button card-size-lock" aria-pressed="true" aria-label={lockLabel} title={lockLabel}
           onClick={() => walk.toggleSizeLock(path)}><Icon name="lock" /></button>}

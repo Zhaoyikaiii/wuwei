@@ -1,4 +1,6 @@
 import {selectedModel} from './agentModels.ts'
+import {tr} from './i18n.ts'
+import type {Annotation} from './mygo'
 import type {HerdrTerminal} from './api'
 
 export const launchers = {shell: 'Shell', codex: 'Codex', claude: 'Claude'}
@@ -76,9 +78,19 @@ export function groupActivity(terms: HerdrTerminal[]) {
   return result
 }
 
+export type TerminalSelection = Pick<Annotation, 'quote' | 'page' | 'lines' | 'line'>
+
 // 终端会解释换行和控制字符。引用只作为单行草稿粘贴，保留提交动作给用户。
-export function terminalQuote(path: string, selection = '') {
+export function terminalQuote(path: string, selection?: TerminalSelection) {
   const compact = (text: string) => text.replace(/[\p{Cc}\s]+/gu, ' ').trim()
-  const quote = compact(selection)
-  return '[[' + compact(path) + ']]' + (quote ? ' “' + quote + '”' : '')
+  const source = '[[' + path.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ') + ']]'
+  if (!selection) return source
+  const {page, lines, line} = selection
+  // PDF 每五项记录一行的页码与矩形，末行可能已跨页。
+  const end = lines?.at(-5)
+  let position = ''
+  if (page) position = end && end > page ? tr('第 {0}–{1} 页', page, end) : tr('第 {0} 页', page)
+  else if (line) position = tr('段落起始行 {0}', line)
+  const quote = compact(selection.quote)
+  return [source, position, quote && '“' + quote + '”'].filter(Boolean).join(' ')
 }

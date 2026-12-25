@@ -325,6 +325,7 @@ func TestHerdrModelArgs(t *testing.T) {
 		{[]string{"--flag", "--model", "--", "data"}, []string{"--flag", "--model", "new", "--", "data"}},
 		{[]string{"--model=old", "--"}, []string{"--model=new", "--"}},
 		{[]string{"-m"}, []string{"-m", "new"}},
+		{[]string{"-i"}, []string{"--model", "new", "-i"}},
 	} {
 		args, err := herdrModelArgs(tc.in, "new")
 		if err != nil || !slices.Equal(args, tc.want) {

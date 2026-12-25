@@ -14,7 +14,7 @@ export function AssistantTrigger({controller}: {controller: AgentController}) {
   const title = tr('阅读助手')
   return <button className="icon-button reading-assistant-trigger" title={title} aria-label={title}
     aria-expanded={!!bubbleId} aria-controls={bubbleId ? 'reading-assistant' : undefined}
-    data-running={controller.cards.some(c => !c.terminal && c.turnId)}
+    data-running={controller.cards.some(c => c.conversation && c.turnId)}
     onClick={() => bubbleId ? collapseBubble() : showBubble()}><Icon name="sparkles" /></button>
 }
 
@@ -23,7 +23,7 @@ export function ReadingAssistant({board, controller}: {board: Board; controller:
   const docked = assistantMode === 'right'
   const bubble = useRef<HTMLElement>(null)
   const [width, setWidth] = useState(() => clampWidth(Number(localStorage.getItem(widthKey)) || 408))
-  const conversations = controller.cards.filter(c => !c.terminal)
+  const conversations = controller.cards.filter(c => c.conversation)
   const current = conversations.find(c => c.id === bubbleId)
   useEffect(() => {
     if (docked) return
@@ -87,6 +87,7 @@ export function ReadingAssistant({board, controller}: {board: Board; controller:
         <button className="icon-button" aria-label={tr('收起对话')} title={tr('收起对话') + ' (Esc)'} onClick={collapseBubble}><Icon name={docked ? 'right' : 'down'} /></button>
       </header>
       <AgentCard key={current.tabId} card={current} active vaultRoot={board.walk.root}
+        liveTerm={controller.herdr?.terminals?.find(t => t.address === current.terminal)}
         controller={controller} cards={board.cards} activeNote={board.walk.active} openNotes={board.walk.visible.map(c => c.path)}
         openNote={path => { if (!docked) collapseBubble(); board.walk.open(path) }} />
     </section>

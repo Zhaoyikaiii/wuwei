@@ -9,7 +9,7 @@ import {Icon} from './Icon'
 import {packPdfMarks} from './pdfMarks'
 import {MarkButtons, MarkPanel, useAnnotations} from './Annotations'
 
-const actions = ['highlight', 'note', 'ask', 'suggest', 'append', 'choose'] as const
+const actions = ['highlight', 'note', 'terminal', 'append', 'choose'] as const
 interface Reader {
   jump(page: number, top?: number): void
   area(x: number, y: number, endX: number, endY: number): void
