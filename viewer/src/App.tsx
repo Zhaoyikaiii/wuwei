@@ -55,6 +55,7 @@ import {AgentPanel} from './AgentPanel'
 import {useAgentCards} from './useAgentCards'
 import {useCanvasTerminals} from './useCanvasTerminals'
 import {useMCPTunnels} from './useMCPTunnels'
+import {useAutoMCPRepair} from './mcpRepair'
 import {Desktop, type IndexEvent} from './mygo'
 import {changedNotePaths, type NoteUpdate} from './canvasDraft'
 import type {SchemaView} from './vault'
@@ -291,6 +292,7 @@ export default function App() {
   }, [])
   const openCreated = useCallback((path: string, placement: Placement) => { setMenu(null); closeDrawer(); walk.created(path, placement) }, [closeDrawer, walk.created])
   const desk = useWorkspace(walk.root, group.id, update, data.nodes, refresh, search, walk.open, openCreated, openSchema, openSettings)
+  useAutoMCPRepair(mcpTunnels.snapshot, desk.setIssue)
 
   useEffect(() => {
     const views = desk.info.views

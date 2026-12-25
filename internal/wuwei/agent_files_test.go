@@ -110,6 +110,123 @@ func TestLocalAgentFiles(t *testing.T) {
 	}
 }
 
+func TestWuweiConnectionRepair(t *testing.T) {
+	const endpoint = "http://127.0.0.1:53717/mcp"
+	const old = "http://127.0.0.1:4318/mcp"
+	for _, tc := range []struct {
+		client, address, token, status string
+		repair                         bool
+	}{
+		{"codex", old, "old-key", "both", true},
+		{"codex", endpoint, "", "auth", true},
+		{"claude-code", endpoint, "old-key", "auth", true},
+		{"cursor", old, "current-key", "address", true},
+		{"agy", old, "old-key", "both", true},
+		{"codex", endpoint, "current-key", "matched", false},
+		{"codex", "https://example.org/mcp", "old-key", "custom", false},
+		{"codex", old, "old-key", "disabled", false},
+	} {
+		t.Run(tc.client+"-"+tc.status, func(t *testing.T) {
+			original, err := formatHTTPMCPConfig(tc.client, nil, tc.address, tc.token)
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries, err := mcpEntries(tc.client, original)
+			if err != nil {
+				t.Fatal(err)
+			}
+			entry := entries["wuwei"].(map[string]any)
+			entry["required"] = true
+			if tc.status == "disabled" {
+				entry["enabled"] = false
+			}
+			original, err = editMCPEntry(tc.client, original, "wuwei", entry)
+			if err != nil {
+				t.Fatal(err)
+			}
+			original, err = editMCPEntry(tc.client, original, "keep", map[string]any{"command": "other"})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// 模拟远端文件版本检查和备份。列表只返回状态，不能返回令牌。
+			current, writes := original, 0
+			reject := false
+			peer := func(op fileOp) (fileReply, error) {
+				switch op.Action {
+				case "read":
+					return fileReply{Data: current, Version: "v1"}, nil
+				case "probe":
+					if reject || (tc.client == "codex" && op.Probe.HTTPHeaders["Authorization"] != "Bearer current-key") {
+						return fileReply{HTTPStatus: 401}, nil
+					}
+					return fileReply{Protocol: "2025-06-18"}, nil
+				case "write":
+					if op.Version != "v1" || op.Entry == nil || op.Entry.Name != "wuwei" {
+						t.Fatal("missing version or backup")
+					}
+					current = op.Data
+					writes++
+					return fileReply{Backup: "saved"}, nil
+				default:
+					t.Fatal("unexpected action", op.Action)
+					return fileReply{}, nil
+				}
+			}
+			req := AgentFileRequest{Kind: "mcp", Name: "wuwei", Client: tc.client, Machine: "workspace", wuweiURL: endpoint, wuweiToken: "current-key"}
+			run := func(action string) (AgentFileResult, error) {
+				req.Action = action
+				return (mcpConfigDirs{}).agentFiles(t.Context(), req, peer)
+			}
+			got, err := run("list")
+			raw, _ := json.Marshal(got)
+			if err != nil || got.WuweiStatus != tc.status || bytes.Contains(raw, []byte("-key")) || writes != 0 {
+				t.Fatal(got.WuweiStatus, err)
+			}
+			if tc.client == "codex" && tc.repair {
+				if _, err := run("probe"); err == nil || !strings.Contains(err.Error(), "401") {
+					t.Fatal("missing 401 diagnostic")
+				}
+			}
+			req.AutoTarget = "workspace"
+			if tc.repair {
+				// 新端点未通过验证时，不能覆盖现有配置或产生备份。
+				reject = true
+				if _, err := run("repair-wuwei"); err == nil || writes != 0 || !bytes.Equal(current, original) {
+					t.Fatal("unverified credentials were saved")
+				}
+				reject = false
+			}
+			result, err := run("repair-wuwei")
+			if !tc.repair {
+				if err == nil || writes != 0 {
+					t.Fatal("unexpected repair")
+				}
+				return
+			}
+			if err != nil || writes != 1 || result.Backup != "saved" {
+				t.Fatal(err, writes)
+			}
+			got, err = run("list")
+			if err != nil || got.WuweiStatus != "matched" {
+				t.Fatal(got.WuweiStatus, err)
+			}
+			if tc.client == "codex" {
+				if checked, err := run("probe"); err != nil || checked.Protocol == "" {
+					t.Fatal("handshake failed", err)
+				}
+			}
+			entries, err = mcpEntries(tc.client, current)
+			if err != nil || entries["wuwei"].(map[string]any)["required"] != true || entries["keep"].(map[string]any)["command"] != "other" {
+				t.Fatal("lost settings")
+			}
+			if _, err := run("repair-wuwei"); err == nil || writes != 1 {
+				t.Fatal("stale repair was allowed")
+			}
+		})
+	}
+}
+
 func TestAgentFileRoundtrip(t *testing.T) {
 	// 在隔离的 HOME 中验证覆盖与移除。显式指定 SSH 时也只写入远端临时目录。
 	var peer remoteFiles

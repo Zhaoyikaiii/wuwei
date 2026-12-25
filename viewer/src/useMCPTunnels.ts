@@ -65,7 +65,7 @@ export function summarizeMCPStatus(snapshot: MCPStatusSnapshot | null): MCPSumma
     if (t.enabled && t.error) parts.push(t.error)
     lines.push(parts.join(' · '))
   }
-  lines.push(tr('点击查看或管理 MCP 隧道'))
+  lines.push(tr('数量表示在线隧道。点击检查客户端认证或修复接入。'))
 
   return {
     tone,

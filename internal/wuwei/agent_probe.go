@@ -58,6 +58,9 @@ func probeMCP(ctx context.Context, entry map[string]any, peer remoteFiles) (stri
 	failed := errors.New("MCP 握手失败，请检查服务、网络与认证")
 	if peer != nil {
 		reply, err := peer(fileOp{Action: "probe", Probe: &p})
+		if reply.HTTPStatus == http.StatusUnauthorized {
+			return "", errors.New("远端 MCP 认证失败 (HTTP 401)，请检查接入凭证")
+		}
 		if err != nil || reply.Protocol == "" {
 			return "", failed
 		}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -60,6 +61,9 @@ func (dirs mcpConfigDirs) agentMCP(ctx context.Context, req AgentFileRequest, pe
 	}
 	result.Path = read.Path
 	if req.Action == "list" {
+		if entry, ok := target["wuwei"].(map[string]any); ok {
+			result.WuweiStatus, _ = req.wuweiConnection(entry)
+		}
 		for k := range local {
 			if agentFileName.MatchString(k) && (req.Local || !strings.EqualFold(k, "wuwei")) {
 				result.Local = append(result.Local, k)
@@ -159,6 +163,19 @@ func (dirs mcpConfigDirs) agentMCP(ctx context.Context, req AgentFileRequest, pe
 		}
 		result.Preview, err = previewMCP(req.Client, req.Name, entry)
 		return result, err
+	} else if req.Action == "repair-wuwei" {
+		entry, ok := target[req.Name].(map[string]any)
+		_, repaired := req.wuweiConnection(entry)
+		if !ok || repaired == nil {
+			return result, errors.New("接入配置已变化，请刷新后重试")
+		}
+		// 只向本实例管理的目标端口握手，先验证新凭证，失败时不落盘。
+		if req.AutoTarget != "" {
+			if _, err := probeMCP(ctx, repaired, peer); err != nil {
+				return result, err
+			}
+		}
+		server = repaired
 	} else if req.Action == "enable" || req.Action == "disable" {
 		entry, ok := target[req.Name].(map[string]any)
 		if !ok {
@@ -204,6 +221,57 @@ func (dirs mcpConfigDirs) agentMCP(ctx context.Context, req AgentFileRequest, pe
 	}
 	reply, err := peer(fileOp{Action: "write", Path: path, Version: read.Version, Data: updated, Entry: entry})
 	return AgentFileResult{Path: reply.Path, Backup: reply.Backup}, err
+}
+
+var desktopMCPURL = regexp.MustCompile(`^http://127\.0\.0\.1:[0-9]+/mcp$`)
+
+// 只修复桌面端管理的回环地址。保留客户端的工具限制、超时和额外请求头。
+func (r AgentFileRequest) wuweiConnection(entry map[string]any) (string, map[string]any) {
+	if entry["enabled"] == false || entry["disabled"] == true {
+		return "disabled", nil
+	}
+	urlKey, headerKey := "url", "headers"
+	if r.Client == "agy" {
+		urlKey = "serverUrl"
+	}
+	if r.Client == "codex" {
+		headerKey = "http_headers"
+	}
+	address, _ := entry[urlKey].(string)
+	headers, ok := entry[headerKey].(map[string]any)
+	if !desktopMCPURL.MatchString(address) || (!ok && entry[headerKey] != nil) ||
+		entry["command"] != nil || entry["bearer_token_env_var"] != nil || entry["env_http_headers"] != nil {
+		return "custom", nil
+	}
+	if r.wuweiURL == "" || r.wuweiToken == "" {
+		return "", nil
+	}
+	auth := "Bearer " + r.wuweiToken
+	var status string
+	switch {
+	case address != r.wuweiURL && headers["Authorization"] != auth:
+		status = "both"
+	case address != r.wuweiURL:
+		status = "address"
+	case headers["Authorization"] != auth:
+		status = "auth"
+	default:
+		return "matched", nil
+	}
+	if r.Action != "repair-wuwei" {
+		return status, nil
+	}
+	if headers == nil {
+		headers = map[string]any{}
+		entry[headerKey] = headers
+	}
+	for key := range headers {
+		if strings.EqualFold(key, "Authorization") {
+			delete(headers, key)
+		}
+	}
+	entry[urlKey], headers["Authorization"] = r.wuweiURL, auth
+	return status, entry
 }
 
 // 预览只返回单个服务的安全字段。未知字段、启动参数和认证信息在进入 WebView 前隐藏。

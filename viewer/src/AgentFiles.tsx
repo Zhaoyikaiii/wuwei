@@ -12,16 +12,26 @@ import {Modal} from './Search'
 import {Reading} from './Reading'
 import {frontmatter} from './vault'
 import {tunnelStateLabel, tunnelTone} from './useMCPTunnels'
+import {autoRepair, clients, managedTunnel, needsRepair, repairKey} from './mcpRepair'
 
-const clients = {codex: 'Codex', 'claude-code': 'Claude Code', agy: 'Antigravity', cursor: 'Cursor'}
 type Client = keyof typeof clients
 type Target = {machine: string; client: Client}
 type Props = {
   kind: Kind; group: Group; snapshot?: MCPStatusSnapshot | null; root: string; openVault: () => void
 }
 type Mode = 'list' | 'sync' | 'history'
-type Operation = {action: 'install' | 'install-wuwei' | 'pull' | 'restore' | 'remove' | 'enable' | 'disable' | 'connect'; name: string; replace?: boolean; backup_id?: string}
+type Operation = {action: 'install' | 'install-wuwei' | 'pull' | 'restore' | 'remove' | 'enable' | 'disable' | 'connect' | 'repair-wuwei' | 'probe' | 'reconnect'; name: string; replace?: boolean; backup_id?: string}
   | {action: 'batch'; name: string; items: {name: string; replace: boolean}[]}
+
+function accessLabel(status: string) {
+  switch (status) {
+    case 'auth': return tr('凭证不匹配')
+    case 'address': return tr('地址不匹配')
+    case 'both': return tr('地址和凭证不匹配')
+    case 'disabled': return tr('已停用')
+    default: return tr('接入配置一致')
+  }
+}
 
 export function AgentFiles({kind, group, snapshot, root, openVault}: Props) {
   const [machine, setMachine] = useState('')
@@ -42,13 +52,15 @@ export function AgentFiles({kind, group, snapshot, root, openVault}: Props) {
       </select>
     </div>
     {machine && !tunnel ? <p role="alert">{tr('目标机器不可用，请检查启动设置')}</p> :
-      <FileList key={JSON.stringify([kind, machine, client])} kind={kind} machine={machine} client={client}
+      <FileList key={JSON.stringify([kind, machine, client, tunnel?.target])} kind={kind} machine={machine} client={client}
         tunnel={tunnel} group={group} snapshot={snapshot} root={root} openVault={openVault} />}
   </section>
 }
 
 function FileList({kind, machine, client, tunnel, snapshot, root, group, openVault}: Props & Target & {tunnel?: MCPTunnelStatus}) {
   const cache = useQueryClient()
+  const autoKey = native && tunnel && kind === 'mcp' ? repairKey(tunnel, client) : ''
+  const [automatic, setAutomatic] = useState(() => !!autoKey && localStorage.getItem(autoKey) === 'true')
   const [search, setSearch] = useState('')
   const [mode, setMode] = useState<Mode>('list')
   const [selected, setSelected] = useState<string[]>([])
@@ -57,8 +69,9 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
   const local = machine === ''
   const target = local ? tr('本机') : tr('远端 · {0}', machine)
   const request = {kind, machine, local, client}
+  const port = tunnel?.remote_port || snapshot?.port || 4318
   const files = useQuery({
-    queryKey: ['agent-files', kind, machine, client, mode], enabled: native,
+    queryKey: ['agent-files', kind, machine, client, mode, kind === 'mcp' && port], enabled: native,
     queryFn: () => Desktop.manageAgentFiles({...request, action: history ? 'history' : 'list', sources: sync}),
     retry: false, refetchOnWindowFocus: false,
   })
@@ -88,6 +101,19 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
         }
         return {backup: ''}
       }
+      if (op.action === 'reconnect') {
+        await agentApi.reconnectMCPTunnel(machine)
+        return {backup: ''}
+      }
+      if (op.action === 'repair-wuwei') {
+        const saved = await Desktop.manageAgentFiles({...request, ...op})
+        try {
+          await Desktop.manageAgentFiles({...request, action: 'probe', name: op.name})
+          return {...saved, verified: true}
+        } catch (e) {
+          return {...saved, probeError: errorText(e)}
+        }
+      }
       if (op.action !== 'connect') return Desktop.manageAgentFiles({...request, ...op})
       const res = await agentApi.installHTTPMCP(client, machine, tunnel?.target || '')
       return {path: res.config_path, backup: res.backup_path}
@@ -110,8 +136,12 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
   const canSend = (name: string) => sources.has(name) && !files.data?.unavailable?.includes(name) && (!installed.has(name) || changes(name).length > 0)
   const batch = selected.filter(canSend).map(name => ({name, replace: installed.has(name)}))
   const updates = names.filter(name => installed.has(name) && canSend(name)).map(name => ({name, replace: true}))
-  const busy = files.isFetching || change.isPending || health.isPending
+  const repair = useMutation({mutationFn: (t: MCPTunnelStatus) => autoRepair(cache, t, client)})
+  const busy = files.isFetching || change.isPending || health.isPending || repair.isPending
   const label = (op: Operation) => {
+    if (op.action === 'reconnect') return tr('连接隧道')
+    if (op.action === 'probe') return tr('检测连接')
+    if (op.action === 'repair-wuwei') return tr('一键修复')
     if (op.action === 'connect') return tr('一键接入')
     if (op.action === 'install-wuwei' && local && !op.replace) return tr('安装到本机')
     if (op.action === 'pull') return tr('拉取到本机')
@@ -126,13 +156,20 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
     if (busy) return
     setSelected([])
     health.reset()
-    change.mutate(op)
+    repair.reset(); change.mutate(op)
   }
   const switchMode = (next: Mode) => {
     scan.current++; health.reset(); setMode(next); setSearch(''); setSelected([]); change.reset()
   }
   const feedback = change.variables && [target, label(change.variables), change.variables.name].join(' · ')
-  const port = tunnel?.remote_port || snapshot?.port || 4318
+  const access = files.data?.wuwei_status
+  const mismatch = needsRepair(access)
+  const {mutate: fix, isIdle: waiting} = repair
+  useEffect(() => {
+    if (waiting && automatic && mismatch && mode === 'list' && !busy && change.isIdle && files.isSuccess &&
+      tunnel && managedTunnel(tunnel)) fix(tunnel)
+  }, [waiting, automatic, mismatch, mode, busy, change.isIdle, files.isSuccess, tunnel, fix])
+  const ready = !tunnel || tunnel.state === 'connected'
   const connected = snapshot?.available
   const status = tunnel ? tunnelStateLabel(tunnel) : connected ? tr('运行中') : tr('未启动')
   return <>
@@ -141,8 +178,25 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
         <i className="mcp-dot" data-tone={tunnel ? tunnelTone(tunnel) : connected ? 'ok' : 'off'} />
         <strong>{tunnel ? tr('MCP 隧道') : tr('MCP 服务')}</strong>
         <span>{status} · {port}</span>
+        {tunnel && !ready && <button type="button" className="text-button" disabled={busy || !connected || tunnel.state === 'connecting'}
+          onClick={() => run({action: 'reconnect', name: machine})}>{tr('连接隧道')}</button>}
       </div>
-      {root ? <button type="button" className="text-button" disabled={!connected || busy}
+      {root && access && access !== 'custom' ? <div>
+        <span role="status" data-mismatch={mismatch}>{clients[client]} · {accessLabel(access)}</span>
+        {autoKey && !tunnel?.external && <label className="mcp-auto-repair">
+          <input type="checkbox" checked={automatic} disabled={busy}
+            onChange={e => {
+              if (e.target.checked) localStorage.setItem(autoKey, 'true')
+              else localStorage.removeItem(autoKey)
+              repair.reset(); change.reset(); setAutomatic(e.target.checked)
+            }} />{tr('自动修复')}
+        </label>}
+        {access !== 'disabled' && <button type="button" className="text-button" disabled={busy || !connected}
+          title={tr('只进行 MCP 握手，不调用工具')} onClick={() => run({action: 'probe', name: 'wuwei'})}>{tr('检测连接')}</button>}
+        {mismatch && !repair.isPending && <button type="button" className="primary-button" disabled={busy || !connected || !ready || files.isError}
+          title={ready ? tr('备份配置，更新 Wuwei 地址和凭证后检测连接') : tr('请先连接 MCP 隧道')}
+          onClick={() => run({action: 'repair-wuwei', name: 'wuwei'})}>{tr('一键修复')}</button>}
+      </div> : root ? <button type="button" className="text-button" disabled={!connected || busy || (native && !files.isSuccess)}
         title={tr('一键接入 · {0} ({1})', target, clients[client])} onClick={() => run({action: 'connect', name: 'Wuwei MCP'})}>
         {installed.has('wuwei') ? tr('更新接入') : tr('接入 Wuwei')}
       </button> : <button type="button" className="text-button" onClick={openVault}>{tr('知识库')}</button>}
@@ -164,7 +218,7 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
           <button type="button" className="text-button" disabled={change.isPending} onClick={() => switchMode('history')}>{tr('备份历史')}</button>
         </> : <button type="button" className="text-button" disabled={change.isPending} onClick={() => switchMode('list')}>{tr('返回列表')}</button>}
         <button type="button" className="icon-button" disabled={busy} aria-label={tr('刷新列表')} title={tr('刷新列表')}
-          onClick={() => {health.reset(); change.reset(); setSelected([]); void files.refetch()}}><Icon name="refresh" /></button>
+          onClick={() => {health.reset(); change.reset(); repair.reset(); setSelected([]); void files.refetch()}}><Icon name="refresh" /></button>
       </div>
       {mode === 'list' && !!installed.size && <div className="agent-file-feedback">
         <span>{tr('只检查入口配置，不启动服务')}</span>
@@ -187,9 +241,15 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
           onClick={() => run({action:'batch', name: String(batch.length), items:batch})}>{tr('下发所选（{0}）', batch.length)}</button>
       </div>}
     </>}
+    {repair.isPending && <p role="status">{tr('正在验证并修复 Wuwei 接入…')}</p>}
+    {repair.error && <p role="alert">{errorText(repair.error)}</p>}
+    {repair.data && <p role="status">{tr('连接已验证，请重新打开 {0} 会话', clients[client])}</p>}
     {change.error && <p role="alert">{feedback} · {errorText(change.error)}</p>}
     {(change.isPending || change.isSuccess) && <div className="agent-file-feedback" role="status">
-      <span>{feedback} · {change.isPending ? tr('处理中…') : tr('已完成')}</span>
+      <span>{feedback} · {change.isPending ? tr('处理中…') :
+        change.data && 'probeError' in change.data ? tr('配置已更新，验证失败 · {0}', change.data.probeError) :
+        change.data && 'verified' in change.data ? tr('连接已验证，请重新打开 {0} 会话', clients[client]) :
+        change.variables?.action === 'probe' ? tr('连接已验证') : tr('已完成')}</span>
       {change.data?.backup && <button type="button" title={change.data.backup} className="text-button"
         onClick={() => void copyText(change.data!.backup!)}>{tr('复制备份路径')}</button>}
     </div>}

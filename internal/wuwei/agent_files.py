@@ -205,6 +205,7 @@ def probe_mcp(p):
         conn.request("POST", route, payload, headers)
         response = conn.getresponse()
         if response.status != 200:
+            result["http_status"] = response.status
             return
         sid = response.getheader("Mcp-Session-Id")
         if response.getheader("Content-Type", "").startswith("text/event-stream"):

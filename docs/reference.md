@@ -855,6 +855,10 @@ For a multi-note preview, pass `drafts` to `lint_vault` as a map from vault-rela
 
 In strict mode, unrelated rejected disk changes can remain while Wuwei validates checked writes against the last accepted snapshot. Wuwei publishes those writes only if the schema is unchanged and the combined snapshot passes validation. `read_note` continues to report an `index_warning`. If a batch fails, Wuwei attempts rollback. It preserves files saved or replaced by another editor and reports the backup path when available.
 
+Click **MCP** in the status bar and select a machine and client. Tunnel status shows network availability. **Configuration matches** means the saved endpoint and credentials match the desktop app. **Test connection** performs an MCP handshake without calling tools. For mismatched settings, **Repair connection** backs up the configuration, updates the selected client's Wuwei endpoint and credentials, and tests the connection. Start a new client session after verification. Repair skips disabled servers, custom endpoints and stdio configurations.
+
+Enable **Auto-repair** separately for each remote machine and client. Wuwei checks the saved configuration when its SSH tunnel connects and when MCP settings show a mismatch. It verifies the new endpoint and credentials before backing up and updating the existing entry, then tests the saved configuration. External tunnels do not trigger automatic changes.
+
 Desktop sessions using dynamic HTTP MCP continue reading and subscribing to the active vault after a switch. Reconnect and call `describe_schema` before writing, even after switching back. The configuration copied from Settings grants vault-wide access. Keep it out of workspace clients.
 
 #### Settings → MCP

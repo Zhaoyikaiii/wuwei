@@ -22,6 +22,7 @@ export interface AgentBackup {
 }
 
 export interface AgentFileRequest {
+  auto_target?: string;
   backup_id?: string;
   sources?: boolean;
   local?: boolean;
@@ -34,6 +35,7 @@ export interface AgentFileRequest {
 }
 
 export interface AgentFileResult {
+  wuwei_status?: string;
   protocol?: string;
   stdio?: boolean;
   fingerprint?: string;

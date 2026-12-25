@@ -27,18 +27,23 @@ import (
 var agentFileScript string
 
 type AgentFileRequest struct {
-	BackupID string `json:"backup_id,omitempty"`
-	Sources  bool   `json:"sources,omitempty"`
-	Local    bool   `json:"local,omitempty"`
-	Machine  string `json:"machine"`
-	Kind     string `json:"kind"`
-	Client   string `json:"client"`
-	Action   string `json:"action"`
-	Name     string `json:"name,omitempty"`
-	Replace  bool   `json:"replace,omitempty"`
+	AutoTarget string `json:"auto_target,omitempty"`
+	BackupID   string `json:"backup_id,omitempty"`
+	Sources    bool   `json:"sources,omitempty"`
+	Local      bool   `json:"local,omitempty"`
+	Machine    string `json:"machine"`
+	Kind       string `json:"kind"`
+	Client     string `json:"client"`
+	Action     string `json:"action"`
+	Name       string `json:"name,omitempty"`
+	Replace    bool   `json:"replace,omitempty"`
+
+	// 仅由桌面端填充，不能从前端指定写入的地址或凭据。
+	wuweiURL, wuweiToken string
 }
 
 type AgentFileResult struct {
+	WuweiStatus string              `json:"wuwei_status,omitempty"`
 	Protocol    string              `json:"protocol,omitempty"`
 	Stdio       bool                `json:"stdio,omitempty"`
 	Fingerprint string              `json:"fingerprint,omitempty"`
@@ -74,15 +79,16 @@ type fileOp struct {
 }
 
 type fileReply struct {
-	Protocol string                       `json:"protocol"`
-	History  []AgentBackup                `json:"history"`
-	Files    []skillFile                  `json:"files"`
-	Hashes   map[string]map[string]string `json:"hashes"`
-	Path     string                       `json:"path"`
-	Backup   string                       `json:"backup"`
-	Skills   []string                     `json:"skills"`
-	Data     []byte                       `json:"data"`
-	Version  string                       `json:"version"`
+	HTTPStatus int                          `json:"http_status"`
+	Protocol   string                       `json:"protocol"`
+	History    []AgentBackup                `json:"history"`
+	Files      []skillFile                  `json:"files"`
+	Hashes     map[string]map[string]string `json:"hashes"`
+	Path       string                       `json:"path"`
+	Backup     string                       `json:"backup"`
+	Skills     []string                     `json:"skills"`
+	Data       []byte                       `json:"data"`
+	Version    string                       `json:"version"`
 }
 
 type remoteFiles func(fileOp) (fileReply, error)
@@ -127,24 +133,38 @@ func sshAgentFiles(ctx context.Context, target string) (remoteFiles, error) {
 // ManageAgentFiles 必须显式选择本机，失联或缺失的远端目标不能回退到本机。
 func ManageAgentFiles(ctx context.Context, l *Library, req AgentFileRequest) (AgentFileResult, error) {
 	dirs := mcpConfigDirs{runtime.GOOS, os.UserHomeDir, os.UserConfigDir}
-	if req.Local {
-		if req.Machine != "" || req.Action == "install" {
-			return AgentFileResult{}, errors.New("无效的本机操作")
-		}
-		return dirs.agentFiles(ctx, req, nil)
+	if req.Local && (req.Machine != "" || req.Action == "install" || req.AutoTarget != "") {
+		return AgentFileResult{}, errors.New("无效的本机操作")
 	}
-	if req.Machine == "" {
+	if !req.Local && req.Machine == "" {
 		return AgentFileResult{}, errors.New("缺少目标机器")
+	}
+	if req.Kind == "mcp" && (req.Action == "list" || req.Action == "repair-wuwei") {
+		if info := l.host.mcpInfo(); info != nil {
+			req.wuweiURL, req.wuweiToken = info.URL, info.Token
+		}
+	}
+	if req.Local {
+		return dirs.agentFiles(ctx, req, nil)
 	}
 	for _, m := range l.host.ensureMCPTunnels().Statuses() {
 		if m.Name != req.Machine {
 			continue
+		}
+		if req.AutoTarget != "" && (req.AutoTarget != m.Target || m.External || !m.Enabled || m.State != "connected") {
+			return AgentFileResult{}, errors.New("自动修复仅适用于当前桌面版已连接的隧道")
 		}
 		ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 		defer cancel()
 		peer, err := sshAgentFiles(ctx, cmp.Or(m.Target, m.Name))
 		if err != nil {
 			return AgentFileResult{}, err
+		}
+		if req.wuweiURL != "" {
+			req.wuweiURL = fmt.Sprintf("http://127.0.0.1:%d/mcp", m.RemotePort)
+		}
+		if req.Action == "repair-wuwei" && m.State != "connected" {
+			return AgentFileResult{}, errors.New("请先连接 MCP 隧道")
 		}
 		return dirs.agentFiles(ctx, req, peer)
 	}
@@ -158,6 +178,10 @@ func (dirs mcpConfigDirs) agentFiles(ctx context.Context, req AgentFileRequest, 
 	toggle := req.Kind == "mcp" && req.Client == "codex" && (req.Action == "enable" || req.Action == "disable")
 	switch req.Action {
 	case "list", "preview", "remove", "restore", "history":
+	case "repair-wuwei":
+		if req.Kind != "mcp" || req.Name != "wuwei" || req.wuweiURL == "" || req.wuweiToken == "" {
+			return result, errors.New("当前无法修复 Wuwei 接入")
+		}
 	case "probe", "probe-stdio":
 		if req.Kind != "mcp" {
 			return result, errors.New("仅 MCP 支持连接检测")
