@@ -1,4 +1,4 @@
-import type {AnnotationSet} from './mygo'
+import type {AnnotationSet, PDFRequest, PDFResponse} from './mygo'
 import type {CanvasTerminalCard} from './useCanvasTerminals'
 import type {Group} from './groupState'
 import {location} from './annotationModel.ts'
@@ -46,7 +46,8 @@ export function workspaceMatches(query: string, scope: SearchScope, groups: Pick
   return hits
 }
 
-type Reader = {pages: number; text: (page: number) => string}
+type Reader = {pages: number; text: (page: number) => string
+  request: (req: PDFRequest, attached: () => boolean) => Promise<PDFResponse>}
 const readers = new Map<string, Reader>()
 const key = (root: string, group: string, path: string) => JSON.stringify([root,group,path])
 export function registerPdf(root: string, group: string, path: string, reader: Reader) {
@@ -55,7 +56,13 @@ export function registerPdf(root: string, group: string, path: string, reader: R
   return () => { if (readers.get(id) === reader) readers.delete(id) }
 }
 
-// One step extracts at most one page. No PDF content is persisted or sent to an agent.
+export function requestWorkspacePdf(req: PDFRequest) {
+  const id = key(req.root,req.group,req.path), reader = readers.get(id)
+  if (!reader) throw Error('PDF card is not loaded in this workspace')
+  return reader.request(req, () => readers.get(id) === reader)
+}
+
+// One step extracts at most one page. Palette searches stay local.
 export function* pdfMatches(root: string, group: string, paths: string[], query: string, perBook: number, onError: (e: unknown) => void) {
   for (const path of paths) {
     const id = key(root,group,path), reader = readers.get(id)

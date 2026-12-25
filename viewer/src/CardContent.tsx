@@ -24,7 +24,7 @@ import {Reading} from './Reading'
 import {headingOffset} from './outline'
 import {ActiveReader} from './NoteOutline'
 import {NoteAnnotations} from './NoteAnnotations'
-import {useExcerpts} from './ExcerptPicker'
+import {ReceiveExcerpts, useExcerpts} from './ExcerptPicker'
 import {pdfExcerpt} from './excerpt'
 import {MarkRequest} from './Annotations'
 import {
@@ -421,9 +421,12 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
     if (source || tab !== 'document') { setSource(false); setTab('document'); return }
     if (!doc && !loadError) return
     const viewport = docPanelRef.current!
-    const block = viewport.querySelector<HTMLElement>('.inline-block[data-source-line="' + link.line + '"] > blockquote')
-    const match = block && pdfExcerpt(block)
-    if (block && match && match.path === link.pdf && match.text === link.text && match.page === link.page) {
+    const row = viewport.querySelector<HTMLElement>('.inline-block[data-source-line="' + link.line + '"]')
+    const block = link.citation
+      ? Array.from(row?.querySelectorAll<HTMLElement>('.reading-link') ?? []).find(el => el.title === link.pdf + '#page=' + link.page)
+      : row?.querySelector<HTMLElement>(':scope > blockquote')
+    const match = block && !link.citation && pdfExcerpt(block)
+    if (block && (link.citation || (match && match.path === link.pdf && match.text === link.text && match.page === link.page))) {
       viewport.scrollTop = headingOffset(viewport, block) - viewport.clientHeight * 0.3
       block.animate([{backgroundColor: 'rgba(255,191,0,0.45)'}, {backgroundColor: 'transparent'}], 2600)
     } else if (!loadError) desk.setIssue(tr('摘录位置已更改，请在笔记中核对'))
@@ -631,6 +634,7 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
           ))}
         </div>
         <div className="card-meta">
+          {doc && tab === 'document' && <ReceiveExcerpts path={note.path} session={session} cursor={cursor} panel={docPanelRef} />}
           {doc && tab === 'document' && !source && <NoteAnnotations active={active} path={note.path} panel={docPanelRef} />}
           {chip && <button className="status-chip" data-tone={chip.tone} disabled={busy || !dirty || !!conflict || !!recover} onClick={() => void session.save()} title={tr('点击立即保存')}>{chip.text}</button>}
           {!!issues?.length && <button className="status-chip" data-tone="danger" disabled={!!recover} onClick={() => { setTab('document'); setSource(true); setLintPanel((v) => v + 1) }} title={issues.map((i) => tr('第 {0} 行 · {1}', i.line, i.message)).join('\n')}>Lint · {issues.length}</button>}

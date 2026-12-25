@@ -58,7 +58,8 @@ import {useAgentCards} from './useAgentCards'
 import {useCanvasTerminals} from './useCanvasTerminals'
 import {useMCPTunnels} from './useMCPTunnels'
 import {useAutoMCPRepair} from './mcpRepair'
-import {Desktop, type IndexEvent} from './mygo'
+import {Desktop, events, type IndexEvent} from './mygo'
+import {requestWorkspacePdf} from './workspaceSearch'
 import {changedNotePaths, type NoteUpdate} from './canvasDraft'
 import type {SchemaView} from './vault'
 
@@ -1126,6 +1127,15 @@ export default function App() {
     if (!act.action || act.action === 'open') void checkStatus()
   })
   useEffect(() => onWorkspaceAction(handleWorkspaceAction), [])
+  useEffect(() => {
+    if (!native) return
+    return events.wuweiPdf.on(async req => {
+      let result
+      try { result = await requestWorkspacePdf(req) }
+      catch (e) { return Desktop.answerPDF(req.id, {page:0, end_page:0}, errorText(e)) }
+      await Desktop.answerPDF(req.id, result, '')
+    })
+  }, [])
   useEffect(() => {
     if (!walk.root) return
     let active = true

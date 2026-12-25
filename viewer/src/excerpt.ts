@@ -4,6 +4,8 @@ import {blockSpans, lex} from './markdown.ts'
 import {frontmatter} from './vault.ts'
 import {location} from './annotationModel.ts'
 import {tr} from './i18n.ts'
+import {marked} from 'marked'
+import {pdfLink} from './pdf.ts'
 
 export type Excerpt = {path: string; mark: Annotation; result?: {label: string; text: string}}
 export type Destination = {path: string; plain: boolean}
@@ -12,19 +14,22 @@ export type Section = {line: number; hash: string}
 export const destinationKey = (root: string, group: string) => 'wuwei.excerpt.' + JSON.stringify([root, group])
 
 const excerptURL = (path: string) => path.split('/').map(s => encodeURIComponent(s).replaceAll('(', '%28').replaceAll(')', '%29')).join('/')
-export const excerptQuery = (path: string) => '](/' + excerptURL(path) + '#page='
+export function referenceQueries(pdf: string) {
+  const name = pdf.split('/').at(-1)!
+  return [...new Set([name, excerptURL(name)].map(s => (s + '#page=').slice(-1000)))]
+}
 
 export function formatExcerpt({path, mark, result}: Excerpt, plain: boolean) {
   // Treat selected text as text, even when a PDF contains Markdown syntax.
   const escape = (text: string) => text.replace(/[\\[\]*_~<>#|$!\x60]/g, '\\$&')
   const text = mark.quote.trim().replace(/\r\n?/g, '\n')
-  if (plain) return result ? result.text.trim() : text
+  if (plain && !mark.area) return result ? result.text.trim() : text
   const label = escape(path.split('/').at(-1)!.replace(/\.md$/i, ''))
   const url = excerptURL(path)
   let fragment = mark.page ? '#page=' + mark.page : ''
   if (mark.page && mark.lines?.length) {
     const end = mark.lines.at(-5)!
-    fragment += '&xy=' + mark.lines.slice(1, 3).map(n => n.toFixed(1)).join(',')
+    fragment += '&xy=' + mark.lines.slice(1, mark.area ? 5 : 3).map(n => n.toFixed(1)).join(',')
     if (end > mark.page) fragment += '&end=' + end
   }
   const link = '[' + label + ' · ' + location(mark) + '](/' + url + fragment + ')'
@@ -37,7 +42,6 @@ export function formatExcerpt({path, mark, result}: Excerpt, plain: boolean) {
 
 export function insertExcerpt(doc: Document, excerpt: string, section?: Section) {
   const {content, headings = []} = doc
-  const newline = content.includes('\r\n') ? '\r\n' : '\n'
   let at = content.length
   if (section) {
     const index = headings.findIndex(h => h.line === section.line)
@@ -45,9 +49,32 @@ export function insertExcerpt(doc: Document, excerpt: string, section?: Section)
     const next = headings.slice(index + 1).find(h => h.level <= headings[index].level)
     if (next) at = content.split('\n', next.line - 1).join('\n').length + 1
   }
-  const before = content.slice(0, at), after = content.slice(at)
+  return insertAtPoint({content,at}, excerpt).content
+}
+
+// Editor offsets count LF as one character. Anchor the quote between Markdown
+// blocks, including when the caret sits inside a fence, table or list.
+export function excerptPoint(content: string, cursor?: number) {
+  const {body} = frontmatter(content)
+  const header = content.slice(0, content.length - body.length)
+  const text = body.replace(/\r\n/g, '\n')
+  const pos = cursor === undefined ? text.length : Math.min(text.length, Math.max(0, cursor - header.replace(/\r\n/g, '\n').length))
+  const tokens = lex(text)
+  const block = blockSpans(text, text, tokens).find((span,i) =>
+    span && tokens[i].type !== 'space' && span.start <= pos && span.end >= pos)
+  const line = text.slice(0, block?.end ?? pos).split('\n').length
+  const at = Math.min(content.length, header.length + body.split('\n', line).join('\n').length + 1)
+  return {content, at, line:header.split('\n').length - 1 + line}
+}
+
+export function insertAtPoint(point: {content:string; at:number}, excerpt: string) {
+  const {content, at} = point
+  const newline = content.includes('\r\n') ? '\r\n' : '\n'
+  const before = content.slice(0,at), after = content.slice(at)
   const gap = !before || before === '\uFEFF' || /\n[ \t]*\r?\n$/.test(before) ? '' : before.endsWith('\n') ? newline : newline + newline
-  return before + gap + excerpt.replace(/\r?\n/g, newline) + newline + (after ? newline + after : '')
+  const head = before + gap + excerpt.replace(/\r?\n/g, newline) + newline
+  const tail = after && !/^\r?\n/.test(after) ? newline + after : after
+  return {content:head + tail, at:head.length, line:head.split('\n').length - 1}
 }
 
 // DOM offsets count UTF-16 code units. Darkline counts Unicode characters,
@@ -85,18 +112,17 @@ export type PdfExcerpt = NonNullable<ReturnType<typeof pdfExcerpt>>
 function pdfPosition(page: number, fragment?: string) {
   const params = new URLSearchParams(fragment)
   const coords = params.get('xy')?.split(',').map(Number)
-  const hint = coords?.length === 2 && coords.every(Number.isFinite) ? coords : []
+  const hint = coords && (coords.length === 2 || coords.length === 4) && coords.every(Number.isFinite) ? coords : []
   const last = Number(params.get('end'))
   return {page, last: Number.isSafeInteger(last) && last > page && last <= 999999999 ? last : page, hint}
 }
 
-// Read the same top-level blocks and line numbers as CanvasReading. Code
-// samples and ordinary page links do not create backlinks on PDF text.
-export function noteExcerpts(doc: Document, pdf: string) {
+// Only quotes get text overlays. Ordinary citations still belong in the chapter list.
+export function pdfReferences(doc: Document, pdf: string) {
   const {body} = frontmatter(doc.content)
   const tokens = lex(body), spans = blockSpans(doc.content, body, tokens)
   const prefix = '/' + excerptURL(pdf) + '#page='
-  return tokens.flatMap((t, i) => {
+  const excerpts = tokens.flatMap((t, i) => {
     const span = spans[i]
     if (t.type !== 'blockquote' || !span) return []
     const footer = t.tokens?.at(-1)
@@ -113,5 +139,22 @@ export function noteExcerpts(doc: Document, pdf: string) {
     return [{...pdfPosition(Number(page), link.href.split('#')[1]), text: excerpt.text, quote,
       pdf, path: doc.path, title: doc.title || doc.path, line: span.line}]
   })
+  const quoted = new Set(excerpts.map(e => e.line))
+  const citations: Backlink[] = []
+  tokens.forEach((block,i) => {
+    const line = spans[i]?.line
+    if (!line || quoted.has(line) || !block.raw.includes('#page=')) return
+    marked.walkTokens([block], token => {
+      if (token.type !== 'link' && token.type !== 'wiki') return
+      const [href,label] = token.type === 'link' ? [token.href,token.text] : token.raw.replace(/^!?\[\[|\]\]$/g,'').split('|')
+      const target = pdfLink(doc.path, href, token.type === 'wiki')
+      if (!target?.startsWith(pdf + '#page=') || href.includes('wuwei-mark=')) return
+      const page = Number(target.slice(target.lastIndexOf('=')+1))
+      citations.push({pdf, path:doc.path, title:doc.title || doc.path, line, page, last:page,
+        quote:label || tr('第 {0} 页', page), text:'', hint:[], citation:true})
+    })
+  })
+  return {excerpts, citations}
 }
-export type Backlink = ReturnType<typeof noteExcerpts>[number]
+export type Backlink = {pdf:string; path:string; title:string; line:number; page:number; last:number;
+  quote:string; text:string; hint:number[]; citation?:boolean}

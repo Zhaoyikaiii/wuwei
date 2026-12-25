@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -31,6 +32,7 @@ var (
 	herdrEvents      = mygo.NewEvent[bool]("wuwei:herdr")
 	mcpTunnelEvents  = mygo.NewEvent[wuwei.MCPStatusSnapshot]("wuwei:mcp-tunnel")
 	workspaceActions = mygo.NewEvent[wuwei.WorkspaceGroupAction]("wuwei:workspace")
+	pdfRequests      = mygo.NewEvent[wuwei.PDFRequest]("wuwei:pdf")
 )
 
 type settings struct {
@@ -201,6 +203,7 @@ func (a *Agent) Prompt(ctx context.Context, req acp.PromptRequest) error {
 }
 
 type Desktop struct {
+	pdfPending     sync.Map
 	library        *wuwei.Library
 	agent          *Agent
 	dataDir        string
@@ -292,6 +295,42 @@ func (d *Desktop) GitCommit(ctx context.Context, message string, files []string)
 
 func (d *Desktop) GitPush(ctx context.Context) wuwei.GitActionResult {
 	return wuwei.RunGitPush(ctx, d.Preferences().Root)
+}
+
+type pdfReply struct {
+	data    wuwei.PDFResponse
+	message string
+}
+
+func (d *Desktop) requestPDF(ctx context.Context, req wuwei.PDFRequest) (wuwei.PDFResponse, error) {
+	d.uiMu.Lock()
+	w := d.window
+	d.uiMu.Unlock()
+	if w == nil {
+		return wuwei.PDFResponse{}, errors.New("PDF reader unavailable")
+	}
+	req.ID = rand.Text()
+	done := make(chan pdfReply, 1)
+	d.pdfPending.Store(req.ID, done)
+	defer d.pdfPending.Delete(req.ID)
+	if err := pdfRequests.Emit(w, req); err != nil {
+		return wuwei.PDFResponse{}, err
+	}
+	select {
+	case <-ctx.Done():
+		return wuwei.PDFResponse{}, ctx.Err()
+	case reply := <-done:
+		if reply.message != "" {
+			return wuwei.PDFResponse{}, errors.New(reply.message)
+		}
+		return reply.data, nil
+	}
+}
+
+func (d *Desktop) AnswerPDF(id string, data wuwei.PDFResponse, message string) {
+	if ch, ok := d.pdfPending.LoadAndDelete(id); ok {
+		ch.(chan pdfReply) <- pdfReply{data, message}
+	}
 }
 
 func (d *Desktop) ConsumeWorkspaceActions() []wuwei.WorkspaceGroupAction {
@@ -395,10 +434,6 @@ func uiText(zh, en string) string {
 }
 
 func (d *Desktop) CopyPath(path string) error { return mygo.Clipboard.Write(transfer.TextData(path)) }
-
-func (d *Desktop) RecognizeCrop(ctx context.Context, data string) (string, error) {
-	return recognizeCrop(ctx, data)
-}
 
 func (d *Desktop) ExportAnnotations(ctx context.Context, markdown string) error {
 	name, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
@@ -791,6 +826,7 @@ func run() error {
 	if os.Getenv("MYGO_GENERATE") != "" {
 		return app.Run()
 	}
+	wuwei.SetPDFHandler(d.library, d.requestPDF)
 	d.agent.mcpInfo, err = wuwei.StartDynamicMCP(appCtx, d.library)
 	if err != nil {
 		log.Printf("Wuwei: 无法启动内置 HTTP MCP: %v", err)

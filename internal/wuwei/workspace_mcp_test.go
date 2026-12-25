@@ -16,6 +16,12 @@ import (
 func TestShellWorkspaceMCP(t *testing.T) {
 	h := testLibrary(t, map[string]string{"A.md": "# A\n", "B.md": "# Private B\n", "C.md": "# C\n"}, "", false)
 	h.setMCPInfo(4317, "admin")
+	h.pdfHandler = func(_ context.Context, r PDFRequest) (PDFResponse, error) {
+		if r.Group != "b" || r.Path != "book.pdf" || r.Root != h.current.root {
+			t.Errorf("request escaped bound group: %+v", r)
+		}
+		return PDFResponse{Page: 41, EndPage: 42, Chapter: r.Chapter}, nil
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	root := h.current.root
@@ -185,7 +191,7 @@ func TestShellWorkspaceMCP(t *testing.T) {
 	}
 	tool(cb, "read_note", noteInput{Path: "A.md"}, nil)
 	tools, err := ca.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 3 {
+	if err != nil || len(tools.Tools) != 5 {
 		t.Fatalf("tool surface %v %v", tools, err)
 	}
 	if err := ca.Subscribe(ctx, &mcp.SubscribeParams{URI: workspaceURI}); err != nil {
@@ -209,6 +215,31 @@ func TestShellWorkspaceMCP(t *testing.T) {
 	publish(a, b)
 	if cards := inspect(cb).Cards; len(cards) != 2 || cards[1].PDFPage != 41 {
 		t.Fatalf("missing PDF position: %+v", cards)
+	}
+	// 即使另一组知道文件名，也不能读取正文或控制这张卡片。
+	for _, tc := range []struct {
+		client *mcp.ClientSession
+		name   string
+		input  any
+		allow  bool
+	}{
+		{cb, "read_pdf_chapter", pdfReadInput{Path: "book.pdf"}, true},
+		{cb, "navigate_pdf", pdfJumpInput{Path: "book.pdf", Chapter: "1.2"}, true},
+		{cb, "navigate_pdf", pdfJumpInput{Path: "book.pdf", Page: 41, Query: "term"}, false},
+		{cb, "navigate_pdf", pdfJumpInput{Path: "book.pdf"}, false},
+		{cb, "read_pdf_chapter", pdfReadInput{Path: "B.md"}, false},
+		{ca, "read_pdf_chapter", pdfReadInput{Path: "book.pdf"}, false},
+		{ca, "navigate_pdf", pdfJumpInput{Path: "book.pdf", Page: 41}, false},
+	} {
+		if !tc.allow {
+			tool(tc.client, tc.name, tc.input, nil)
+			continue
+		}
+		var result PDFResponse
+		tool(tc.client, tc.name, tc.input, &result)
+		if result.Page != 41 {
+			t.Fatal(tc.name, result)
+		}
 	}
 	if inspect(ca).Version != before.Version {
 		t.Fatal("other group's change leaked")

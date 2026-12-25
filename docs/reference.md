@@ -57,6 +57,22 @@ Press `Ctrl+K` or `⌘K` and enter a keyword in Entities using full-text or hybr
 
 PDF search scans text layers in loaded documents in the current group. A text match opens the matching page. Annotation results cover documents recorded on this device, including quotes, comments and replies, excluding trash. Terminal results match card titles, machines, programs and directories in this group. Terminal output stays out of search.
 
+### PDF contents and search
+
+Hover over the icons for Contents, Area, Translate page and Excerpts to see their labels and the excerpt count. The list icon opens a floating panel. Switching between chapters, thumbnails, bookmarks, notes and search keeps the PDF at its current width. Expand bookmarks, filter headings or jump to a section. The reader uses the exact position when the bookmark specifies one and marks the current section as you scroll.
+
+Click the magnifier or press `Ctrl+F` / `⌘F` to search this PDF locally. Results are grouped by page. Click a result to visit its first match, then use `Enter` and `Shift+Enter` to move between matches. `Esc` closes the panel and clears the temporary highlight. Searches do not create annotations. PDFs without bookmarks remain searchable if they have a text layer.
+
+Back and Forward restore jumps within the card, including positions on one page. Ordinary scrolling adds no entries. The contents panel also provides the following views.
+
+- Pages renders thumbnails on demand. Click one to jump.
+- Bookmarks saves positions locally by vault and PDF path. Bookmarks support names, groups and deletion.
+- Notes groups highlights, comments, excerpts and note links with `#page=` by section. Select a mark to revisit the PDF or a citation to open its note. Links without coordinates use the first heading on their page when available.
+
+Open a note and PDF side by side. Click a blank line or paragraph in the note, then choose the quote icon (Collect PDF selections here) in the note toolbar. A line marks the insertion point after the current block or at the end if there is no caret. Drag over text or draw an area in the PDF. Each release inserts the next excerpt with a source link. Press Esc in the PDF or click × beside the destination name to stop. Collection also stops when you switch groups, hide the destination note or hide the last PDF.
+
+When using Area on its own, drag a rectangle on one page. Releasing the pointer appends the text and a link to the default note, or opens the note picker if needed. Area links always retain page coordinates, even in plain text mode. Click the link to revisit the box. Illustrations without text keep a region link without an image attachment.
+
 ### Translate PDF pages
 
 Open **Translate page** in the desktop PDF toolbar and check the service and languages. Opening the panel extracts text locally. Scanned pages require a text layer. Wide cards show the translation on the right and narrow cards below the PDF. **Translate this page** sends just the current page. **Translate as I read** waits until you stay on a page for about 750 ms before sending it. It pauses on inactive cards and never prefetches later pages. Use **Stop translating** in the panel header, change service or language, or close the panel to end continuous translation.
@@ -908,7 +924,12 @@ Each copy is independent. Expand **Configured targets**, choose a target and con
 
 Global settings apply first, followed by agent, group, then agent within group. Workflow nodes can override the agent's global settings separately on this device, keyed by vault path, workflow ID, node ID and agent. These settings stay out of YAML. Open a new terminal to apply changes. Custom Codex filters require Python 3.11 or later. These settings control Wuwei launchers and workspace access. Filesystem access, other clients, plugins and project-specific tools are outside their scope.
 
-#### Read-only context for group terminals
+#### Context and PDF navigation for group terminals
+
+Desktop workspace sessions with content access can use a loaded, non-minimized PDF in this group by its exact `path`.
+
+- Use `read_pdf_chapter` for the current section or specify `chapter`. Each call reads up to five pages. Pass `next_page` as `from_page` to continue. Without an outline it reads the current page. A text layer is required.
+- `navigate_pdf` moves the card to one destination. Supply a 1-based `page`, a unique `chapter` title or a text `query` for the first match. Use Back in the card toolbar to return.
 
 Run `codex`, `claude` or `agy` in a new Herdr workspace shell to connect to `wuwei_workspace`. The launchers require Python 3.8 or later on the execution host (`python.exe` on Windows, `python3` on macOS and Linux). Normal CLI sign-in and trust prompts still apply.
 

@@ -571,14 +571,18 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .card-tab .close-tab:enabled:hover{color:var(--danger)}
 .card-tab-body{display:flex;flex:1;flex-direction:column;min-height:0}
 .pdf-card{position:relative;display:flex;flex:1;min-width:0;min-height:0;flex-direction:column;container-type:inline-size}
-.pdf-controls .pdf-backlinks{display:flex;align-items:center;gap:4px;color:var(--accent)}
-.pdf-controls .pdf-backlinks svg{width:14px;height:14px}
 .pdf-card .pdf-references{width:min(310px,90%);--mark-color:#14877c}
 .pdf-references button:hover{background:var(--selected)}
 .pdf-excerpt-miss{position:absolute;z-index:2;top:48px;left:50%;transform:translateX(-50%);background:var(--raised);color:var(--text);padding:6px 12px;border-radius:var(--r-md);box-shadow:var(--float);pointer-events:none;font-size:13px}
 .pdf-card iframe{flex:1;width:100%;min-height:0;border:0}
 .pdf-controls{display:flex;flex:none;align-items:center;justify-content:safe center;gap:2px;height:36px;border-bottom:1px solid var(--line);color:var(--muted);font:12px var(--mono);font-variant-numeric:tabular-nums;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
 .pdf-controls .icon-button{width:26px}
+.card-meta .excerpt-receive[aria-pressed=true],.pdf-receiving{background:var(--active);color:var(--accent)}
+.pdf-receiving{display:flex;align-items:center;gap:5px;padding:0 6px;height:26px;max-width:32%;flex:none;border-radius:var(--r-xs)}
+.pdf-receiving span{overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.pdf-receiving .icon{width:13px;height:13px}
+.reading>.excerpt-anchor{position:relative;height:1px;margin:0 0 -1px;pointer-events:none}
+.excerpt-anchor::after{content:"";position:absolute;inset:4px 0 auto;height:2px;background:linear-gradient(90deg,var(--accent),transparent);border-radius:2px}
 .canvas-mark-tools{display:contents}
 ::highlight(mark-yellow){background:light-dark(rgb(255 218 51 / 46%),rgb(255 218 51 / 30%))}
 ::highlight(mark-orange){background:light-dark(rgb(242 158 50 / 38%),rgb(242 158 50 / 30%))}
@@ -599,7 +603,7 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .card-meta .mark-issue{position:absolute;top:36px;right:4px;z-index:3;background:var(--paper);box-shadow:var(--float)}
 .card-meta .mark-panel{top:42px}
 .mark-highlight:enabled{color:var(--warn);background:color-mix(in srgb,#ffd839 22%,transparent)}
-.pdf-controls button[aria-expanded=true]{background:var(--selected);color:var(--ink)}
+.pdf-controls button:is([aria-expanded=true],[aria-pressed=true]){background:var(--active);color:var(--accent)}
 .mark-issue{display:flex;align-items:center;justify-content:space-between;color:var(--danger);padding:2px 8px;overflow-wrap:anywhere;font-size:12px}
 .mark-panel{position:absolute;right:8px;top:44px;z-index:2;width:min(320px,100% - 16px);max-height:calc(100% - 52px);overflow:auto;overscroll-behavior:contain;background:var(--paper);border-radius:var(--r-md);box-shadow:var(--elev);padding:8px 12px;font-size:13px}
 .mark-issue+.mark-panel{top:80px;max-height:calc(100% - 88px)}
@@ -2882,7 +2886,52 @@ mark.note-find-hit[data-current=true]{background:var(--accent);color:var(--paper
 .mark-labels{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
 .mark-labels input{border:1px solid var(--line);border-radius:var(--r-xs);border-left:3px solid var(--mark-color);padding:4px 8px;width:100%;min-width:0;background:var(--paper);color:var(--ink)}
 
-.pdf-spread,.pdf-window{position:relative;display:flex;min-width:0;min-height:0;flex:1}
+.pdf-spread,.pdf-primary,.pdf-window{position:relative;display:flex;min-width:0;min-height:0;flex:1}
+.pdf-nav .icon{width:14px;height:14px}
+.pdf-nav{position:absolute;z-index:1;top:8px;left:8px;display:flex;flex-direction:column;width:min(100% - 16px,clamp(268px,30%,332px));max-height:calc(100% - 16px);overflow:hidden;background:var(--paper);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--float);color:var(--text);font-size:13px}
+.pdf-nav:has(.pdf-thumbs){height:640px}
+.pdf-nav header,.pdf-find-steps,.pdf-heading,.pdf-heading-link{display:flex;align-items:center}
+.pdf-nav header{flex:none;gap:10px;flex-wrap:wrap;padding:4px 8px 0 12px;border-bottom:1px solid var(--hairline)}
+.pdf-nav header button{height:32px;color:var(--muted)}
+.pdf-nav header button[aria-pressed=true]{box-shadow:inset 0 -2px var(--accent);color:var(--ink);font-weight:600}
+.pdf-nav header .icon-button{margin-left:auto}
+.pdf-nav input{margin:10px 10px 6px;min-width:0;flex:none;height:30px;padding:0 8px;color:var(--ink);background:var(--raised);border:1px solid var(--line);border-radius:var(--r-sm)}
+.pdf-nav input:focus{outline:none;border-color:var(--accent)}
+.pdf-nav-list{min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 6px 8px;scrollbar-width:thin}
+.pdf-heading,.pdf-page-result{border-radius:var(--r-xs);text-align:left}
+.pdf-heading:hover,.pdf-page-result:hover{background:var(--hover)}
+.pdf-nav-list [aria-current=location]{background:var(--active);color:var(--accent)}
+.pdf-heading .icon-button,.pdf-heading i{flex:none;width:20px;height:28px}
+.pdf-heading-link{flex:1;gap:8px;text-align:left;min-width:0;min-height:32px;padding:5px 6px 5px 2px;line-height:1.45}
+.pdf-heading-link span,.pdf-page-result span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.pdf-nav small,.pdf-find-steps{color:var(--muted);font:11.5px/1.5 var(--mono);font-variant-numeric:tabular-nums}
+.pdf-heading-link small{margin-left:auto}
+.pdf-find-steps{padding:0 8px 4px;gap:4px}
+.pdf-find-steps span{margin:0 auto 0 4px}
+.pdf-page-result{display:block;width:100%;padding:7px 8px;line-height:1.55}
+.pdf-page-result span{-webkit-line-clamp:3}
+.pdf-page-result mark{background:var(--active);color:var(--accent);font-weight:600}
+.pdf-nav p{margin:12px;color:var(--muted)}
+.pdf-nav-empty{text-align:center;padding:12px}
+.pdf-thumbs{flex:1;padding:0 8px}
+.pdf-thumbs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;width:100%;border-radius:var(--r-sm)}
+.pdf-thumbs button:hover{background:var(--hover)}
+.pdf-thumbs canvas{height:146px;max-width:100%;object-fit:contain}
+.pdf-thumbs [aria-current] canvas{outline:2px solid var(--accent);outline-offset:2px}
+.pdf-thumbs [aria-current] small,.pdf-bookmark-add{color:var(--accent)}
+.pdf-bookmark-add{margin:8px 4px}
+.pdf-bookmark{display:flex;flex-direction:column;gap:6px;padding:10px 4px}
+.pdf-bookmark input{margin:0}
+.pdf-group-name{display:block;width:100%;padding:6px 8px;margin-top:8px;text-align:left;font-weight:600;line-height:1.45;overflow-wrap:anywhere}
+.pdf-summary .pdf-group-name:hover{background:var(--hover)}
+.pdf-summary + .pdf-summary{border-top:1px solid var(--hairline)}
+.pdf-summary-quote{color:var(--muted);font-size:12px}
+.pdf-summary .pdf-page-result{overflow-wrap:anywhere}
+@container (width < 540px){
+  .pdf-controls{gap:0}
+  .pdf-controls .icon-button{width:24px}
+  .pdf-nav{width:calc(100% - 16px);max-height:min(48%,100% - 16px)}
+}
 .pdf-translation{flex:0 0 clamp(300px,37%,560px);min-width:0;padding:8px 16px 16px;overflow:auto;overscroll-behavior:contain;border-left:1px solid var(--line);background:var(--paper);font-size:13px;color:var(--ink);overflow-wrap:anywhere}
 .pdf-translation header,.page-languages,.page-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .pdf-translation header{position:sticky;top:-8px;padding-block:4px;background:var(--paper);border-bottom:1px solid var(--line);margin-bottom:12px}
@@ -2899,7 +2948,6 @@ mark.note-find-hit[data-current=true]{background:var(--accent);color:var(--paper
 .pdf-window iframe{width:100%;height:100%}
 .pdf-area{position:absolute;inset:0;cursor:crosshair;touch-action:none}
 .pdf-area>div{position:absolute;pointer-events:none;border:1px solid var(--accent);background:rgb(98 175 255 / 20%)}
-.pdf-crop{max-height:200px;max-width:100%;display:block;margin:8px auto}
 
 .mark-history{overflow:auto;max-height:132px;flex-shrink:0}
 .mark-history button{width:100%;display:flex;justify-content:space-between;align-items:baseline;padding:6px 0;gap:8px}

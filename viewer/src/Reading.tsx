@@ -309,12 +309,20 @@ export function Reading({doc, open, children, toggleTask, block, live, messageLi
   }, [body, block, toggleTask, open, byRaw, doc.path, doc.headings, ancestors, marks, excerpts, desk?.groupId, messageLink, locale])
 
   function renderBody() {
-    if (!live && !body.tokens.length && (!block || body.start === doc.content.length)) return children
+    const receiver = excerpts?.receiver
+    const anchor = !live && block && !nested && receiver?.path === doc.path && receiver.point.content === doc.content
+      ? receiver.point.at : undefined
+    if (!live && !body.tokens.length && (!block || body.start === doc.content.length) && anchor === undefined) return children
     if (!block) return rendered
     const before: ReactNode[] = [], after: ReactNode[] = []
     function space(list: ReactNode[], end?: number, next?: number) {
       const gap = doc.content.slice(end ?? body.start, next)
       const rows = blankRows(gap, end === undefined, next === undefined)
+      if (anchor !== undefined && anchor >= (end ?? body.start) && anchor <= (next ?? doc.content.length)) {
+        const offset = doc.content.slice(end ?? body.start, anchor).split('\n').length - 1
+        const row = Math.min(rows, Math.max(0, offset - (end === undefined ? 0 : 2)))
+        list.push(<div key="anchor" className="excerpt-anchor" aria-hidden="true" style={{top:row + 'lh'}} />)
+      }
       // 光标和相邻正文只有一个换行时，不再额外增加段距。
       const adjacent = next !== undefined && live && live.from === live.to && (next === live.from || end === live.to) && gap === '\n'
       if (!rows && !adjacent) return

@@ -4,6 +4,12 @@ use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 extern "C" {
+    #[wasm_bindgen(js_name = pdfHeading)]
+    fn heading(title: &str, depth: usize, page: Option<usize>, top: Option<f32>) -> JsValue;
+    #[wasm_bindgen(js_name = pdfThumbnail)]
+    fn thumbnail_image(width: u32, height: u32, rgba: &[u8]) -> JsValue;
+    #[wasm_bindgen(js_name = pdfPageMatches)]
+    fn page_matches(ranges: &[u32], before: &str, matched: &str, after: &str) -> JsValue;
     #[wasm_bindgen(js_name = reportPdfView)]
     fn report(
         page: usize,
@@ -15,6 +21,8 @@ extern "C" {
         fit_width: bool,
         left: f32,
         top: f32,
+        back: bool,
+        forward: bool,
     );
     #[wasm_bindgen(js_name = reportPdfSelection)]
     fn selection(text: &str, lines: &[f32], action: u8, context: &str, error: &str);
@@ -25,7 +33,7 @@ extern "C" {
     #[wasm_bindgen(js_name = editPdfMark)]
     fn edit_mark(index: usize);
     #[wasm_bindgen(js_name = reportPdfArea)]
-    fn report_area(rect: &[f32], text: &str, width: u32, height: u32, pixels: &[u8]);
+    fn report_area(rect: &[f32], text: &str);
 }
 
 struct Line {
@@ -41,6 +49,7 @@ struct State {
     lines: Vec<Line>,
     links: Vec<Line>,
     preview: Vec<(usize, reader_core::Rect)>,
+    found: Vec<(usize, reader_core::Rect)>,
 }
 
 fn selected(pdf: &PdfView) -> bool {
@@ -93,6 +102,18 @@ fn locate_excerpt(
     // Bound synchronous text extraction from a user-editable link.
     if last >= doc.page_count() || last < first || last - first >= 8 {
         return None;
+    }
+    // An area citation identifies the box itself, even for an illustration with no glyphs.
+    if let &[x0, y0, x1, y1] = hint {
+        let size = doc.page_size(first).ok()?;
+        return (first == last
+            && x0 >= 0.
+            && y0 >= 0.
+            && x0 < x1
+            && y0 < y1
+            && x1 <= size.w + 0.1
+            && y1 <= size.h + 0.1)
+            .then(|| vec![(first, reader_core::Rect::new(x0, y0, x1, y1))]);
     }
     let mut glyphs = Vec::new();
     let mut pages = Vec::new();
@@ -165,13 +186,19 @@ fn render(state: &State, cx: &mut Cx<State>) -> El {
         pdf.fit() == Fit::Width,
         v.scroll[0] / l.zoom,
         (v.scroll[1] - l.page_rect(page).y0) / l.zoom,
+        pdf.can_back(),
+        pdf.can_forward(),
     );
     let body = rune::col().w_full().h_full().child(
         reader_rune_view::view(state, |s| &s.pdf, |s| &mut s.pdf)
             .reduced_motion(cx.is_reduced_motion())
             .build(),
     );
-    if state.lines.is_empty() && state.links.is_empty() && state.preview.is_empty() {
+    if state.lines.is_empty()
+        && state.links.is_empty()
+        && state.preview.is_empty()
+        && state.found.is_empty()
+    {
         return body;
     }
     // Share PdfView's live transforms, including its floating origin on long books.
@@ -207,6 +234,7 @@ fn render(state: &State, cx: &mut Cx<State>) -> El {
     let preview = state
         .preview
         .iter()
+        .chain(&state.found)
         .map(|(page, rect)| (*page, rect, Color::srgb(0xffbf00).alpha(0.54)));
     for (index, r, color) in marks.chain(preview).filter(|(p, _, _)| visible.contains(p)) {
         let page = l.page_rect(index);
@@ -263,6 +291,7 @@ impl Reader {
             pdf.scroll_to([x * scale, origin + y * scale]);
         } else {
             pdf.go_to_page(index);
+            pdf.view_mut().nav.history = Default::default();
         }
         let document = pdf.document().unwrap().clone();
         let spec = AppSpec {
@@ -281,10 +310,72 @@ impl Reader {
             lines: Vec::new(),
             links: Vec::new(),
             preview: Vec::new(),
+            found: Vec::new(),
         });
         let handle = app.handle();
         app.try_run().map_err(|e| JsError::new(&e))?;
         Ok(Reader(handle, document))
+    }
+
+    pub fn outline(&self) -> Vec<JsValue> {
+        let items = self.1.outline();
+        let mut flat = Vec::new();
+        reader_core::outline::OutlineItem::walk(&items, &mut flat, 0);
+        flat.into_iter()
+            .map(|(depth, item)| {
+                let page = item
+                    .page
+                    .filter(|&p| p < self.1.page_count())
+                    .map(|p| p + 1);
+                heading(&item.title, depth, page, item.top)
+            })
+            .collect()
+    }
+
+    // Keep one snippet per page and glyph ranges for stepping between matches.
+    pub fn find_page(&self, page: usize, query: &str) -> Result<JsValue, JsError> {
+        if page == 0 || page > self.1.page_count() {
+            return Err(JsError::new("Invalid PDF page"));
+        }
+        let text = self
+            .1
+            .text_page(page - 1)
+            .map_err(|e| JsError::new(&e.to_string()))?;
+        let hits = text.find(query, Default::default());
+        let Some(first) = hits.first() else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        let ranges: Vec<u32> = hits
+            .iter()
+            .flat_map(|h| [h.start as u32, h.end as u32])
+            .collect();
+        Ok(page_matches(
+            &ranges,
+            &text.text_range(first.start.saturating_sub(32)..first.start),
+            &text.text_range(first.start..first.end),
+            &text.text_range(first.end..first.end + 56),
+        ))
+    }
+
+    pub fn show_match(&self, page: usize, start: usize, end: usize) -> Result<(), JsError> {
+        if page == 0 {
+            self.0.update(|s, _| s.found.clear());
+            return Ok(());
+        }
+        let index = page - 1;
+        let text = self
+            .1
+            .text_page(index)
+            .map_err(|e| JsError::new(&e.to_string()))?;
+        let rects = text.range_rects(start..end);
+        self.0.update(move |s, _| {
+            let top = rects
+                .first()
+                .map(|r| (r.y0 - s.pdf.viewport()[1] * 0.25 / s.pdf.zoom()).max(0.));
+            s.pdf.go_to_page_top(index, top);
+            s.found = rects.into_iter().map(|r| (index, r)).collect();
+        });
+        Ok(())
     }
 
     // The palette reads one page at a time and yields between batches. Reuse
@@ -298,6 +389,54 @@ impl Reader {
             .text_page(page - 1)
             .map_err(|e| JsError::new(&e.to_string()))?;
         Ok(text.text_range(0..text.chars.len()))
+    }
+
+    pub fn history(&self, forward: bool) {
+        self.0.update(move |s, _| {
+            if forward {
+                s.pdf.forward();
+            } else {
+                s.pdf.back();
+            }
+        });
+    }
+
+    pub fn thumbnail(&self, page: usize) -> Result<JsValue, JsError> {
+        if page == 0 || page > self.1.page_count() {
+            return Err(JsError::new("Invalid PDF page"));
+        }
+        let size = self
+            .1
+            .page_size(page - 1)
+            .map_err(|e| JsError::new(&e.to_string()))?;
+        let scale = 240. / size.w.max(size.h).max(1.);
+        let bitmap = self
+            .1
+            .render(
+                &reader_core::RenderRequest::page(page - 1, scale),
+                &reader_core::CancelToken::new(),
+            )
+            .map_err(|e| JsError::new(&e.to_string()))?;
+        Ok(thumbnail_image(bitmap.width, bitmap.height, &bitmap.data))
+    }
+
+    // Boundaries are PDF page coordinates, including when two headings share a page.
+    pub fn section_text(&self, page: usize, top: f32, bottom: f32) -> Result<String, JsError> {
+        if page == 0 || page > self.1.page_count() {
+            return Err(JsError::new("Invalid PDF page"));
+        }
+        let text = self
+            .1
+            .text_page(page - 1)
+            .map_err(|e| JsError::new(&e.to_string()))?;
+        let inside = |line: &reader_core::TextLine| (top..bottom).contains(&line.bbox.center().y);
+        let mut chunks = Vec::new();
+        for lines in text.lines.chunk_by(|a, b| inside(a) == inside(b)) {
+            if inside(&lines[0]) {
+                chunks.push(text.text_range(lines[0].chars.start..lines.last().unwrap().chars.end));
+            }
+        }
+        Ok(chunks.join("\n"))
     }
 
     pub fn jump(&self, page: usize, top: Option<f32>) {
@@ -376,36 +515,27 @@ impl Reader {
                 && rect.height() > 1.
                 && let Some(doc) = s.pdf.document()
             {
-                let scale = (1800.0 / rect.width().max(rect.height())).min(3.0);
-                let mut req = reader_core::RenderRequest::page(page, scale);
-                req.region = Some(reader_core::PixelRect::new(
-                    (rect.x0 * scale) as u32,
-                    (rect.y0 * scale) as u32,
-                    (rect.width() * scale).ceil() as u32,
-                    (rect.height() * scale).ceil() as u32,
-                ));
-                if let Ok(bitmap) = doc.render(&req, &reader_core::CancelToken::new()) {
-                    let mut text = String::new();
-                    if let Ok(tp) = doc.text_page(page) {
-                        for c in &tp.chars {
-                            if rect.contains(c.quad.bbox().center()) {
-                                text.push(c.c)
-                            } else if c.c.is_whitespace() && !text.ends_with(char::is_whitespace) {
-                                text.push(' ')
-                            }
+                let mut text = String::new();
+                if let Ok(tp) = doc.text_page(page) {
+                    for line in &tp.lines {
+                        let chars: String = tp.chars[line.chars.clone()]
+                            .iter()
+                            .filter(|c| rect.contains(c.quad.bbox().center()))
+                            .map(|c| c.c)
+                            .collect();
+                        if !chars.trim().is_empty() {
+                            text.push_str(chars.trim());
+                            text.push('\n');
                         }
                     }
-                    report_area(
-                        &[(page + 1) as f32, rect.x0, rect.y0, rect.x1, rect.y1],
-                        text.trim(),
-                        bitmap.width,
-                        bitmap.height,
-                        &bitmap.data,
-                    );
-                    return;
                 }
+                report_area(
+                    &[(page + 1) as f32, rect.x0, rect.y0, rect.x1, rect.y1],
+                    text.trim(),
+                );
+                return;
             }
-            report_area(&[], "", 0, 0, &[]);
+            report_area(&[], "");
         });
     }
 
@@ -439,10 +569,12 @@ impl Reader {
         self.0.update(move |s, _| {
             s.links.clear();
             let Some(doc) = s.pdf.document() else { return };
-            // One entry per visible citation: result index, first/last page, optional xy.
-            for (text, data) in texts.iter().zip(positions.as_chunks::<5>().0) {
+            // One entry per visible citation: index, first/last page, point or area.
+            for (text, data) in texts.iter().zip(positions.as_chunks::<7>().0) {
                 let hint = if data[3].is_nan() {
                     &[][..]
+                } else if data[5].is_nan() {
+                    &data[3..5]
                 } else {
                     &data[3..]
                 };

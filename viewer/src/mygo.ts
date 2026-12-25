@@ -584,6 +584,30 @@ export interface PDFChunkRequest {
   offset: number;
 }
 
+export interface PDFRequest {
+  id: string;
+  root: string;
+  group: string;
+  path: string;
+  navigate: boolean;
+  chapter?: string;
+  page?: number;
+  query?: string;
+}
+
+export interface PDFResponse {
+  chapter?: string;
+  page: number;
+  end_page: number;
+  next_page?: number;
+  pages?: PDFText[];
+}
+
+export interface PDFText {
+  page: number;
+  text: string;
+}
+
 export interface ParentGroup {
   title: string;
   count: number;
@@ -1318,6 +1342,7 @@ export const Library = {
 } as const;
 
 export const Desktop = {
+  answerPDF: bind<[string, PDFResponse, string], void>("Desktop.AnswerPDF", (id: string, data: PDFResponse, message: string) => [id, data, message]),
   chooseFolder: bind<[], string>("Desktop.ChooseFolder", () => []),
   chooseModel: bind<[], string>("Desktop.ChooseModel", () => []),
   consumeWorkspaceActions: bind<[], WorkspaceGroupAction[]>("Desktop.ConsumeWorkspaceActions", () => []),
@@ -1350,7 +1375,6 @@ export const Desktop = {
   manageAgentFiles: bind<[AgentFileRequest], AgentFileResult>("Desktop.ManageAgentFiles", (req: AgentFileRequest) => [req]),
   openRecent: bind<[string], string>("Desktop.OpenRecent", (root: string) => [root]),
   preferences: bind<[], Settings>("Desktop.Preferences", () => []),
-  recognizeCrop: bind<[string], string>("Desktop.RecognizeCrop", (data: string) => [data]),
   reconnectMCPTunnel: bind<[string], MCPStatusSnapshot>("Desktop.ReconnectMCPTunnel", (name: string) => [name]),
   removeRecent: bind<[string], string>("Desktop.RemoveRecent", (root: string) => [root]),
   revealPath: bind<[string], void>("Desktop.RevealPath", (relPath: string) => [relPath]),
@@ -1424,4 +1448,5 @@ export const events = {
   wuweiHerdr: event<boolean>("wuwei:herdr"),
   wuweiMcpTunnel: event<MCPStatusSnapshot>("wuwei:mcp-tunnel"),
   wuweiWorkspace: event<WorkspaceGroupAction>("wuwei:workspace"),
+  wuweiPdf: event<PDFRequest>("wuwei:pdf"),
 } as const;

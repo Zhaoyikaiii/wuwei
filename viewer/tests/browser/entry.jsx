@@ -7,10 +7,13 @@ import {WorkspaceHistory} from '../../src/HistoryDialog'
 import {usePortableWorkspace} from '../../src/usePortableWorkspace'
 import {useWalk} from '../../src/useWalk'
 import {Search} from '../../src/Search'
-import {registerPdf} from '../../src/workspaceSearch'
+import {registerPdf, requestWorkspacePdf} from '../../src/workspaceSearch'
 import {useCanvasTerminals} from '../../src/useCanvasTerminals'
 import {TileControls} from '../../src/TileControls'
 import {PdfTranslation} from '../../src/PdfTranslation'
+import {PdfCard} from '../../src/PdfCard'
+import {ExcerptProvider, ReceiveExcerpts} from '../../src/ExcerptPicker'
+import {destinationKey, pdfReferences} from '../../src/excerpt'
 import {TextActions} from '../../src/AuxiliaryModel'
 import '../../src/style.css'
 
@@ -29,7 +32,10 @@ function Example() {
   const cursor = useRef(0), panel = useRef(null)
   window.renderDoc = setDoc
   return <article className="walk-card" data-note-path="demo.md" style={{width:780,height:540,left:10,top:10,display:'block'}}>
-    <div style={{textAlign: 'right'}}><TextActions root={desk.root} panel={panel} /></div>
+    <div style={{textAlign: 'right'}}>
+      <ReceiveExcerpts session={session} path={current.path} cursor={cursor} panel={panel} />
+      <TextActions root={desk.root} panel={panel} />
+    </div>
     <div ref={panel} tabIndex="0" className="card-body-scroll note-scroll" style={{height:520,overflowY:'auto'}}>
       <CanvasReading groupId={desk.groupId} current={current} session={session} visible cursor={cursor} count={0} />
     </div>
@@ -85,6 +91,26 @@ function TestTiles() {
   </div>
 }
 
+function TestPdf() {
+  window.askPdf = req => requestWorkspacePdf({root:'demo', group:'test', path:'book.pdf', navigate:false, ...req})
+  const [page,setPage] = useState(1)
+  const target = {path:'demo.md',title:'Demo'}
+  const items = [target,{path:'book.pdf'}]
+  const [visible, setVisible] = useState(items)
+  window.showCards = paths => setVisible(items.filter(card => paths.includes(card.path)))
+  const workspace = {walk:{items,visible},cards:new Map([[target.path,target]])}
+  const drafts = {insertExcerpt:async (path,insert) => {
+    const content = insert({path,content:'Original'})
+    window.appended = content
+    window.source = pdfReferences({path,content},'book.pdf').excerpts[0]
+  }}
+  return <Desk.Provider value={{...desk,drafts,setIssue: message => { window.issue = message }}}><ExcerptProvider board={workspace}>
+    {location.search === '?collect' && <Example />}
+    <div style={{display:'flex',height:'90vh',width:location.search === '?collect'?'45vw':'96vw',marginLeft:location.search === '?collect'?'52vw':0}}>
+    <PdfCard path="book.pdf" page={page} groupId="test" active onActivate={()=>{}} onPage={(_,n)=>setPage(n)} />
+  </div></ExcerptProvider></Desk.Provider>
+}
+
 let app = <Example />
 if (location.hash === '#merge') {
   const card = path => ({path,x:0,y:0,w:320,h:400})
@@ -101,6 +127,9 @@ if (location.hash === '#merge') {
   const term = {terminal:'shell',machine:'',w:380,h:400,x:400,y:0}
   localStorage.setItem('wuwei.canvas-terms.v2.tiles.default', JSON.stringify([term]))
   app = <TestTiles />
+} else if (location.hash === '#navigation') {
+  localStorage.setItem(destinationKey(desk.root, desk.groupId), JSON.stringify({path:'demo.md',plain:true}))
+  app = <TestPdf />
 } else if (location.hash === '#pages') {
   app = <TestPages />
 } else if (location.hash === '#search') {

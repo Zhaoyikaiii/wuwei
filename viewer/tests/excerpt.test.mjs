@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {destinationKey, excerptRange, excerptQuery, noteExcerpts, formatExcerpt, insertExcerpt} from '../src/excerpt.ts'
+import {destinationKey, excerptPoint, insertAtPoint, excerptRange, referenceQueries, pdfReferences, formatExcerpt, insertExcerpt} from '../src/excerpt.ts'
 
 test('each vault and group owns its own excerpt destination', () => {
   assert.notEqual(destinationKey('a','b'), destinationKey('a','c'))
@@ -36,6 +36,23 @@ test('section insertion follows subsections and checks the selected revision', (
   for (const section of [{line:2,hash:'old'}, {line:4,hash:'v1'}]) assert.throws(() => insertExcerpt(doc,'no',section))
 })
 
+test('连续摘录保持原有段落、代码块和换行符，下一条紧跟上一条', () => {
+  for (const [input,cursor,before,after] of [
+    ['A\n\nB',0,'A\n\n','\nB'],
+    ['A\n\nB',2,'A\n\n','\nB'],
+    ['A\n\nB',undefined,'A\n\nB\n\n',''],
+    ['~~~\ncode\n~~~\n\nB',5,'~~~\ncode\n~~~\n\n','\nB'],
+    ['---\r\nid: test\r\n---\r\nA\r\n\r\nB',18,'---\r\nid: test\r\n---\r\nA\r\n\r\n','\r\nB'],
+    ['',0,'',''],
+  ]) {
+    const point = excerptPoint(input,cursor)
+    const one = insertAtPoint(point,'> first')
+    const two = insertAtPoint(one,'> second')
+    const br = input.includes('\r') ? '\r\n' : '\n'
+    assert.equal(two.content,before + '> first' + br + br + '> second' + br + after)
+  }
+})
+
 test('PDF excerpt selections map DOM offsets to Darkline characters', () => {
   // 选区端点以 UTF-16 计数，PDF 字形按字符计数。换行和空白都不占定位偏移。
   for (const [value, from, to, expected] of [
@@ -63,7 +80,7 @@ test('only PDF excerpts in rendered note blocks become backlinks', () => {
   const pdf = 'books/测试 A (1).pdf', path = 'notes/读书.md'
   const quote = 'one [a] *hi*\nKubernetes'
   const block = formatExcerpt({path: pdf, mark: {quote, page: 6, lines:[6,10,20,40,40]}}, false)
-  assert.ok(block.includes(excerptQuery(pdf)))
+  assert.ok(referenceQueries(pdf).some(q => block.includes(q)))
   // 既有的页码链接不需要迁移。定位时按和笔记渲染器相同的行号计算，排除代码块及其他来源。
   for (const [content, lines] of [
     [block, [1]],
@@ -77,12 +94,27 @@ test('only PDF excerpts in rendered note blocks become backlinks', () => {
     [block.replace('books/', 'other/'), []],
     ['[manual](/books/test.pdf#page=6)', []],
   ]) {
-    const links = noteExcerpts({path,content},pdf)
+    const {excerpts:links,citations} = pdfReferences({path,content},pdf)
+    assert.deepEqual(citations, [])
     assert.deepEqual(links.map(l => l.line), lines, content)
     for (const link of links) {
       assert.equal(link.path,path)
       assert.equal(link.quote,quote)
       assert.equal(link.page,6)
     }
+  }
+})
+
+test('章节汇总可定位手写页码链接，代码和其他目录里的同名 PDF 不参与', () => {
+  const pdf = 'books/测试 A (1).pdf'
+  for (const [content,pages] of [
+    ['[阅读](<../books/测试 A (1).pdf#page=41>)', [41]],
+    ['[[books/测试 A (1).pdf#page=7|第七页]]', [7]],
+    ['[同名](<测试 A (1).pdf#page=4>)', []],
+    ['~~~\n[阅读](<../books/测试 A (1).pdf#page=41>)\n~~~', []],
+  ]) {
+    const refs = pdfReferences({path:'notes/guide.md',content},pdf)
+    assert.deepEqual(refs.citations.map(c => c.page),pages)
+    assert.deepEqual(refs.excerpts,[])
   }
 })

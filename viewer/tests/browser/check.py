@@ -10,6 +10,12 @@ def check(page, url):
     # The simulated model records only the explicit request, never calls a network service.
     page.add_init_script("""window.mygo = {callWith: async (method, args) => {
       if (method === 'Assistant.Settings') return {configured:location.hash !== '#public', model:'fixture', base_url:'local'}
+      if (method === 'Library.PDFChunk') return {data:'YQ==',size:1,modified:1}
+      if (location.hash === '#navigation' && method === 'Library.Annotations')
+        return {items:[{id:'m1',page:3,quote:'Rollout',note:'观察部署',lines:[3,10,125,50,155]}]}
+      if (location.hash === '#navigation' && method === 'Library.Query') return {items:[{path:'demo.md'}]}
+      if (location.hash === '#navigation' && method === 'Library.Note')
+        return {path:'demo.md', title:'Demo', content:'> Rollout\\n>\\n> — [Demo](/book.pdf#page=3&xy=5,180)'}
       if (method === 'Assistant.Run' || method === 'Assistant.TranslatePublic') {
         (window.calls ??= []).push(method)
         if (location.hash === '#pages') {
@@ -295,6 +301,132 @@ def check(page, url):
     page.wait_for_function("!terms.visible.length")
     page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     assert page.evaluate("walk.visible[0].w") == before
+    # 使用卡片的真实 iframe 接口，模拟书签、同页多处匹配、没有目录的 PDF。
+    page.goto("http://reader.test/index.html#navigation")
+    toolbar = page.locator(".pdf-controls")
+    for name,hint in [("PDF 目录","章节目录"),("框选","框选后追加到笔记"),("整页翻译","整页翻译"),("摘录 1","摘录 1 · 查看引用此 PDF 的笔记")]:
+        button = toolbar.get_by_role("button", name=name, exact=True)
+        expect(button).to_have_attribute("title", hint)
+        expect(button).to_have_text("")
+        expect(button.locator("svg")).to_have_count(1)
+    # 开关导航和切换子面板时，宽窄两种布局都不能改变阅读器的视口。
+    original = page.viewport_size
+    frame = page.locator(".pdf-window iframe")
+    for width in [450, 1240]:
+        page.set_viewport_size({"width":width, "height":800})
+        assert toolbar.evaluate("e => e.scrollWidth === e.clientWidth")
+        before = frame.bounding_box()
+        for panel in ["PDF 目录","缩略图","书签","章节汇总","正文搜索"]:
+            click(panel)
+            expect(page.locator(".pdf-nav")).to_be_visible()
+            assert frame.bounding_box() == before, (width,panel)
+        page.locator(".pdf-nav").get_by_role("button", name="关闭", exact=True).click()
+        assert frame.bounding_box() == before
+    page.set_viewport_size(original)
+    click("PDF 目录")
+    page.get_by_role("searchbox").fill("1.2")
+    expect(page.locator(".pdf-heading-link")).to_have_count(2)
+    page.locator(".pdf-heading-link").last.click()
+    page.wait_for_function("window.target?.[0] === 3 && target[1] === 120")
+    page.get_by_role("searchbox").clear()
+    expect(page.locator(".pdf-heading[aria-current]")).to_contain_text("1.2")
+    # 同一页内的标题、批注和手动书签都用页内坐标，历史回退后能再次前进。
+    for name, n in [("PDF 后退","1"), ("PDF 前进","3")]:
+        click(name)
+        expect(page.get_by_label("PDF 页码")).to_have_value(n)
+    click("书签")
+    click("添加当前位置")
+    page.get_by_label("书签名称").fill("部署策略")
+    page.get_by_label("书签分组").fill("复习")
+    click("保存")
+    click("缩略图")
+    expect(page.locator("canvas[data-page='1'][data-drawn]")).to_have_count(1)
+    click("第 1 页")
+    click("书签")
+    expect(page.locator(".pdf-group-name")).to_have_text("复习")
+    page.get_by_text("部署策略").click()
+    page.wait_for_function("String(window.target) === '3,120'")
+    click("删除书签")
+    click("章节汇总")
+    expect(page.locator(".pdf-summary .pdf-group-name")).to_have_text("1.2 Deploy")
+    page.get_by_text("观察部署").click()
+    page.wait_for_function("String(window.target) === '3,125'")
+    assert page.evaluate("askPdf({})").get("chapter") == "1.2 Deploy"
+    assert page.evaluate("askPdf({navigate:true,page:2})").get("page") == 2
+    keyboard.press("Control+f")
+    query = page.get_by_role("searchbox", name="搜索正文")
+    query.fill("rollout")
+    expect(page.locator(".pdf-page-result")).to_have_count(2)
+    for key, target in [("Enter",[2,1,8]),("Enter",[2,12,19]),("Enter",[3,2,9]),("Shift+Enter",[2,12,19])]:
+        keyboard.press(key)
+        page.wait_for_function("t => String(window.target) === String(t)", arg=target)
+    keyboard.press("Escape")
+    expect(page.locator(".pdf-nav")).to_have_count(0)
+    page.wait_for_function("String(window.target) === '0,0,0'")
+    # 图表没有文字层时也保留四个坐标，纯文本偏好不能丢掉区域引用。
+    for label, quote in [("区域文字","区域文字"), ("","框选区域")]:
+        page.evaluate("text => {window.regionText=text;window.appended=null}",label)
+        click("框选")
+        area = page.locator(".pdf-area").bounding_box()
+        page.mouse.move(area["x"]+30,area["y"]+30)
+        page.mouse.down()
+        page.mouse.move(area["x"]+180,area["y"]+120)
+        page.mouse.up()
+        page.wait_for_function("!!window.appended")
+        assert page.evaluate("source.quote") == quote
+        assert page.evaluate("source.hint") == [10,30,160,120]
+        assert page.evaluate("appended.startsWith('Original') && !appended.includes('data:image')")
+    page.evaluate("window.noOutline = true")
+    click("PDF 目录")
+    expect(page.locator(".pdf-nav")).to_contain_text("此 PDF 没有内置目录")
+    page.locator(".pdf-nav-empty button").click()
+    query.fill("unknown")
+    expect(page.locator(".pdf-find-steps")).to_contain_text("没有找到匹配的结果")
+    # 用户先在笔记中指定插入位置，然后连续两次在 PDF 中拖选。
+    page.evaluate("window.name='First paragraph\\n\\nNext paragraph'")
+    page.set_viewport_size({"width":1660,"height":800})
+    page.goto("http://reader.test/index.html?collect#navigation")
+    expect(page.get_by_label("PDF 页码")).to_be_visible()
+    page.get_by_text("First paragraph",exact=True).click()
+    expect(page.locator(".cm-editor")).to_be_visible()
+    click("从 PDF 连续摘录到此处")
+    expect(page.locator(".pdf-receiving")).to_be_visible()
+    expect(page.locator(".inline-block + .excerpt-anchor + .inline-block")).to_have_text("Next paragraph")
+    rect = page.locator(".pdf-window iframe").bounding_box()
+    for text in ["Alpha","Beta"]:
+        page.evaluate("q=>window.picked=q",text)
+        page.mouse.move(rect["x"]+40,rect["y"]+80)
+        page.mouse.down()
+        page.mouse.move(rect["x"]+180,rect["y"]+80,steps=4)
+        page.mouse.up()
+        page.wait_for_function("q=>getText().includes('> '+q)",arg=text)
+    collected = page.evaluate("getText()")
+    assert collected.index("First paragraph") < collected.index("> Alpha") < collected.index("> Beta") < collected.index("Next paragraph")
+    assert collected.count("#page=2&xy=") == 2
+    expect(page.locator(".excerpt-anchor + .inline-block")).to_have_text("Next paragraph")
+    keyboard.press("Escape")
+    expect(page.locator(".pdf-receiving")).to_have_count(0)
+    expect(page.locator(".excerpt-anchor")).to_have_count(0)
+    for remaining in ["book.pdf", "demo.md"]:
+        click("从 PDF 连续摘录到此处")
+        expect(page.locator(".pdf-receiving")).to_be_visible()
+        page.evaluate("path => showCards([path])", remaining)
+        expect(page.locator(".pdf-receiving")).to_have_count(0)
+        page.evaluate("showCards(['demo.md','book.pdf'])")
+        expect(page.locator(".excerpt-receive")).to_have_attribute("aria-pressed", "false")
+    assert page.evaluate("getText()") == collected
+    click("从 PDF 连续摘录到此处")
+    page.get_by_text("Next paragraph", exact=True).click()
+    keyboard.press("End")
+    keyboard.type("!")
+    page.wait_for_function("getText().endsWith('!')")
+    page.mouse.move(rect["x"]+40,rect["y"]+80)
+    page.mouse.down()
+    page.mouse.move(rect["x"]+180,rect["y"]+80,steps=4)
+    page.mouse.up()
+    expect(page.locator(".pdf-receiving")).to_have_count(0)
+    assert "连续摘录已停止" in page.evaluate("window.issue")
+    assert page.evaluate("getText()") == collected + "!"
     assert not errors, errors
 
 
@@ -306,9 +438,35 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
     subprocess.run(["node", "--input-type=module", "-e", build, str(output / "app.js")],
                    cwd=Path(__file__).resolve().parents[2], check=True)
     index = output / "index.html"
+    frame = output / "assets/darkline/frame.html"
+    frame.parent.mkdir(parents=True)
+    frame.write_text("""<script>
+      window.openPdf = async (_, initial, report, selection, edit, area) => {
+        let pos=0
+        const stack=[[initial,0]]
+        const show = (page,top=0) => report(page,3,1,false,page,page,true,0,top,pos>0,pos<stack.length-1)
+        show(initial)
+        return {
+          outline:()=>parent.noOutline ? [] : [{title:'Chapter',depth:0,page:1},{title:'1.2 Deploy',depth:1,page:3,top:120}],
+          jump:(page,top=0)=>{ parent.target=[page,top]; stack.splice(++pos,Infinity,[page,top-24]); show(...stack[pos]) },
+          history:forward=>{ pos+=forward?1:-1; show(...stack[pos]) },
+          thumbnail:()=>new ImageData(60,90), section_text:()=> 'example',
+          area:()=>area(new Float32Array([3,10,30,160,120]),parent.regionText),
+          capture:action=>selection(parent.picked,new Float32Array([2,10,30,160,120]),action,'',''),
+          clear_selection(){},
+          find_page:(page,q)=>page>1 && q==='rollout' ? {ranges:page===2?[1,8,12,19]:[2,9],match:q} : undefined,
+          show_match:(...args)=>{ parent.target=args; if(args[0]) show(args[0]) },
+          set_links(){}, set_marks(){}, search_quote(){}
+        }
+      }
+    </script>""",encoding="utf8")
     index.write_text('<meta charset="utf-8"><link rel="stylesheet" href="app.css">'
                      '<div id="app"></div><script src="app.js"></script>', encoding="utf8")
     browser = playwright.chromium.launch()
-    check(browser.new_page(locale="zh-CN"), index.as_uri())
+    page = browser.new_page(locale="zh-CN")
+    for file, mime in [(index,"text/html"), (frame,"text/html"), (output / "app.css","text/css"), (output / "app.js","text/javascript")]:
+        page.route("http://reader.test/" + file.relative_to(output).as_posix() + ("*" if file == index else ""),
+                   lambda route, request, f=file, m=mime: route.fulfill(path=f, content_type=m))
+    check(page, index.as_uri())
     browser.close()
     print("Browser checks passed")

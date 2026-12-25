@@ -304,6 +304,7 @@ func (a *application) watchStatus(err error) {
 }
 
 type libraryHost struct {
+	pdfHandler        func(context.Context, PDFRequest) (PDFResponse, error)
 	ctx               context.Context
 	data, stateDir    string
 	modelDir          string

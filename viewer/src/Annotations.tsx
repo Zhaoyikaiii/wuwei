@@ -194,7 +194,7 @@ export function MarkButtons({state, active, selected, frame, pdf, capture}: {
     return () => ctl.abort()
   }, [enabled, frame, pdf])
   const selection = state.selection
-  const dest = state.excerpts?.target?.path
+  const dest = (pdf && state.excerpts?.receiver?.path) || state.excerpts?.target?.path
   const quick = dest && dest !== state.path ? dest : ''
   const citeTitle = (quick ? tr('追加到 {0}', quick) : tr('追加到笔记')) + ' (Alt+Q)'
   function cite(choose: boolean) {
@@ -222,7 +222,7 @@ export function MarkButtons({state, active, selected, frame, pdf, capture}: {
       {state.undo && <button title={tr('撤销删除标注') + ' (Ctrl+Z)'} aria-label={tr('撤销删除标注')} disabled={state.disabled}
         onClick={() => void state.undo!()}><Icon name="undo" /></button>}
     </>, toolbar)}
-    {enabled && selected && point && !state.disabled && !state.listing && createPortal(
+    {enabled && selected && point && !state.disabled && !state.listing && (!pdf || !state.excerpts?.receiver || state.binding) && createPortal(
       <div className="mark-float" style={{left: point.x, top: point.y}} onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.preventDefault()}>
         {state.binding ? <button className="text-button" onClick={() => capture('note')}>{tr('绑定到这里')}</button> : <>
         {native && <button className="text-button" title={tr('翻译、润色与摘要')}

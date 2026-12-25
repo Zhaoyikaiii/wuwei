@@ -1,9 +1,11 @@
-import {createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
+import {createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject} from 'react'
 import {createPortal} from 'react-dom'
 import {useQuery} from '@tanstack/react-query'
 import {errorText, post, readStorage} from './api'
 import {readNote, useDesk} from './desk'
-import {destinationKey, formatExcerpt, insertExcerpt, pdfExcerpt, type PdfExcerpt, type Backlink, type Destination, type Excerpt, type Section} from './excerpt'
+import {destinationKey, excerptPoint, formatExcerpt, insertAtPoint, insertExcerpt, pdfExcerpt, type PdfExcerpt, type Backlink, type Destination, type Excerpt, type Section} from './excerpt'
+import type {CanvasDraft} from './canvasDraft'
+import {isPdf} from './pdf'
 import {fuzzyFindNotesByName} from './cardSpatial'
 import {Icon} from './Icon'
 import {tr} from './i18n'
@@ -11,7 +13,11 @@ import {Modal} from './Search'
 import type {QueryResult} from './mygo'
 import type {Board} from './WalkLayer'
 
+type Receiver = {path:string; session:CanvasDraft; point:ReturnType<typeof excerptPoint>}
 interface Controls {
+  canReceive: boolean
+  receiver?: Receiver
+  receive: (target?: Receiver) => void
   backlink?: Backlink
   follow: (link: Backlink) => void
   followed: () => void
@@ -26,6 +32,25 @@ const Excerpts = createContext<Controls | null>(null)
 export const useExcerpts = () => useContext(Excerpts)
 type Request = {scope: string; excerpt?: Excerpt; clear?: () => void}
 const basename = (path: string) => path.split('/').at(-1)!.replace(/\.md$/i, '')
+
+export function ReceiveExcerpts({path, session, cursor, panel}: {
+  path:string; session:CanvasDraft; cursor:RefObject<number>; panel:RefObject<HTMLElement | null>
+}) {
+  const controls = useExcerpts()
+  if (!controls?.canReceive) return null
+  const {doc, recover, conflict, uploads, error} = session.snapshot()
+  const here = controls.receiver?.path === path ? controls.receiver : undefined
+  const label = here ? tr('停止连续摘录') : tr('从 PDF 连续摘录到此处')
+  return <button type="button" className="icon-button excerpt-receive" aria-label={label} aria-pressed={!!here}
+    title={here ? tr('第 {0} 行后 · 点击停止连续摘录',here.point.line) : label + ' · ' + tr('先点击正文或空行，再开启连续摘录。未放置光标时追加到末尾。')}
+    disabled={!here && (!doc || !!recover || !!conflict || !!uploads || !!error || controls.busy)}
+    onMouseDown={e => e.preventDefault()} onClick={e => {
+      if (here) { controls.receive(); return }
+      const pos = panel.current?.querySelector('.cm-editor') ? cursor.current : undefined
+      e.currentTarget.focus({preventScroll:true})
+      controls.receive({path, session, point:excerptPoint(doc!.content, pos)})
+    }}><Icon name="quote" /></button>
+}
 
 export function ExcerptProvider({board, children}: {board: Board; children: ReactNode}) {
   const {root, groupId, drafts, setIssue: boardError} = useDesk()
@@ -64,6 +89,16 @@ export function ExcerptProvider({board, children}: {board: Board; children: Reac
   const current = useRef({opened, scope})
   current.current = {opened, scope}
   const target = preference && opened.has(preference.path) ? preference : undefined
+  const [pinned, setPinned] = useState<Receiver & {scope:string}>()
+  const canReceive = board.walk.visible.some(c => isPdf(c.path))
+  const receiver = canReceive && pinned?.scope === scope && opened.has(pinned.path) &&
+    board.walk.visible.some(c => c.path === pinned.path) ? pinned : undefined
+  useEffect(() => {
+    if (pinned && !receiver) setPinned(undefined)
+  }, [pinned, receiver])
+  function receive(next?: Receiver) {
+    setPinned(next && {...next, scope})
+  }
   const active = request?.scope === scope ? request : undefined
   useEffect(() => {
     if (!notice) return
@@ -112,6 +147,7 @@ export function ExcerptProvider({board, children}: {board: Board; children: Reac
       board.walk.locate(path)
   }
   const controls: Controls = {
+    canReceive, receiver, receive,
     backlink, followed: () => setBacklink(undefined),
     follow: link => {
       preview(undefined)
@@ -126,6 +162,21 @@ export function ExcerptProvider({board, children}: {board: Board; children: Reac
     },
     target, busy, configure: () => show({scope}),
     capture: (excerpt, choose, clear) => {
+      if (!choose && receiver && excerpt.mark.page) {
+        const {session,path,point} = receiver
+        const state = session.snapshot()
+        if (state.doc?.content !== point.content || state.recover || state.conflict || state.error || state.uploads) {
+          receive()
+          boardError(tr('目标笔记已变化，连续摘录已停止。请重新指定位置。'))
+          return
+        }
+        const next = insertAtPoint(point, formatExcerpt(excerpt, false))
+        session.replace(next.content)
+        receive({session,path,point:next})
+        setNotice({scope,path})
+        clear()
+        return
+      }
       const req = {scope, excerpt, clear}
       if (!choose && target && target.path !== excerpt.path) void submit(req, target, false)
       else show(req)
@@ -212,7 +263,7 @@ function Picker({board, opened, preference, request: {excerpt}, busy, error, clo
           {headings.map(h => <option key={h.line} value={h.line}>{'#'.repeat(h.level)} {h.text}</option>)}
         </select>
       </label>}
-      <label><input type="checkbox" checked={!plain} onChange={e => setPlain(!e.currentTarget.checked)} />{tr('使用引用块并附上来源链接')}</label>
+      {!excerpt?.mark.area && <label><input type="checkbox" checked={!plain} onChange={e => setPlain(!e.currentTarget.checked)} />{tr('使用引用块并附上来源链接')}</label>}
       {excerpt && <label><input type="checkbox" checked={pin} onChange={e => setPin(e.currentTarget.checked)} />{tr('记住此目标，下次直接追加到笔记末尾')}</label>}
     </fieldset>
     {error && <p role="alert">{error}</p>}
