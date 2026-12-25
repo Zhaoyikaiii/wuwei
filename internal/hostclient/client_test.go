@@ -300,7 +300,11 @@ func TestChildDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 	dial := func(mode string, timeout time.Duration) (*Client, error) {
-		return Dial(t.Context(), Options{Binary: exe, Env: append(os.Environ(), "WUWEI_TEST_HOSTD_CHILD="+mode), DialTimeout: timeout})
+		// The race runtime's one-second exit sleep would exhaust the daemon's
+		// entire EOF grace period. Skip that sleep only in the test helper.
+		race := strings.TrimSpace(os.Getenv("GORACE") + " atexit_sleep_ms=0")
+		env := append(os.Environ(), "WUWEI_TEST_HOSTD_CHILD="+mode, "GORACE="+race)
+		return Dial(t.Context(), Options{Binary: exe, Env: env, DialTimeout: timeout})
 	}
 	for _, mode := range []string{"normal", "owner gone"} {
 		t.Run(mode, func(t *testing.T) {

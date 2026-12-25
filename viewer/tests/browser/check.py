@@ -68,13 +68,13 @@ def check(page, url):
         newline = "\r\n" if "\r" in initial else "\n"
         added = initial.replace("A", "A" + newline * 30)
         content(added)
-        for key, target in [("Control+z", initial), ("Control+y", added)]:
+        for key, target in [("ControlOrMeta+z", initial), ("ControlOrMeta+Shift+z", added)]:
             for _ in range(32):
                 keyboard.press(key)
                 if page.evaluate("getText()") == target:
                     break
             content(target)
-        keyboard.press("Control+s")
+        keyboard.press("ControlOrMeta+s")
         page.reload()
         gap = page.locator(".reading-gap").first
         expect(gap).to_be_visible()
@@ -91,7 +91,7 @@ def check(page, url):
     keyboard.press("Shift+End")
     keyboard.press("Backspace")
     content("ABC")
-    keyboard.press("Control+z")
+    keyboard.press("ControlOrMeta+z")
     content("ABC\n\nDEF")
     keyboard.press("ArrowRight")
     keyboard.press("End")
@@ -135,7 +135,7 @@ def check(page, url):
     assert page.evaluate("window.request") == ["translate", "zh-CN", "ABC"]
     content("测试\n\nDEF")
     expect(page.locator(".cm-content")).to_be_focused()
-    keyboard.press("Control+z")
+    keyboard.press("ControlOrMeta+z")
     content("ABC\n\nDEF")
     # No public retry without explicit consent. Test both directions and check the original input.
     for primary, secondary in [("Run", "TranslatePublic"), ("TranslatePublic", "Run")]:
@@ -373,7 +373,7 @@ def check(page, url):
     page.wait_for_function("String(window.target) === '3,125'")
     assert page.evaluate("askPdf({})").get("chapter") == "1.2 Deploy"
     assert page.evaluate("askPdf({navigate:true,page:2})").get("page") == 2
-    keyboard.press("Control+f")
+    keyboard.press("ControlOrMeta+f")
     query = page.get_by_role("searchbox", name="搜索正文")
     query.fill("rollout")
     expect(page.locator(".pdf-page-result")).to_have_count(2)
@@ -445,7 +445,7 @@ def check(page, url):
         assert page.evaluate("getText()") == collected
     page.mouse.click(rect["x"]+20,rect["y"]+80)
     # 在 PDF 内逐条撤销，然后从原插入点继续。移动标线后不再撤销前一个位置的摘录。
-    keyboard.press("Control+z")
+    keyboard.press("ControlOrMeta+z")
     page.wait_for_function("!getText().includes('> Beta')")
     assert "> Alpha" in page.evaluate("getText()")
     collect("Beta")
