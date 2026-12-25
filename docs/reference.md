@@ -106,12 +106,12 @@ Choose **Copy previous settings to this vault** to import an older desktop confi
 
 ### Tabbed Reading Container
 
-Click **Set as tab reading area** in the header of any note card. For example, leave your outline on the left and use the card on the right for reading. Each group can have one reading area. Unless it's minimized, notes you open from links or search appear as tabs in that card. If the note is already open, Wuwei focuses its existing card or tab.
+Choose **Set as tab area** in a note card's header. A group can have multiple tab areas. A new note opened from a link inside a tab area opens there. Otherwise Wuwei prefers the most recently used visible tab area. If the note is already open, Wuwei focuses its existing card or tab.
 
 - Click a tab in the top bar to switch notes, or use the left and right arrow keys with a tab focused. Click **+** to search for another note.
 - Click **×** to close a tab. With two or more tabs, use the detach button on a tab to open it as a separate card.
 - **Gather other unpinned cards** brings the group's other visible, unpinned note cards into the tab bar. Pinned and minimized cards stay where they are.
-- **Unset tab reading area** stops routing new notes to that card. Existing tabs stay together.
+- **Unset tab area** stops routing new notes to that card. Existing tabs stay together.
 
 ### Keyboard Navigation and Neovim Motions
 
@@ -196,24 +196,22 @@ Choose **Resume** in the terminal picker. Check the machine and directory, then 
 - **Sync and manual commits.** Local idle commits, scheduled sync and Sync now use this scope. For a manual commit, adjust the checkboxes and press `Ctrl+Enter`. The scope controls which files enter new commits. Pull, merge and push still operate on the entire branch, including previously committed content.
 - **Agent launcher and quota.** Press `g a` to focus or launch the workspace AI agent, and `SPC g u` to check remaining quota and reset windows across installed AI clients (Antigravity, Codex, Claude, Gemini). When workspace access is enabled, `wuwei-hostd` injects a workspace context hook for Claude Code and strips workspace credentials automatically when access is turned off.
 
-### Advanced Workbench Mode
-
-The default interface focuses on reading, writing, search and MCP. In **Settings → Appearance**, enable **Advanced workbench mode** to show [Workflows and the Workflow Designer](#entity-workflows), Herdr terminals, **Machines & terminals** for remote machines and [Skill settings](#settings--skill).
-
-Wuwei remembers this setting on your device. Even with it off, **Workflows** appears for vaults with workflows, and the terminal button stays visible while terminals are running.
+Open [Workflows and the Workflow Designer](#entity-workflows) or Herdr terminals from the sidebar. Manage remote hosts under **Settings → Machines & terminals** and skills under **Settings → Agent → Skill**.
 
 ### Connect an AI client
 
-Open a vault and go to **Settings → MCP**. Select Claude Code, Codex, Cursor or Claude Desktop and click **One-click setup**. Wuwei backs up any existing client configuration with the suffix `.wuwei.bak` before writing the new entry. If your version only offers copy options, [copy the command or configuration](#mcp). The desktop executable accepts the `mcp` subcommand and shares the `Wuwei/desktop` cache.
+Open a vault and go to **Settings → Agent → MCP**. Select the local machine or a configured SSH host, choose Codex, Claude Code, Antigravity or Cursor, then click **Connect Wuwei**. See [manual MCP configuration](#mcp) for other clients. The desktop executable accepts the `mcp` subcommand and shares the `Wuwei/desktop` cache.
 
 ### Build the desktop app
 
-To build from source, install the Go version specified in [go.mod](../go.mod), Node.js 24, Rust and [just](https://github.com/casey/just). Run these commands from the repository root. `just setup` installs the MyGo CLI version specified in `go.mod`. Make sure Go's executable installation directory (`GOBIN`, which defaults to `GOPATH/bin`) is on your `PATH`.
+To build from source, install the Go version specified in [go.mod](../go.mod), Node.js 24, [Rust 1.100.1](../README.md#build-from-source--development) and [just](https://github.com/casey/just). Run these commands from the repository root. `just setup` installs the MyGo CLI version specified in `go.mod`. Make sure Go's executable installation directory (`GOBIN`, which defaults to `GOPATH/bin`) is on your `PATH`.
 
 ```sh
 just setup
 just desktop
 ```
+
+Desktop release bundles include `wuwei-hostd`. To build and test embedded Herdr from source, install Zig 0.16.0, run `just build-hostd-release` and then `just test-hostd`. Set `WUWEI_HOSTD_BIN` to the absolute path of your local binary to select it explicitly.
 
 For development, run `just setup` once, then use `just dev` to build the desktop frontend and launch the development app.
 
@@ -833,15 +831,9 @@ Creation takes `path` and `content`. Archiving takes the source `path`, `destina
 
 ## MCP
 
-In **Settings → MCP** on desktop, select Claude Code, Codex, Cursor or Claude Desktop. **One-click setup** writes the current vault's `wuwei` entry to the client's user configuration. If the file already exists, Wuwei first saves a backup alongside it, for example `config.toml.wuwei.bak`. The panel shows the paths to the configuration and any backup.
+On desktop, [choose a machine and client](#connect-an-ai-client). **Connect Wuwei** writes a `wuwei` entry for the dynamic HTTP service to the client's configuration. Check the target machine and open vault first. Remote connections need a working SSH tunnel.
 
-You can also copy the setup instructions for the open vault.
-
-- **Claude Code or Codex** — Click **Copy setup command** and run it in a terminal.
-- **Cursor or Claude Desktop** — Click **Copy config** and merge the JSON into the client configuration. Refresh **Settings → MCP** in Cursor or quit and reopen Claude Desktop.
-- **Generic JSON** — Use this option for other clients that support `mcpServers`, or for Claude Desktop if it isn't listed. Claude Desktop reads `claude_desktop_config.json`.
-
-Under **Advanced**, you can change the executable path and, when dynamic HTTP MCP is available, copy the vault-wide configuration and reverse SSH tunnel commands for remote machines.
+For an existing entry, **Test connection** checks the MCP handshake. If the address or credentials no longer match, check the tunnel and click **Repair connection**. Wuwei verifies the new connection, backs up the configuration and updates the entry. For supported managed tunnels, you can enable automatic repair per machine and client.
 
 The desktop app includes the MCP server. For command-line setup, run the command for your client with absolute paths to the executable and vault. On macOS, the executable is inside the app at `Wuwei.app/Contents/MacOS/Wuwei`.
 
@@ -873,7 +865,7 @@ For **Claude Code**, use `~/.claude.json` or your project’s `.mcp.json`. For *
 }
 ```
 
-Click **Copy test prompt** in **Settings → MCP** and send it in a new client session. You can also ask the assistant to read the vault rules with `describe_schema`, then call `query_vault` with `{"mode":"graph_only","limit":5}` to list note titles and paths.
+To test vault-wide access, open a new client session and ask the assistant to read the vault rules with `describe_schema`, then call `query_vault` with `{"mode":"graph_only","limit":5}` to list note titles and paths.
 
 | Tool | Purpose |
 | --- | --- |

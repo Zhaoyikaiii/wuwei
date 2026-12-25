@@ -2,18 +2,18 @@
 
 [English](README.md) · [使用参考](docs/reference.zh-CN.md)
 
-用 Wuwei 直接打开任意 Markdown 文件夹或 Obsidian 知识库，在无限画布上沿双链展开笔记，并排读写。
+在同一张无限画布上读 PDF、写 Markdown、沿双链展开笔记。把论文和读书笔记并排放好，划选原文即可把摘录写进指定段落，点击出处就能回到原页。
 
-**100% 本地 Markdown，兼容 Obsidian，零锁定。** 笔记留在原文件夹，无需导入，随时可以用 Obsidian 或其他编辑器继续写作。搜索索引保存在库外，可随时从原文件重建。
+**笔记保留在原文件夹。** 直接打开 Markdown 文件夹或 Obsidian 知识库，随时可以换用其他编辑器。搜索索引保存在库外，可从本地文件重建。
 
 ## 快速开始
 
-一条命令即可安装并启动最新桌面版（无需安装 Go、Node.js 或 Rust）：
+下方安装脚本会下载并启动 GitHub 最新发布的桌面版，无需安装 Go、Node.js 或 Rust。下文介绍的是 `main` 分支，已发布版本的功能见[发布记录](https://github.com/Zhaoyikaiii/wuwei/releases)。
 
-**macOS（Homebrew，Apple 芯片）**
+**macOS（Apple 芯片）和 Linux（x64）**
 
 ```sh
-brew install --cask Zhaoyikaiii/wuwei/wuwei && open -a Wuwei
+curl -fsSL https://raw.githubusercontent.com/Zhaoyikaiii/wuwei/main/scripts/install.sh | sh
 ```
 
 **Windows（PowerShell，x64）**
@@ -22,40 +22,53 @@ brew install --cask Zhaoyikaiii/wuwei/wuwei && open -a Wuwei
 irm https://raw.githubusercontent.com/Zhaoyikaiii/wuwei/main/scripts/install.ps1 | iex
 ```
 
-**Linux（x64） / macOS 无 Homebrew（Shell）**
+**macOS 也可以使用 Homebrew**　[独立维护的 Cask](https://github.com/Zhaoyikaiii/homebrew-wuwei/blob/main/Casks/wuwei.rb) 可能晚于 GitHub 发布版更新。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Zhaoyikaiii/wuwei/main/scripts/install.sh | sh
+brew install --cask Zhaoyikaiii/wuwei/wuwei && open -a Wuwei
 ```
 
-也可以前往 [GitHub Releases](https://github.com/Zhaoyikaiii/wuwei/releases) 手动下载压缩包解压运行。
+也可手动下载 [GitHub Releases](https://github.com/Zhaoyikaiii/wuwei/releases/latest) 中以 `wuwei-desktop-` 开头的压缩包，解压后运行。
 
-启动后：
+### 试读两篇笔记
 
-1. **在欢迎页选择知识库**。点击「打开 Markdown 或 Obsidian 文件夹…」使用已有笔记，输入名称并选择位置直接创建空白知识库，或点击「体验 CS329Z 示例库」。
-2. **按需接入 AI**。在「设置 → MCP」选择客户端，点击「一键写入配置」。若没有这个按钮，也可以[复制接入命令或配置](docs/reference.zh-CN.md#mcp)。
-
-在示例库中选择「快捷视图 → 待开始讲次」，依次打开「Agent Architecture」和「History of Agents」。按 `⌥T`（Windows/Linux 为 `Alt+T`）即可平铺对照阅读，或在右侧卡片标题栏开启「设为标签阅读区」用顶部标签切换多篇笔记。
+1. 启动后选择「体验 CS329Z 示例库」，或点击「打开 Markdown 或 Obsidian 文件夹…」使用自己的笔记。
+2. 在示例库的「快捷视图 → 待开始讲次」中打开 **Agent Architecture** 和 **History of Agents**。
+3. 点击画布底部的「平铺卡片」，或在画布上依次按 `空格`、`f`、`m`。从旁边的箭头选择「左右分栏」，以后增减卡片时会自动调整布局。
 
 ![Wuwei 深色画布上平铺的 CS329Z 课程大纲与图文讲义](docs/images/wuwei-canvas-dark.jpg)
 
-## 核心功能
+## 从 PDF 摘录到笔记
 
-- **无限画布与标签阅读区**　沿链接和反向链接展开笔记，平铺对照阅读。可将任意笔记卡片[设为标签阅读区](docs/reference.zh-CN.md#标签阅读区)。例如，把大纲留在左侧，让新打开的笔记都进入右侧同一张卡片，点击顶部标签切换，或拆成独立卡片。
-- **即开即用**　直接打开现有 Markdown / Obsidian 文件夹或新建纯空白知识库；仓库也提供 [CS329Z 课程学习](examples/CS329Z/README.md)、[项目与任务工作区](examples/Workspace/README.md)与[科研与实验](examples/research)示例库。
-- **共享视图与 Schema 约束**　在搜索中点击「[保存为共享视图](docs/reference.zh-CN.md#保存和共享)」，直接将筛选条件写入 `.wuwei/views.yaml`，无需手写 YAML。AI 可通过 MCP 运行同一查询，按 `schema.yaml` 中的规则校验修改。
-- **工作流与终端协同**　左下角直接打开实体工作流设计器与 Herdr 终端面板，支持在设置中管理远端 SSH 机器与 Skill。
-- **一键接入 AI（MCP）**　在「设置 → MCP」为 Claude Code、Codex、Cursor 或 Claude Desktop 一键写入配置，Wuwei 会自动备份原配置。也可通过[命令行接入](docs/reference.zh-CN.md#mcp)。
+1. 点击笔记中指向库内 PDF 的链接，例如 `[论文](paper.pdf#page=3)`。将 PDF 和接收摘录的笔记并排打开。
+2. 在笔记里点击空行或段落，再点击工具栏的「从 PDF 连续摘录到此处」。每次在 PDF 中划选文字或框选区域，松开鼠标就会写入摘录和来源链接。
+3. 在 PDF 正文按 `⌘Z` 或 `Ctrl+Z` 可逐条撤销，按 `Esc` 停止。同一位置的重复摘录默认跳过，也可以选择「仍然追加」。点击 PDF 工具栏的「摘录」可搜索并跳回笔记。
+
+[PDF 阅读器](docs/reference.zh-CN.md#pdf-目录与搜索)支持最大 128 MiB 的无密码 PDF。正文搜索、划词和整页翻译需要文本层。扫描图表可用框选保留区域链接。
+
+## 在画布上工作
+
+- **写作与标签区**　点击正文就能编辑 Markdown，移开光标后恢复排版。打开「打字机滚动」让当前行保持居中。用「设为标签区」在同一工作组中建立多个[标签区](docs/reference.zh-CN.md#标签阅读区)。
+- **搜索与共享视图**　按 `⌘K` 或 `Ctrl+K` [查找笔记、当前组已加载的 PDF 正文、批注、终端和工作组](docs/reference.zh-CN.md#搜索工作区)。[保存为共享视图](docs/reference.zh-CN.md#保存和共享)会将笔记筛选条件写入 `.wuwei/views.yaml`。
+- **接续工作**　保存布局快照，或通过 Git [同步工作组、任务和阅读位置](docs/reference.zh-CN.md#换机和关闭同步)。终端会话留在各自的设备上，可在 [Herdr 收件箱](docs/reference.zh-CN.md#herdr-收件箱)查看状态。
+- **翻译与摘要**　桌面版支持划词和[整页翻译](docs/reference.zh-CN.md#pdf-整页翻译)。在「设置 → 辅助模型」中为当前库配置模型，即可润色和生成摘要。发送文本前请核对所选服务。MyMemory 可能长期保留选文，请只发送公开内容。
+- **接入 AI 客户端**　在「设置 → Agent → MCP」选择机器和客户端，点击「接入 Wuwei」。也可[手动配置 MCP](docs/reference.zh-CN.md#mcp)，让客户端查询共享视图并按 `schema.yaml` 校验修改。
+
+在[CS329Z 示例库](examples/CS329Z/README.md)以外，还可试用[项目与任务工作区](examples/Workspace/README.md)和[科研与实验示例库](examples/research)。
 
 ![浅色界面中的快捷视图与学习进度、掌握度和复习标记等 Schema 属性](docs/images/wuwei-schema-light.jpg)
 
 ## 从源码运行与开发
 
-安装 [go.mod](go.mod) 指定的 Go 版本、Node.js 24、Rust 和 [just](https://github.com/casey/just)。在仓库根目录运行以下命令，即可在[本地网页版](http://127.0.0.1:5173/)体验示例库。
+安装 [go.mod](go.mod) 指定的 Go、Node.js 24、[just](https://github.com/casey/just) 和 rustup。PDF 阅读器需要 Rust 和 WebAssembly 工具。建议使用与 [CI](.github/workflows/ci.yml) 一致的 Rust 1.100.1。以下命令在仓库根目录运行，只对当前终端选择工具链。
 
 ```sh
+rustup toolchain install 1.100.1
+export RUSTUP_TOOLCHAIN=1.100.1
 just setup
 just web examples/CS329Z
 ```
 
-用 `just fmt` 格式化 Go 代码，`just lint` 做静态检查，`just lint-complexity` 查看非阻断的文件体量与复杂度拆解提醒，`just test` 运行测试。桌面版开发见[构建桌面版](docs/reference.zh-CN.md#构建桌面版)。
+打开[本地网页版](http://127.0.0.1:5173/)。要[构建并启动桌面版](docs/reference.zh-CN.md#构建桌面版)，将最后一行换成 `just run`，并确保 Go 的可执行文件目录在 `PATH` 中。PowerShell 中用 `$env:RUSTUP_TOOLCHAIN = "1.100.1"` 代替 `export`。
+
+用 `just fmt` 格式化 Go 代码，`just lint` 做静态检查，`just lint-complexity` 查看复杂度提醒，`just test` 运行测试。[浏览器回归测试](viewer/README.md#前端检查)需单独运行。

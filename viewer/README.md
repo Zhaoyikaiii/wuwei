@@ -4,11 +4,11 @@ Wuwei Viewer 可以在 MyGo 桌面应用或浏览器中浏览 Markdown 图谱、
 
 ## 前端检查
 
-按[快速开始](../README.zh-CN.md#快速开始)安装工具，在仓库根目录运行一次 `just setup` 安装依赖并启用提交钩子。`just lint-viewer` 检查 TypeScript 类型、React Hooks 用法、构建和测试脚本以及 CSS。警告也会使检查失败。
+按[从源码运行与开发](../README.zh-CN.md#从源码运行与开发)安装工具，在仓库根目录运行一次 `just setup` 安装依赖并启用提交钩子。`just lint-viewer` 检查 TypeScript 类型、React Hooks 用法、构建和测试脚本以及 CSS。警告也会使检查失败。
 
 `just lint` 还会检查 Go 与 Rust 格式，并运行 `go vet` 和 Clippy。`just test` 会运行 Go、前端、Rust 及 Git 钩子测试。
 
-在仓库根目录运行 `npm --prefix viewer run test:browser` 可用 Chromium 验证实时编辑、跨段选区、输入法、工作组光标恢复和模型结果替换。首次使用需运行 `python -m pip install playwright` 和 `python -m playwright install chromium`。测试使用内存笔记和模拟模型。
+在仓库根目录运行 `npm --prefix viewer run test:browser`，用 Chromium 验证编辑与输入法、跨段选区、工作组恢复、终端平铺、PDF 导航、连续摘录去重与撤销，以及翻译结果写回。首次使用需运行 `python -m pip install playwright` 和 `python -m playwright install chromium`。测试使用内存笔记，模拟 PDF 引擎和翻译服务。要检查真实 PDF 的渲染和文本提取，请按下节打开库内文件。
 
 ## 在卡片中阅读 PDF
 
@@ -156,7 +156,7 @@ Agent 先调用 `inspect_workspace`，通过卡片的 `annotation_count` 和 `an
   - **关联检索**：从指定起点笔记出发（默认库根 `README.md` / `index.md`，可一键切到当前卡片），沿预设关系遍历——包括所有下级（层级子孙）、当前目录下所有笔记（目录树）、所属上级（层级祖先）、同级笔记（兄弟）、各 Schema/实际关系的出向（它指向的）与入向（指向它的），以及所有出向/入向/双向关联。目标实体与属性下拉框会实时展示当前范围内的候选数量，可继续叠加属性条件、关键词、最大深度、目录、标签和 `tree_scope`。
   - **全库替换**：桌面版可直接从搜索框进入，按原文区分大小写，覆盖 YAML 和代码。预览后确认，若匹配文件发生变化须重新预览。批量改写无法通过编辑器撤销，跨文件操作也无法保证断电时全部回滚。重要库建议先做备份。
 - **设置**　点击左下角的齿轮，在左侧栏底部切换「知识库」「写作与搜索」「外观」「机器与终端」「MCP」和「Skill」。也可以用左右方向键切换。在「写作与搜索」中配置字号、行宽、自动保存间隔和附件目录。选择 BGE 模型目录后，在索引管理中建立向量。
-- **接入 AI**　在「设置 → MCP」选择客户端，复制接入命令或配置，按两步指引完成接入。可复制验证提示词，让 AI 读取当前知识库的规则并列出笔记。详见 [MCP 配置与工具参考](../docs/reference.zh-CN.md#mcp)。
+- **接入 AI**　在「设置 → Agent → MCP」选择机器和客户端，点击「接入 Wuwei」。可用「检测连接」验证握手。详见 [MCP 配置与工具参考](../docs/reference.zh-CN.md#mcp)。
 
 ## AI 助手面板
 
@@ -174,7 +174,7 @@ Agent 先调用 `inspect_workspace`，通过卡片的 `annotation_count` 和 `an
 
 在「设置 → 机器与终端」中选择默认智能体和当前知识库的模型。使用 ACP 时，Wuwei 会查找本机的 `gemini`、`agy` 或 `codex-acp`，缺少相应命令时可能通过 `npx` 下载并运行。需要登录时，先在终端完成对应 CLI 的登录，再重试。
 
-- **Herdr 持久终端**　安装支持 `attach --observe` 的 `hc` 或 `herdr-core` 后，可以从面板启动 Agent 或接入已有终端。默认按原始行列数只读显示，支持适宽和展开。连接前请核对工作目录，提问和按键会直接发往所选终端。在新 Shell 中运行 `codex`、`claude` 或 `agy` 会自动接入所属工作组的只读 MCP 服务（执行端需要 Python 3.8+）。使用 `inspect_workspace` 刷新快照、订阅 `wuwei://workspace` 并按需调用 `read_note`。切换工作组不改变绑定，切换知识库后需重新开终端。设置中的全库 HTTP MCP 另有独立权限。详见[工作组终端的只读上下文](../docs/reference.zh-CN.md#工作组终端的只读上下文)。
+- **Herdr 持久终端**　安装支持 `attach --observe` 的 `hc` 或 `herdr-core` 后，可以从面板启动 Agent 或接入已有终端。默认按原始行列数只读显示，支持适宽和展开。连接前请核对工作目录，提问和按键会直接发往所选终端。在新 Shell 中运行 `codex`、`claude` 或 `agy` 会自动接入所属工作组的只读 MCP 服务（执行端需要 Python 3.8+）。使用 `inspect_workspace` 刷新快照、订阅 `wuwei://workspace` 并按需调用 `read_note`。切换工作组不改变绑定，切换知识库后需重新开终端。设置中的全库 HTTP MCP 另有独立权限。详见[工作组终端的上下文与 PDF 导航](../docs/reference.zh-CN.md#工作组终端的上下文与-pdf-导航)。
 - **阅读输出**　向上滚动、选中文字或点「跟随输出」可暂停自动滚动。终端继续接收输出，绿点表示有更新。滚到末尾或点「回到底部」恢复跟随。选中的文字可以复制或存为笔记。每次接入请求最近 300 行历史，连接期间面板保留最多 3,000 行回滚记录。全屏程序自行重绘的内容可能会原地更新。
 - **接管终端**　在 macOS 或 Linux 上点「接管终端」，Wuwei 会按面板大小调整当前终端，键入和粘贴的内容直接发往该终端。点「退出接管」回到只读预览和原来的提问草稿。切换会话或收起面板也会解除接管，Herdr 中的进程继续运行。
 - **上下文**　从笔记打开的会话只附加该笔记的路径和可选的本轮选文（最多 1,500 字符）。从工具栏新建的会话启用画布上下文时，随提问发送焦点笔记和最多 12 篇打开笔记的路径。Wuwei MCP 读取已保存的库内容。关闭上下文会停止附带路径和选文，Agent 仍会获得当前库的工作目录和 MCP 配置。

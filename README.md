@@ -2,18 +2,18 @@
 
 [简体中文](README.zh-CN.md) · [Reference](docs/reference.md)
 
-Wuwei opens any Markdown folder or Obsidian vault on an infinite canvas. Read linked notes side by side and edit them in place.
+Read PDFs and write Markdown side by side on an infinite canvas. Select a passage in a paper to insert it into your notes, then follow its source link back to the page.
 
-**100% local Markdown, zero lock-in.** Your notes stay in their original folder, ready to open in Obsidian or any text editor. Wuwei keeps the search index outside the vault and can always rebuild it from your files.
+**Your notes stay in their original folder.** Open an existing Markdown folder or Obsidian vault and keep using your favorite editor. Wuwei stores its search index outside the vault and can rebuild it from your files.
 
 ## Quick Start
 
-Install and launch the latest desktop app in a single command (no Go, Node.js or Rust required):
+The installation scripts download and launch the latest desktop release from GitHub. You don't need Go, Node.js or Rust. This guide covers `main`. Check the [release notes](https://github.com/Zhaoyikaiii/wuwei/releases) for features in published builds.
 
-**macOS (Homebrew, Apple silicon)**
+**macOS (Apple silicon) and Linux (x64)**
 
 ```sh
-brew install --cask Zhaoyikaiii/wuwei/wuwei && open -a Wuwei
+curl -fsSL https://raw.githubusercontent.com/Zhaoyikaiii/wuwei/main/scripts/install.sh | sh
 ```
 
 **Windows (PowerShell, x64)**
@@ -22,40 +22,53 @@ brew install --cask Zhaoyikaiii/wuwei/wuwei && open -a Wuwei
 irm https://raw.githubusercontent.com/Zhaoyikaiii/wuwei/main/scripts/install.ps1 | iex
 ```
 
-**Linux (x64) / macOS without Homebrew (Shell)**
+**Homebrew on Apple silicon** is also available. The [separately maintained cask](https://github.com/Zhaoyikaiii/homebrew-wuwei/blob/main/Casks/wuwei.rb) can lag behind GitHub releases.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Zhaoyikaiii/wuwei/main/scripts/install.sh | sh
+brew install --cask Zhaoyikaiii/wuwei/wuwei && open -a Wuwei
 ```
 
-You can also download archives manually from [GitHub Releases](https://github.com/Zhaoyikaiii/wuwei/releases).
+For a manual install, download the `wuwei-desktop-` archive for your system from [GitHub Releases](https://github.com/Zhaoyikaiii/wuwei/releases/latest) and extract it.
 
-Once Wuwei opens:
+### Read two notes side by side
 
-1. **Choose a vault** on the welcome screen. Select **Open a Markdown or Obsidian folder…**, create a blank **New vault** at any path, or choose **Try the CS329Z demo**.
-2. **Connect your AI client (optional).** Open **Settings → MCP**, select your client and click **One-click setup**. If the button is missing, [copy the setup command or configuration](docs/reference.md#mcp).
-
-In the demo, choose **Quick views → 待开始讲次** (lectures to start). Open **Agent Architecture** and **History of Agents**, then press `⌥T` on macOS or `Alt+T` on Windows or Linux to tile them side by side—or click **Set as tab reading area** on a card to open notes as switchable tabs.
+1. Choose **Try the CS329Z demo** on the welcome screen, or **Open a Markdown or Obsidian folder…** to work with your own files.
+2. In the demo, select **Quick views → 待开始讲次** (lectures to start). Open **Agent Architecture** and **History of Agents**.
+3. Click **Tile cards** below the canvas, or press `Space`, `f`, then `m` on the canvas. Choose **Columns** from the adjacent menu to keep the layout updated as you open and close cards.
 
 ![The CS329Z course outline and an illustrated lecture tiled side by side on Wuwei’s dark canvas](docs/images/wuwei-canvas-dark.jpg)
 
+## Collect passages from a PDF
+
+1. Follow a link to a PDF in your vault, such as `[Paper](paper.pdf#page=3)`. Open the destination note alongside the PDF.
+2. Click a blank line or paragraph in the note, then choose **Collect PDF selections here** in its toolbar. Each time you select text or draw a box in the PDF, Wuwei inserts an excerpt and a source link into the note.
+3. With the PDF focused, press `⌘Z` or `Ctrl+Z` to undo one excerpt at a time, or `Esc` to stop. Wuwei flags duplicate selections from the same location. Open **Excerpts** in the PDF toolbar to search and jump back to a note.
+
+The [PDF reader](docs/reference.md#pdf-contents-and-search) opens password-free PDFs up to 128 MiB. Text search, selection and page translation require a text layer. Use a box to link to a figure on a scanned page.
+
 ## Working with your notes
 
-- **Infinite canvas and tabs.** Follow links and backlinks to tile notes side by side. Choose **Set as tab reading area** on any note card, such as the one to the right of your outline. New notes open as tabs in that card. Switch tabs at the top or [detach one](docs/reference.md#tabbed-reading-container) to read it separately.
-- **Zero-setup vaults.** Open any existing Markdown or Obsidian folder directly, or create a clean empty vault. Sample vaults ([CS329Z course](examples/CS329Z/README.md), [Projects and tasks](examples/Workspace/README.md), [Research and experiments](examples/research)) are also included.
-- **Shared views and schema rules.** In search, choose **[Save as shared view](docs/reference.md#save-and-share-a-view)** to save filters in `.wuwei/views.yaml` without editing YAML. AI clients can run the same query and validate edits against `schema.yaml` through MCP.
-- **Workflows and terminals.** Open the Workflow Designer and Herdr terminal panel directly from the sidebar, and manage remote SSH machines and skills in Settings.
-- **One-click AI setup (MCP).** Register the current vault with Claude Code, Codex, Cursor or Claude Desktop from **Settings → MCP**. Wuwei automatically backs up existing client configurations. [Command-line setup](docs/reference.md#mcp) is also available.
+- **Writing and tabs.** Click a paragraph to edit Markdown in place. Move the cursor away to see the formatted text. Turn on typewriter scrolling to center the current line. Choose **Set as tab area** to keep [multiple tab areas](docs/reference.md#tabbed-reading-container) in one group.
+- **Search and shared views.** Press `⌘K` or `Ctrl+K` to [find notes, text in loaded PDFs in this group, annotations, terminals and groups](docs/reference.md#search-the-workspace). [Save as shared view](docs/reference.md#save-and-share-a-view) stores note filters in `.wuwei/views.yaml`.
+- **Resume your work.** Save a layout snapshot or [sync groups, tasks and reading positions](docs/reference.md#switching-devices-and-closing-a-vault) through Git. Terminal sessions stay on their host machines. Check their status in the [Herdr inbox](docs/reference.md#herdr-inbox).
+- **Translation and summaries.** On desktop, translate selections or [whole PDF pages](docs/reference.md#translate-pdf-pages). Configure **Settings → Auxiliary model** per vault for polishing and summaries. Check the receiving service before sending text. MyMemory may retain text, so only send public content.
+- **AI clients.** Under **Settings → Agent → MCP**, choose a machine and client, then click **Connect Wuwei**. You can also [configure MCP manually](docs/reference.md#mcp) to query shared views and check edits against `schema.yaml`.
+
+Explore the [CS329Z course](examples/CS329Z/README.md), [projects and tasks](examples/Workspace/README.md) and [research](examples/research) sample vaults for more examples.
 
 ![Quick views and the schema properties for lecture progress, mastery and review in light mode](docs/images/wuwei-schema-light.jpg)
 
 ## Build from Source & Development
 
-Install the Go version in [go.mod](go.mod), Node.js 24, Rust and [just](https://github.com/casey/just). From the repository root, run the following commands to start the demo in the [web viewer](http://127.0.0.1:5173/).
+Install the Go version in [go.mod](go.mod), Node.js 24, [just](https://github.com/casey/just) and rustup. The PDF reader uses Rust and WebAssembly. The commands below select the [CI toolchain](.github/workflows/ci.yml) for this shell. Run them from the repository root.
 
 ```sh
+rustup toolchain install 1.100.1
+export RUSTUP_TOOLCHAIN=1.100.1
 just setup
 just web examples/CS329Z
 ```
 
-Run `just fmt` to format Go code, `just lint` for static checks, `just lint-complexity` for non-blocking file-size/complexity warnings, and `just test` for tests. See the [desktop build instructions](docs/reference.md#build-the-desktop-app) for native development.
+Open the [local web viewer](http://127.0.0.1:5173/). To [build and launch the desktop app](docs/reference.md#build-the-desktop-app), put Go's binary directory on your `PATH` and replace the last line with `just run`. In PowerShell, use `$env:RUSTUP_TOOLCHAIN = "1.100.1"` in place of `export`.
+
+Run `just fmt` to format Go code, `just lint` for static checks, `just lint-complexity` for advisory warnings and `just test` for tests. Run the [browser regression suite](viewer/README.md#前端检查) separately.
