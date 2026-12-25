@@ -7,11 +7,14 @@ import {readNote, useDesk} from './desk'
 import {tr} from './i18n'
 import {Icon} from './Icon'
 import {packPdfMarks} from './pdfMarks'
+import {registerPdf} from './workspaceSearch'
+import {PdfTranslation} from './PdfTranslation'
 import {MarkButtons, MarkPanel, useAnnotations} from './Annotations'
 
 const actions = ['highlight', 'note', 'terminal', 'append', 'choose', 'translate'] as const
 interface PdfPosition {page: number; zoom?: number; left: number; top: number}
 interface Reader {
+  page_text(page: number): string
   jump(page: number, top?: number): void
   area(x: number, y: number, endX: number, endY: number): void
   preview_excerpt(page: number, last: number, text: string, start: number, end: number, hint: Float32Array): void
@@ -46,20 +49,25 @@ async function readBacklinks(path: string, signal: AbortSignal) {
   return links.flat().sort((a, b) => a.page - b.page || a.path.localeCompare(b.path) || a.line - b.line)
 }
 
-function PdfReader({positionKey, path, page: requested, onPage, root, active, onActivate}: Props & {root: string; positionKey: string}) {
+function PdfReader({positionKey, groupId, path, page: requested, onPage, root, active, onActivate}: Props & {root: string; positionKey: string}) {
   const [saved] = useState(() => readStorage<PdfPosition | null>(positionKey, null))
   const page = requested ?? (saved && Number.isSafeInteger(saved.page) && saved.page > 0 ? saved.page : 1)
+  const [translating, setTranslating] = useState(false)
   const [frame, setFrame] = useState<ReaderWindow>()
   const [view, setView] = useState({page, first: page, last: page, count: 0, zoom: 0, selected: false})
   const [error, setError] = useState('')
   const [reader, setReader] = useState<Reader>()
+  useEffect(() => {
+    if (!reader || !view.count) return
+    return registerPdf(root, groupId, path, {pages: view.count, text: n => reader.page_text(n)})
+  }, [reader, view.count, root, groupId, path])
   const [areaMode, setAreaMode] = useState(false)
   const [box, setBox] = useState<number[]>()
   const [crop, setCrop] = useState<{url: string; lines: number[]; text: string}>()
   const [ocr, setOcr] = useState(false)
   const current = useRef({page, onPage})
   current.current = {page, onPage}
-  const shown = useRef(page)
+  const shown = useRef(requested)
   const state = useAnnotations(path, () => reader?.clear_selection())
   const {marks, excerpts} = state
   const source = excerpts?.source?.path === path ? excerpts.source : undefined
@@ -236,6 +244,8 @@ function PdfReader({positionKey, path, page: requested, onPage, root, active, on
         <button className="icon-button" title={tr('放大')} aria-label={tr('放大')} onClick={() => reader?.zoom(1)}><Icon name="plus" /></button>
         <button className="text-button" aria-pressed={areaMode} disabled={state.disabled || !!crop}
           onClick={() => { setAreaMode(!areaMode); setBox(undefined) }}>{areaMode ? tr('取消') : tr('框选')}</button>
+        {native && <button className="text-button" aria-expanded={translating} disabled={!reader}
+          onClick={() => { onActivate(); setTranslating(!translating) }}>{tr('整页翻译')}</button>}
         {state.binding && <button className="text-button" onClick={() => reader?.next_match()}>{tr('下一处')}</button>}
         {!!backlinks.data?.length && <button className="text-button pdf-backlinks" aria-expanded={!!choices} title={tr('查看引用此 PDF 的笔记')}
           onClick={() => setChoices(choices ? undefined : {links: backlinks.data!})}>
@@ -257,6 +267,7 @@ function PdfReader({positionKey, path, page: requested, onPage, root, active, on
       </aside>}
       {missed && <div className="pdf-excerpt-miss" role="status">{tr('无法唯一定位摘录原文')}</div>}
       {!view.count && <div className="pdf-status" role={error ? 'alert' : 'status'}>{error ? tr('无法打开 PDF · {0}', error) : tr('正在打开 PDF…')}</div>}
+      <div className="pdf-spread">
       <div className="pdf-window">
       <iframe title={'Darkline · ' + path} src="./assets/darkline/frame.html"
         onLoad={e => setFrame(e.currentTarget.contentWindow as ReaderWindow)} />
@@ -274,6 +285,9 @@ function PdfReader({positionKey, path, page: requested, onPage, root, active, on
         {box && <div style={{left: Math.min(box[0], box[2]), top: Math.min(box[1], box[3]),
           width: Math.abs(box[0] - box[2]), height: Math.abs(box[1] - box[3])}} />}
       </div>}
+      </div>
+      {translating && reader && <PdfTranslation root={root} reader={reader} page={view.page} active={active}
+        close={() => setTranslating(false)} />}
       </div>
       {crop && <section className="mark-panel">
         <header>{tr('区域批注')}<button className="text-button" disabled={ocr} onClick={() => setCrop(undefined)}>{tr('取消')}</button></header>

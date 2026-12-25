@@ -2,6 +2,7 @@ import {tr} from './i18n.ts'
 import {useEffect, useRef, useState, type ReactNode} from 'react'
 import {useNearCanvas} from './useNearCanvas'
 import type {Terminal} from '@xterm/xterm'
+import {terminalRetryDelay} from './workspaceTerminal'
 import {agentApi, copyText, errorText, type HerdrTerminal} from './api'
 import {eventToStroke, expandSequence, formatCombo, resolveShortcut, stepSequence} from './commands'
 import {useView} from './store'
@@ -255,9 +256,9 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
       if (signal.aborted) return
       clearTimeout(stable)
       const message = errorText(err)
-      const delay = [2, 4, 8, 16, 30][attempts.current]
+      const delay = terminalRetryDelay(message, attempts.current)
       // 仅重连同一代会话的屏幕，不重新启动命令或重发输入。
-      if (delay && !finished.current && !/permission denied|unauthorized|forbidden|认证失败|权限不足|会话已结束|generation mismatch/i.test(message)) {
+      if (delay && !finished.current) {
         attempts.current++
         setIssue(tr('{0} 秒后重连 · {1}', delay, message))
         reconnect = window.setTimeout(() => {

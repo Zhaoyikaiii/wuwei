@@ -8,12 +8,12 @@ import {Icon} from './Icon'
 import {Modal} from './Search'
 
 const defaults: ModelSettings = {base_url: 'https://api.openai.com/v1', model: '', configured: false}
-const targets = [
+export const targets = [
   ['zh-CN', '简体中文'], ['zh-TW', '繁體中文'], ['en', 'English'], ['ja', '日本語'],
   ['ko', '한국어'], ['fr', 'Français'], ['de', 'Deutsch'], ['es', 'Español'],
 ]
 
-function useSettings(root: string) {
+export function useSettings(root: string) {
   const [settings, setSettings] = useState<ModelSettings>()
   const [issue, setIssue] = useState('')
   useEffect(() => {
@@ -213,6 +213,7 @@ export function TextDialog({root, source, close, annotate, append, replace}: Tex
   const [from, setFrom] = useState('')
   const [fallback, setFallback] = useState(false)
   const [web, setWeb] = useState(false)
+  const [compare, setCompare] = useState(false)
   const [via, setVia] = useState('')
   const [result, setResult] = useState(''), [error, setError] = useState('')
   const [busy, setBusy] = useState(false), [copied, setCopied] = useState(false)
@@ -257,7 +258,7 @@ export function TextDialog({root, source, close, annotate, append, replace}: Tex
   const resultLabel = web ? tr('Google 翻译') : via === 'MyMemory' ? 'MyMemory' : 'AI · ' + action
   const google = translating && !busy && text.trim() && count <= 5000
     ? 'https://translate.google.com/?' + new URLSearchParams({sl:'auto', tl:target, text, op:'translate'}) : ''
-  return <Modal title={title} className="auxiliary-dialog" close={close}>
+  return <Modal title={title} className={compare ? 'auxiliary-dialog comparing' : 'auxiliary-dialog'} close={close}>
     <header className="modal-head">
       <h2>{title}</h2>
       <button type="button" className="icon-button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>
@@ -268,6 +269,10 @@ export function TextDialog({root, source, close, annotate, append, replace}: Tex
         <ModelForm root={root} settings={settings} onSave={next => { setSettings(next); setEditing(false); setUsePublic(false); reset() }} />
         <button className="text-button" onClick={() => setEditing(false)}>{tr('取消')}</button>
       </> : <>
+        {compare ? <div className="translation-pair">
+          <div dir="auto"><p>{tr('选中原文')}</p>{text}</div>
+          <div dir="auto"><p>{tr('结果来自 {0}', web ? tr('Google 翻译') : via)}</p>{result}</div>
+        </div> : <>
         <div className="flex-row">
           <select disabled={busy} aria-label={tr('文本操作')} value={task} onChange={e => { reset(); setTask(e.target.value) }}>
             <option value="translate">{tr('翻译')}</option>
@@ -318,9 +323,13 @@ export function TextDialog({root, source, close, annotate, append, replace}: Tex
         </div>}
         {web && <textarea aria-label={tr('粘贴译文')} placeholder={tr('粘贴译文')} value={result}
           onChange={e => { setResult(e.target.value); setCopied(false) }} />}
+        </>}
+        {compare && error && <div role="alert" className="inline-error">{error}</div>}
         {result.trim() && <>
-          {!web && <div className="auxiliary-result" role="status" dir="auto"><p>{tr('结果来自 {0}', via)}</p>{result}</div>}
+          {!compare && !web && <div className="auxiliary-result" role="status" dir="auto"><p>{tr('结果来自 {0}', via)}</p>{result}</div>}
           <div className="auxiliary-actions">
+            {translating && <button className="text-button" onClick={() => setCompare(!compare)}>
+              {compare ? tr('返回翻译') : tr('对照阅读')}</button>}
             {text === source && annotate && <button className="plain-button" onClick={() => annotate(result)}>{tr('添加批注')}</button>}
             {text === source && append && <button className="plain-button" onClick={() => append(resultLabel, result)}>{tr('追加到笔记')}</button>}
             {text === source && replace && <button className="plain-button" onClick={() => {

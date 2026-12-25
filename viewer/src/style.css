@@ -562,7 +562,7 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .card-tab:not(:hover,:focus-within,[data-selected=true]) .icon-button{visibility:hidden}
 .card-tab .close-tab:enabled:hover{color:var(--danger)}
 .card-tab-body{display:flex;flex:1;flex-direction:column;min-height:0}
-.pdf-card{position:relative;display:flex;flex:1;min-height:0;flex-direction:column}
+.pdf-card{position:relative;display:flex;flex:1;min-width:0;min-height:0;flex-direction:column;container-type:inline-size}
 .pdf-controls .pdf-backlinks{display:flex;align-items:center;gap:4px;color:var(--accent)}
 .pdf-controls .pdf-backlinks svg{width:14px;height:14px}
 .pdf-card .pdf-references{width:min(310px,90%);--mark-color:#14877c}
@@ -688,6 +688,10 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .focus-reader>.icon-button{position:fixed;top:16px;right:24px}
 .focus-reader>.auxiliary-open{right:60px}
 .modal.auxiliary-dialog{width:min(540px,calc(100% - 24px));border-radius:10px}
+.modal.auxiliary-dialog.comparing{width:min(920px,calc(100% - 24px))}
+.translation-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px;max-height:58dvh;overflow:auto;user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.8}
+.translation-pair p{margin-bottom:8px}
+.auxiliary-actions>.text-button{margin-right:auto}
 .auxiliary-dialog[open]{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .auxiliary-dialog .modal-head{margin:0}
 .auxiliary-dialog .flex-row,.auxiliary-form .flex-row{flex-wrap:wrap;gap:8px}
@@ -2861,12 +2865,29 @@ mark.note-find-hit[data-current=true]{background:var(--accent);color:var(--paper
 .mark-margin small,.mark-margin span{display:block;color:var(--muted);font-size:12px}
 .mark-margin small{font-family:var(--mono)}
 .mark-margin span{margin-top:8px}
+.mark-margin[data-compare=true]{width:min(350px,50%);line-height:1.65}
+.mark-margin header{position:sticky;top:-8px;background:var(--paper);padding-block:4px}
+.mark-margin header [aria-pressed=true]{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.mark-margin[data-compare=true] small+span{margin-block:6px;font-size:inherit}
 .mark-margin>button:hover{background:var(--selected)}
 .mark-review{border-block:1px solid var(--line);padding:8px;overflow-wrap:anywhere;white-space:pre-wrap;max-height:240px;overflow:auto}
 .mark-labels{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
 .mark-labels input{border:1px solid var(--line);border-radius:var(--r-xs);border-left:3px solid var(--mark-color);padding:4px 8px;width:100%;min-width:0;background:var(--paper);color:var(--ink)}
 
-.pdf-window{position:relative;display:flex;min-height:0;flex:1}
+.pdf-spread,.pdf-window{position:relative;display:flex;min-width:0;min-height:0;flex:1}
+.pdf-translation{flex:0 0 clamp(300px,37%,560px);min-width:0;padding:8px 16px 16px;overflow:auto;overscroll-behavior:contain;border-left:1px solid var(--line);background:var(--paper);font-size:13px;color:var(--ink);overflow-wrap:anywhere}
+.pdf-translation header,.page-languages,.page-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pdf-translation header{position:sticky;top:-8px;padding-block:4px;background:var(--paper);border-bottom:1px solid var(--line);margin-bottom:12px}
+.pdf-translation header span{font:12px var(--mono);color:var(--muted)}
+.pdf-translation header button:first-of-type{margin-left:auto}
+.pdf-translation p{margin-block:8px;color:var(--muted);font-size:12px;line-height:1.55}
+.page-languages select{flex:1;min-width:76px;height:30px;padding-inline:4px;font-size:12px;border:1px solid var(--line);border-radius:var(--r-xs);background:var(--raised);color:var(--ink)}
+.page-actions button{min-height:28px}
+.page-result{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:var(--writing-font,15px);line-height:1.85;white-space:pre-wrap;user-select:text}
+@container (width < 700px){
+  .pdf-spread{flex-direction:column}
+  .pdf-translation{flex-basis:46%;border-left:0;border-top:1px solid var(--line);padding-inline:12px}
+}
 .pdf-window iframe{width:100%;height:100%}
 .pdf-area{position:absolute;inset:0;cursor:crosshair;touch-action:none}
 .pdf-area>div{position:absolute;pointer-events:none;border:1px solid var(--accent);background:rgb(98 175 255 / 20%)}

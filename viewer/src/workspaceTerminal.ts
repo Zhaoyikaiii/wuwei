@@ -37,6 +37,17 @@ export function launchRequest(root: string, profile = localShell, command = prof
     command: command === 'shell' ? undefined : command, ...(args && {args})}
 }
 
+// Retry a dropped connection, never a new process or a rejected authorization.
+export function terminalRetryDelay(message: string, failures: number) {
+  if (/permission denied|unauthorized|forbidden|\b(?:401|403)\b|认证失败|权限不足|会话已结束|generation mismatch/i.test(message)) return
+  return [2, 4, 8, 16, 30][failures]
+}
+
+export function liveTerminal(terms: HerdrTerminal[], group: string, card: {terminal: string; machine: string}) {
+  return terms.find(t => t.address === card.terminal && (t.machine || '') === card.machine &&
+    t.state !== 'finished' && (!t.group_id || t.group_id === group))
+}
+
 export type ResumeAgent = 'codex' | 'claude'
 
 export function resumeAgent(program: string): ResumeAgent | undefined {

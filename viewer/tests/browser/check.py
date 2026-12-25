@@ -12,11 +12,29 @@ def check(page, url):
       if (method === 'Assistant.Settings') return {configured:location.hash !== '#public', model:'fixture', base_url:'local'}
       if (method === 'Assistant.Run' || method === 'Assistant.TranslatePublic') {
         (window.calls ??= []).push(method)
+        if (location.hash === '#pages') {
+          (window.parts ??= []).push(args.at(-1))
+          if (window.failAt === window.parts.length) throw Error('HTTP 429')
+          if (window.delay) return new Promise(resolve => { window.finish = () => resolve('stale') })
+          return args.at(-1).slice(0,6)
+        }
         if (window.fail === method) throw Error('HTTP 429')
         if (method === 'Assistant.TranslatePublic') { window.publicArgs = args; return '公开译文' }
         window.request = args.slice(2)
         return '测试'
       }
+      if (method === 'Library.PortableWorkspace') {
+        if (args[0].content) window.savedFile = {content:args[0].content,content_hash:'next'}
+        return window.savedFile || {content:JSON.stringify(window.vault),content_hash:'base'}
+      }
+      if (method === 'Library.Query') return {items:[{title:'Kubernetes',path:'demo.md'}]}
+      if (method === 'Library.Annotations') return {path:'demo.md',items:[{id:'comment',note:'Kubernetes',quote:'ABC',line:3}]}
+      if (method === 'Agent.Start') {
+        (window.connections ??= []).push(args[0].terminal)
+        if (window.connections.length === 1) throw Error('EOF')
+        return {session_id:'session',generation:1}
+      }
+      if (method === 'Agent.Close') return
       throw Error(method)
     }}""")
     errors = []
@@ -128,6 +146,10 @@ def check(page, url):
         page.locator(".auxiliary-backup input").check()
         page.locator(".auxiliary-submit button").click()
         expect(page.locator(".auxiliary-result")).to_contain_text("公开译文" if secondary == "TranslatePublic" else "测试")
+        page.get_by_role("button", name="对照阅读").click()
+        expect(page.locator(".translation-pair > div").first).to_contain_text("Hello")
+        expect(page.locator(".translation-pair > div").last).to_contain_text("公开译文" if secondary == "TranslatePublic" else "测试")
+        page.get_by_role("button", name="返回翻译").click()
         assert page.evaluate("window.calls") == ["Assistant." + name for name in [primary, primary, secondary]]
         assert not page.locator(".auxiliary-backup input").is_checked()
 
@@ -150,6 +172,83 @@ def check(page, url):
     popup.value.close()
     page.get_by_label("粘贴译文").fill("译文")
     assert page.evaluate("window.calls") == ["Assistant.TranslatePublic"]
+    page.goto(f"{url}?workspace#search")
+    query = page.locator(".search-field input")
+    query.fill("kubernetes")
+    expect(page.get_by_role("option")).to_have_count(5)
+    for label, kind in [("终端", "terminal"), ("工作组", "group"), ("高亮与批注", "mark"), ("PDF", "pdf")]:
+        page.get_by_role("button", name=label, exact=True).click()
+        expect(page.get_by_role("option")).to_have_count(1)
+        keyboard.press("Enter")
+        assert page.evaluate("window.hit.kind") == kind
+    assert page.evaluate("window.hit.page") == 2
+    query.fill("no match")
+    expect(page.get_by_role("option")).to_have_count(0)
+    # 点击前不发送。公开服务第二段限流时，手动重试只补齐缺失的部分。
+    page.goto(f"{url}?reader#pages")
+    def click(label):
+        page.get_by_role("button", name=label, exact=True).click()
+    page.get_by_label("翻译服务").select_option("public")
+    expect(page.get_by_role("status")).to_contain_text("2 次请求")
+    assert page.evaluate("window.calls") is None
+    page.evaluate("window.failAt = 2")
+    click("翻译本页")
+    expect(page.get_by_role("alert")).to_contain_text("429")
+    click("重试")
+    expect(page.get_by_role("status")).to_have_text("本页已翻译")
+    assert page.evaluate("parts.length === 3 && parts[1] === parts[2] && parts[0] !== parts[1]")
+    # 缓存按服务、语言和页码区分。跳过快速翻过的页和无文本页，后台卡片暂停。
+    page.get_by_label("翻译服务").select_option("model")
+    click("连续翻译")
+    expect(page.locator(".page-result")).to_have_text("Page 1")
+    click("P2")
+    click("P3")
+    expect(page.locator(".pdf-translation")).to_contain_text("没有可提取")
+    click("focus")
+    click("P2")
+    expect(page.get_by_role("status")).to_contain_text("已暂停")
+    page.wait_for_timeout(850)
+    assert page.evaluate("parts.length") == 4
+    click("focus")
+    expect(page.locator(".page-result")).to_have_text("Page 2")
+    click("P1")
+    expect(page.locator(".page-result")).to_have_text("Page 1")
+    assert page.evaluate("parts.length") == 5
+    page.get_by_label("目标语言").select_option("ja")
+    expect(page.locator(".page-result")).to_have_count(0)
+    page.wait_for_timeout(850)
+    assert page.evaluate("parts.length") == 5
+    # 旧页迟到的响应不能覆盖新页。关闭后不继续排队。
+    page.evaluate("window.delay = true")
+    click("连续翻译")
+    page.wait_for_function("!!window.finish")
+    click("P4")
+    page.evaluate("window.delay = false; window.finish()")
+    expect(page.locator(".page-result")).to_have_text("Page 4")
+    click("P2")
+    click("关闭翻译")
+    page.wait_for_timeout(850)
+    assert page.evaluate("parts.length") == 7
+    # 文件是唯一布局来源。重复打开或者再次拉取时，无需选择或合并同名工作组。
+    page.goto(f"{url}?group#merge")
+    for action in ["open", "reload", "pull"]:
+        if action == "reload":
+            page.reload()
+        elif action == "pull":
+            page.evaluate("walk.close('c.md')")
+            click("拉取并刷新")
+        page.wait_for_function("window.walk?.group.id==='vault' && walk.active==='c.md'")
+        assert page.evaluate("walk.items.map(c => c.path)") == ["b.md","c.md"]
+        assert page.evaluate("!window.issue && !window.savedFile")
+        expect(page.get_by_role("button",name="合并同名工作组")).to_have_count(0)
+        expect(page.get_by_role("button",name="导入布局")).to_have_count(0)
+    click("写入知识库")
+    page.wait_for_function("!!window.savedFile")
+    assert page.evaluate("JSON.parse(savedFile.content).groups.map(g => g.id)") == ["vault"]
+    # Keep Herdr's snapshot identical. The first failed connection must schedule its own retry.
+    page.goto(f"{url}?session#retry")
+    expect(page.locator("#terminal")).to_have_text("ready", timeout=6500)
+    assert page.evaluate("window.connections") == ["ssh:1", "ssh:1"]
     assert not errors, errors
 
 

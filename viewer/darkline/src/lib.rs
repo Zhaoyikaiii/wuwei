@@ -224,7 +224,7 @@ fn render(state: &State, cx: &mut Cx<State>) -> El {
 }
 
 #[wasm_bindgen]
-pub struct Reader(AppHandle<State>);
+pub struct Reader(AppHandle<State>, reader_core::Document);
 
 #[wasm_bindgen]
 impl Reader {
@@ -264,6 +264,7 @@ impl Reader {
         } else {
             pdf.go_to_page(index);
         }
+        let document = pdf.document().unwrap().clone();
         let spec = AppSpec {
             setup: Some(|s: &mut State, waker| s.pdf.setup(waker)),
             poll: Some(|s, _, tx: &mut Tx| {
@@ -283,7 +284,20 @@ impl Reader {
         });
         let handle = app.handle();
         app.try_run().map_err(|e| JsError::new(&e))?;
-        Ok(Reader(handle))
+        Ok(Reader(handle, document))
+    }
+
+    // The palette reads one page at a time and yields between batches. Reuse
+    // the reader's open document without changing selection or scroll state.
+    pub fn page_text(&self, page: usize) -> Result<String, JsError> {
+        if page == 0 || page > self.1.page_count() {
+            return Err(JsError::new("Invalid PDF page"));
+        }
+        let text = self
+            .1
+            .text_page(page - 1)
+            .map_err(|e| JsError::new(&e.to_string()))?;
+        Ok(text.text_range(0..text.chars.len()))
     }
 
     pub fn jump(&self, page: usize, top: Option<f32>) {

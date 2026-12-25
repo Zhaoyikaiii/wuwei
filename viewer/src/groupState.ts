@@ -227,7 +227,7 @@ export interface WorkspaceSnapshot {
     color: number
     selected: boolean
     active_note: string
-    cards: {path: string; pinned: boolean; minimized: boolean}[]
+    cards: {path: string; pinned: boolean; minimized: boolean; pdf_page?: number}[]
   }[]
 }
 
@@ -246,7 +246,10 @@ export function snapshotGroups(state: GroupState): WorkspaceSnapshot {
         color: g.color,
         selected: g.id === state.selected,
         active_note: activeNote,
-        cards: g.walk.items.map((c) => ({path: c.path, pinned: !!c.pinned, minimized: !!c.minimized})),
+        cards: g.walk.items.map((c) => ({
+          path: c.path, pinned: !!c.pinned, minimized: !!c.minimized,
+          ...(/\.pdf$/i.test(c.path) && Number.isSafeInteger(c.pdfPage) && (c.pdfPage ?? 0) > 0 ? {pdf_page: c.pdfPage} : {}),
+        })),
       }
     }),
   }

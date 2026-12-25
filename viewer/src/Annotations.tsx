@@ -249,6 +249,7 @@ export function MarkPanel({state, jump, pdf, active, ready = true, position, vis
   const desk = useDesk()
   const client = useQueryClient()
   const [side, setSide] = useState(false)
+  const [compare, setCompare] = useState(false)
   const list = state.bin ? [...state.trash].reverse() : marks
   function knowledge(m: Annotation) {
     desk.saveAINote({title: tr('转为知识笔记'), body: knowledgeBody(state.path, m),
@@ -275,10 +276,14 @@ export function MarkPanel({state, jump, pdf, active, ready = true, position, vis
     {marks.length > 0 && position && <div className="mark-rail">{marks.filter(m => !state.stale(m)).map(m =>
       <button key={m.id} data-color={markColor(m)} title={location(m) + ' · ' + (m.note || m.quote)}
         style={{top: Math.min(99, Math.max(0, position(m) * 100)) + '%'}} onClick={() => locate(m)} />)}</div>}
-    {side && !listing && !draft && <aside className="mark-margin">
-      <header>{tr('页边批注')}<button className="icon-button" aria-label={tr('关闭')} onClick={() => setSide(false)}><Icon name="close" /></button></header>
+    {side && !listing && !draft && <aside className="mark-margin" data-compare={compare}>
+      <header>{tr('页边批注')}
+        <button className="text-button" aria-pressed={compare} onClick={() => setCompare(!compare)}>{tr('对照阅读')}</button>
+        <button className="icon-button" aria-label={tr('关闭')} onClick={() => setSide(false)}><Icon name="close" /></button></header>
       {marks.filter(m => !state.stale(m) && (m.note || m.replies?.length) && (!visible || visible(m))).map(m =>
-        <button key={m.id} data-color={markColor(m)} onClick={() => edit(m)}><small>{location(m)}</small>{m.note || m.quote}
+        <button key={m.id} data-color={markColor(m)} onClick={() => edit(m)}><small>{location(m)}</small>
+          {compare && m.quote && m.note && <span dir="auto">{m.quote}</span>}
+          <bdi>{m.note || m.quote}</bdi>
           {m.replies?.length ? <span>{m.replies.at(-1)?.answer}</span> : null}</button>)}
     </aside>}
     {issue && <div className="mark-issue" role="alert">{issue}<button className="icon-button" aria-label={tr('关闭')} onClick={() => state.setIssue('')}><Icon name="close" /></button></div>}

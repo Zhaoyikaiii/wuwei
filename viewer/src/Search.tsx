@@ -1,4 +1,7 @@
 import {useLanguage} from './Language'
+import type {Board} from './WalkLayer'
+import type {WorkspaceHit, SearchScope} from './workspaceSearch'
+import {useWorkspaceSearch} from './useWorkspaceSearch'
 import {tr} from './i18n.ts'
 import {useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode} from 'react'
 import {useMutation} from '@tanstack/react-query'
@@ -234,8 +237,9 @@ export type PaletteMode = 'search' | 'commands' | 'files'
 
 export function Search({
   initialTag, initialView = null, initialQuickView = '', initialExpanded = false, initialMode = 'search', initialTextMode, activeNote = '',
-  openPaths, vectors, nodes, commands = [], workflowBanner, close, choose, openIndex, nodeTypes, revision,
+  openPaths, vectors, nodes, commands = [], workflowBanner, close, choose, openIndex, nodeTypes, revision, board, chooseWorkspace,
 }: {
+  board: Board; chooseWorkspace: (hit: WorkspaceHit) => void
   initialTag: string; initialView?: SchemaView | null; initialQuickView?: string; initialExpanded?: boolean; initialMode?: PaletteMode; initialTextMode?: TextMode
   activeNote?: string; openPaths?: ReadonlySet<string>; vectors?: Status['vectors']; nodes: GlobalNode[]; commands?: CommandItem[]; workflowBanner?: WorkflowBanner
   close: () => void; choose: (p: string) => void; openIndex: () => void; nodeTypes: string[]; revision: number
@@ -326,6 +330,13 @@ export function Search({
   const needsIndex = !commandOnly && !fileOnly && textMode === 'semantic' && !available, fallback = textMode === 'hybrid' && !available, tooLong = Array.from(term).length > 1000
   const ready = !commandOnly && !fileOnly && isQueryReady(effectiveState, rootAnchor) && !composing && (!needsIndex || !term) && !tooLong
   const hasAdvanced = kind === 'entity' && hasEntityFilters({...effectiveState, nodeType: ''})
+  const [source, setSource] = useState<SearchScope>('all')
+  const unified = !commandOnly && !fileOnly && kind === 'entity' && !expanded && !filter && !hasAdvanced &&
+    (textMode === 'keyword' || textMode === 'hybrid')
+  const scope = unified ? source : 'all'
+  const workspaceOnly = scope !== 'all' && scope !== 'note'
+  const workspace = useWorkspaceSearch(board, unified && ready ? term : '', scope)
+  const scopes = {all:tr('全部'), note:tr('笔记'), pdf:'PDF', mark:tr('高亮与批注'), terminal:tr('终端'), group:tr('工作组')}
   const shortcuts = useMemo(() => (!commandOnly && !fileOnly && kind === 'entity' && ready && !hasAdvanced && !!term && (textMode === 'keyword' || textMode === 'hybrid') ? quickOpen(nodes, term, filter) : []), [commandOnly, fileOnly, kind, ready, hasAdvanced, term, textMode, nodes, filter])
   const namedMatches = useMemo(() => {
     if (!fileOnly) return []
@@ -346,8 +357,8 @@ export function Search({
   }, [enabledCommands, fileOnly, commandOnly, q, kind, hasAdvanced, textMode, term, expanded])
   const requestBody = useMemo(() => buildQueryRequest(effectiveState, desk.schema, rootAnchor), [effectiveState, desk.schema, rootAnchor])
   const viewToSave = useMemo(() => ({...sharedView(name, requestBody), description: existing?.description}), [name, requestBody, existing?.description])
-  const {response} = useQueryResults(requestBody, ready, revision, 130, fallback)
-  useEffect(() => setActive(0), [requestBody, ready, commandOnly, fileOnly, q, safeFileViewIdx])
+  const {response} = useQueryResults(requestBody, ready && !workspaceOnly, revision, 130, fallback)
+  useEffect(() => setActive(0), [requestBody, ready, commandOnly, fileOnly, q, safeFileViewIdx, scope])
 
   const scopeCounts = ready && response && !response.error && (kind === 'relation' || folder.trim()) ? response.entity_counts || {} : undefined
   const propertyCounts = ready && response && !response.error && (kind === 'relation' || folder.trim() || filter) ? response.property_counts || {} : undefined
@@ -356,17 +367,25 @@ export function Search({
   const totalScoped = scopeCounts ? Object.values(scopeCounts).reduce((s, n) => s + n, 0) : undefined, results = ready && response ? response.items : []
   const noteItems: SearchItem[] = commandOnly || fileOnly ? [] : (shortcuts.length ? [...shortcuts.map((n) => ({path: n.path, title: n.title, snippet: '', score: 0, depth: 0})), ...results.filter((r) => !shortcuts.some((n) => n.path === r.path))] : results)
   type PaletteEntry =
+    | {type: 'workspace'; key: string; hit: WorkspaceHit}
     | {type: 'command'; key: string; cmd: CommandItem}
     | {type: 'file'; key: string; node: GlobalNode; isOpen: boolean}
     | {type: 'note'; key: string; item: SearchItem; isShortcut: boolean}
-  const entries: PaletteEntry[] = useMemo(() => (
-    fileOnly
-      ? namedMatches.map(m => ({type: 'file' as const, key: 'file:' + m.node.path, node: m.node, isOpen: m.isOpen}))
-      : [
-          ...matchedCommands.map(cmd => ({type: 'command' as const, key: 'cmd:' + cmd.id, cmd})),
-          ...noteItems.map((item, idx) => ({type: 'note' as const, key: 'note:' + item.path, item, isShortcut: idx < shortcuts.length})),
-        ]
-  ), [fileOnly, namedMatches, matchedCommands, noteItems, shortcuts.length])
+  const entries: PaletteEntry[] = []
+  if (fileOnly) {
+    for (const m of namedMatches) entries.push({type:'file', key:'file:' + m.node.path, node:m.node, isOpen:m.isOpen})
+  } else {
+    if (scope === 'all') for (const cmd of matchedCommands) entries.push({type:'command', key:'cmd:' + cmd.id, cmd})
+    const notes = workspaceOnly ? [] : noteItems.map((item, idx) => ({
+      type:'note' as const, key:'note:' + item.path, item, isShortcut:idx < shortcuts.length,
+    }))
+    entries.push(...notes.slice(0, 4))
+    for (const hit of workspaceOnly ? workspace.hits : workspace.hits.slice(0, 10)) {
+      const key = hit.kind === 'pdf' ? [hit.path,hit.page] : hit.kind === 'mark' ? [hit.path,hit.id] : hit.id
+      entries.push({type:'workspace', key:hit.kind + JSON.stringify(key), hit})
+    }
+    entries.push(...notes.slice(4))
+  }
   const textModes = searchModes()
   const currentTextMode = textModes.find((m) => m.id === textMode)!
   const hint = commandOnly
@@ -381,7 +400,10 @@ export function Search({
   const help = kind === 'relation' ? tr('先选择起点笔记和关系（例如：从某项目出发 → 所有下级 → 目标实体 task + status ≠ done）。') : useRegex ? tr('使用 Go 正则表达式逐行匹配原文。') : fallback ? tr('向量索引尚未就绪，当前使用全文搜索。') : currentTextMode.help
 
   const runEntry = (entry: PaletteEntry) => {
-    if (entry.type === 'command') {
+    if (entry.type === 'workspace') {
+      close()
+      chooseWorkspace(entry.hit)
+    } else if (entry.type === 'command') {
       close()
       entry.cmd.run()
     } else if (entry.type === 'file') {
@@ -460,10 +482,15 @@ export function Search({
               {textMode === 'grep' && <button className="search-regex" aria-pressed={regex} aria-label={tr('正则表达式')} title={tr('使用正则表达式')} onClick={() => { patch({regex: !regex}); input.current?.focus() }}>.*</button>}
             </div>
             {kind === 'entity' && <button className="mode-pill-btn" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>{tr('条件{0}', hasAdvanced ? ' ·' : '')}</button>}
-            {native && <button className="mode-pill-btn" onClick={() => { close(); desk.file('replace', q) }}>{tr('全库替换')}</button>}
+            {native && !workspaceOnly && <button className="mode-pill-btn" onClick={() => { close(); desk.file('replace', q) }}>{tr('全库替换')}</button>}
           </>
         )}
       </div>
+      {unified && <div className="quick-views-bar search-quick-views" role="group" aria-label={tr('搜索范围')}>
+        {(Object.keys(scopes) as SearchScope[]).map(id => <button type="button" className="quick-view-chip" key={id}
+          aria-pressed={scope === id} onMouseDown={e => e.preventDefault()}
+          onClick={() => { setSource(id); input.current?.focus() }}>{scopes[id]}</button>)}
+      </div>}
       {fileOnly && fileViewTabs.length > 1 && (
         <div ref={fileViewBarRef} className="quick-views-bar search-quick-views" role="group" aria-label={tr('快捷视图')}>
           {fileViewTabs.map((tab, i) => {
@@ -487,7 +514,7 @@ export function Search({
           })}
         </div>
       )}
-      {!commandOnly && !fileOnly && (
+      {!commandOnly && !fileOnly && !workspaceOnly && (
         <QuickViewChips views={desk.info.views} activeView={activeSchemaView} className="search-quick-views"
           onSelect={(v) => { const h = stateFromSchemaView(v, activeNote); setActiveSchemaView(v.name); setName(v.name); setState(h); if (h.kind === 'entity') setExpanded(true) }} />
       )}
@@ -553,18 +580,35 @@ export function Search({
       )}
 
       <div className="search-body">
+        {unified && !workspaceOnly && ready && response?.error && entries.length > 0 && <p role="alert" className="inline-error">{response.error}</p>}
+        {workspace.error && <p role="alert" className="inline-error">{workspace.error}</p>}
         {needsIndex && term ? <div className="search-message">{tr('语义搜索需要向量索引。')}<button className="text-button" onClick={openIndex}>{tr('查看索引')}</button></div>
           : composing ? <p className="search-message">{tr('等待输入完成…')}</p>
           : tooLong ? <p className="search-message" role="alert">{tr('搜索内容最多可输入 1,000 个字符。')}</p>
           : fileViewLoading ? <p className="search-message" role="status">{tr('正在读取视图…')}</p>
           : fileViewError ? <p className="search-message" role="alert">{fileViewError}</p>
+          : workspaceOnly && !term ? <p className="search-message">{scope === 'pdf' ? tr('输入关键词搜索当前工作组已加载的 PDF') : tr('输入关键词搜索{0}', scopes[scope])}</p>
           : !commandOnly && !fileOnly && !ready && !entries.length ? <p className="search-message">{help}</p>
-          : !commandOnly && !fileOnly && ready && !response && !entries.length ? <p className="search-message" role="status">{tr('正在搜索…')}</p>
-          : !commandOnly && !fileOnly && response?.error ? <p className="search-message" role="alert" title={response.error}>{response.error.includes('invalid grep expression:') ? tr('正则表达式无效。请检查括号、转义字符和重复次数。') : response.error}</p>
-          : !entries.length ? <p className="search-message" role="status">{commandOnly ? tr('没有找到匹配的快捷命令。') : fileOnly && activeFileView && !q.trim() ? tr('当前快捷视图下暂无笔记。') : tr('没有找到匹配的笔记。')}</p>
+          : !commandOnly && !fileOnly && ready && (workspace.pending || (!workspaceOnly && !response)) && !entries.length ? <p className="search-message" role="status">{tr('正在搜索…')}</p>
+          : !commandOnly && !fileOnly && !workspaceOnly && response?.error && !entries.length ? <p className="search-message" role="alert" title={response.error}>{response.error.includes('invalid grep expression:') ? tr('正则表达式无效。请检查括号、转义字符和重复次数。') : response.error}</p>
+          : !entries.length ? <p className="search-message" role="status">{commandOnly ? tr('没有找到匹配的快捷命令。') : fileOnly && activeFileView && !q.trim() ? tr('当前快捷视图下暂无笔记。') : unified ? tr('没有找到匹配的结果。') : tr('没有找到匹配的笔记。')}</p>
           : (
             <div ref={list} id={listId} className="search-results" role="listbox" aria-label={commandOnly ? tr('快捷命令') : tr('搜索结果')}>
               {entries.map((entry, i) => {
+                if (entry.type === 'workspace') {
+                  const {hit} = entry
+                  return <button className="search-result" key={entry.key} id={listId + '-' + i} type="button" tabIndex={-1}
+                    role="option" aria-selected={i === active} onMouseDown={e => e.preventDefault()}
+                    onMouseMove={() => setActive(i)} onClick={() => runEntry(entry)}>
+                    <Icon name={hit.kind === 'mark' ? 'marks' : hit.kind === 'terminal' ? 'terminal' : 'file'} />
+                    <span>
+                      <strong>{highlight(hit.title)}<em>{scopes[hit.kind]}</em></strong>
+                      <small>{highlight(hit.detail)}{hit.kind === 'pdf' && hit.page ? ' · ' + tr('第 {0} 页', hit.page) : ''}</small>
+                      {hit.snippet && <span className="snippet">{highlight(hit.snippet)}</span>}
+                    </span>
+                    {i === active && <kbd className="search-return" aria-hidden="true">↩</kbd>}
+                  </button>
+                }
                 if (entry.type === 'command') {
                   const {cmd} = entry
                   const keyLabel = cmd.shortcut ? formatCombo(cmd.shortcut, leaderKey) : ''
@@ -633,7 +677,7 @@ export function Search({
                     : tr('{0} · 共 {1} 篇笔记', activeFileView.name, format(currentFileViewPaths?.length ?? 0)))
                 : tr('匹配 {0} / {1} 篇笔记', entries.length, format(nodes.length))
               : entries.length
-                ? (response || !ready ? tr('显示 {0} 条结果', entries.length) : tr('正在搜索正文…'))
+                ? (workspace.pending || (!workspaceOnly && !response && ready) ? tr('正在搜索正文…') : tr('显示 {0} 条结果', entries.length))
                 : ''}
           {!commandOnly && !fileOnly && fallback && term ? tr(' 仅全文匹配') : ''}
         </span>

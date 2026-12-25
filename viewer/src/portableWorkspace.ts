@@ -81,6 +81,7 @@ export function decodePortable(root: string, content: string) {
       if (!group || items.length !== data.items.length || hops.length !== data.hops.length) throw invalid
       return group
     }
+    if (entry.snapshots.length > 12) throw invalid
     const snapshots = entry.snapshots.map(s => {
       if (typeof s.name !== 'string' || !s.name.trim() || !Number.isFinite(s.time)) throw invalid
       return {name: s.name, time: s.time, terminals: [], notesOnly: true, group: restore(s)}
@@ -98,46 +99,29 @@ export function decodePortable(root: string, content: string) {
     preferences: file.preferences && settings(file.preferences)}
 }
 
-// 仅比较可同步的结构。当前阅读位置和缩放在两台设备上可以不同。
-export function layoutIndex(data: ReturnType<typeof decodePortable>) {
-  return data.groups.map(({group, snapshots}) => {
-    const {id, name, color, archivedAt, plan, walk} = group
-    const cards = layout(walk)
-    const saved = snapshots.map(s => ({name: s.name, time: s.time, ...layout(s.group.walk)}))
-    return {id, name, paths: cards.items.map(c => c.path), archived: !!archivedAt,
-      value: JSON.stringify([name, color, archivedAt, plan, cards, saved])}
-  })
-}
-
-export type LayoutIndex = ReturnType<typeof layoutIndex>
-export function layoutChanges(local: LayoutIndex, remote: LayoutIndex, base?: LayoutIndex) {
-  const index = (rows: LayoutIndex) => new Map(rows.map(row => [row.id, row]))
-  const a = index(local), b = index(remote), old = index(base || [])
-  return [...new Set([...a.keys(), ...b.keys()])].flatMap(id => {
-    const left = a.get(id), right = b.get(id), prior = old.get(id)
-    if (left?.value === right?.value) return []
-    const localOnly = base ? prior?.value === right?.value : !right
-    const conflict = !!base && !localOnly && left?.value !== prior?.value
-    return [{id, left, right, localOnly, conflict}]
-  })
-}
-
-export function installPortable(root: string, data: ReturnType<typeof decodePortable>, local: Group[], storage: Storage) {
+type Imported = ReturnType<typeof decodePortable>
+export function installPortable(root: string, data: Imported, local: Group[], storage: Storage) {
   const groups = data.groups.map(g => g.group)
   const extra = local.filter(g => !groups.some(next => next.id === g.id))
-  if (extra.some(g => groups.some(next => next.name === g.name))) throw Error(tr('存在同名工作组，请先重命名本机工作组'))
   const changes = data.groups.map(({group, snapshots}) => {
     const key = snapshotsKey(root, group.id)
     const previous = readSnapshots(root, group.id, storage.getItem(key))
-    const added = snapshots.filter(s => !previous.some(p => p.name === s.name && p.time === s.time))
-    const next: Snapshot[] = [...previous, ...added]
-    if (next.filter(s => !s.backup).length > 12) throw Error(tr('每组可保留 12 个快照，请先删除旧快照。'))
-    const existing = local.find(g => g.id === group.id)
-    if (existing?.walk.items.length && JSON.stringify(layout(existing.walk)) !== JSON.stringify(layout(group.walk))) {
-      const backup = {group: existing, name: '', time: Date.now(), backup: true, terminals: [], notesOnly: true}
-      return [key, encodeSnapshots([backup, ...next.filter(s => !s.backup)])]
+    const next: Snapshot[] = snapshots.map(s => {
+      const prior = previous.find(p => p.name === s.name && p.time === s.time)
+      return prior ? {...prior, group: {...prior.group, walk: s.group.walk}} : s
+    })
+    const backups = previous.filter(s => s.backup)
+    if (previous.some(p => !p.backup && !next.some(s => s.name === p.name && s.time === p.time))) {
+      storage.setItem(key + '.before-pull', encodeSnapshots(previous))
     }
-    return [key, encodeSnapshots(next)]
+    // 拉取成功后只用同名关系查找要备份的卡片，不转移启动配置和终端身份。
+    const existing = local.find(g => g.id === group.id) ?? extra.find(g => g.name === group.name)
+    if (existing?.walk.items.length && JSON.stringify(layout(existing.walk)) !== JSON.stringify(layout(group.walk))) {
+      const prior = existing.id === group.id ? existing : {...group, walk: existing.walk}
+      const backup = {group: prior, name: '', time: Date.now(), backup: true, terminals: [], notesOnly: true}
+      return [key, encodeSnapshots([backup, ...next])]
+    }
+    return [key, encodeSnapshots([...backups, ...next])]
   })
   for (const [key, value] of changes) storage.setItem(key, value)
   return groups

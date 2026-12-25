@@ -110,12 +110,11 @@ function PortablePanel({portable: p, changed}: {portable: Portable; changed: () 
   const [error, setError] = useState('')
   const busy = p.saving || p.pull.isFetching || p.file.isFetching
   const prefs = include ?? !!p.saved?.preferences
-  const differences = p.changes()
   async function run(action: () => unknown, success: string) {
     setError(''); setMessage('')
     try { await action(); setMessage(success); changed() } catch (e) { setError(errorText(e)) }
   }
-  const problem = p.pull.error || p.file.error
+  const problem = p.pull.error || p.file.error || p.openError
   return <section className="portable-panel">
     <strong>{tr('跨设备工作区')}</strong>
     <p>{tr('将所有工作组的笔记布局和命名快照写入 .wuwei/workspace.json，按 Git 同步范围提交。终端、启动配置、草稿和访问历史留在本机。')}</p>
@@ -123,9 +122,6 @@ function PortablePanel({portable: p, changed}: {portable: Portable; changed: () 
       onChange={() => void run(() => p.toggleAuto(!p.auto, prefs), '')} />
       {tr('本机自动写入 · 静置 5 秒或关闭时')}</label>
     <p>{tr('启用时立即写入，包含当前工作组、阅读位置和画布视角。')}</p>
-    <label className="vault-close-sync"><input type="checkbox" checked={p.keepGroup} onChange={p.toggleKeepGroup} />
-      {tr('导入时保留本机上次打开的工作组')}</label>
-    {p.changedElsewhere && <p role="alert">{tr('工作区版本已变化，请先导入或手动写入')}</p>}
     <label className="vault-close-sync"><input type="checkbox" checked={prefs} disabled={busy} onChange={e => setInclude(e.currentTarget.checked)} />
       {tr('包含主题、阅读偏好和快捷键')}</label>
     <div>
@@ -135,27 +131,8 @@ function PortablePanel({portable: p, changed}: {portable: Portable; changed: () 
     <p>{busy ? tr('处理中…') : p.pull.data}</p>
     {p.saved && <>
       <strong>{tr('库中工作组 · {0}', p.saved.groups.length)}</strong>
-      {differences.length ? <details open={p.changedElsewhere}>
-        <summary>{tr('布局差异 · 本机 → 知识库（{0}）', differences.length)}</summary>
-        {differences.map(({id, left, right, conflict, localOnly}) => {
-          const describe = (side: typeof left) => side ? [side.name, side.archived && tr('已归档'), tr('{0} 张卡片', side.paths.length)].filter(Boolean).join(' · ') : tr('无')
-          return <p key={id}>
-            <strong>{conflict ? tr('双方已修改') : localOnly ? tr('本机修改') : tr('库中修改')}</strong> · {describe(left)} → {describe(right)}
-            {left?.paths.filter(path => !right?.paths.includes(path)).map(path => <span key={path}> − {path}</span>)}
-            {right?.paths.filter(path => !left?.paths.includes(path)).map(path => <span key={path}> + {path}</span>)}
-          </p>
-        })}
-      </details> : <p>{p.saved.groups.map(g => g.group.name).join(' · ')}</p>}
-      {p.changedElsewhere && <div>
-        {(['local','remote'] as const).map(side => <button key={side} className="plain-button" disabled={busy || !!problem}
-          onClick={() => void run(() => p.restore(false, side), tr('已导入布局'))}>
-          {side === 'local' ? tr('合并，冲突保留本机') : tr('合并，冲突保留库中')}</button>)}
-      </div>}
-      <p>{tr('打开知识库时自动导入更新的布局。保留本机启动配置，覆盖前备份同组的非空卡片布局。')}</p>
-      <div>
-        <button className="plain-button" disabled={busy || !!problem} onClick={() => void run(p.restore, tr('已导入布局'))}>{tr('导入布局')}</button>
-        {p.saved.preferences && <button className="plain-button" disabled={busy || !!problem} onClick={() => void run(p.applyPreferences, tr('已应用偏好'))}>{tr('应用偏好')}</button>}
-      </div>
+      <p>{p.saved.groups.map(g => g.group.name).join(' · ')}</p>
+      <p>{tr('拉取后直接打开知识库中的工作区。原有卡片布局保留在本机恢复快照中。')}</p>
     </>}
     {message && <p role="status">{message}</p>}
     {(problem || error) && <p role="alert">{problem ? errorText(problem) : error}</p>}

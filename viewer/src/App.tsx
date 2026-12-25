@@ -1,6 +1,7 @@
 import {inboxKey} from './inboxModel'
 import {milestone, trackVault} from './performanceStats'
 import {groupLabel} from './groupState'
+import type {MarkTarget} from './Annotations'
 import {launchRequest, preferredTerminal} from './workspaceTerminal'
 import {useQuery} from '@tanstack/react-query'
 import {useShallow} from 'zustand/react/shallow'
@@ -92,6 +93,8 @@ export default function App() {
   const [switchBusy, setSwitchBusy] = useState(false), [libraryError, setLibraryError] = useState('')
   const statusReq = useRef<AbortController | null>(null), statusSnap = useRef<Status | null>(null), pending = useRef<'reindex' | 'vectors' | null>(null)
 
+  const [markTarget, setMarkTarget] = useState<MarkTarget>()
+  useEffect(() => setMarkTarget(undefined), [status?.root])
   const walk = useWalk(status?.root || ''), {group, groups, setScope, selectGroup} = walk
   const {folder, query, kind, relation, connected, trail} = group.scope, center = trail.at(-1)?.path ?? null
   const [menu, setMenu] = useState<'filter' | 'notes' | null>(null), [groupAction, setGroupAction] = useState<GroupAction | null>(null)
@@ -1626,11 +1629,13 @@ export default function App() {
                   </div>
                 ) : loadError ? (
                   <div className="plot-message" role="alert"><Icon name="network" /><p>{loadError}</p><button className="plain-button" onClick={() => setGraphRetry(v => v + 1)}>{tr('重新读取')}</button></div>
+                ) : portable.pull.isPending && !gitBarQuery.error ? (
+                  <div className="plot-message" role="status">{tr('正在拉取…')}</div>
                 ) : (loading || status?.indexing) && !data.nodes.length ? (
                   <div className="plot-message" role="status">{status?.indexing ? tr('正在索引当前文件夹…') : tr('正在读取图谱…')}</div>
                 ) : (
                   <>
-                    <GlobalCanvas key={walk.root} {...visible} center={center} board={board} canvasControls={canvasControls} motion={motion} showGraph={graph} labels={labels} minimap={minimap} grid={grid} />
+                    <GlobalCanvas key={walk.root} markTarget={markTarget} setMarkTarget={setMarkTarget} {...visible} center={center} board={board} canvasControls={canvasControls} motion={motion} showGraph={graph} labels={labels} minimap={minimap} grid={grid} />
                     {!visible.nodes.length && !walk.items.length && (
                       <div className="plot-message">
                         <Icon name="network" /><h2>{data.nodes.length ? tr('没有匹配的笔记') : tr('还没有已索引的笔记')}</h2>
@@ -1785,8 +1790,8 @@ export default function App() {
                       <span>{mcpTunnels.summary.label}</span>
                     </button>
                   )}
-                  {portable.changedElsewhere && <button className="text-button" title={tr('工作区版本已变化，请先导入或手动写入')}
-                    onClick={() => openHistory('portable')}>{tr('跨设备布局待处理')}</button>}
+                  {portable.openError && <button className="text-button" title={portable.openError}
+                    onClick={() => void portable.file.refetch()}>{tr('跨设备工作区读取失败')}</button>}
                   {portable.file.error && <button className="text-button" title={errorText(portable.file.error)}
                     onClick={() => openHistory('portable')}>{tr('跨设备工作区读取失败')}</button>}
                   {gitBar?.is_repo && portable.pull.isFetching ? <span role="status">{tr('正在拉取…')}</span> : (portable.pull.error || gitBarQuery.error) ?
@@ -1907,7 +1912,18 @@ export default function App() {
           <Search key={searchView ? 'view:' + searchView.name : `tag:${searchTag}:${searchExpand}:${searchMode}:${searchTextMode || ''}`}
             initialTag={searchTag} initialView={searchView} initialQuickView={sidebarView?.name || ''} initialExpanded={searchExpand} initialMode={searchMode} initialTextMode={searchTextMode}
             activeNote={walk.active || center || ''} openPaths={new Set(walk.items.filter(c => !c.minimized).map(c => c.path))}
-            commands={searchCommands} workflowBanner={workflowBanner}
+            commands={searchCommands} workflowBanner={workflowBanner} board={board} chooseWorkspace={hit => {
+              if (hit.kind === 'group') selectGroup(hit.id)
+              if (hit.kind === 'terminal') {
+                canvasTerminals.restore(hit.id)
+                window.requestAnimationFrame(() => focusCanvasTerminalById(hit.id))
+              }
+              if (hit.kind === 'pdf' || hit.kind === 'mark') {
+                canvasTerminals.deactivate()
+                addCard(hit.kind === 'pdf' && hit.page ? hit.path + '#page=' + hit.page : hit.path)
+                if (hit.kind === 'mark') setMarkTarget({group: group.id, path: hit.path, id: hit.id})
+              }
+            }}
             close={() => { setDialog(null); setSearchView(null); setSearchExpand(false); setSearchMode('search'); setSearchTextMode(undefined) }}
             choose={(p) => { setDialog(null); setSearchView(null); setSearchExpand(false); setSearchMode('search'); setSearchTextMode(undefined); addCard(p) }}
             vectors={vectors} nodes={data.nodes} nodeTypes={nodeTypes} revision={revision} openIndex={() => setDialog('index')} />

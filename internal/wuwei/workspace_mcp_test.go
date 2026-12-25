@@ -204,7 +204,12 @@ func TestShellWorkspaceMCP(t *testing.T) {
 	}
 	a.Selected, b.Selected = false, true
 	b.Name = "Beta"
+	writeLibraryFile(t, root, "book.pdf", "%PDF-1.7")
+	b.Cards = append(b.Cards, WorkspaceCardSnapshot{Path: "book.pdf", PDFPage: 41})
 	publish(a, b)
+	if cards := inspect(cb).Cards; len(cards) != 2 || cards[1].PDFPage != 41 {
+		t.Fatalf("missing PDF position: %+v", cards)
+	}
 	if inspect(ca).Version != before.Version {
 		t.Fatal("other group's change leaked")
 	}

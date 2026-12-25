@@ -2,10 +2,23 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {chooseModel, modelKey} from '../src/agentModels.ts'
 import {createGroup, current, restoreGroups, saveGroups, selectGroup, setLaunch, snapshotGroups} from '../src/groupState.ts'
-import {groupActivity, launchRequest, preferredTerminal, readProfile, resumeAgent, resumeArgs, terminalQuote, yoloArgs} from '../src/workspaceTerminal.ts'
+import {groupActivity, liveTerminal, terminalRetryDelay, launchRequest, preferredTerminal, readProfile, resumeAgent, resumeArgs, terminalQuote, yoloArgs} from '../src/workspaceTerminal.ts'
 
 const profile = {machine: 'workspace', command: 'codex', cwd: '/data/workspace/wuwei'}
 const root = 'D:/notes'
+
+test('断线后只接续原机器和工作组的活动终端，拒绝授权时停止重试', () => {
+  const card = {terminal:'tty', machine:'ssh'}
+  const term = {address:'tty', machine:'ssh', group_id:'books'}
+  for (const patch of [{machine:''}, {group_id:'other'}, {address:'old'}, {state:'finished'}]) {
+    assert.equal(liveTerminal([{...term,...patch}], 'books', card), undefined)
+    assert.equal(liveTerminal([term,{...term,...patch}], 'books', card), term)
+  }
+  for (const reason of ['HTTP 401','forbidden','权限不足','generation mismatch','会话已结束']) {
+    assert.equal(terminalRetryDelay(reason, 0), undefined)
+  }
+  assert.deepEqual([0,1,2,3,4,5].map(n => terminalRetryDelay('EOF', n)), [2,4,8,16,30,undefined])
+})
 
 test('恢复会话只使用指定 CLI 的原生参数，不重放脚本、提示词或 YOLO', () => {
   const id = '12345678-1111-2222-3333-abcdefabcdef'

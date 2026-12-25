@@ -1,7 +1,8 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {tr} from './i18n'
 import {agentApi, errorText, native, type HerdrInfo, type HerdrTerminal} from './api'
 import {terminalLayout, type StoredTerminal} from './workspaceHistory'
-import {resumeAgent, resumeArgs} from './workspaceTerminal'
+import {liveTerminal, resumeAgent, resumeArgs, terminalRetryDelay} from './workspaceTerminal'
 import {place, type Rect} from './boardGeometry'
 import type {Point} from './graphDrawing'
 
@@ -212,8 +213,11 @@ export function useCanvasTerminals(
       updateGroup(targetGroup, (prev) =>
         prev.map(c => {
           if (c.id !== cardId) return c
-          const retries = (c.retries || 0) + 1
-          return {...c, status: 'error', sessionId: undefined, generation: undefined, error: errorText(e), retries, retryAt: Date.now() + 2000 * 2 ** Math.min(5, retries)}
+          const message = errorText(e), failures = c.retries || 0
+          const delay = rebuild ? undefined : terminalRetryDelay(message, failures)
+          return {...c, status: 'error', sessionId: undefined, generation: undefined, retries: failures + 1,
+            error: delay ? tr('{0} 秒后重连 · {1}', delay, message) : message,
+            retryAt: delay ? Date.now() + delay * 1000 : undefined}
         }),
       )
     } finally {
@@ -241,34 +245,32 @@ export function useCanvasTerminals(
 
   const reconnect = useCallback((card: CanvasTerminalCard, mode?: 'new' | 'resume') => {
     if (!byGroupRef.current[gKey]?.some(c => c.id === card.id && c.terminal === card.terminal)) return
+    updateGroup(gKey, list => list.map(c => c.id === card.id ? {...c, retries: 0, retryAt: undefined} : c))
     void connectCard(gKey, card.id, card.terminal, mode ? card : undefined, mode === 'resume')
-  }, [connectCard, gKey])
+  }, [connectCard, gKey, updateGroup])
 
-  const addresses = items.map(c => c.id).join(',')
-  // Auto-connect restored canvas terminals when matching scope Herdr info reports them live, and refresh metadata.
+  // React Query may reuse an identical Herdr snapshot indefinitely. Schedule each
+  // retry from the failed card itself and cancel it on group, vault or process changes.
   useEffect(() => {
-    if (!root || switchingVault || !herdr?.terminals || herdrScope !== scopeKey) return
-    const liveMap = new Map(herdr.terminals.filter(t => t.state !== 'finished' && (!t.group_id || t.group_id === gKey))
-      .map(t => [t.address, t]))
-    const currentCards = byGroupRef.current[gKey] || []
-    if (!currentCards.length) return
-
-    const toConnect: CanvasTerminalCard[] = []
-    for (const card of currentCards) {
-      const live = liveMap.get(card.terminal)
-      const retry = card.status === 'error' && !!card.retryAt && card.retryAt <= Date.now() && (card.retries || 0) < 4
-      if (live && (live.machine || '') === card.machine && (retry || card.status === 'disconnected') && !card.sessionId && !connecting.current.has(card.id)) {
-        toConnect.push(card)
+    if (!root || switchingVault || !herdr?.available || !herdr.terminals || herdrScope !== scopeKey || !items.length) return
+    const terms = herdr.terminals
+    const timers: number[] = []
+    for (const card of items) {
+      if (card.sessionId || connecting.current.has(card.id) || !liveTerminal(terms, gKey, card)) continue
+      const connect = () => void connectCard(gKey, card.id, card.terminal)
+      if (card.status === 'disconnected') connect()
+      else if (card.status === 'error' && card.retryAt) {
+        timers.push(window.setTimeout(connect, Math.max(0, card.retryAt - Date.now())))
       }
     }
 
     updateGroup(gKey, (prev) => {
       let changed = false
       const next = prev.map((card) => {
-        const live = liveMap.get(card.terminal)
-        if (!live || (live.machine || '') !== card.machine) return card
+        const live = liveTerminal(terms, gKey, card)
+        if (!live) return card
         const nextTitle = live.title || live.name || live.program || card.title
-        const nextProg = live.program || live.agent || card.program
+        const nextProg = resumeAgent(live.agent || '') || live.program || live.agent || card.program
         const nextCwd = live.cwd || card.cwd
         const nextMachine = live.machine || card.machine
         if (nextTitle !== card.title || nextProg !== card.program || nextCwd !== card.cwd || nextMachine !== card.machine) {
@@ -280,10 +282,8 @@ export function useCanvasTerminals(
       return changed ? next : prev
     })
 
-    for (const card of toConnect) {
-      void connectCard(gKey, card.id, card.terminal)
-    }
-  }, [herdr, herdrScope, scopeKey, switchingVault, root, gKey, addresses, updateGroup, connectCard])
+    return () => timers.forEach(timer => window.clearTimeout(timer))
+  }, [herdr, herdrScope, scopeKey, switchingVault, root, gKey, items, updateGroup, connectCard])
 
   const placeCard = useCallback(async (term: HerdrTerminal, point?: Point, tabGroup?: string): Promise<string | null> => {
     if (!root || currentVault.current !== vault || (term.group_id && term.group_id !== gKey)) return null
@@ -327,7 +327,7 @@ export function useCanvasTerminals(
       terminal: term.address,
       machine: term.machine || '',
       title: term.title || term.name || term.program || term.address,
-      program: term.program || term.agent || '',
+      program: resumeAgent(term.agent || '') || term.program || term.agent || '',
       cwd: term.cwd || '',
       x: Math.round(rect.x),
       y: Math.round(rect.y),

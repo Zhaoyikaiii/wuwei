@@ -1218,6 +1218,7 @@ export interface Workspace {
 }
 
 export interface WorkspaceCardSnapshot {
+  pdf_page?: number;
   annotation_count?: number;
   annotation_hash?: string;
   path: string;

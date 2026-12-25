@@ -45,12 +45,25 @@ Press `⌘N` (`Ctrl+N` on Windows/Linux) or double-click blank canvas space to s
 
 Choose **Related notes → ＋ Link new note** to create a linked note with a choice of relation and direction. Right-click notes to move, archive or trash them. Settings include schema management and local BGE model selection.
 
+### Search the workspace
+
+Press `Ctrl+K` or `⌘K` and enter a keyword in Entities using full-text or hybrid search. Choose notes, PDF, highlights and comments, terminals or groups. Use the arrow keys and Enter to open a result. Expanding the query filters switches to note search.
+
+PDF search scans text layers in loaded documents in the current group. A text match opens the matching page. Annotation results cover documents recorded on this device, including quotes, comments and replies, excluding trash. Terminal results match card titles, machines, programs and directories in this group. Terminal output stays out of search.
+
+### Translate PDF pages
+
+Open **Translate page** in the desktop PDF toolbar and check the service and languages. Opening the panel extracts text locally. Scanned pages require a text layer. Wide cards show the translation on the right and narrow cards below the PDF. **Translate this page** sends just the current page. **Translate as I read** waits until you stay on a page for about 750 ms before sending it. It pauses on inactive cards and never prefetches later pages. Use **Stop translating** in the panel header, change service or language, or close the panel to end continuous translation.
+
+Pages are sent in sequence to the selected service in chunks of up to 16,000 characters for the model or 500 UTF-8 bytes for MyMemory. Check your provider’s charges and quota. Only send public text to MyMemory, which may retain it. **Retry** resumes at the first unfinished chunk. The panel holds up to 16 results in memory by page, languages and service. Closing the panel clears them. Nothing is written to the PDF or notes.
+
 ### Translate, polish and summarize with an auxiliary model
 
 The desktop app also supports translation without an API key. Check the destination before sending sensitive text.
 
 - **Google Translate** opens in your browser. The selection (up to 5,000 characters) appears in the URL and may remain in browser history. Paste the translation back into Wuwei to use the result.
 - **MyMemory** returns translations to Wuwei. Select the source language and send up to 500 UTF-8 bytes per request. The [anonymous quota](https://mymemory.translated.net/doc/usagelimits.php) is 5,000 characters per day. Only send public text because the service may retain it long term.
+- **Side by side** shows the source and translation together. Save the translation as a comment on a PDF or note, then open the margin notes and select **Side by side** to see the pair while reading. Switching views makes no translation request.
 - **Fallback** is available when the model is configured and the selection fits the MyMemory limit. Opt in for one request to retry once with the other provider on failure. Google Translate only opens on click. Polishing and summarizing use the configured model exclusively.
 
 In **Settings → Auxiliary model** on desktop, enter the base URL of an OpenAI-compatible Chat Completions service (for example, `https://api.openai.com/v1`) and the API key. Wuwei automatically requests /models at that address. Choose a chat model from the list. A single result is selected if the field is empty. Refresh the list or enter a custom model ID as needed. Re-enter the key after changing the service address. Remote services require HTTPS. Local loopback services can use HTTP. **Test connection** sends a fixed test message and may incur provider charges. Click **Save** to apply the configuration.
@@ -84,6 +97,8 @@ Use the magnifier at the bottom of Settings to find a page. When recording a sho
 - **Paths and schema map.** Use bottom-left breadcrumbs or `SPC y p` (copy absolute path), `SPC y r` (copy relative path), and `SPC f o` (reveal in Finder / Explorer). Press `SPC s m` to open the non-modal visual Schema ER diagram and rule inspector—even vaults without `schema.yaml` display an inferred folder graph.
 
 ### Herdr inbox
+
+After an attachment fails, terminal cards try to reconnect up to five times while the same terminal remains live on the matching machine, address and group. Retries stop for authentication or permission failures and finished processes. Reconnection never replays commands or starts a new process.
 
 Click **Inbox** next to the terminal or press **Space w i**. Search by title, directory or group and filter by machine, group or status. **Done** marks a completed turn. Exited sessions appear under **Other** or **Attention** for failures. Notifications for the current vault stay on this device. The badge counts unread notifications, then outstanding requests and errors. Mute individual groups on each device. The newest 100 notifications include titles and status changes. Terminal output stays out of the log.
 
@@ -125,11 +140,11 @@ Opening or switching to a vault at a Git repository root triggers a fast-forward
 
 Choose **Workspace history → Devices → Save to vault** for a single export. Auto-save writes immediately when enabled, then after five idle seconds and before normal desktop close or vault switch. Browser tabs opt in separately. Git follows its own schedule. Include `.wuwei/workspace.json` in the sync scope.
 
-Desktop auto-save defaults to on for branches explicitly configured with `wuweiPushOnClose` for the current upstream. Turn it off under **Devices**. After a successful pull on open, updated layouts replace matching local layouts. Existing nonempty card layouts are backed up before replacement. Local launch profiles are preserved. A change during use pauses auto-save until you import or explicitly save.
+Opening a vault or choosing **Pull and refresh** loads the groups, active card, reading positions and camera directly from `.wuwei/workspace.json` after Git pulls successfully. A local group with the same name does not change which layout opens. Previous card layouts are kept in local recovery snapshots. If the file is missing, Wuwei uses the local workspace. Terminals and launch profiles stay on the device.
 
-After the first sync, opening the vault keeps the last active group on this device when available. Changes to different groups merge. If both sides change one group, open **Devices**, compare the layouts and choose which side wins conflicts. Choosing **Notes only** in session recovery leaves the remote work untouched.
+Desktop auto-save defaults to on for branches explicitly configured with `wuweiPushOnClose` for the current upstream. You can turn it off under **Devices**.
 
-The file includes the selected group, open and archived groups, archive times, relative note paths, pins, geometry, tabs, links, active cards, camera, reading positions, named snapshots and task lists. Use a named snapshot to preserve earlier layouts. Theme, reading preferences and shortcuts are optional. Keep secrets out of names and task text. Note bodies stay in their original files. Private note paths, terminals, launch profiles, drafts and recent activity stay local. Update all devices before sharing layouts.
+The file includes the selected group, open and archived groups, archive times, relative note paths, pins, geometry, tabs, links, active cards, camera, reading positions, named snapshots and task lists. Use a named snapshot to preserve earlier layouts. Wuwei applies the theme, reading preferences and shortcuts when they are included in the file. Keep secrets out of names and task text. Note bodies stay in their original files. Private note paths, terminals, launch profiles, drafts and recent activity stay local. Update all devices before sharing layouts.
 
 Transient network failures on open trigger retries after 15, 30 and 60 seconds. A failed offline push can resume on the next open only for the recorded commit. The status bar shows outgoing and incoming counts. Resolve diverged branches, staged changes and conflicts in the Git panel.
 
@@ -896,7 +911,7 @@ Run `codex`, `claude` or `agy` in a new Herdr workspace shell to connect to `wuw
 - Only the new shell's PATH is changed. Absolute paths, aliases or resetting PATH can bypass the launchers. No workspace token is written to arguments or MCP files.
 - For remote Linux and macOS machines with a standard SSH target, Wuwei opens a per-terminal reverse forward using the system OpenSSH client. The host must already be trusted and support noninteractive login and forwarding. Custom transports (via) and machines without a target still need a route to the same loopback port.
 
-- Call `inspect_workspace` before each turn. It returns the original group's ID and name, active note, cards, hashes, group terminals and version. Changing the foreground group leaves the binding intact.
+- Call `inspect_workspace` before each turn. It returns the original group's ID and name, active note, cards, hashes, group terminals and version. PDF cards include the current page in `pdf_page`, starting at 1. Changing the foreground group leaves the binding intact.
 - Subscribe to `wuwei://workspace` and fetch the resource again after an update. Compare `version` and each card's `content_hash`. Use `read_note` with the exact path to fetch changed bodies. Clients without subscriptions must refresh explicitly. Reads use saved, indexed content and fail if indexing fails.
 - Pinned and minimized cards remain open. Closing a card removes access on the next sync. A note open in two groups is shared. This endpoint exposes no backlink traversal, global queries or writes.
 - A PowerShell script can fetch the snapshot with `Invoke-RestMethod -Uri $env:WUWEI_CONTEXT_URL -Headers @{Authorization="Bearer $env:WUWEI_MCP_TOKEN"}`. The UI renews the snapshot every 30 seconds. Reads pause after two minutes without a sync.

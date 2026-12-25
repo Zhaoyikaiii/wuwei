@@ -3,11 +3,18 @@ import {useState, useRef} from 'react'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
 import {CanvasReading} from '../../src/CardContent'
 import {Desk} from '../../src/desk'
+import {WorkspaceHistory} from '../../src/HistoryDialog'
+import {usePortableWorkspace} from '../../src/usePortableWorkspace'
+import {useWalk} from '../../src/useWalk'
+import {Search} from '../../src/Search'
+import {registerPdf} from '../../src/workspaceSearch'
+import {useCanvasTerminals} from '../../src/useCanvasTerminals'
+import {PdfTranslation} from '../../src/PdfTranslation'
 import {TextActions} from '../../src/AuxiliaryModel'
 import '../../src/style.css'
 
 // Keep the real editor, selection handlers and styles. Only the vault is in memory.
-const desk = {root: 'demo', groupId: location.hash.slice(1), nodes: [], info: {aliases: {}, tags: []}, prefs: {}, schema: {}}
+const desk = {root: 'demo', groupId: location.hash.slice(1), nodes: [], info: {aliases: {}, tags: [], views:[], relations:[]}, prefs: {}, schema: {}}
 let doc = {path: 'demo.md', title: 'Example', links: [], content: window.name}
 window.getText = () => doc.content
 const session = {
@@ -28,6 +35,64 @@ function Example() {
   </article>
 }
 
+const group = {id: 'search', name: 'Kubernetes'}
+const board = {walk:{root:desk.root, group, groups:[group], items:[{path:'book.pdf'}]},
+  terminals:{items:[{id:'t',title:'Codex',cwd:'/kubernetes',program:'codex',machine:'ssh'}]}}
+function TestSearch() {
+  return <Search board={board} initialTag="" nodes={[]} nodeTypes={[]} revision={1}
+    chooseWorkspace={hit => { window.hit = hit }} close={()=>{}} />
+}
+
+const live = {available:true, terminals:[{address:'ssh:1', machine:'ssh', group_id:'retry', agent:'codex',program:'node'}]}
+function TestTerminal() {
+  const terminals = useCanvasTerminals('demo','retry',live,'demo\0retry',()=>[],()=>({x:0,y:0}))
+  return <div id="terminal">{terminals.items[0]?.status}</div>
+}
+
+function TestPages() {
+  const [page,setPage] = useState(1)
+  const [active,setActive] = useState(true)
+  const [open,setOpen] = useState(true)
+  const reader = {page_text: n => n === 3 ? '' : 'Page ' + n + ' ' + 'a'.repeat(490) + ' end here'}
+  return <div style={{width:430}}>
+    <button onClick={() => setActive(!active)}>focus</button>
+    {[1,2,3,4].map(n => <button key={n} onClick={() => setPage(n)}>P{n}</button>)}
+    {open && <PdfTranslation root="demo" reader={reader} page={page} active={active} close={() => setOpen(false)} />}
+  </div>
+}
+
+function TestPortable() {
+  const walk = useWalk('merge')
+  const portable = usePortableWorkspace(walk, {...desk, drafts: {unsaved: () => false},
+    setIssue: message => { window.issue = message }}, {is_repo:false})
+  window.walk = walk
+  return <WorkspaceHistory walk={walk} portable={portable} cards={new Map()} terminals={{groups:{},items:[]}}
+    initialTab="portable" close={()=>{}} />
+}
+
+let app = <Example />
+if (location.hash === '#merge') {
+  const card = path => ({path,x:0,y:0,w:320,h:400})
+  if (!localStorage.getItem('wuwei.walk.v2.merge')) {
+    const group = {id:'device',name:'Reading',color:0,dockCollapsed:false,
+      scope:{folder:'',query:'',kind:'',relation:'',connected:false,trail:[]},
+      walk:{items:[card('a.md'),card('b.md')],hops:[],history:['a.md','b.md'],index:1}}
+    localStorage.setItem('wuwei.walk.v2.merge', JSON.stringify({groups:[group],selected:group.id}))
+  }
+  window.vault = {version:1,selected:'vault',groups:[{id:'vault',name:'Reading',color:1,
+    items:[card('b.md'),card('c.md')],hops:[],snapshots:[]}]}
+  app = <TestPortable />
+} else if (location.hash === '#pages') {
+  app = <TestPages />
+} else if (location.hash === '#search') {
+  registerPdf('demo','search','book.pdf',{pages:2, text:n => n === 2 ? 'Kubernetes\nruns applications' : ''})
+  localStorage.setItem('wuwei.mark.path.["demo","demo.md"]', '1')
+  app = <TestSearch />
+} else if (location.hash === '#retry') {
+  localStorage.setItem('wuwei.canvas-terms.v2.demo.retry',JSON.stringify([{terminal:'ssh:1',machine:'ssh'}]))
+  app = <TestTerminal />
+}
+
 createRoot(document.getElementById('app')).render(
-  <QueryClientProvider client={new QueryClient()}><Desk.Provider value={desk}><Example /></Desk.Provider></QueryClientProvider>
+  <QueryClientProvider client={new QueryClient()}><Desk.Provider value={desk}>{app}</Desk.Provider></QueryClientProvider>
 )

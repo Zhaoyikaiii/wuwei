@@ -1,4 +1,3 @@
-import {layoutIndex, layoutChanges} from '../src/portableWorkspace.ts'
 import {fromTemplate} from '../src/groupState.ts'
 import {launchRequest} from '../src/workspaceTerminal.ts'
 import test from 'node:test'
@@ -8,18 +7,6 @@ import {encodePortable, decodePortable, installPortable} from '../src/portableWo
 import {encodeSnapshots, snapshotsKey, readSnapshots} from '../src/workspaceHistory.ts'
 import {saveGroups} from '../src/groupState.ts'
 import {handoffTerminals} from '../src/handoff.ts'
-
-test('双端分别修改时保留各自布局，同组改动和删除冲突可识别', () => {
-  const index = groups => layoutIndex(decodePortable(target, encodePortable(groups, storage())))
-  const b = {...group, name:'B', id:'b'}
-  const base = index([local,b])
-  const ours = index([{...local, name:'A1'},b])
-  const theirs = index([local,{...b, name:'B2'}])
-  assert.deepEqual(layoutChanges(ours,theirs,base).map(d => [d.localOnly,d.conflict]), [[true,false],[false,false]])
-  assert.equal(layoutChanges(ours,index([b]),base)[0].conflict,true)
-  assert.equal(layoutChanges(ours,index([{...local,name:'A2'},b]),base)[0].conflict,true)
-  assert.deepEqual(layoutChanges(ours,ours,base),[])
-})
 
 test('损坏布局从上一次本机记录恢复，工作组模板隔离启动权限和机器路径', () => {
   const launch = {machine:'m',command:'codex',cwd:'',repository:'/private/git',yolo:true}
@@ -45,6 +32,25 @@ const card = {path:'one.md', x:0, y:20, w:320, h:420, tabGroup:'private.local.md
 const local = {...group, launch:{machine:'host', cwd:source, command:'codex', yolo:true},
   walk:{...group.walk, items:[card,{...card,path:'private.local.md'},{...card,path:'.local/memo.md'},{...card,path:'../outside.md'}],
     hops:[{from:card.path,to:'private.local.md'}], history:['private.local.md'], index:0}}
+
+test('按文件中的工作组和活动卡片打开，本地卡片只进入恢复快照', () => {
+  for (const [name, localId] of [['同名独立组','device'], ['同一工作组','vault']]) {
+    const left = {...group, id:localId, name:'Reading', walk:{...group.walk, items:[card], history:[card.path],index:0}}
+    const remote = {...group,id:'vault',name:'Reading',walk:{...group.walk,
+      items:[{...card,path:'book.pdf'},{...card,path:'guide.md'}],history:['book.pdf','guide.md'],index:0}}
+    const store = storage()
+    const file = decodePortable(source,encodePortable([remote],store,undefined,'vault'))
+    const opened = installPortable(source,file,[left],store)
+    assert.deepEqual(opened.map(g=>g.id),['vault'],name)
+    assert.deepEqual(opened[0].walk.items.map(c=>c.path),['book.pdf','guide.md'],name)
+    assert.equal(opened[0].walk.history[opened[0].walk.index],'book.pdf',name)
+    const again = installPortable(source,file,opened,store)
+    assert.deepEqual(again,opened,name)
+    const backups = readSnapshots(source,'vault',store.getItem(snapshotsKey(source,'vault')))
+    assert.deepEqual(backups.map(s=>[s.backup,s.group.walk.items[0].path]),[[true,'one.md']],name)
+    assert.ok(!encodePortable(again,store).includes('one.md'),name)
+  }
+})
 
 test('portable layouts allow only relative notes, named layouts and explicit preferences', () => {
   const from = storage()

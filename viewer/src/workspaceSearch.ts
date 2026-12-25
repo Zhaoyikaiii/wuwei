@@ -1,0 +1,73 @@
+import type {AnnotationSet} from './mygo'
+import type {CanvasTerminalCard} from './useCanvasTerminals'
+import type {Group} from './groupState'
+import {location} from './annotationModel.ts'
+
+export type WorkspaceHit = {title: string; detail: string; snippet?: string} & (
+  | {kind: 'pdf'; path: string; page?: number}
+  | {kind: 'mark'; path: string; id: string}
+  | {kind: 'terminal' | 'group'; id: string}
+)
+export type SearchScope = WorkspaceHit['kind'] | 'all' | 'note'
+
+export function snippet(content: string, query: string) {
+  const text = content.replace(/\s+/g, ' ').trim()
+  const at = text.toLowerCase().indexOf(query)
+  if (at < 0) return
+  const start = Math.max(0, at - 42), end = at + query.length + 70
+  return (start ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '')
+}
+
+export function workspaceMatches(query: string, scope: SearchScope, groups: Pick<Group, 'id'|'name'>[],
+  terminals: Pick<CanvasTerminalCard,'id'|'machine'|'title'|'cwd'|'program'>[], paths: string[], sets: AnnotationSet[]) {
+  const hits: WorkspaceHit[] = []
+  const matches = (s: string) => s.toLowerCase().includes(query)
+  if (scope === 'all' || scope === 'group') for (const group of groups) {
+    if (matches(group.name)) hits.push({kind:'group', id:group.id, title:group.name, detail:group.id})
+  }
+  if (scope === 'all' || scope === 'terminal') for (const t of terminals) {
+    const detail = [t.machine, t.program, t.cwd].filter(Boolean).join(' · ')
+    if (matches(t.title) || matches(detail)) hits.push({kind:'terminal', id:t.id, title:t.title, detail})
+  }
+  if (scope === 'all' || scope === 'pdf') for (const path of paths) {
+    if (matches(path)) hits.push({kind:'pdf', path, title:path.split('/').at(-1)!, detail:path})
+  }
+  if (scope === 'all' || scope === 'mark') for (const {path, items} of sets) {
+    for (const mark of items) {
+      if (mark.deleted_at) continue
+      const fields = [mark.note, mark.quote, ...(mark.replies ?? []).flatMap(r => [r.question,r.answer])]
+      const found = fields.find(t => t && matches(t))
+      if (!found && !matches(path)) continue
+      hits.push({kind:'mark', path, id:mark.id, title:path.split('/').at(-1)!, detail:path + ' · ' + location(mark),
+        snippet:found ? snippet(found, query) : (mark.note || mark.quote).slice(0,120)})
+      if (hits.length >= 80) return hits
+    }
+  }
+  return hits
+}
+
+type Reader = {pages: number; text: (page: number) => string}
+const readers = new Map<string, Reader>()
+const key = (root: string, group: string, path: string) => JSON.stringify([root,group,path])
+export function registerPdf(root: string, group: string, path: string, reader: Reader) {
+  const id = key(root,group,path)
+  readers.set(id, reader)
+  return () => { if (readers.get(id) === reader) readers.delete(id) }
+}
+
+// One step extracts at most one page. No PDF content is persisted or sent to an agent.
+export function* pdfMatches(root: string, group: string, paths: string[], query: string, perBook: number, onError: (e: unknown) => void) {
+  for (const path of paths) {
+    const id = key(root,group,path), reader = readers.get(id)
+    if (!reader) continue
+    let count = 0
+    for (let page = 1; page <= reader.pages && count < perBook; page++) {
+      if (reader !== readers.get(id)) break
+      let match: string | undefined
+      try { match = snippet(reader.text(page), query) }
+      catch (e) { onError(e) }
+      if (match) count++
+      yield match ? {kind:'pdf' as const, path, page, title:path.split('/').at(-1)!, detail:path, snippet:match} : undefined
+    }
+  }
+}

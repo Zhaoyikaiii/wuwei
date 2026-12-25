@@ -44,6 +44,12 @@ function board() {
   return minimize(walk, 'B')
 }
 
+test('workspace snapshots expose the current PDF page only on that card', () => {
+  const state = updateWalk(initial(), w => open(w, 'manual.pdf#page=41'))
+  const cards = snapshotGroups(state).groups[0].cards
+  assert.deepEqual(cards.filter(c => 'pdf_page' in c).map(c => [c.path,c.pdf_page]), [['manual.pdf',41]])
+})
+
 const legacy = saveWalk(board())
 const initial = () => restoreGroups('vault', null, legacy)
 const paths = (walk) => walk.items.map((c) => c.path)

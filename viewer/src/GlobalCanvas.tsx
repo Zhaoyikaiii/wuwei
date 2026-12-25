@@ -21,6 +21,7 @@ import {stepCameraZoom, wheelZoom, zoomAround} from './cameraZoom'
 import {useView} from './store'
 
 interface Props extends GlobalData {
+  markTarget?: MarkTarget; setMarkTarget: (target?: MarkTarget) => void
   canvasControls: ReactNode
   board: Board; center: string | null; showGraph?: boolean; labels: boolean; minimap: boolean; grid?: boolean; motion: boolean
 }
@@ -77,12 +78,12 @@ export default function GlobalCanvas(props: Props) {
   const [mode, setMode] = useState<'cursor' | 'hand'>('cursor')
   const [overview, setOverview] = useState(false)
   const [markToolbar, setMarkToolbar] = useState<HTMLSpanElement | null>(null)
-  const [markTarget, setMarkTarget] = useState<MarkTarget>()
+  const {markTarget, setMarkTarget} = props
   const markRequest = useMemo(() => ({
     target: markTarget?.group === id ? markTarget : undefined,
     open: walk.open, select: setMarkTarget, done: () => setMarkTarget(undefined), ask: props.board.agents?.askAboutMarks,
     shareNote: props.board.agents?.shareNote,
-  }), [id, markTarget, walk.open, props.board.agents?.askAboutMarks, props.board.agents?.shareNote])
+  }), [id, markTarget, setMarkTarget, walk.open, props.board.agents?.askAboutMarks, props.board.agents?.shareNote])
   const [minimapActive, setMinimapActive] = useState(false)
   const [navSignal, setNavSignal] = useState(0)
   const minimapTimer = useRef<number | undefined>(undefined)

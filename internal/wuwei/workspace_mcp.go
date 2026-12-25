@@ -512,7 +512,7 @@ func (g *shellGrant) server(ctx context.Context) *mcp.Server {
 		data, _ := json.Marshal(v)
 		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: workspaceURI, MIMEType: "application/json", Text: string(data)}}}, nil
 	})
-	mcp.AddTool(srv, &mcp.Tool{Name: "inspect_workspace", Description: "Current group, active note, open cards with hashes and annotation counts, and group terminals. Refresh before every turn."}, func(ctx context.Context, _ *mcp.CallToolRequest, _ inspectWorkspaceInput) (*mcp.CallToolResult, workspaceView, error) {
+	mcp.AddTool(srv, &mcp.Tool{Name: "inspect_workspace", Description: "Current group, active note, open cards with hashes, annotation counts and current PDF page numbers (pdf_page, 1-based), and group terminals. Refresh before every turn."}, func(ctx context.Context, _ *mcp.CallToolRequest, _ inspectWorkspaceInput) (*mcp.CallToolResult, workspaceView, error) {
 		v, _, _, err := g.read(ctx, "")
 		return nil, v, err
 	})

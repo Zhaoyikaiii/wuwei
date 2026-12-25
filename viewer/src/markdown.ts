@@ -14,7 +14,9 @@ export function lex(source: string) {
         const raw = src.match(/^\$\$[\s\S]+?\$\$[ \t]*(?:\n|$)/)?.[0]
         return raw ? {type: 'formula', raw} : undefined
       }],
-      startBlock: [(src: string) => src.search(/^\$\$/m)],
+      // Marked asks for the next extension before every paragraph. Avoid scanning
+      // the entire remaining document each time when there are no math blocks.
+      startBlock: source.includes('$$') ? [(src: string) => src.search(/^\$\$/m)] : [],
       renderers: {},
       childTokens: {},
     },

@@ -45,6 +45,7 @@ type WorkspaceGroupAction struct {
 }
 
 type WorkspaceCardSnapshot struct {
+	PDFPage         int    `json:"pdf_page,omitempty"`
 	AnnotationCount int    `json:"annotation_count,omitempty"`
 	AnnotationHash  string `json:"annotation_hash,omitempty"`
 	Path            string `json:"path"`

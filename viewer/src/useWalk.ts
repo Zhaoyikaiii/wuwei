@@ -27,9 +27,14 @@ export function useWalk(root: string) {
   const active = cards.visible.length ? history[index] : null
   const importedViews = useMemo(() => new Map<string, Camera>(), [root])
   const previousGroups = useRef(state)
+  const fromFile = useRef(false)
   useEffect(() => {
     const before = previousGroups.current
     previousGroups.current = state
+    if (fromFile.current) {
+      fromFile.current = false
+      return
+    }
     if (before.root !== root) return
     const change = visitChanges(groups.current(before), group, active)
     const previous = new Map(before.groups.map(g => [g.id, g]))
@@ -112,14 +117,23 @@ export function useWalk(root: string) {
     }
     return {
       viewportCenter, camera, restoreCamera, importedViews, flush,
-      importGroups: (incoming: groups.Group[], active: string, removed: Set<string>) => update(prev => {
-        const merged = incoming.map(next => {
-          const local = prev.groups.find(g => g.id === next.id)
-          return local ? {...local, name: next.name, color: next.color, walk: next.walk, plan: next.plan, archivedAt: next.archivedAt} : next
+      importGroups: (incoming: groups.Group[], active: string) => {
+        // 从库中恢复时，未列出的本机组不参与下一次写回。保留本机记录和快照。
+        const before = previousGroups.current
+        const ids = new Set(incoming.map(g => g.id))
+        if (before.groups.some(g => !ids.has(g.id) && (g.walk.items.length || g.launch || g.plan))) {
+          store().setItem(keyOf(root) + '.before-pull', groups.saveGroups(before))
+        }
+        fromFile.current = true
+        syncNow.current = true
+        update(prev => {
+          const merged = incoming.map(next => {
+            const local = prev.groups.find(g => g.id === next.id)
+            return local ? {...local, name: next.name, color: next.color, walk: next.walk, plan: next.plan, archivedAt: next.archivedAt} : next
+          })
+          return {...prev, selected: active, groups: merged}
         })
-        const other = prev.groups.filter(g => !removed.has(g.id) && !incoming.some(next => next.id === g.id))
-        return {...prev, selected: active, groups: groups.retainGroups([...merged, ...other])}
-      }),
+      },
       restoreSnapshot: (snapshot: groups.Group, cam?: Camera) => {
         if (snapshot.id !== selected || snapshot.walk.root !== root) return
         restoreCamera.current = cam && {id: selected, cam}
