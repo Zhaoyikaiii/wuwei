@@ -156,3 +156,106 @@ func TestBoardTrackingExecutionRechecksIdentity(t *testing.T) {
 		})
 	}
 }
+
+func TestBoardReviewChecksEveryTrackedSession(t *testing.T) {
+	h := lookupLibrary(t)
+	call := personalTestAPI(t, h)
+	req := trackedBoardRequest(t, h, "board/selected")
+	dir := h.personalChatDir(req.Root)
+	selected := personal.AgentLink{Machine: req.Machine, Created: req.Created, Path: req.Path, State: "done"}
+	peer := selected
+	peer.Created++
+	links := map[string]personal.AgentLink{
+		req.ID: selected, "board/peer": peer, "board/unrelated": {Path: "Plan.md", State: "working"},
+	}
+	save := func() {
+		t.Helper()
+		if err := personal.SaveAgentLinks(dir, links); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	var scenario atomic.Value
+	scenario.Store("done")
+	var reads atomic.Int32
+	installMockHost(t, grpc.UnaryInterceptor(func(ctx context.Context, in any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+		if _, ok := in.(*hostv1.GetHostInfoRequest); ok {
+			return next(ctx, in)
+		}
+		reads.Add(1)
+		switch r := in.(type) {
+		case *hostv1.GetAgentRequest:
+			a := &hostv1.AgentInstance{AgentId: r.AgentId, Machine: req.Machine, CreatedMs: req.Created, State: "done",
+				Source: hostv1.AgentSource_AGENT_SOURCE_MANAGED_HERDR}
+			switch r.AgentId {
+			case req.ID:
+			case "board/peer":
+				a.CreatedMs = peer.Created
+				a.Status = &hostv1.AgentStatus{Message: "private peer summary", State: "done"}
+				switch mode := scenario.Load().(string); mode {
+				case "working", "permission", "error":
+					a.Status.State = mode
+				case "exit":
+					a.HasExitCode, a.ExitCode = true, 1
+				case "restarted":
+					a.CreatedMs++
+				case "offline":
+					return nil, status.Error(codes.Unavailable, "private failure")
+				case "added":
+					if err := personal.SaveAgentLinks(dir, map[string]personal.AgentLink{req.ID: selected, "board/peer": peer, "board/new": selected}); err != nil {
+						return nil, err
+					}
+				}
+			default:
+				t.Errorf("inspected unrelated session %q", r.AgentId)
+			}
+			return &hostv1.GetAgentResponse{Agent: a}, nil
+		case *hostv1.ListRecentEventsRequest:
+			if r.AgentId != req.ID {
+				t.Error("read peer history")
+			}
+			return &hostv1.ListRecentEventsResponse{}, nil
+		}
+		t.Errorf("unexpected host call %T", in)
+		return next(ctx, in)
+	}))
+	identities := []map[string]any{
+		{"agent_id": req.ID, "machine": req.Machine, "created_ms": req.Created},
+		{"agent_id": "board/peer", "machine": peer.Machine, "created_ms": peer.Created},
+	}
+	body := map[string]any{"root": req.Root, "path": req.Path, "agent_id": req.ID, "machine": req.Machine, "created_ms": req.Created}
+	for _, bad := range [][]map[string]any{{}, identities[:1], {identities[0], identities[0]}} {
+		body["review"] = bad
+		call("tracking/execution", body, 409, nil)
+	}
+	body["review"] = identities
+	stale := peer
+	stale.Stale = true
+	links["board/peer"] = stale
+	save()
+	call("tracking/execution", body, 409, nil)
+	if reads.Load() != 0 {
+		t.Fatal("invalid membership reached host")
+	}
+	links["board/peer"] = peer
+	save()
+	for _, mode := range []string{"working", "permission", "error", "exit", "offline", "restarted", "done", "added"} {
+		scenario.Store(mode)
+		code := 200
+		switch mode {
+		case "offline":
+			code = 503
+		case "restarted", "added":
+			code = 409
+		}
+		var got struct {
+			Verified bool   `json:"verified"`
+			Pending  string `json:"pending"`
+		}
+		raw := call("tracking/execution", body, code, &got)
+		if strings.Contains(raw, "private") || got.Verified != (mode == "done") ||
+			code == 200 && !got.Verified && got.Pending != "board/peer" {
+			t.Fatalf("%s: %s", mode, raw)
+		}
+	}
+}

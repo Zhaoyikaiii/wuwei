@@ -1,6 +1,8 @@
+@import "./projects.css";
 @import "./personal-fx.css";
 @import "./personal-skills.css";
 @import "./personal-sessions.css";
+@import "./personal-briefing.css";
 
 /* Keep the launcher clear of notes and the zoom controls. */
 .workspace-heading .personal-launch{margin-left:auto}

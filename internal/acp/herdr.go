@@ -1256,14 +1256,11 @@ func (m *Manager) FocusHerdr(terminal, mode string) error {
 
 	// `herdr-app do ...` updates the window in the background without bringing it to the front;
 	// launching bare `herdr-app` raises the existing window (or opens it if not running).
-	raiseErr := raiseHerdrAppWindow(appBin, env)
-	if actionErr != nil && raiseErr != nil {
+	// Raising an unrelated window must not mask a failed terminal selection.
+	if actionErr != nil {
 		return actionErr
 	}
-	if mode == "peek" && actionErr != nil {
-		return actionErr
-	}
-	return nil
+	return raiseHerdrAppWindow(appBin, env)
 }
 
 func (m *Manager) SendHerdrKeys(terminal string, keys []string) error {

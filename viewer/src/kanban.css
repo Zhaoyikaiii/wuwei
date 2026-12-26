@@ -141,6 +141,22 @@
 .kb-observed time{margin-left:auto}
 .kb-inspection p{margin:12px 0 0;overflow-wrap:anywhere}
 .kb-inspection .kb-summary{font-size:13px;color:var(--ink);line-height:1.6;user-select:text}
+.kb-inspection .task-permission{height:30px;margin-top:8px}
+.kb-report{margin-top:12px;border-top:1px solid var(--hairline);padding-top:8px;user-select:text}
+.kb-report>div{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.kb-report h3{margin:0;font-size:13px;font-weight:600;letter-spacing:-.015em}
+.kb-report button{height:28px;font-size:12px}
+.kb-report dl{margin:4px 0 8px;display:grid;gap:8px;line-height:1.5}
+.kb-report dl>div{display:grid;grid-template-columns:5em minmax(0,1fr);gap:8px}
+.kb-report:lang(en) dl>div{grid-template-columns:7.5em minmax(0,1fr)}
+.kb-report dt,.kb-report small{color:var(--muted);font-size:12px}
+.kb-report dd{margin:0;min-width:0;color:var(--ink);overflow-wrap:anywhere}
+.kb-report dd[data-warning]{color:var(--warn)}
+.kb-report :is(span,code){display:block}
+.kb-report code{font:12px/1.6 var(--mono);font-variant-numeric:tabular-nums}
+@media(width < 420px){
+  .kb-report dl>div,.kb-report:lang(en) dl>div{grid-template-columns:minmax(0,1fr);gap:2px}
+}
 .kb-inspection .herdr-activity{margin:12px -16px 0}
 .kb-inspection .execution-events{padding-bottom:0;overflow:visible}
 .kb-review [role=alert]{color:var(--danger)}

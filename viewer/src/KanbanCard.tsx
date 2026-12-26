@@ -389,6 +389,7 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
   const canFinish = reviewed && field === 'status' && mode.eligible.has(reviewed.path) && moves.get(reviewed)?.some(c => c.value === 'done')
   return <>
     {tasks && review && !docked && <KanbanReview root={desk.root} review={review}
+      links={tasks.links.get(review.item.path) ?? []} open={tasks.open}
       current={!disabled && !!reviewed && reviewed.entity === review.item.entity && reviewed.value === review.item.value &&
         reviewed.content_hash === review.item.content_hash && field === review.field}
       close={() => setReview(undefined)} openNote={() => openNote(review.item.path)}

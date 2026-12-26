@@ -61,6 +61,12 @@ async function failure(res: Response) {
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  if (native && path.startsWith('/api/personal/')) {
+    const {status, body} = await Library.personal.with({signal: options?.signal ?? undefined})(
+      options?.method ?? 'GET', path, typeof options?.body === 'string' ? options.body : '')
+    if (status < 200 || status >= 300) throw await failure(new Response(body, {status}))
+    return (body ? JSON.parse(body) : undefined) as T
+  }
   const res = await fetch(WUWEI_API_ORIGIN + path, options)
   if (!res.ok) throw await failure(res)
   const text = await res.text()
@@ -322,10 +328,11 @@ interface PersonalInput {
   tier?: PersonalTier
 }
 export interface BoardFollow {
-  root: string; path: string; machine: string; created_ms: number; sync_status?: string
+  root: string; path: string; machine: string; created_ms: number; sync_status?: string; project_version?: string
+  handoff_from?: string; handoff_version?: string
 }
-export interface BoardTracking extends Omit<BoardFollow, 'root'> {
-  agent_id: string; state: string; progress?: number; stale?: boolean
+export interface BoardTracking extends Pick<BoardFollow, 'path' | 'machine' | 'created_ms' | 'sync_status'> {
+  agent_id: string; state: string; progress?: number; stale?: boolean; failed?: boolean
 }
 export interface PersonalChatRequest extends PersonalInput {
   request_id: string; message: string; agent_id?: string; skill_id?: string; review_for?: string; mode?: string; vault_only?: boolean
@@ -376,6 +383,7 @@ export interface PersonalOverview {
 }
 export interface PersonalChatAgent {
   created_ms?: number
+  other_vault?: boolean
   id: string; provider: string; machine: string; state: string; title?: string; progress?: number
   herdr?: boolean; workspace?: string; directory?: string; group_id?: string; group_name?: string; linked_note?: string
 }
@@ -421,6 +429,15 @@ export interface PersonalExecution {
   exit_code?: number
   events: PersonalExecutionEvent[]
   events_unavailable?: boolean
+}
+export interface BoardReport {
+  scoped: boolean; limited?: boolean
+  completed: number; failed: number; pending: number
+  files?: string[]
+  tests?: {runner: string; state: 'started' | 'completed' | 'failed'}[]
+}
+export interface BoardExecution extends PersonalExecution {
+  verified?: boolean; pending?: string; report?: BoardReport; handoff_version?: string
 }
 export interface PersonalChatState {
   state: 'idle' | 'working'
@@ -477,10 +494,37 @@ export const getPersonalChat = (signal?: AbortSignal) => request<PersonalChatHis
 export const getPersonalOverview = (signal?: AbortSignal) => request<PersonalOverview>('/api/personal/overview', {signal})
 export const getBoardTracking = (root: string, signal?: AbortSignal) =>
   webPost<{links: BoardTracking[]}>('personal/tracking', {root}, signal)
+interface TaskBriefing {
+  tasks: import('./mygo').BoardItem[]
+  completed?: import('./mygo').BoardItem[]
+  links: BoardTracking[]
+}
+export type ProjectTask = import('./mygo').BoardItem & {
+  project?: string; dependencies?: string[]; unresolved?: boolean; modified?: number
+}
+export interface ProjectFeed {tasks: ProjectTask[]; projects: Record<string, string>; links: BoardTracking[]}
+export const projectFeed = (root: string, dates: boolean, signal: AbortSignal) =>
+  webPost<ProjectFeed>('personal/tracking', {root, projects: true, dates}, signal)
+export const planGoal = (root: string, goal: string, signal: AbortSignal) =>
+  webPost<{steps: {title: string; task: string}[]}>('personal/plan', {root, goal}, signal)
+export async function getTaskBriefing(root: string, previous: string[], signal?: AbortSignal): Promise<TaskBriefing> {
+  const body = {root, briefing: true, previous: previous.length ? previous : undefined}
+  // Keep completion checks under the assistant API's 256 KiB request limit.
+  // Every response contains the whole active list, so retain the latest one.
+  if (previous.length < 2 || new TextEncoder().encode(JSON.stringify(body)).byteLength < 256 * 1024) {
+    return webPost<TaskBriefing>('personal/tracking', body, signal)
+  }
+  const mid = Math.floor(previous.length / 2)
+  const first = await getTaskBriefing(root, previous.slice(0, mid), signal)
+  const last = await getTaskBriefing(root, previous.slice(mid), signal)
+  return {...last, completed: [...(first.completed ?? []), ...(last.completed ?? [])]}
+}
 const trackedSession = (root: string, {path, agent_id, machine, created_ms}: BoardTracking) =>
   ({root, path, agent_id, machine, created_ms})
-export const getBoardExecution = (root: string, link: BoardTracking, signal?: AbortSignal) =>
-  webPost<PersonalExecution>('personal/tracking/execution', trackedSession(root, link), signal)
+export const getBoardExecution = (root: string, link: BoardTracking, signal?: AbortSignal, review?: BoardTracking[]) =>
+  webPost<BoardExecution>('personal/tracking/execution', {
+    ...trackedSession(root, link), review: review?.map(({agent_id, machine, created_ms}) => ({agent_id, machine, created_ms})),
+  }, signal)
 export const stopBoardTracking = (root: string, link: BoardTracking) =>
   webPost<{ok: boolean}>('personal/tracking/stop', trackedSession(root, link))
 export const getHerdrSessions = (signal?: AbortSignal) =>
@@ -498,6 +542,21 @@ export const cancelPersonalQueueItem = (turnId: string) =>
   webPost<{ok: boolean; turn_id: string; queued_count: number}>('personal/queue/cancel', {turn_id: turnId})
 
 export function subscribePersonalEvents(receive: (event: PersonalEvent) => void, disconnected: () => void = () => {}) {
+  if (native) {
+    const controller = new AbortController()
+    const {signal} = controller
+    const key = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
+    const off = eventsForPersonal(key, receive)
+    const connect = () => {
+      void Desktop.watchPersonal.with({signal})(key).catch(() => {
+        if (signal.aborted) return
+        disconnected()
+        setTimeout(() => { if (!signal.aborted) connect() }, 3000)
+      })
+    }
+    connect()
+    return () => { off(); controller.abort() }
+  }
   if (typeof EventSource === 'undefined') {
     disconnected()
     return () => {}
@@ -514,6 +573,18 @@ export function subscribePersonalEvents(receive: (event: PersonalEvent) => void,
   // full snapshot, so a disconnected tab never needs to replay old deltas.
   events.onerror = disconnected
   return () => events.close()
+}
+
+function eventsForPersonal(key: string, receive: (event: PersonalEvent) => void) {
+  return events.wuweiPersonal.on(frame => {
+    if (frame.key !== key) return
+    const [name, payload] = frame.frame.split('\n')
+    const type = name.slice(7)
+    if (type === 'cleared') return receive({type})
+    if (type === 'snapshot' || type === 'message' || type === 'state' || type === 'delta' || type === 'activity') {
+      receive({type, data: JSON.parse(payload.slice(6))})
+    }
+  })
 }
 
 export const sendPersonalChat = (req: PersonalChatRequest, signal?: AbortSignal) => webPost<PersonalChatResponse>('personal/chat', req, signal)

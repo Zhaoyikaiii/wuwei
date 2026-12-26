@@ -722,6 +722,20 @@ export interface PermissionRequest {
   options: PermissionOption[];
 }
 
+export interface PersonalFrame {
+  key: string;
+  frame: string;
+}
+
+/**
+ * The desktop bridge has no listener and never dials a viewer-supplied URL.
+ * Only the same assistant handlers and validation used on the web are bound.
+ */
+export interface PersonalReply {
+  status: number;
+  body: string;
+}
+
 export interface PortableFile {
   content: string;
   content_hash: string;
@@ -1414,6 +1428,7 @@ export const Library = {
   note: bind<[string], unknown>("Library.Note", (path: string) => [path]),
   pdfChunk: bind<[string, PDFChunkRequest], PDFChunk>("Library.PDFChunk", (root: string, req: PDFChunkRequest) => [root, req]),
   pdfIndex: bind<[string, PDFIndexRequest], PDFIndexResult>("Library.PDFIndex", (root: string, req: PDFIndexRequest) => [root, req]),
+  personal: bind<[string, string, string], PersonalReply>("Library.Personal", (method: string, uri: string, body: string) => [method, uri, body]),
   portableWorkspace: bind<[PortableRequest], PortableFile>("Library.PortableWorkspace", (req: PortableRequest) => [req]),
   query: bind<[QueryRequest], QueryResult>("Library.Query", (req: QueryRequest) => [req]),
   readAsset: bind<[string, string, string, boolean], string>("Library.ReadAsset", (root: string, origin: string, target: string, wiki: boolean) => [root, origin, target, wiki]),
@@ -1485,6 +1500,7 @@ export const Desktop = {
   syncAnnotations: bind<[string, string[]], boolean>("Desktop.SyncAnnotations", (root: string, paths: string[]) => [root, paths]),
   syncWorkspaceState: bind<[WorkspaceStateSnapshot], void>("Desktop.SyncWorkspaceState", (snap: WorkspaceStateSnapshot) => [snap]),
   tryDemo: bind<[], string>("Desktop.TryDemo", () => []),
+  watchPersonal: bind<[string], void>("Desktop.WatchPersonal", (key: string) => [key]),
 } as const;
 
 export const Agent = {
@@ -1545,6 +1561,7 @@ export const Assistant = {
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
   wuweiIndex: event<IndexEvent>("wuwei:index"),
+  wuweiPersonal: event<PersonalFrame>("wuwei:personal"),
   wuweiCommand: event<string>("wuwei:command"),
   wuweiAgent: event<Event>("wuwei:agent"),
   wuweiHerdr: event<boolean>("wuwei:herdr"),

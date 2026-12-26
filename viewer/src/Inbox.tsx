@@ -7,6 +7,7 @@ import {herdrSummary, isLiveTerminal, terminalLabels} from './agentLabels'
 import {groupLabel} from './groupState'
 import {tr} from './i18n.ts'
 import {canVisit, inboxRows, matchTerminal, emptyInbox, inboxKey, markInboxRead, observeInbox, type InboxEvent, type InboxLog, type InboxFilter, type InboxRow} from './inboxModel'
+import {useProjects} from './ProjectControls'
 import {Icon} from './Icon'
 import {resolveShortcut, toAriaKeyShortcuts, withShortcutHint} from './commands'
 import {useView} from './store'
@@ -98,6 +99,7 @@ export function HerdrInbox({open, onOpenChange, ...props}: Props & {open: boolea
   const {anchor, bubble} = useToolbarBubble(open)
   const combo = resolveShortcut('workspace.inbox', useView(s => s.keybindings))
   const leader = useView(s => s.leaderKey)
+  const projects = useProjects()
   const {count, unread, alert, setBanner} = props.inbox
   const label = tr('Herdr 收件箱 · {0} 未读 · {1} 待处理', unread, count)
   const badge = unread || count
@@ -107,7 +109,7 @@ export function HerdrInbox({open, onOpenChange, ...props}: Props & {open: boolea
       title={withShortcutHint(label, combo, leader)} aria-keyshortcuts={toAriaKeyShortcuts(combo, leader)}>
       <Icon name="inbox" />{badge > 0 && <b className="launcher-count" data-unread={!!unread} aria-hidden="true">{badge > 99 ? '99+' : badge}</b>}
     </button>
-    {!open && alert && <button type="button" className="inbox-banner" aria-live="polite" onClick={() => {
+    {!open && alert && !projects?.managed.has(alert.key) && <button type="button" className="inbox-banner" aria-live="polite" onClick={() => {
       setBanner(0); onOpenChange(true)
     }}>{alert.machine ? tr('远端 · {0}', alert.machine) : tr('本机')} · {({...terminalLabels(), done: tr('已完成'), finished: tr('已退出')})[alert.status]} · {alert.title}</button>}
     <div popover="auto" id="herdr-inbox" ref={bubble} className="toolbar-bubble herdr-inbox"

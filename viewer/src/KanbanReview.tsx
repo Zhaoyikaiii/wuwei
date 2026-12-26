@@ -5,24 +5,27 @@ import {createPortal} from 'react-dom'
 import {getBoardExecution, type BoardTracking, type PersonalChatAgent, type PersonalExecution} from './api'
 import {activityTime, executionStep, HerdrActivity, HerdrActivityUI} from './HerdrActivity'
 import {Icon} from './Icon'
-import {boardNote, boardStage, useBoardTasks} from './KanbanTask'
-import {matchesSession, SessionState, SessionTitle, sessionState, useSessionList} from './PersonalSessions'
+import {boardNote, boardStage, trackingLabel} from './KanbanTask'
+import {matchesSession, SessionState, SessionTitle, useSessionList} from './PersonalSessions'
 import {Modal} from './Search'
+import {TaskPermission} from './TaskPermission'
+import {TaskReport} from './TaskReport'
 import {tr} from './i18n'
 import type {BoardItem} from './mygo'
+import type {BoardNote} from './personalDrafts'
 
 export type TaskReview = {item: BoardItem; field: string; link?: BoardTracking}
+export type FollowTask = (note: BoardNote, agent: PersonalChatAgent) => void
 type ReviewProps = {
   root: string; review: TaskReview; close: () => void; openNote: () => void
+  links: BoardTracking[]; open: FollowTask
   current: boolean; finish?: () => void; reversible: boolean
 }
 
-export function KanbanReview({root, review, current, close: dismiss, openNote, finish, reversible}: ReviewProps) {
-  const tasks = useBoardTasks()!
+export function KanbanReview({root, review, links, open, current, close: dismiss, openNote, finish, reversible}: ReviewProps) {
   const panel = useRef<HTMLDivElement>(null)
   const {item, field, link} = review
   const note = boardNote(item, field)
-  const links = tasks.links.get(item.path) ?? []
   const [selected, select] = useState(link)
   const title = selected ? tr('任务跟进') : tr('分派任务')
   useEffect(() => {
@@ -37,7 +40,7 @@ export function KanbanReview({root, review, current, close: dismiss, openNote, f
   }
   function choose(agent: PersonalChatAgent) {
     close()
-    tasks.open(note, agent)
+    open(note, agent)
   }
   const match = selected && links.find(row => row.agent_id === selected.agent_id &&
     row.created_ms === selected.created_ms && row.machine === selected.machine)
@@ -45,7 +48,7 @@ export function KanbanReview({root, review, current, close: dismiss, openNote, f
     onChange={e => select(links.find(row => row.agent_id === e.target.value))}>
     {!match && <option value="" disabled>{tr('跟进记录已变化')}</option>}
     {links.map(row => <option key={row.agent_id} value={row.agent_id}>@{row.agent_id}
-      {row !== match && ' · ' + (row.stale ? tr('进度未更新') : tr(sessionState(row.state).label))}</option>)}
+      {row !== match && ' · ' + trackingLabel(row)}</option>)}
   </select>
   return createPortal(<Modal title={title} className="kb-review" close={close}>
     <div ref={panel} className="kb-review-content" onKeyDown={e => e.stopPropagation()}>
@@ -55,13 +58,15 @@ export function KanbanReview({root, review, current, close: dismiss, openNote, f
       </header>
       {!current && <p className="kb-review-hint" role="alert">{tr('卡片已变化，请关闭后重新打开')}</p>}
       {selected ? <>
-        {match?.created_ms && match.machine ? <Inspection
-          root={root} link={match} current={current} choose={choose} reversible={reversible} picker={picker}
+        {match?.created_ms && match.machine ? <Inspection key={JSON.stringify([match.agent_id, match.machine, match.created_ms])}
+          root={root} link={match} current={current} choose={choose} reversible={reversible} picker={picker} title={note.title}
           reviewable={item.entity === 'task' && field === 'status' && item.value !== 'done'}
-          otherPending={links.some(row => row !== match && boardStage(row) !== 'done')}
+          links={links}
           finish={finish && (() => { close(); finish() })}
           openNote={() => { close(); openNote() }} /> :
-          <div className="kb-review-hint">{picker}<p role="alert">{tr('跟进记录或会话已变化，请刷新看板')}</p></div>}
+          <div className="kb-review-hint">{picker}<p role="alert">{tr('跟进记录或会话已变化，请刷新看板')}</p>
+            {current && <button type="button" className="text-button" onClick={() => { close(); openNote() }}>{tr('查看笔记')}</button>}
+          </div>}
       </> : <Assign choose={choose} disabled={!current} />}
     </div>
   </Modal>, document.body)
@@ -105,13 +110,16 @@ function Activity({data}: {data: PersonalExecution}) {
 
 type InspectionProps = Pick<ReviewProps, 'root' | 'current' | 'finish' | 'reversible' | 'openNote'> & {
   picker: ReactNode
-  link: BoardTracking; choose: (agent: PersonalChatAgent) => void; reviewable: boolean; otherPending: boolean
+  title: string
+  link: BoardTracking; choose: (agent: PersonalChatAgent) => void; reviewable: boolean; links: BoardTracking[]
 }
-function Inspection({root, link, picker, current, choose, finish, reversible, reviewable, otherPending, openNote}: InspectionProps) {
+function Inspection({root, link, picker, title, current, choose, finish, reversible, reviewable, links, openNote}: InspectionProps) {
+  const otherPending = links.some(row => row !== link && boardStage(row) !== 'done')
+  const verifying = useRef<BoardTracking[] | undefined>(undefined)
   const query = useQuery({
     queryKey: ['board-execution', root, link.path, link.agent_id, link.machine, link.created_ms],
     queryFn: async ({signal}) => {
-      const result = await getBoardExecution(root, link, signal)
+      const result = await getBoardExecution(root, link, signal, verifying.current)
       if (!matchesSession(result, link.agent_id, link.machine, link.created_ms)) {
         throw Object.assign(Error(tr('跟进记录或会话已变化，请刷新看板')), {status: 409})
       }
@@ -119,26 +127,33 @@ function Inspection({root, link, picker, current, choose, finish, reversible, re
     },
     retry: false, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false,
   })
-  const [changed, setChanged] = useState('')
+  const [changed, setChanged] = useState(false)
   const data = query.isError ? undefined : query.data
   const agent = data?.agent
   const identityChanged = query.error && 'status' in query.error && query.error.status === 409
   const canReply = agent?.herdr && !['removed', 'finished'].includes(agent.state)
   const summary = data && (data.detail || executionStep(data))
-  const done = data && reviewable && agent?.state === 'done' && !data.exit_code
+  const done = data && reviewable && !link.stale && agent?.state === 'done' && !data.exit_code
+  const report = data && ['done', 'finished', 'error'].includes(data.agent.state)
   const accept = useRef<HTMLButtonElement>(null)
   async function confirm() {
     const button = accept.current
-    if (!button || !data || !finish || query.isFetching) return
+    if (!button || !data || !finish || query.isFetching || verifying.current) return
+    verifying.current = links
     const next = await query.refetch({cancelRefetch: false})
+    verifying.current = undefined
     if (accept.current !== button || !button.isConnected || next.isError || !next.data) return
     const latest = next.data
     if (latest.agent.state !== 'done' || latest.exit_code || data.turn !== latest.turn || data.detail !== latest.detail ||
-        data.events.at(-1)?.at !== latest.events.at(-1)?.at) {
-      setChanged(link.agent_id)
+        data.events.at(-1)?.at !== latest.events.at(-1)?.at || data.events_unavailable !== latest.events_unavailable ||
+        JSON.stringify(data.report) !== JSON.stringify(latest.report)) {
+      setChanged(true)
       return
     }
-    finish()
+    // A successful read is not enough. Require the host to confirm the
+    // complete set, even on old servers or if another read was in flight.
+    if (latest.verified && !latest.pending) finish()
+    else if (!latest.pending) setChanged(true)
   }
   return <>
     <div className="kb-inspection">
@@ -146,7 +161,7 @@ function Inspection({root, link, picker, current, choose, finish, reversible, re
         {picker || <code title={link.agent_id}>@{link.agent_id}</code>}
         {agent && <SessionState agent={agent} />}
         <button className="icon-button" type="button" disabled={query.isFetching} aria-label={tr('刷新执行状态')}
-          title={tr('刷新执行状态')} onClick={() => { setChanged(''); void query.refetch() }}><Icon name="refresh" /></button>
+          title={tr('刷新执行状态')} onClick={() => { setChanged(false); void query.refetch() }}><Icon name="refresh" /></button>
       </div>
       {query.isError ? <p role="alert">{identityChanged ? tr('跟进记录或会话已变化，请刷新看板') : tr('无法刷新会话状态')}</p> :
         !data ? <p role="status">{tr('正在读取执行状态…')}</p> : <>
@@ -156,13 +171,17 @@ function Inspection({root, link, picker, current, choose, finish, reversible, re
             <time title={new Date(data.observed_ms).toLocaleString()}>{tr('上次刷新')} {activityTime(data.observed_ms)}</time>
           </div>
           {link.stale && <p role="status">{tr('上次跟进未成功，请检查会话连接和笔记中的进度标记。')}</p>}
-          {changed === link.agent_id && <p role="status">{tr('会话有新进展，请重新核对')}</p>}
-          {summary && <p className="kb-summary">{summary}</p>}
-          {data.detail && data.exit_code != null && <p>{tr('退出码 {0}', data.exit_code)}</p>}
+          {data.pending && <p role="alert"><code>@{data.pending}</code> · {tr('会话尚未成功完成，请切换会话核对进展')}</p>}
+          {changed && <p role="status">{tr('会话有新进展，请重新核对')}</p>}
+          {report ? <TaskReport key={data.observed_ms} data={data} title={title} otherPending={otherPending} /> :
+            summary && <p className="kb-summary">{summary}</p>}
+          {current && agent?.herdr && agent.state === 'permission' && !link.stale && data.exit_code == null &&
+            <TaskPermission root={root} link={link} turn={data.turn} disabled={query.isFetching} />}
+          {!report && data.detail && data.exit_code != null && <p>{tr('退出码 {0}', data.exit_code)}</p>}
           {!!data.events.length && <Activity data={data} />}
-          {data.events_unavailable && <p>{tr('暂时无法读取执行记录')}</p>}
-          {done && <p className="kb-verdict">{otherPending ? tr('还有其他会话未完成，请先核对进展') :
-            !finish ? tr('当前列不允许直接移至「已完成」') : reversible ? tr('核对结果后可将任务移至「已完成」') :
+          {!report && data.events_unavailable && <p>{tr('暂时无法读取执行记录')}</p>}
+          {done && !otherPending && !data.pending && <p className="kb-verdict">{!finish ? tr('当前列不允许直接移至「已完成」') :
+            reversible ? tr('核对结果后可将任务移至「已完成」') :
               tr('验收将移至「已完成」，此操作无法撤销')}</p>}
         </>}
     </div>

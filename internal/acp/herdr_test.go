@@ -28,6 +28,20 @@ import (
 	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
 )
 
+func TestFocusHerdrRejectsMissingTerminal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell stand-in for herdr-app")
+	}
+	bin := filepath.Join(t.TempDir(), "herdr-app")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nif [ \"$1\" = do ]; then echo missing; exit 1; fi\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WUWEI_HERDR_APP_BIN", bin)
+	if err := (&Manager{}).FocusHerdr("devbox/t8", "focus"); err == nil || !strings.Contains(err.Error(), "missing") {
+		t.Fatal("opening a window incorrectly reported success", err)
+	}
+}
+
 func TestHerdrInboxScope(t *testing.T) {
 	root := t.TempDir()
 	code := 1

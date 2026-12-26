@@ -154,7 +154,19 @@ Open a card to read the original note. Drag it or use its menu to change the sel
 
 **Use board for this view** saves the layout in the shared view configuration. A view can specify `layout: kanban`, `group_by: status` and optional `card_fields: [belongs_to, priority]`. Pinning remembers one board per workgroup on this device. Closing a pinned board removes the pin.
 
-In the web viewer, click the chat icon on a card to draft a question about its note. Choose a Herdr session with `@` to send only the message text. You can opt in to logging progress in the note. For `task` cards grouped by `status`, a second checkbox allows transitions to `in_progress` and `blocked` subject to the schema. Moving the task manually takes precedence. Mark completion yourself. **Stop tracking** leaves the last update in place and keeps the session running.
+On desktop or in the web viewer, click the chat icon on a card to draft a question about its note. Choose a Herdr session with `@` to send only the message text. You can opt in to logging progress in the note. For `task` cards grouped by `status`, a second checkbox allows transitions to `in_progress` and `blocked` subject to the schema. Moving the task manually takes precedence. Mark completion yourself. **Stop tracking** leaves the last update in place and keeps the session running.
+
+Open **Today’s briefing** in the assistant to see tracked tasks and notes marked `blocked` or `in_progress`. The first visit shows all tasks. Later visits highlight changes since you last opened the list on this device. Switch to **All** to see the rest. A background refresh leaves the comparison unchanged. The briefing uses the local index and tracking records without calling a model or reading terminal output.
+
+**Review request** rechecks the session and opens its terminal in the Herdr app on the computer running Wuwei. Decide there whether to grant permission. Return to Wuwei to resume the briefing. Open a task to inspect or copy the selected session’s **Review report**. It summarizes the turn, file changes, test commands and open issues from recent structured events. Missing records are marked explicitly. **Accept and finish** rechecks all linked sessions and keeps the task in place if the report changes.
+
+### Project overview
+
+Open **Project overview** from the canvas or assistant. Filter tasks by project, inspect prerequisites and see each linked session. Plan locally or send the goal to the configured helper model. Edit titles, instructions and prerequisites before creating notes. **Assign** lets you choose a different idle Herdr session per task. Review the instructions and status sync option before confirming delivery. The assignment view shows delivery and tracking results for each task. If delivery succeeded but tracking failed, check the receipt before taking further action. A handoff keeps the original session linked. Wuwei rechecks the source when you confirm and again when the queue processes the handoff. If the source session or its report changed, review the updated handoff before sending. All linked sessions must pass review.
+
+While the window is open, reminders cover completion, pending review, unexpected exits, permission prompts, blocks lasting 30 minutes and prerequisites becoming ready. Starting a dependent task requires confirmation. Use the clock to snooze a task. Reminder history and snooze times are local to each device and vault. **Report** combines task updates, current outstanding work and timestamped activity from the latest session turns for today or the week starting Monday.
+
+On a phone, open `/?view=tasks` on your existing web viewer to manage tasks. **View terminal** opens an interactive session already bound to this vault. Check the live prompt and enter your choice yourself. Closing the view detaches it and leaves the session running. The desktop assistant uses the in-process MyGo bridge and requires no separate web server.
 
 ### Herdr inbox
 

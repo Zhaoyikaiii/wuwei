@@ -25,6 +25,26 @@ type BoardItem struct {
 	Fields      map[string]string `json:"fields,omitempty"`
 }
 
+// TaskCards projects status and the matching edit version from a single
+// snapshot. A task need not appear in a saved view to be followed.
+func (s *Store) TaskCards(ctx context.Context, include func(Node) bool) ([]BoardItem, error) {
+	g, err := s.ensureFresh(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items := []BoardItem{}
+	for _, id := range g.byEntity["task"] {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		d := &g.docs[id]
+		if !d.superseded && include(d.Node) {
+			items = append(items, BoardItem{Path: d.Path, Title: d.Title, Entity: d.Entity, Value: d.Status, ContentHash: d.contentHash})
+		}
+	}
+	return items, nil
+}
+
 // queryProperties 合并全库同名属性，分组时还需确认该视图能覆盖声明枚举的实体或目录。
 func (s *Schema) boardFieldAllowed(v ViewRule, key string) bool {
 	if key == "kind" || s.queryProperties[key].Type != "enum" {

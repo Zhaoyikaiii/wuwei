@@ -111,6 +111,7 @@ func (h *libraryHost) enqueuePersonal(t *personalTurn) (personalAccepted, error)
 		if user.Content != t.user.Content || user.AgentID != t.user.AgentID || user.SkillID != t.user.SkillID ||
 			user.BoardPath != t.user.BoardPath || user.BoardStatus != t.user.BoardStatus ||
 			user.BoardMachine != t.user.BoardMachine || user.BoardCreated != t.user.BoardCreated ||
+			user.BoardVersion != t.user.BoardVersion || user.HandoffFrom != t.user.HandoffFrom || user.HandoffVersion != t.user.HandoffVersion ||
 			user.Mode != t.user.Mode || user.ActiveNote != t.user.ActiveNote {
 			return personalAccepted{}, errChatRequestConflict
 		}
@@ -409,6 +410,25 @@ func (rt *personalRuntime) detachLocked(ctx context.Context) {
 	rt.loaded = false
 }
 
+// Both transports subscribe under the snapshot lock so the first update
+// cannot slip between reading the history and installing the subscriber.
+func (h *libraryHost) subscribePersonal() (string, <-chan string, func(), error) {
+	rt := &h.personalRuntime
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	snapshot, err := rt.snapshotLocked(h.personalChatDir(h.activeRoot()))
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if rt.subscribers == nil {
+		rt.subscribers = make(map[chan string]struct{})
+	}
+	updates := make(chan string, 128)
+	rt.subscribers[updates] = struct{}{}
+	off := func() { rt.mu.Lock(); delete(rt.subscribers, updates); rt.mu.Unlock() }
+	return sseFrame("snapshot", snapshot), updates, off, nil
+}
+
 func (h *libraryHost) personalEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -416,21 +436,11 @@ func (h *libraryHost) personalEvents(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodHead {
 		return
 	}
-	rt := &h.personalRuntime
-	updates := make(chan string, 128)
-	rt.mu.Lock()
-	snapshot, err := rt.snapshotLocked(h.personalChatDir(h.activeRoot()))
+	frame, updates, off, err := h.subscribePersonal()
 	if err != nil {
-		rt.mu.Unlock()
 		chatStorageError(w, err)
 		return
 	}
-	if rt.subscribers == nil {
-		rt.subscribers = make(map[chan string]struct{})
-	}
-	rt.subscribers[updates] = struct{}{}
-	rt.mu.Unlock()
-	defer func() { rt.mu.Lock(); delete(rt.subscribers, updates); rt.mu.Unlock() }()
-
-	serveSSE(w, r, h.ctx, sseFrame("snapshot", snapshot), updates, 20*time.Second)
+	defer off()
+	serveSSE(w, r, h.ctx, frame, updates, 20*time.Second)
 }

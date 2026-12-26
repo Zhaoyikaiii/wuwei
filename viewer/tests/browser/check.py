@@ -1,4 +1,5 @@
 """Browser regression tests. Install playwright and run python -m playwright install chromium."""
+import re
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -376,6 +377,9 @@ def check_kanban_review(page):
     expect(sessions).to_have_value("devbox/t8")
     sessions.select_option("devbox/t9")
     expect(review).to_contain_text("三个平台的校验和均一致")
+    report = review.get_by_role("region", name="验收报告")
+    expect(report).to_contain_text("未记录测试结果")
+    expect(report).to_contain_text("未能确认本轮的执行记录")
     expect(review).not_to_contain_text("签名验证需要访问本地钥匙串")
     expect(accept).to_have_count(0)
     expect(review).to_contain_text("还有其他会话未完成")
@@ -395,6 +399,16 @@ def check_kanban_review(page):
     docs.click()
     expect(review).to_contain_text("已补齐安装步骤并验证全部示例命令")
     assert page.evaluate("kanban.inspections.at(-1)") == final
+    expect(report).to_contain_text("docs/installation.md")
+    expect(report).to_contain_text("go test · 命令成功")
+    page.evaluate("""Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{
+      writeText: async text => { window.copiedReport = text }
+    }})""")
+    report.get_by_role("button", name="复制报告").click()
+    expect(report).to_contain_text("已复制")
+    copied = page.evaluate("window.copiedReport")
+    assert "更新安装文档" in copied and "@devbox/t10" in copied and "npm test" in copied and "docs/installation.md" in copied
+    assert "devbox/t8" not in copied and "钥匙串" not in copied
     assert page.evaluate("personalWrites.length + kanban.edits.length + kanban.batches.length") == 0
     # Closing during the second read must prevent a late response moving the card.
     page.evaluate("kanban.pauseRead = true")
@@ -406,18 +420,33 @@ def check_kanban_review(page):
     docs.click()
     expect(review).to_contain_text("已补齐安装步骤并验证全部示例命令")
     assert page.evaluate("kanban.batches.length") == 0
+    # Evidence can change even when the last status timestamp stays the same.
+    page.evaluate("""() => {
+        const data = kanban.executions['devbox/t10'].report
+        data.tests[1].state = 'failed'
+        data.failed = 1
+        data.completed--
+    }""")
+    accept.click()
+    expect(report).to_contain_text("npm test · 失败")
+    expect(report).to_contain_text("1 次调用失败")
+    expect(review).to_contain_text("会话有新进展")
+    assert page.evaluate("kanban.batches.length") == 0
     # If a new turn ended since inspection, let the user read it before accepting.
     page.evaluate("""() => {
         const data = kanban.executions['devbox/t10']
         data.turn++
         data.detail = '已补充离线安装说明'
+        data.report = {scoped:true,completed:1,failed:0,pending:0,tests:[{runner:'npm test',state:'completed'}]}
     }""")
     accept.click()
     expect(review).to_contain_text("会话有新进展")
     expect(review).to_contain_text("已补充离线安装说明")
+    expect(report).not_to_contain_text("docs/installation.md")
     assert page.evaluate("kanban.batches.length") == 0
     accept.click()
-    assert page.evaluate("kanban.inspections.slice(-2)") == [final, final]
+    confirmation = {**final, "review": [{k: final[k] for k in ("agent_id", "machine", "created_ms")}]}
+    assert page.evaluate("kanban.inspections.slice(-2)") == [confirmation, confirmation]
     expect(board.locator('[data-value="done"] .kb-open[data-path="docs.md"]')).to_be_visible()
     expect(board.locator('[data-value="in_progress"] .kb-open[data-path="build.md"]')).to_be_visible()
     assert page.evaluate("kanban.batches") == [{"root": "fixture-kanban", "note": {"field": "status", "moves": [
@@ -440,6 +469,324 @@ def check_kanban_review(page):
         expect(follow).to_have_count(0)
         assert page.evaluate("kanban.inspections.at(-1)") == final
         assert page.evaluate("personalWrites.length + kanban.edits.length + kanban.batches.length") == 0
+
+
+def check_kanban_multi_review(page):
+    page.goto("http://reader.test/index.html?kanban&review&multi&view=kanban#personal")
+    board = page.locator(".kanban-sheet")
+    build = board.locator('.kb-item:has(.kb-open[data-path="build.md"]) button.kb-progress')
+    expect(build).to_be_visible()
+    # The local watcher still reports both turns done. The first session
+    # starts another turn while we are reading the second one's result.
+    page.evaluate("""() => {
+        kanban.links[0].state = 'done'
+        kanban.executions['devbox/t8'].agent.state = 'done'
+    }""")
+    board.get_by_role("button", name="刷新看板").click()
+    expect(build).to_have_attribute("data-stage", "done")
+    build.click()
+    review = page.get_by_role("dialog", name="任务跟进")
+    review.get_by_role("combobox", name="跟进会话").select_option("devbox/t9")
+    expect(review).to_contain_text("三个平台的校验和均一致")
+    accept = review.get_by_role("button", name="验收并完成", disabled=False)
+    for state in ["working", "permission"]:
+        page.evaluate("state => kanban.executions['devbox/t8'].agent.state = state", state)
+        accept.click()
+        expect(review.get_by_role("alert")).to_contain_text("@devbox/t8")
+        assert not page.evaluate("kanban.batches.length")
+        expect(board.locator('[data-value="in_progress"] .kb-open[data-path="build.md"]')).to_be_visible()
+    page.evaluate("kanban.executions['devbox/t8'].agent.state = 'done'")
+    # Changing selection while the check is in flight cancels the old intent.
+    page.evaluate("kanban.pauseRead = true")
+    accept.click()
+    page.wait_for_function("!!kanban.resumeRead")
+    page.evaluate("kanban.pauseRead = false")
+    review.get_by_role("combobox", name="跟进会话").select_option("devbox/t8")
+    expect(review).to_contain_text("签名验证需要访问本地钥匙串")
+    page.evaluate("kanban.resumeRead()")
+    expect(accept).to_be_enabled()
+    assert not page.evaluate("kanban.batches.length")
+    accept.click()
+    expect(board.locator('[data-value="done"] .kb-open[data-path="build.md"]')).to_be_visible()
+    assert page.evaluate("kanban.batches.length") == 1
+    assert page.evaluate("personalWrites.length + kanban.edits.length") == 0
+
+
+def check_projects(page):
+    page.set_viewport_size({"width": 320, "height": 640})
+    page.goto("http://reader.test/index.html?kanban&briefing&review&projects&view=tasks#personal")
+    hub = page.get_by_role("dialog", name="项目总览")
+    button = lambda title: hub.get_by_role("button", name=title, exact=True)
+    row = lambda title: hub.locator(".project-row").filter(has=page.locator(".project-name", has_text=title))
+    reminders = hub.locator("nav button").nth(1)
+    expect(hub.locator(".project-row")).to_have_count(6)
+    assert hub.evaluate("d=>[d,...d.querySelectorAll('.project-row,.project-content,nav')].every(t=>t.scrollWidth<=t.clientWidth)")
+    assert not page.evaluate("kanban.inspections.length")
+    expect(row("发布安装包")).to_contain_text("等待前置")
+    expect(row("发布安装包").locator("select")).to_have_count(0)
+    # A replaced request cannot open a terminal or send keys.
+    page.evaluate("kanban.executions['devbox/t8'].agent.state='working'")
+    button("查看授权终端").click()
+    terminal = page.locator(".permission-terminal")
+    expect(terminal).to_contain_text("无法核实")
+    assert not page.evaluate("kanban.attached.length")
+    terminal.get_by_role("button", name="关闭").click()
+    page.evaluate("kanban.executions['devbox/t8'].agent.state='permission'")
+    row("核对发布日程").locator(".task-delay").click()
+    delay = page.locator(".project-delay")
+    delay.locator("input").fill("2000-01-01T00:00")
+    expect(delay.get_by_role("button", name="设定提醒")).to_be_disabled()
+    delay.get_by_role("button", name="30 分钟后").click()
+    expect(row("核对发布日程")).to_contain_text("推迟至")
+    page.reload()
+    expect(row("核对发布日程")).to_contain_text("推迟至")
+    button("关闭").click()
+    page.locator(".personal-launch").click()
+    page.locator(".personal-brief").click()
+    brief = page.locator(".personal-briefing")
+    expect(brief.locator(".briefing-task")).to_have_count(3)
+    expect(brief).not_to_contain_text("核对发布日程")
+    brief.get_by_role("button", name="关闭").click()
+    page.locator(".personal-panel .project-trigger").click()
+    reminders.click()
+    hub.locator(".project-notice .task-delay").first.click()
+    delay.get_by_role("button", name="取消推迟").click()
+    expect(hub.locator(".project-notice")).to_have_count(0)
+    button("任务清单").click()
+    hub.get_by_label("更改状态 · 检查安装包").select_option("done")
+    expect(row("发布安装包")).to_contain_text("待办")
+    expect(reminders).to_contain_text("2")
+    button("刷新项目").click()
+    reminders.click()
+    expect(hub.locator(".project-notice")).to_have_count(2)
+    expect(hub).to_contain_text("前置已完成 · 发布安装包")
+    button("全部已读").click()
+    expect(reminders).to_have_text("任务提醒")
+    button("项目复盘").click()
+    expect(hub).to_contain_text("已更新且完成 · 1")
+    button("本周").click()
+    expect(hub).to_contain_text("docs/installation.md")
+    expect(hub).to_contain_text("执行记录 · 3")
+    assert hub.locator(".project-content").evaluate("t=>t.scrollWidth<=t.clientWidth")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    button("任务清单").click()
+    row("更新安装文档").get_by_role("button", name="交接").click()
+    form = hub.locator(".project-assign")
+    expect(form.locator("textarea")).to_have_value(re.compile(r"来源会话 · @devbox/t10[\s\S]+docs/installation.md[\s\S]+go test[\s\S]+待办事项"))
+    assert "@devbox/t10" not in form.locator("select").inner_text()
+    assert not page.evaluate("personalWrites.length")
+    option = form.locator("option").filter(has_text="devbox/t11")
+    form.locator("select").select_option(value=option.get_attribute("value"))
+    form.locator("textarea").fill("保留我的交接草稿")
+    button("核对派发内容").click()
+    page.evaluate("kanban.executions['devbox/t10'].handoff_version='2'.repeat(64)")
+    button("确认派发 1 项").click()
+    expect(form).to_contain_text("来源会话有新进展")
+    expect(form.locator("textarea")).to_have_value("保留我的交接草稿")
+    assert not page.evaluate("personalWrites.length")
+    button("批量分派").click()
+    for n, title in enumerate(["发布安装包", "检查更新日志"]):
+        step = form.locator(".project-step").filter(has_text=title)
+        step.get_by_role("checkbox").check()
+        if n:
+            expect(step.locator("option").filter(has_text="devbox/t11")).to_be_disabled()
+        option = step.locator("option").filter(has_text="devbox/t" + str(11 + n))
+        step.locator("select").select_option(value=option.get_attribute("value"))
+        step.locator("textarea").fill("单独发送 " + title)
+    button("核对派发内容").click()
+    assert not page.evaluate("personalWrites.length")
+    button("确认派发 2 项").click()
+    expect(form.get_by_text("正在发送到 Herdr", exact=False)).to_have_count(2)
+    page.evaluate("kanban.receipt('devbox/t12',false); kanban.receipt('devbox/t11',true)")
+    button("刷新回执").click()
+    expect(form.locator(".project-step").filter(has_text="发布安装包")).to_contain_text("@devbox/t11 · 已送达并开启跟进")
+    partial = form.locator(".project-step").filter(has_text="检查更新日志")
+    expect(partial).to_contain_text("@devbox/t12 · 已送达，跟进未确认，请勿重发")
+    expect(partial).to_contain_text("任务笔记已变化")
+    expect(form.locator(".primary-button")).to_have_count(0)
+    writes = page.evaluate("personalWrites.map(w=>w.body)")
+    assert [w["agent_id"] for w in writes] == ["devbox/t11","devbox/t12"]
+    assert [w["board_follow"]["path"] for w in writes] == ["ship.md","review.md"]
+    assert all(w["board_follow"]["project_version"] and w["exclude_context"] and w["message"].startswith("单独发送") for w in writes)
+    assert len({w["request_id"] for w in writes}) == 2
+    button("拆解目标").click()
+    plan = hub.locator(".project-plan")
+    plan.locator("textarea").first.fill("安装验证\n发布说明")
+    button("本地拆解").click()
+    plan.get_by_label("任务名称").last.fill("整理发布说明")
+    plan.locator("select").select_option("0")
+    assert not page.evaluate("kanban.created.length")
+    button("创建 2 条任务笔记").click()
+    expect(hub.locator(".project-row")).to_have_count(6)
+    created = page.evaluate("kanban.created")
+    assert len(created) == 2 and created[1]["path"].endswith("整理发布说明.md")
+    assert "[[/release.md]]" in created[0]["content"] and f"[[/{created[0]['path']}]]" in created[1]["content"]
+    assert len(page.evaluate("personalWrites")) == 2
+    row("更新安装文档").get_by_role("button", name="交接").click()
+    option = form.locator("option").filter(has_text="devbox/t12")
+    form.locator("select").select_option(value=option.get_attribute("value"))
+    button("核对派发内容").click()
+    button("确认派发 1 项").click()
+    expect(form).to_contain_text("正在发送到 Herdr")
+    sent = page.evaluate("personalWrites.at(-1).body")
+    assert sent["board_follow"]["handoff_from"] == "devbox/t10"
+    assert sent["board_follow"]["handoff_version"] == "2"*64
+    assert "docs/installation.md" in sent["message"]
+    button("关闭").click()
+
+
+def check_personal_briefing(page):
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.goto("http://reader.test/index.html?kanban&review&briefing#personal")
+    page.locator(".personal-launch").click()
+    panel = page.locator(".personal-panel")
+    field = panel.locator(".personal-composer textarea")
+    field.fill("保留这段草稿")
+    summary = panel.locator(".personal-brief")
+    expect(summary).to_contain_text("等待授权 1 · 需要处理 1 · 待验收 1 · 进行中 1")
+    expect(page.locator(".kanban-sheet")).not_to_be_attached()
+    assert not page.evaluate("kanban.inspections.length || requests.some(p => p.startsWith('/api/personal/agents'))")
+    summary.click()
+    briefing = page.get_by_role("dialog", name="今日简报")
+    expect(briefing.locator(".briefing-task")).to_have_count(4)
+    build = briefing.get_by_role("button", name="验证签名构建")
+    expect(build).to_contain_text("@devbox/t8 +1")
+    build.click()
+    review = page.get_by_role("dialog", name="任务跟进")
+    expect(review).to_contain_text("签名验证需要访问本地钥匙串")
+    review.get_by_role("button", name="继续跟进").click()
+    expect(briefing).not_to_be_visible()
+    expect(panel.get_by_role("button", name="更换会话 devbox/t8")).to_be_visible()
+    expect(field).to_have_value("")
+    expect(panel.locator(".personal-unsent")).to_contain_text("保留这段草稿")
+    panel.locator(".personal-unsent").get_by_role("button", name="切换草稿").click()
+    expect(field).to_have_value("保留这段草稿")
+    summary.click()
+    docs = briefing.get_by_role("button", name="更新安装文档")
+    docs.click()
+    expect(review).to_contain_text("已补齐安装步骤并验证全部示例命令")
+    expect(review.get_by_role("region", name="验收报告")).to_contain_text("README.md")
+    assert page.evaluate("personalWrites.length + kanban.edits.length + kanban.batches.length") == 0
+    review.get_by_role("button", name="验收并完成").click()
+    expect(docs).not_to_be_attached()
+    expect(briefing).to_contain_text("已移至「已完成」")
+    expect(summary).not_to_contain_text("待验收")
+    briefing.get_by_role("button", name="撤销移列").click()
+    expect(docs).to_be_visible()
+    expect(briefing).to_contain_text("已撤销移列")
+    assert page.evaluate("kanban.batches.map(b => b.note.moves[0].expected_hash)") == ["docs.md-v1", "docs.md-v2"]
+    # A different editor changed the note after the summary was read.
+    docs.click()
+    page.evaluate("kanban.others.find(item => item.path === 'docs.md').content_hash = 'external'")
+    review.get_by_role("button", name="验收并完成").click()
+    expect(briefing.get_by_role("alert")).to_contain_text("笔记版本已变化，未移动卡片")
+    expect(docs).to_be_visible()
+    assert page.evaluate("kanban.others.find(item => item.path === 'docs.md').value") == "in_progress"
+    page.set_viewport_size({"width": 375, "height": 640})
+    assert briefing.evaluate("e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight")
+    page.evaluate("kanban.briefingError = true")
+    refresh = briefing.get_by_role("button", name="刷新简报")
+    refresh.click()
+    expect(briefing.get_by_role("alert")).to_contain_text("简报暂时不可用")
+    expect(docs).not_to_be_attached()
+    page.evaluate("kanban.briefingError = false")
+    refresh.click()
+    expect(docs).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(briefing).not_to_be_attached()
+    expect(summary).to_be_focused()
+    expect(field).to_have_value("保留这段草稿")
+    expect(summary).to_contain_text("变化 1")
+    summary.click()
+    expect(briefing.locator(".briefing-task")).to_have_count(1)
+    expect(docs).to_contain_text("有更新")
+    briefing.get_by_role("button", name="全部 4").click()
+    briefing.get_by_role("button", name="核对发布日程").click()
+    expect(panel).not_to_be_attached()
+    expect(page.locator('.walk-card[data-note-path="local.md"]')).to_be_visible()
+    assert page.evaluate("personalWrites.length + kanban.edits.length") == 0
+
+    # Changing a task outside the dialog should survive polling, reloads and failed reads.
+    page.reload()
+    page.evaluate("""() => {
+      kanban.others.find(item => item.path === 'running.md').value = 'done'
+      kanban.others.find(item => item.path === 'docs.md').content_hash = 'external'
+      kanban.links[0].state = 'done'
+    }""")
+    page.locator(".personal-launch").click()
+    expect(summary).to_contain_text("变化 2")
+    summary.click()
+    expect(briefing.locator(".briefing-task")).to_have_count(2)
+    expect(build).to_contain_text("等待授权 → 待验收")
+    expect(briefing.get_by_role("button", name="检查安装包")).to_contain_text("进行中 → 已完成")
+    refresh.click()
+    expect(briefing.get_by_role("button", name="变化 2")).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Escape")
+    expect(summary).not_to_contain_text("变化")
+    summary.click()
+    briefing.get_by_role("button", name="变化 0").click()
+    expect(briefing).to_contain_text("自上次查看后暂无变化")
+    page.keyboard.press("Escape")
+
+
+def check_briefing_permissions(page):
+    page.set_viewport_size({"width": 320, "height": 640})
+    page.goto("http://reader.test/index.html?kanban&review&briefing&permission#personal")
+    page.locator(".personal-launch").click()
+    field = page.locator(".personal-composer textarea")
+    field.fill("别把我发出去")
+    summary = page.locator(".personal-brief")
+    summary.click()
+    briefing = page.get_by_role("dialog", name="今日简报")
+    review = page.get_by_role("dialog", name="任务跟进")
+    jump = briefing.get_by_role("button", name="处理授权 · @devbox/t8")
+    expect(jump).to_be_visible()
+    assert briefing.locator(".briefing-list").evaluate("e => e.scrollWidth <= e.clientWidth")
+    page.evaluate("kanban.pauseRead = true")
+    jump.click()
+    page.wait_for_function("!!kanban.resumeRead")
+    page.keyboard.press("Escape")
+    expect(briefing).not_to_be_attached()
+    page.evaluate("() => { kanban.pauseRead = false; kanban.resumeRead() }")
+    summary.click()
+    expect(jump).to_be_enabled()
+    assert page.evaluate("kanban.focus") == []
+    # Verify the current session again. A reused address or a resolved
+    # permission must not focus a different terminal or answer anything.
+    page.evaluate("kanban.executions['devbox/t8'].agent.created_ms++")
+    jump.click()
+    expect(briefing.get_by_role("alert")).to_contain_text("授权请求已变化")
+    page.evaluate("kanban.executions['devbox/t8'].agent.created_ms--; kanban.executions['devbox/t8'].agent.state = 'working'")
+    jump.click()
+    expect(briefing.get_by_role("alert")).to_contain_text("授权请求已变化")
+    page.evaluate("kanban.executions['devbox/t8'].agent.state = 'permission'; kanban.inspectionConflict = true")
+    jump.click()
+    expect(briefing.get_by_role("alert")).to_contain_text("无法核实授权请求")
+    assert page.evaluate("kanban.focus") == []
+    page.evaluate("kanban.inspectionConflict = false; kanban.focusError = true")
+    jump.click()
+    expect(briefing.get_by_role("alert")).to_contain_text("未能打开 Herdr")
+    page.evaluate("kanban.focusError = false")
+    jump.click()
+    expect(jump).to_be_enabled()
+    expect(briefing.get_by_role("alert")).not_to_be_attached()
+    assert page.evaluate("kanban.focus") == [{"terminal":"devbox/t8", "mode":"focus"}] * 2
+    expect(briefing).to_be_visible()
+    briefing.get_by_role("button", name="验证签名构建").click()
+    action = review.get_by_role("button", name="处理授权 · @devbox/t8")
+    action.click()
+    expect(action).to_be_enabled()
+    assert page.evaluate("kanban.focus.length") == 3
+    page.evaluate("""() => {
+      kanban.executions['devbox/t8'].agent.state = kanban.links[0].state = 'working'
+      window.dispatchEvent(new Event('focus'))
+    }""")
+    expect(action).not_to_be_attached()
+    expect(review).to_contain_text("工作中")
+    page.keyboard.press("Escape")
+    expect(jump).not_to_be_attached()
+    expect(field).to_have_value("别把我发出去")
+    assert not page.evaluate("personalWrites.length || kanban.batches.length || requests.includes('/api/agent/herdr/keys')")
 
 
 def check_kanban_assignment(page):
@@ -1508,6 +1855,10 @@ def check(page, url):
     check_kanban_assistant(page)
     check_kanban_tracking_filter(page)
     check_kanban_review(page)
+    check_kanban_multi_review(page)
+    check_personal_briefing(page)
+    check_briefing_permissions(page)
+    check_projects(page)
     check_kanban_assignment(page)
     check_kanban(page)
     check_compact_kanban(page)

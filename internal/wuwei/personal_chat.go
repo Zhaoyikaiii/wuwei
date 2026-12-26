@@ -640,6 +640,8 @@ func (h *libraryHost) personalChat(w http.ResponseWriter, r *http.Request, cfg p
 	if req.BoardFollow != nil {
 		turn.user.BoardPath, turn.user.BoardStatus = req.BoardFollow.Path, req.BoardFollow.SyncStatus
 		turn.user.BoardMachine, turn.user.BoardCreated = req.BoardFollow.Machine, req.BoardFollow.Created
+		turn.user.BoardVersion = req.BoardFollow.ProjectVersion
+		turn.user.HandoffFrom, turn.user.HandoffVersion = req.BoardFollow.HandoffFrom, req.BoardFollow.HandoffVersion
 	} else if req.BoardRecipient != nil {
 		turn.user.BoardMachine, turn.user.BoardCreated = req.BoardRecipient.Machine, req.BoardRecipient.Created
 	}

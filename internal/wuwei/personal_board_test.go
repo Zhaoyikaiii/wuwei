@@ -1,10 +1,12 @@
 package wuwei
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
 	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	"wuwei.local/app/internal/index"
 	"wuwei.local/app/internal/personal"
 )
 
@@ -248,5 +250,82 @@ func TestBoardProgressOnlyAndStaleRecovery(t *testing.T) {
 	}
 	if trackingLink(t, turn, req.AgentID).Stale || !trackingLink(t, turn, "offline").Stale || before != trackingFile(t, turn, link.Path) {
 		t.Fatal("retry did not reconcile the status independently of note edits")
+	}
+}
+
+func TestPersonalTaskBriefing(t *testing.T) {
+	h := lookupLibrary(t)
+	call := personalTestAPI(t, h)
+	root := h.activeRoot()
+	call("config", map[string]any{"ignored_paths": []string{"tasks/HIDDEN.md"}}, 200, nil)
+	req := map[string]any{"root": root, "briefing": true}
+	type briefing struct {
+		Tasks []index.BoardItem    `json:"tasks"`
+		Links []boardTrackSnapshot `json:"links"`
+	}
+	var initial briefing
+	// A local briefing works without a model, running host or tracked sessions.
+	call("tracking", req, 200, &initial)
+	if len(initial.Tasks) != 2 || len(initial.Links) > 0 {
+		t.Fatalf("expected only blocked and in-progress notes: %+v", initial)
+	}
+	dir := h.personalChatDir(root)
+	link := personal.AgentLink{Path: "tasks/ship.md", Machine: "devbox", Created: 4, State: "done", Task: "private prompt", Last: "private detail"}
+	other := link
+	other.Created++
+	other.State = "permission"
+	exit := int32(1)
+	link = agentProgress(agentSummary{State: "done", ExitCode: &exit, Detail: "private failure"}, link)
+	links := map[string]personal.AgentLink{
+		"board/a": link, "board/b": other, "hidden": {Path: "tasks/HIDDEN.md"}, "done": {Path: "tasks/CLOSED.md"}, "plan": {Path: "Plan.md"},
+	}
+	if err := personal.SaveAgentLinks(dir, links); err != nil {
+		t.Fatal(err)
+	}
+	var got briefing
+	raw := call("tracking", req, 200, &got)
+	for _, secret := range []string{"private", "Evidence", "HIDDEN", "CLOSED", "Plan.md", "Roadmap", root} {
+		if strings.Contains(raw, secret) {
+			t.Fatalf("disclosed %q in %s", secret, raw)
+		}
+	}
+	if len(got.Tasks) != 3 || len(got.Links) != 2 || !got.Links[0].Failed || got.Links[1].State != "permission" {
+		t.Fatal(raw)
+	}
+	if agentProgress(agentSummary{State: "done"}, link).Failed {
+		t.Fatal("a successful retry kept an old failure")
+	}
+	want := map[string]string{"tasks/build.md": "in_progress", "tasks/waiting.md": "blocked", "tasks/ship.md": "todo"}
+	for _, item := range got.Tasks {
+		if item.Entity != "task" || want[item.Path] != item.Value || item.Title == "" || item.ContentHash == "" {
+			t.Fatal(raw)
+		}
+		delete(want, item.Path)
+	}
+	if len(want) > 0 {
+		t.Fatal(want)
+	}
+	// Only confirm previously visible tasks that really moved to done.
+	req["previous"] = []string{"tasks/CLOSED.md", "tasks/HIDDEN.md", "gone.md", "Plan.md", "tasks/CLOSED.md"}
+	var delta struct {
+		briefing
+		Completed []index.BoardItem `json:"completed"`
+	}
+	raw = call("tracking", req, 200, &delta)
+	if len(delta.Tasks) != 3 || len(delta.Links) != 2 || len(delta.Completed) != 1 ||
+		delta.Completed[0].Path != "tasks/CLOSED.md" || delta.Completed[0].Value != "done" ||
+		strings.Contains(raw, "HIDDEN") || strings.Contains(raw, "private") || strings.Contains(raw, "gone.md") {
+		t.Fatal(raw)
+	}
+	call("config", map[string]any{"ignored_paths": []string{"tasks/HIDDEN.md", "tasks/CLOSED.md"}}, 200, nil)
+	if raw := call("tracking", req, 200, nil); strings.Contains(raw, "CLOSED") {
+		t.Fatal(raw)
+	}
+	if regular := call("tracking", map[string]string{"root": root}, 200, nil); strings.Contains(regular, "content_hash") || !strings.Contains(regular, "Plan.md") {
+		t.Fatal(regular)
+	}
+	call("tracking", map[string]any{"root": root + "-other", "briefing": true}, 409, nil)
+	if after, err := personal.LoadAgentLinks(dir); err != nil || !maps.Equal(links, after) {
+		t.Fatal("briefing modified tracking", err)
 	}
 }

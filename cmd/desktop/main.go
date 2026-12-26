@@ -27,6 +27,7 @@ import (
 
 var (
 	indexEvents      = mygo.NewEvent[wuwei.IndexEvent]("wuwei:index")
+	personalEvents   = mygo.NewEvent[PersonalFrame]("wuwei:personal")
 	commands         = mygo.NewEvent[string]("wuwei:command")
 	agentEvents      = mygo.NewEvent[acp.Event]("wuwei:agent")
 	herdrEvents      = mygo.NewEvent[bool]("wuwei:herdr")
@@ -271,6 +272,23 @@ func (d *Desktop) SetMCPTunnel(name, target string, enabled bool, remotePort int
 
 func (d *Desktop) ReconnectMCPTunnel(name string) (wuwei.MCPStatusSnapshot, error) {
 	return wuwei.ReconnectMCPTunnel(d.library, name)
+}
+
+type PersonalFrame struct {
+	Key   string `json:"key"`
+	Frame string `json:"frame"`
+}
+
+func (d *Desktop) WatchPersonal(ctx context.Context, key string) error {
+	return wuwei.WatchPersonal(ctx, d.library, func(frame string) error {
+		d.uiMu.Lock()
+		w := d.window
+		d.uiMu.Unlock()
+		if w == nil {
+			return errors.New("个人助手窗口已关闭")
+		}
+		return personalEvents.Emit(w, PersonalFrame{Key: key, Frame: frame})
+	})
 }
 
 func (d *Desktop) GitStatus(ctx context.Context) wuwei.GitStatus {

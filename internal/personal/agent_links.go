@@ -16,6 +16,7 @@ type AgentLink struct {
 	Last       string `json:"last,omitempty"`
 	State      string `json:"state,omitempty"`
 	Progress   uint32 `json:"progress,omitempty"`
+	Failed     bool   `json:"failed,omitempty"`
 	Stale      bool   `json:"stale,omitempty"`
 	SyncStatus string `json:"sync_status,omitempty"`
 }

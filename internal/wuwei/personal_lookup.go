@@ -153,7 +153,9 @@ func (h *libraryHost) personalAgents(w http.ResponseWriter, r *http.Request, cfg
 	turn.attachWorkspaces(h, info)
 	out := make([]personal.ChatAgent, 0, len(ids))
 	for _, a := range info.Agents {
-		out = append(out, a.chat())
+		agent := a.chat()
+		agent.OtherVault = roster && root != "" && a.vaultRoot != "" && a.vaultRoot != root
+		out = append(out, agent)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"agents": out})
 }

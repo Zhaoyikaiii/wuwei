@@ -22,6 +22,8 @@ import {resizeFocusedNote, toggleFullscreenNote, toggleFullscreenTerminal} from 
 import {tileCanvas} from './TileControls'
 import {useWalk} from './useWalk'
 import type {Placement} from './walkState'
+import {ProjectHub} from './ProjectHub'
+import {ProjectButton} from './ProjectControls'
 import {HerdrInbox, useHerdrInbox} from './Inbox'
 import {readVisits, visitsKey} from './workspaceHistory'
 import {quickSnapshot, WorkspaceHistory, type HistoryTab} from './HistoryDialog'
@@ -868,7 +870,7 @@ export default function App() {
     if (e.isComposing || e.defaultPrevented || groupAction || desk.job) return
     const targetEl = e.target instanceof Element ? e.target : null
     if (targetEl?.closest('.personal-settings')) return
-    if (!native && !schemaModal && !dialog && isModifiedStroke(personalCombo) && matchesCombo(e, personalCombo)) {
+    if (!schemaModal && !dialog && isModifiedStroke(personalCombo) && matchesCombo(e, personalCombo)) {
       e.preventDefault(); clearPendingSeq()
       if (!e.repeat) personalOpen ? closePersonal() : openPersonal()
       return
@@ -1434,7 +1436,7 @@ export default function App() {
       make('terminal.toCanvas', () => void placeTerminalOnCanvas(), {disabled: !desk.root}),
       make('terminal.escapeFocus', toggleCanvasTerminalFocus),
       make('agent.workspace', openWorkspaceAgent, {disabled: !desk.root, badge: terminals.summary || undefined, badgeTone: terminals.running ? 'running' : terminals.pending ? 'warn' : 'neutral'}),
-      ...native ? [] : [make('agent.personal', openPersonal)],
+      make('agent.personal', openPersonal),
       make('agent.usage', () => { setMenu(null); setDialog('usage') }),
       make('git.pull', () => void runGitQuickAction('pull'), {disabled: !desk.root}),
       make('git.commit', () => { setMenu(null); setDialog('git') }, {disabled: !desk.root}),
@@ -1597,6 +1599,7 @@ export default function App() {
           if (open) setMenu(null)
           setDialog(current => open ? 'inbox' : current === 'inbox' ? null : current)
         }} />
+      <ProjectButton />
       <button className="icon-button" aria-label={tr('打开默认看板')} disabled={!kanban.preferred}
         data-active={!!panel?.rect && panel.name === kanban.preferred?.name} aria-keyshortcuts={toAriaKeyShortcuts(boardCombo, leaderKey)}
         title={kanban.preferred ? withShortcutHint(tr('打开看板 · {0}', kanban.preferred.name), boardCombo, leaderKey) : tr('暂无可用的看板视图')}
@@ -1647,7 +1650,7 @@ export default function App() {
   const organize = useCallback((path: string) => showGroup({type: 'transfer', path}), [showGroup])
   const pulling = portable.pull.isPending && !gitBarQuery.error
   const loadingGraph = (loading || status?.indexing) && !data.nodes.length
-  const personalLauncher = !native && (
+  const personalLauncher = (
     <button className="icon-button personal-launch" aria-label={tr('个人助手')} aria-expanded={personalOpen}
       aria-controls={personalOpen ? 'personal-panel' : undefined} aria-haspopup="dialog"
       aria-keyshortcuts={toAriaKeyShortcuts(personalCombo, leaderKey)} title={withShortcutHint(tr('个人助手'), personalCombo, leaderKey)}
@@ -1659,6 +1662,19 @@ export default function App() {
 
   return (
     <Desk value={desk}>
+      <ProjectHub inbox={inbox} openNote={path=>{
+        setMenu(null)
+        setWorkflowsFocused(false)
+        hidePersonal()
+        clearPeekTimer()
+        setHoverPeek(false)
+        closeDrawer()
+        replies.openSource(path)
+      }} follow={(note,agent)=>{
+        personalDrafts.openBoardNote(note,'',agent)
+        setPersonalSelection('')
+        setPersonalMode('bubble')
+      }}>
       {closing && <div className="vault-transition" role="status"><span>{tr('正在保存并结束当前工作区…')}</span></div>}
       <div className="app" data-sidebar={sidebar || 'closed'} inert={closing}>
         <div className="layout" data-conversation={conversationOnly || undefined}>
@@ -2087,6 +2103,7 @@ export default function App() {
         {desk.job && <WorkspaceDialogs moved={walk.relocate} />}
         {desk.issue && <div className="workspace-message" role="alert">{desk.issue}<button className="icon-button" aria-label={tr('关闭提示')} onClick={() => desk.setIssue('')}><Icon name="close" /></button></div>}
       </div>
+      </ProjectHub>
     </Desk>
   )
 }

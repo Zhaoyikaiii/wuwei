@@ -2,6 +2,9 @@ package wuwei
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -15,10 +18,53 @@ import (
 
 var errTrackingChanged = errors.New("跟进记录或会话已变化，请刷新看板")
 
+type reviewSession struct {
+	ID      string `json:"agent_id"`
+	Machine string `json:"machine"`
+	Created uint64 `json:"created_ms"`
+}
+
+type boardExecutionRequest struct {
+	boardTrackRequest
+	// A normal inspection reads only the selected session. Acceptance pins
+	// the entire set the user saw, including that session.
+	Review []reviewSession `json:"review,omitempty"`
+}
+
+func (req boardExecutionRequest) current(links map[string]personal.AgentLink, cfg personal.Config) bool {
+	if !req.matches(links, cfg) {
+		return false
+	}
+	if req.Review == nil {
+		return true
+	}
+	remaining := make(map[reviewSession]bool)
+	for id, link := range links {
+		if link.Path != req.Path {
+			continue
+		}
+		if link.Stale || id == "" || link.Machine == "" || link.Created == 0 {
+			return false
+		}
+		remaining[reviewSession{id, link.Machine, link.Created}] = true
+	}
+	for _, session := range req.Review {
+		if !remaining[session] {
+			return false
+		}
+		delete(remaining, session)
+	}
+	return len(remaining) == 0
+}
+
 // No task labels, conversation titles, working directories or control handles.
 type boardExecution struct {
 	executionActivity
-	Agent struct {
+	HandoffVersion string       `json:"handoff_version,omitempty"`
+	Report         *boardReport `json:"report,omitempty"`
+	Verified       bool         `json:"verified,omitempty"`
+	Pending        string       `json:"pending,omitempty"`
+	Agent          struct {
 		ID        string `json:"id"`
 		Machine   string `json:"machine"`
 		Provider  string `json:"provider"`
@@ -29,9 +75,28 @@ type boardExecution struct {
 	} `json:"agent"`
 }
 
+// Version only the information used in the handoff. A new observation of
+// the same turn (including a repeated status event) must stay comparable.
+func (out *boardExecution) prepareHandoff(scope personalTurn) {
+	if out.Report != nil {
+		out.Report.filterFiles(scope.hidden)
+	}
+	var summary string
+	if out.Detail == "" && out.Turn != 0 {
+		for _, e := range out.Events {
+			if e.Kind == "status" && e.Turn == out.Turn && e.State == out.Agent.State && e.Title != "" {
+				summary = e.Title
+			}
+		}
+	}
+	payload, _ := json.Marshal([]any{out.Agent, out.Turn, out.Detail, summary, out.ExitCode, out.EventsUnavailable, out.Report})
+	digest := sha256.Sum256(payload)
+	out.HandoffVersion = hex.EncodeToString(digest[:])
+}
+
 func (h *libraryHost) boardTrackingExecution(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	var req boardTrackRequest
+	var req boardExecutionRequest
 	if !agentBody.decode(w, r, &req) {
 		return
 	}
@@ -43,6 +108,7 @@ func (h *libraryHost) boardTrackingExecution(w http.ResponseWriter, r *http.Requ
 	}
 	// Link and config files are atomically replaced. Recheck both after the
 	// host calls, without blocking untracking or switching libraries during RPC.
+	var scope personalTurn
 	current := func() bool {
 		cfg, err := personal.LoadConfig(h.workspaceStateDir())
 		if err != nil {
@@ -54,10 +120,11 @@ func (h *libraryHost) boardTrackingExecution(w http.ResponseWriter, r *http.Requ
 			apiError(w, http.StatusInternalServerError, errors.New("无法读取跟进记录"))
 			return false
 		}
-		if active, _ := h.activeApp(); active != app || app.ctx.Err() != nil || !req.matches(links, cfg) {
+		if active, _ := h.activeApp(); active != app || app.ctx.Err() != nil || !req.current(links, cfg) {
 			apiError(w, http.StatusConflict, errTrackingChanged)
 			return false
 		}
+		scope = personalTurn{root: req.Root, cfg: cfg}
 		return true
 	}
 	if !current() {
@@ -76,25 +143,27 @@ func (h *libraryHost) boardTrackingExecution(w http.ResponseWriter, r *http.Requ
 	case err != nil:
 		apiError(w, http.StatusServiceUnavailable, errHostUnavailable)
 	default:
+		out.prepareHandoff(scope)
 		writeJSON(w, http.StatusOK, out)
 	}
 }
 
-func (h *libraryHost) trackedExecution(ctx context.Context, req boardTrackRequest) (out boardExecution, err error) {
+func (h *libraryHost) trackedExecution(ctx context.Context, req boardExecutionRequest) (out boardExecution, err error) {
 	c, err := h.ensureAgent().HostClient(ctx)
 	if err != nil {
 		return out, err
 	}
 	// Recent events are keyed by address, which can be reused while we read.
-	get := func() (agentSummary, error) {
-		agent, err := c.GetAgent(ctx, req.ID)
+	var workingDir string
+	get := func(session reviewSession) (agentSummary, error) {
+		agent, err := c.GetAgent(ctx, session.ID)
 		if status.Code(err) == codes.NotFound {
 			return agentSummary{}, errTrackingChanged
 		}
 		if err != nil {
 			return agentSummary{}, err
 		}
-		if agent.GetAgentId() != req.ID || agent.GetMachine() != req.Machine || agent.GetCreatedMs() != req.Created ||
+		if agent.GetAgentId() != session.ID || agent.GetMachine() != session.Machine || agent.GetCreatedMs() != session.Created ||
 			agent.GetVaultRoot() != "" && agent.GetVaultRoot() != req.Root || agent.GetState() == "removed" {
 			return agentSummary{}, errTrackingChanged
 		}
@@ -102,22 +171,48 @@ func (h *libraryHost) trackedExecution(ctx context.Context, req boardTrackReques
 		if info.State == "removed" {
 			return agentSummary{}, errTrackingChanged
 		}
+		if session.ID == req.ID {
+			workingDir = agent.GetCwd()
+		}
 		return info, nil
 	}
-	if _, err = get(); err != nil {
+	selected := reviewSession{req.ID, req.Machine, req.Created}
+	if _, err = get(selected); err != nil {
 		return out, err
 	}
 	recent, eventErr := c.ListRecentEvents(ctx, &hostv1.ListRecentEventsRequest{Machine: req.Machine, AgentId: req.ID, Limit: 160})
-	info, err := get()
+	// Never trust a watcher's cached "done" or fetch other sessions' events.
+	// All status reads share this inspection's deadline.
+	for _, session := range req.Review {
+		if session == selected {
+			continue
+		}
+		peer, err := get(session)
+		if err != nil {
+			return out, err
+		}
+		if !turnSucceeded(peer) && out.Pending == "" {
+			out.Pending = session.ID
+		}
+	}
+	info, err := get(selected)
 	if err != nil {
 		return out, err
 	}
 	out.Agent.ID, out.Agent.Machine, out.Agent.Herdr = info.ID, info.Machine, info.Herdr
 	out.Agent.Provider, out.Agent.CreatedMS = executionText(info.Kind), info.Created
 	out.Agent.State, out.Agent.Progress = info.State, info.Progress
+	out.Verified = req.Review != nil && out.Pending == "" && turnSucceeded(info)
 	out.executionActivity = info.executionActivity()
 	out.EventsUnavailable = eventErr != nil
 	out.Events = sessionEvents(recent.GetEvents(), req.ID, req.Created, req.Machine)
+	if info.State == "done" || info.State == "finished" || info.State == "error" {
+		out.Report = turnReport(recent.GetEvents(), info, workingDir, req.Root)
+	}
 	out.ObservedMS = time.Now().UnixMilli()
 	return out, nil
+}
+
+func turnSucceeded(a agentSummary) bool {
+	return a.State == "done" && (a.ExitCode == nil || *a.ExitCode == 0)
 }

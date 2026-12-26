@@ -21,6 +21,8 @@ import type {SettingsSection} from './personalCommands'
 import {PersonalActivity, PersonalProblem, skillProblem} from './PersonalActivity'
 import {matchesSession, PersonalSessions, SessionTag} from './PersonalSessions'
 import {PersonalStart, usePersonalOverview} from './PersonalStart'
+import {ProjectButton} from './ProjectControls'
+import {PersonalBriefing} from './PersonalBriefing'
 import {PersonalReview, ReviewContext, reviewBatch} from './PersonalReview'
 import {PersonalCanvas} from './PersonalCanvas'
 import {PersonalSkills, SkillList, SkillTag, skillLabel} from './PersonalSkills'
@@ -267,11 +269,19 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
               onClick={() => {toggleCanvas(); composer.current?.focus({preventScroll: true})}}>
               <Icon name={focused ? 'layers' : 'expand'} /><span>{focused ? tr('画布') : tr('专注对话')}</span>
             </button>}
+            <ProjectButton />
             <button className="icon-button" aria-label={tr('记忆与设置')} title={tr('记忆与设置')} aria-haspopup="dialog"
               onClick={() => { voice.finish(); setSettings('settings') }}><Icon name="settings" /></button>
             <button className="icon-button personal-back" aria-label={focused ? tr('返回画布') : tr('收起对话')} aria-keyshortcuts="Escape"
               title={(focused ? tr('返回画布') : tr('收起对话')) + ' (Esc)'} onClick={close}><Icon name={focused ? 'close' : 'down'} /></button>
           </header>
+          {vaultRoot && openNote && info && !config.error && !draft.excludeContext && !draft.board && !draft.target && !voice.preview &&
+            <PersonalBriefing config={info.config} openNote={openNote} follow={(note, agent) => {
+              setBoardIssue('')
+              send.reset()
+              drafts.openBoardNote(note, '', agent)
+              composer.current?.focus({preventScroll: true})
+            }} />}
           {empty ? <div className="personal-intro">
             <h1>{tr('新对话')}</h1>
             {vaultName && groupName && <span>{tr('工作组')} · {groupName}</span>}

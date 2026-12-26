@@ -12,17 +12,21 @@ import (
 	"strings"
 	"time"
 
+	"wuwei.local/app/internal/index"
 	"wuwei.local/app/internal/personal"
 )
 
 // This capability is supplied by the composer for a single, explicitly
 // addressed turn. It is never part of a model's action schema or prompt.
 type boardFollowRequest struct {
-	Root       string `json:"root"`
-	Path       string `json:"path"`
-	Machine    string `json:"machine"`
-	Created    uint64 `json:"created_ms"`
-	SyncStatus string `json:"sync_status,omitempty"`
+	Root           string `json:"root"`
+	Path           string `json:"path"`
+	Machine        string `json:"machine"`
+	Created        uint64 `json:"created_ms"`
+	SyncStatus     string `json:"sync_status,omitempty"`
+	ProjectVersion string `json:"project_version,omitempty"`
+	HandoffFrom    string `json:"handoff_from,omitempty"`
+	HandoffVersion string `json:"handoff_version,omitempty"`
 }
 
 // Direct replies from a card also pin the selected session incarnation.
@@ -52,6 +56,11 @@ func (b *boardFollowRequest) validate(root string, cfg personal.Config, req pers
 	if !recipient.valid(root, req) || op.Kind != "resume" || op.Content == "" {
 		return errors.New("请选择 Herdr 会话并输入要发送的任务正文")
 	}
+	if b.HandoffFrom != "" || b.HandoffVersion != "" {
+		if b.ProjectVersion == "" || strings.TrimSpace(b.HandoffFrom) == "" || b.HandoffFrom == req.AgentID || len(b.HandoffVersion) != 64 {
+			return errors.New("请选择有效的交接来源和另一接收会话")
+		}
+	}
 	switch b.SyncStatus {
 	case "", "todo", "in_progress", "blocked":
 		return nil
@@ -73,7 +82,36 @@ func (t *personalTurn) boardAgent(ctx context.Context, h *libraryHost) (agentSum
 		s.Created != t.user.BoardCreated || s.State == "finished" || s.State == "removed" {
 		return agentSummary{}, errors.New("Herdr 会话已结束或更换，请重新选择")
 	}
+	if t.boardFollow != nil && t.boardFollow.ProjectVersion != "" && s.vaultRoot != "" && s.vaultRoot != t.root {
+		return agentSummary{}, errors.New("接收会话已绑定其他知识库，请重新选择")
+	}
 	return s, nil
+}
+
+// A handoff can sit behind another turn. Check the original source at
+// delivery time without replacing any edits to the user's instructions.
+func (t *personalTurn) checkHandoff(ctx context.Context, h *libraryHost, cfg personal.Config) error {
+	b := t.boardFollow
+	links, err := personal.LoadAgentLinks(t.dir)
+	if err != nil {
+		return errors.New("无法读取跟进状态")
+	}
+	src := links[b.HandoffFrom]
+	if src.Stale || src.Path != b.Path || src.Created == 0 || src.Machine == "" {
+		return errTrackingChanged
+	}
+	req := boardTrackRequest{ID: b.HandoffFrom, boardFollowRequest: boardFollowRequest{
+		Root: t.root, Path: b.Path, Machine: src.Machine, Created: src.Created,
+	}}
+	out, err := h.trackedExecution(ctx, boardExecutionRequest{boardTrackRequest: req})
+	if err != nil {
+		return errors.New("无法核实来源会话，未发送交接说明")
+	}
+	out.prepareHandoff(personalTurn{root: t.root, cfg: cfg})
+	if out.HandoffVersion != b.HandoffVersion {
+		return errors.New("来源会话有新进展，未发送交接说明，请重新核对")
+	}
+	return nil
 }
 
 // Check the destination before delivering a prompt. The actual note edit
@@ -85,6 +123,11 @@ func (t *personalTurn) boardDestination(ctx context.Context, h *libraryHost) (pe
 	if err != nil || t.dir == "" || !boardPathAllowed(t.root, cfg, b.Path) {
 		return link, errors.New("无法访问跟进笔记，请检查个人助手设置")
 	}
+	if b.HandoffFrom != "" {
+		if err := t.checkHandoff(ctx, h, cfg); err != nil {
+			return link, err
+		}
+	}
 	app, err := h.activeApp()
 	if err != nil {
 		return link, err
@@ -95,6 +138,12 @@ func (t *personalTurn) boardDestination(ctx context.Context, h *libraryHost) (pe
 	}
 	if b.SyncStatus != "" && (note.Entity != "task" || note.Properties["status"] != b.SyncStatus) {
 		return link, errors.New("任务状态已变化，请刷新看板再试")
+	}
+	if b.ProjectVersion != "" {
+		project, err := app.store.ProjectTasks(ctx, t.root, false, func(p string) bool { return boardPathAllowed(t.root, cfg, p) })
+		if err != nil || note.ContentHash != b.ProjectVersion || !project.Ready(b.Path, b.ProjectVersion) {
+			return link, errors.New("任务版本或前置依赖已变化，请刷新项目总览")
+		}
 	}
 	links, err := personal.LoadAgentLinks(t.dir)
 	if err != nil {
@@ -118,7 +167,11 @@ func (t *personalTurn) sendBoardTask(h *libraryHost, reply *chatReply) error {
 	sent := h.personalRuntime.beginTool(t, "host_resume")
 	link, err := t.boardDestination(ctx, h)
 	if err == nil {
-		_, err = t.boardAgent(ctx, h)
+		var target agentSummary
+		target, err = t.boardAgent(ctx, h)
+		if err == nil && t.boardFollow.ProjectVersion != "" && target.State != "live" && target.State != "idle" && target.State != "done" {
+			err = errors.New("会话已不再空闲，请重新选择")
+		}
 	}
 	if err == nil {
 		reply.Reply, err = h.runHostAction(ctx, t.root, t.dispatchGroup, &reply.Actions[0])
@@ -157,6 +210,7 @@ type boardTrackSnapshot struct {
 	Created    uint64 `json:"created_ms"`
 	State      string `json:"state"`
 	Progress   uint32 `json:"progress,omitempty"`
+	Failed     bool   `json:"failed,omitempty"`
 	Stale      bool   `json:"stale,omitempty"`
 	SyncStatus string `json:"sync_status,omitempty"`
 }
@@ -164,13 +218,20 @@ type boardTrackSnapshot struct {
 // Only the local display fields are public here. In particular the last
 // terminal message and task contents are not sent to the board.
 func (h *libraryHost) boardTracking(w http.ResponseWriter, r *http.Request, cfg personal.Config) {
+	w.Header().Set("Cache-Control", "no-store")
 	var req struct {
-		Root string `json:"root"`
+		Root     string   `json:"root"`
+		Briefing bool     `json:"briefing"`
+		Previous []string `json:"previous,omitempty"`
+		Projects bool     `json:"projects,omitempty"`
+		Dates    bool     `json:"dates,omitempty"`
 	}
 	if !agentBody.decode(w, r, &req) {
 		return
 	}
-	if req.Root == "" || req.Root != h.activeRoot() {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if req.Root == "" || h.current == nil || req.Root != h.current.root {
 		apiError(w, http.StatusConflict, errLibraryChanged)
 		return
 	}
@@ -179,15 +240,70 @@ func (h *libraryHost) boardTracking(w http.ResponseWriter, r *http.Request, cfg 
 		chatStorageError(w, err)
 		return
 	}
+	allowed := func(path string) bool { return boardPathAllowed(req.Root, cfg, path) }
+	result := map[string]any{}
+	if req.Projects {
+		list, err := h.current.store.ProjectTasks(r.Context(), req.Root, req.Dates, allowed)
+		if err != nil {
+			reportError(w, err)
+			return
+		}
+		visible := make(map[string]bool, len(list.Tasks))
+		for _, item := range list.Tasks {
+			visible[item.Path] = true
+		}
+		allowed = func(path string) bool { return visible[path] }
+		result["tasks"], result["projects"] = list.Tasks, list.Projects
+	} else if req.Briefing {
+		// Use indexed task titles, never the original dispatch prompt or the
+		// last progress line. No host, terminal, model or note body reads.
+		tracked := make(map[string]bool, len(links))
+		for _, link := range links {
+			tracked[link.Path] = true
+		}
+		previous := make(map[string]bool, len(req.Previous))
+		for _, name := range req.Previous {
+			previous[name] = true
+		}
+		tasks, err := h.current.store.TaskCards(r.Context(), func(n index.Node) bool {
+			if n.Status == "done" {
+				return previous[n.Path] && allowed(n.Path)
+			}
+			return (tracked[n.Path] || n.Status == "blocked" || n.Status == "in_progress") && allowed(n.Path)
+		})
+		if err != nil {
+			reportError(w, err)
+			return
+		}
+		// A disappearance (e.g. a deletion or a new privacy exclusion) is
+		// not a completion. Do not include session links for closed notes.
+		visible := make(map[string]bool, len(tasks))
+		active := tasks[:0]
+		var completed []index.BoardItem
+		for _, item := range tasks {
+			if item.Value == "done" {
+				completed = append(completed, item)
+				continue
+			}
+			active = append(active, item)
+			visible[item.Path] = true
+		}
+		allowed = func(path string) bool { return visible[path] }
+		result["tasks"] = active
+		if len(completed) != 0 {
+			result["completed"] = completed
+		}
+	}
 	out := make([]boardTrackSnapshot, 0, len(links))
 	for _, id := range slices.Sorted(maps.Keys(links)) {
 		link := links[id]
-		if boardPathAllowed(req.Root, cfg, link.Path) {
+		if allowed(link.Path) {
 			out = append(out, boardTrackSnapshot{ID: id, Path: link.Path, Machine: link.Machine, Created: link.Created,
-				State: hostState(link.State), Progress: min(100, link.Progress), SyncStatus: link.SyncStatus, Stale: link.Stale})
+				State: hostState(link.State), Progress: min(100, link.Progress), SyncStatus: link.SyncStatus, Stale: link.Stale, Failed: link.Failed})
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"links": out})
+	result["links"] = out
+	writeJSON(w, http.StatusOK, result)
 }
 
 type boardTrackRequest struct {

@@ -128,6 +128,7 @@ func agentProgress(a agentSummary, link personal.AgentLink) personal.AgentLink {
 	next.Stale = false
 	next.Task = executionText(cmp.Or(link.Task, a.Task, a.Title, a.Kind))
 	next.State, next.Progress = hostState(a.State), min(100, a.Progress)
+	next.Failed = a.ExitCode != nil && *a.ExitCode != 0
 	status := stateText(next.State)
 	if next.Progress > 0 {
 		status += fmt.Sprintf(" %d%%", next.Progress)

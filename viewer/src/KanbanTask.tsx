@@ -1,6 +1,6 @@
 import {createContext, useContext, useMemo, type ReactNode} from 'react'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
-import {errorText, getBoardTracking, native, stopBoardTracking, type BoardTracking, type PersonalChatAgent} from './api'
+import {errorText, getBoardTracking, stopBoardTracking, type BoardTracking, type PersonalChatAgent} from './api'
 import type {BoardItem} from './mygo'
 import type {BoardNote} from './personalDrafts'
 import {sessionState, visibleAddress} from './PersonalSessions'
@@ -16,10 +16,26 @@ export function useBoardTasks() {
 
 export function boardStage(link: BoardTracking) {
   if (link.stale) return 'stale'
+  if (link.failed) return 'attention'
   const {tone} = sessionState(link.state)
   if (tone === 'blocked' || tone === 'error') return 'attention'
   if (link.state === 'done') return 'done'
   return tone === 'active' ? 'active' : 'other'
+}
+
+export function trackingLabel(link: BoardTracking) {
+  if (link.stale) return tr('进度未更新')
+  return link.failed ? tr('退出异常') : tr(sessionState(link.state).label)
+}
+
+export function groupTracking(links: BoardTracking[] = [], stale = false) {
+  const byPath = new Map<string, BoardTracking[]>()
+  for (const link of links) {
+    const rows = byPath.get(link.path) ?? []
+    rows.push(stale ? {...link, stale: true} : link)
+    byPath.set(link.path, rows)
+  }
+  return byPath
 }
 
 export function boardNote(item: BoardItem, field: string): BoardNote {
@@ -38,7 +54,7 @@ function useTracking(root: string, enabled: boolean) {
   return useQuery({
     queryKey: ['personal', 'tracking', root],
     queryFn: ({signal}) => getBoardTracking(root, signal),
-    enabled: enabled && !!root && !native, retry: false, staleTime: 10000, gcTime: 0,
+    enabled: enabled && !!root, retry: false, staleTime: 10000, gcTime: 0,
     // The first link can be added on another device or while chat is closed.
     refetchInterval: query => query.state.data?.links?.length ? 15000 : 45000,
   })
@@ -50,16 +66,8 @@ export function KanbanTasks({root, visible, open, children}: {
   root: string; visible: boolean; open: Actions['open']; children: ReactNode
 }) {
   const tracking = useTracking(root, visible)
-  const links = useMemo(() => {
-    const byPath = new Map<string, BoardTracking[]>()
-    for (const link of tracking.data?.links ?? []) {
-      const rows = byPath.get(link.path) ?? []
-      rows.push(tracking.isError ? {...link, stale: true} : link)
-      byPath.set(link.path, rows)
-    }
-    return byPath
-  }, [tracking.data, tracking.isError])
-  return <Tasks value={native ? undefined : {links, open}}>{children}</Tasks>
+  const links = useMemo(() => groupTracking(tracking.data?.links, tracking.isError), [tracking.data, tracking.isError])
+  return <Tasks value={{links, open}}>{children}</Tasks>
 }
 
 export function KanbanTask({item, field, disabled, search, tabIndex, links, inspect}: {
@@ -85,7 +93,7 @@ export function KanbanTask({item, field, disabled, search, tabIndex, links, insp
       tabIndex={tabIndex} disabled={disabled} aria-haspopup="dialog" onClick={() => inspect(current)}
       title={tr('任务跟进') + ' · ' + all?.map(l => '@' + l.agent_id).join(' · ')}>
       <code>@{visibleAddress(current.agent_id)}</code>
-      <span>{current.stale ? tr('进度未更新') : tr(sessionState(current.state).label)}
+      <span>{trackingLabel(current)}
         {!current.stale && current.state === 'working' && !!current.progress && ' ' + current.progress + '%'}</span>
       {all && all.length > 1 && <b>+{all.length - 1}</b>}
       <Icon name="right" />
@@ -117,7 +125,7 @@ export function BoardFollowControls({root, board, target, choose, update, disabl
     {links.map(link => <div className="board-follow-link" key={link.agent_id}>
       <button type="button" className="text-button" disabled={disabled || !link.created_ms || !link.machine || ['removed','finished'].includes(link.state)} title={tr('继续跟进')}
         onClick={() => choose({id: link.agent_id, state: link.state, created_ms: link.created_ms, machine: link.machine, herdr: true, provider: '', linked_note: link.path})}>
-        <code>@{visibleAddress(link.agent_id)}</code> · {link.stale ? tr('进度未更新') : tr(sessionState(link.state).label)}
+        <code>@{visibleAddress(link.agent_id)}</code> · {trackingLabel(link)}
       </button>
       <span>{link.sync_status ? tr('同步任务状态') : tr('记录进度')}</span>
       <button type="button" className="text-button" disabled={disabled || stop.isPending}

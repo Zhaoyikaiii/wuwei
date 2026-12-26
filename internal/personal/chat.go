@@ -63,6 +63,9 @@ type ChatMessage struct {
 	BoardStatus     string           `json:"board_status,omitempty"`
 	BoardMachine    string           `json:"board_machine,omitempty"`
 	BoardCreated    uint64           `json:"board_created_ms,omitempty"`
+	BoardVersion    string           `json:"board_version,omitempty"`
+	HandoffFrom     string           `json:"handoff_from,omitempty"`
+	HandoffVersion  string           `json:"handoff_version,omitempty"`
 	ActiveNote      string           `json:"active_note,omitempty"`
 	AgentID         string           `json:"agent_id,omitempty"`
 	SkillID         string           `json:"skill_id,omitempty"`
@@ -103,6 +106,7 @@ type ChatTask struct {
 type ChatAgent struct {
 	CreatedMS  uint64 `json:"created_ms,omitempty"`
 	Herdr      bool   `json:"herdr,omitempty"`
+	OtherVault bool   `json:"other_vault,omitempty"`
 	Workspace  string `json:"workspace,omitempty"`
 	Directory  string `json:"directory,omitempty"`
 	GroupID    string `json:"group_id,omitempty"`

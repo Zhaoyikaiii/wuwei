@@ -167,11 +167,13 @@ function TestPdf() {
 
 // The first view cannot be grouped. Neither eligible view declares a board layout.
 function kanbanFixture(responses, history, agent) {
-  const root = 'fixture-kanban'
   const task = {path:'demo.md', title:'验证移列', entity:'task'}
   const params = new URLSearchParams(location.search)
   const batch = params.has('batch')
   const review = params.has('review')
+  const briefing = params.has('briefing')
+  const projects = params.has('projects')
+  const root = projects ? 'fixture-projects' : params.has('permission') ? 'fixture-permission' : briefing ? 'fixture-briefing' : 'fixture-kanban'
   const others = batch || params.has('tracking') ? [
     {path:'build.md', title:batch ? '核对构建' : '验证构建', entity:'task', value:batch ? 'todo' : 'in_progress', content_hash:'build.md-v1'},
     {path:'docs.md', title:batch ? '核对文档' : '整理文档', entity:'task', value:'todo', content_hash:'docs.md-v1'},
@@ -180,12 +182,21 @@ function kanbanFixture(responses, history, agent) {
     {path:'build.md', title:'验证签名构建', entity:'task', value:'in_progress', content_hash:'build.md-v1'},
     {path:'docs.md', title:'更新安装文档', entity:'task', value:'in_progress', content_hash:'docs.md-v1'},
   )
+  if (briefing) others.push(
+    {path:'local.md', title:'核对发布日程', entity:'task', value:'blocked', content_hash:'local.md-v1'},
+    {path:'running.md', title:'检查安装包', entity:'task', value:'in_progress', content_hash:'running.md-v1'},
+  )
+  if (projects) others.push(
+    {path:'ship.md',title:'发布安装包',entity:'task',value:'todo',content_hash:'ship-v1',dependencies:['running.md']},
+    {path:'review.md',title:'检查更新日志',entity:'task',value:'todo',content_hash:'review-v1'},
+  )
   if (params.has('stack')) {
     for (let i = 1; i <= 6; i++) others.push({path:'check-' + i + '.md', title:'检查项 ' + i, entity:'task', value:'todo'})
   }
   const tasks = [task, ...others]
   const status = {type:'enum', values:['todo','in_progress','done'], transitions:{todo:['in_progress'],in_progress:['done'],done:[]}}
   if (batch) status.transitions.in_progress.unshift('todo')
+  if (briefing) status.transitions.done.push('in_progress')
   const schema = {entities:[{entity:'book',match:{}},{entity:'task',match:{},properties:{status}}]}
   const views = [{name:'Books',entity:'book'}, {name:'Tasks',entity:'task'}, {name:'Team',entity:'task',where:{status:'todo'}}]
   responses['/api/status'].root = root
@@ -213,21 +224,50 @@ function kanbanFixture(responses, history, agent) {
       const created_ms = agent.created_ms + links.length
       links.push({path,agent_id:id,machine:agent.machine,created_ms,state})
       const session = {id,provider:agent.provider,machine:agent.machine,herdr:true,created_ms,state,title,linked_note:path}
-      executions[id] = {agent:session,created_ms,turn:2,observed_ms:now,detail,events:[
+      executions[id] = {agent:session,created_ms,turn:2,observed_ms:now,detail,handoff_version:'1'.repeat(64),events:[
         {at:now-60000,kind:'status',state:'working',turn:2,title},
         {at:now,kind:state === 'permission' ? 'permission' : 'status',state,turn:2,title},
       ]}
+      if (id === 'devbox/t10') executions[id].report = {scoped:true,completed:4,pending:0,failed:0,
+        files:['docs/installation.md','README.md'],tests:[{runner:'go test',state:'completed'},{runner:'npm test',state:'completed'}]}
     }
     responses['/api/personal/agents'] = {agents:Object.values(executions).map(e => e.agent)}
   }
-  const batches = []
-  window.kanban = {note,edits,links,batches,inspections,executions,inspectionConflict:false}
+  if (projects) {
+    for (const n of [11,12]) responses['/api/personal/agents'].agents.push({...agent,id:'devbox/t'+n,created_ms:agent.created_ms+n,state:'idle',title:'开发 '+n})
+    responses['/api/agent/herdr/inbox'] = [{current_vault:true,terminal:{group_id:'test',address:'devbox/t8',turn:2,state:'live'}}]
+  }
+  const batches = [], created = [], attached = []
+  window.kanban = {note,created,attached,edits,links,batches,inspections,executions,others,inspectionConflict:false,focus:[]}
   return (path, init) => {
+    if (path === '/api/agent/herdr/focus') {
+      window.kanban.focus.push(JSON.parse(init.body))
+      return window.kanban.focusError ? Response.json({error:'missing app'}, {status:500}) : Response.json({ok:true})
+    }
+    if (projects && path === '/api/canvas/create') {
+      const {note} = JSON.parse(init.body)
+      created.push(note)
+      return Response.json({path:note.path,content_hash:'created'})
+    }
+    if (projects && path === '/api/agent/start') {
+      const req = JSON.parse(init.body)
+      attached.push(req)
+      return Response.json({...req,generation:7})
+    }
     if (path === '/api/personal/tracking') {
       const request = JSON.parse(init.body)
       if (request.root !== root) return Response.json({error:'unexpected vault'}, {status:400})
+      if (request.projects) return Response.json({links,projects:{'release.md':'客户端发布'},
+        tasks:others.map(t=>({...t,project:'release.md',modified:Date.now()}))})
+      if (request.briefing) {
+        if (window.kanban.briefingError) return Response.json({error:'cannot read tracking'}, {status:503})
+        const completed = others.filter(item => item.value === 'done' && request.previous?.includes(item.path))
+        return Response.json({links,completed,tasks:others.filter(item => item.value !== 'done' && (item.value !== 'todo' || links.some(link=>link.path===item.path)))})
+      }
       return Response.json({links})
     }
+    if (briefing && path === '/api/note?path=local.md') return Response.json({path:'local.md',title:'核对发布日程',
+      content:'# 核对发布日程',content_hash:'local.md-v1',entity:'task',links:[]})
     if (review && path.startsWith('/api/personal/execution?')) {
       const id = new URL(path,location.origin).searchParams.get('id')
       return executions[id] ? Response.json(executions[id]) : Response.json({error:'unknown session'}, {status:404})
@@ -240,16 +280,42 @@ function kanbanFixture(responses, history, agent) {
           req.machine !== link.machine || req.created_ms !== link.created_ms || window.kanban.inspectionConflict) {
         return Response.json({error:'跟进记录已变化，请刷新看板'}, {status:409})
       }
+      const respond = () => {
+        const data = executions[req.agent_id]
+        if (!req.review) return Response.json(data)
+        const peers = links.filter(row => row.path === req.path)
+        if (peers.length !== req.review.length || peers.some(row => !req.review.some(peer =>
+          row.agent_id === peer.agent_id && row.machine === peer.machine && row.created_ms === peer.created_ms))) {
+          return Response.json({error:'tracking changed'}, {status:409})
+        }
+        const pending = peers.find(row => {
+          const result = executions[row.agent_id]
+          return result.agent.state !== 'done' || result.exit_code
+        })
+        return Response.json({...data, verified: !pending, pending: pending?.agent_id})
+      }
       if (window.kanban.pauseRead) return new Promise(resolve => {
-        window.kanban.resumeRead = () => resolve(Response.json(executions[req.agent_id]))
+        window.kanban.resumeRead = () => resolve(respond())
       })
-      return Response.json(executions[req.agent_id])
+      return respond()
+    }
+    if (projects && path === '/api/personal/chat' && !init.method) {
+      return Response.json(history)
     }
     if (path === '/api/personal/chat' && init.method === 'POST') {
       const {request_id,agent_id,message,board_follow} = JSON.parse(init.body)
       const time = new Date().toISOString()
-      const user = {role:'user',id:'board-turn',request_id,agent_id,content:message,time,status:'running'}
+      const user = {role:'user',id:projects ? 'project-'+request_id : 'board-turn',request_id,agent_id,content:message,time,status:'running'}
       history.messages.push(user)
+      if (projects) {
+        window.kanban.receipt = (id, tracked) => {
+          const sent = history.messages.find(m=>m.agent_id===id && m.role==='user')
+          sent.status = tracked ? 'done' : 'error'
+          history.messages.push({role:'assistant',id:'receipt-'+id,turn_id:sent.id,time,status:sent.status,
+            host_snapshot:true,content:tracked ? '已送达' : '任务笔记已变化',
+            tools:[{name:'host_resume',state:'completed'},{name:'host_track',state:tracked ? 'completed' : 'failed'}]})
+        }
+      }
       window.kanban.finish = () => {
         if (board_follow) links.push({path:task.path,agent_id:agent.id,machine:agent.machine,
           created_ms:agent.created_ms,state:agent.state,progress:agent.progress,sync_status:board_follow.sync_status})
