@@ -133,7 +133,7 @@ function Inspection({root, link, picker, title, current, choose, finish, reversi
   const identityChanged = query.error && 'status' in query.error && query.error.status === 409
   const canReply = agent?.herdr && !['removed', 'finished'].includes(agent.state)
   const summary = data && (data.detail || executionStep(data))
-  const done = data && reviewable && !link.stale && agent?.state === 'done' && !data.exit_code
+  const done = data && !data.waiting && reviewable && !link.stale && agent?.state === 'done' && !data.exit_code
   const report = data && ['done', 'finished', 'error'].includes(data.agent.state)
   const accept = useRef<HTMLButtonElement>(null)
   async function confirm() {
@@ -144,6 +144,7 @@ function Inspection({root, link, picker, title, current, choose, finish, reversi
     verifying.current = undefined
     if (accept.current !== button || !button.isConnected || next.isError || !next.data) return
     const latest = next.data
+    if (latest.waiting) return
     if (latest.agent.state !== 'done' || latest.exit_code || data.turn !== latest.turn || data.detail !== latest.detail ||
         data.events.at(-1)?.at !== latest.events.at(-1)?.at || data.events_unavailable !== latest.events_unavailable ||
         JSON.stringify(data.report) !== JSON.stringify(latest.report)) {
@@ -171,6 +172,7 @@ function Inspection({root, link, picker, title, current, choose, finish, reversi
             <time title={new Date(data.observed_ms).toLocaleString()}>{tr('上次刷新')} {activityTime(data.observed_ms)}</time>
           </div>
           {link.stale && <p role="status">{tr('上次跟进未成功，请检查会话连接和笔记中的进度标记。')}</p>}
+          {data.waiting && <p role="status">{tr('等待前置')}</p>}
           {data.pending && <p role="alert"><code>@{data.pending}</code> · {tr('会话尚未成功完成，请切换会话核对进展')}</p>}
           {changed && <p role="status">{tr('会话有新进展，请重新核对')}</p>}
           {report ? <TaskReport key={data.observed_ms} data={data} title={title} otherPending={otherPending} /> :

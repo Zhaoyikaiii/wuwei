@@ -30,6 +30,7 @@ func (h *libraryHost) personalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/personal/queue/cancel", h.personalCancelQueued)
 	mux.HandleFunc("POST /api/personal/tracking", h.withPersonal(h.boardTracking))
 	mux.HandleFunc("POST /api/personal/plan", h.withPersonal(h.personalPlan))
+	mux.HandleFunc("POST /api/personal/plan/validate", h.withPersonal(h.validateProjectPlan))
 	mux.HandleFunc("POST /api/personal/tracking/execution", h.boardTrackingExecution)
 	mux.HandleFunc("POST /api/personal/tracking/stop", h.withPersonal(h.stopBoardTracking))
 	mux.HandleFunc("GET /api/personal/agents", h.withPersonal(h.personalAgents))

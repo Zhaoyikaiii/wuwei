@@ -157,6 +157,7 @@ export interface BoardMove {
 export interface BoardMoveRequest {
   field: string;
   moves: BoardMove[];
+  review?: boolean;
 }
 
 export interface BoardRequest {

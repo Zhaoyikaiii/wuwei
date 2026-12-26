@@ -236,6 +236,10 @@ function kanbanFixture(responses, history, agent) {
   if (projects) {
     for (const n of [11,12]) responses['/api/personal/agents'].agents.push({...agent,id:'devbox/t'+n,created_ms:agent.created_ms+n,state:'idle',title:'开发 '+n})
     responses['/api/agent/herdr/inbox'] = [{current_vault:true,terminal:{group_id:'test',address:'devbox/t8',turn:2,state:'live'}}]
+    if (params.has('firstApproval')) {
+      responses['/api/agent/herdr'] = {available:true,terminals:[],machines:[]}
+      Object.assign(responses['/api/agent/herdr/inbox'][0].terminal,{title:'签名授权',status:'blocked'})
+    }
   }
   const batches = [], created = [], attached = []
   window.kanban = {note,created,attached,edits,links,batches,inspections,executions,others,inspectionConflict:false,focus:[]}
@@ -243,6 +247,11 @@ function kanbanFixture(responses, history, agent) {
     if (path === '/api/agent/herdr/focus') {
       window.kanban.focus.push(JSON.parse(init.body))
       return window.kanban.focusError ? Response.json({error:'missing app'}, {status:500}) : Response.json({ok:true})
+    }
+    if (projects && path === '/api/personal/plan/validate') {
+      const {notes} = JSON.parse(init.body)
+      window.kanban.planChecks = notes
+      return Response.json({invalid_path:notes.find(note=>note.path.startsWith('notes/'))?.path || ''})
     }
     if (projects && path === '/api/canvas/create') {
       const {note} = JSON.parse(init.body)
@@ -257,12 +266,15 @@ function kanbanFixture(responses, history, agent) {
     if (path === '/api/personal/tracking') {
       const request = JSON.parse(init.body)
       if (request.root !== root) return Response.json({error:'unexpected vault'}, {status:400})
+      if (request.projects && window.kanban.projectError) return Response.json({error:'offline'}, {status:503})
       if (request.projects) return Response.json({links,projects:{'release.md':'客户端发布'},
         tasks:others.map(t=>({...t,project:'release.md',modified:Date.now()}))})
       if (request.briefing) {
         if (window.kanban.briefingError) return Response.json({error:'cannot read tracking'}, {status:503})
         const completed = others.filter(item => item.value === 'done' && request.previous?.includes(item.path))
-        return Response.json({links,completed,tasks:others.filter(item => item.value !== 'done' && (item.value !== 'todo' || links.some(link=>link.path===item.path)))})
+        const active=others.filter(item => item.value !== 'done' && (item.value !== 'todo' || links.some(link=>link.path===item.path)))
+        return Response.json({links,completed,tasks:active.map(item=>({...item,
+          waiting:item.dependencies?.some(p=>!others.some(t=>t.path===p && t.value==='done'))}))})
       }
       return Response.json({links})
     }
@@ -410,7 +422,7 @@ if (location.hash === '#personal') {
   window.personalWrites = []
   window.fetch = async (path, init = {}) => {
     window.requests.push(path)
-    const trackingRead = path === '/api/personal/tracking' || path === '/api/personal/tracking/execution'
+    const trackingRead = path === '/api/personal/tracking' || path === '/api/personal/tracking/execution' || path === '/api/personal/plan/validate'
     if (path.startsWith('/api/personal/') && !trackingRead && init.method === 'POST') {
       const body = JSON.parse(init.body)
       window.personalWrites.push({path, body})

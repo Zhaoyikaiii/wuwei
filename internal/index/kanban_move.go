@@ -9,8 +9,9 @@ import (
 )
 
 type BoardMoveRequest struct {
-	Field string      `json:"field"`
-	Moves []BoardMove `json:"moves"`
+	Field  string      `json:"field"`
+	Moves  []BoardMove `json:"moves"`
+	Review bool        `json:"review,omitempty"`
 }
 
 type BoardMove struct {

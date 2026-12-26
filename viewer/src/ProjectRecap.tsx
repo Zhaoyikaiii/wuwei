@@ -12,8 +12,7 @@ export function ProjectRecap({project,title,inspect}:{project:string; title:stri
   const desk = useDesk()
   const {log} = useProjects()!
   const [weekly,setWeekly] = useState(false)
-  const [copied,setCopied] = useState(false)
-  const [failed,setFailed] = useState(false)
+  const [copy,setCopy] = useState<{at:number; ok:boolean}>()
   const from = reviewPeriod(weekly,new Date())
   const query = useQuery({
     queryKey:['personal','tracking',desk.root,'recap',project,from,desk.revision],
@@ -57,10 +56,11 @@ export function ProjectRecap({project,title,inspect}:{project:string; title:stri
   return <div className="project-recap">
     <div className="project-inline">
       {[false,true].map(w=><button type="button" key={String(w)} className="plain-button" aria-pressed={w===weekly}
-        onClick={()=>{setCopied(false);setFailed(false);setWeekly(w)}}>{w ? tr('本周') : tr('今天')}</button>)}
-      <button type="button" className="text-button" disabled={!data || query.isError} onClick={()=>{
-        void copyText(report).then(()=>{setCopied(true);setFailed(false)},()=>setFailed(true))
-      }}>{failed ? tr('复制失败') : copied ? tr('已复制') : tr('复制复盘')}</button>
+        onClick={()=>{setCopy(undefined);setWeekly(w)}}>{w ? tr('本周') : tr('今天')}</button>)}
+      <button type="button" className="text-button" disabled={!data || query.isError || query.isFetching} onClick={()=>{
+        const at = query.dataUpdatedAt
+        void copyText(report).then(()=>setCopy({at,ok:true}),()=>setCopy({at,ok:false}))
+      }}>{query.isFetching ? tr('正在读取…') : copy?.at===query.dataUpdatedAt ? tr(copy.ok ? '已复制' : '复制失败') : tr('复制复盘')}</button>
     </div>
     {query.isError ? <p role="alert">{tr('项目暂时不可用，请刷新后重试')}</p> : !data ? <p>{tr('正在读取…')}</p> : <>
       <h3>{name}</h3><small>{note}</small>

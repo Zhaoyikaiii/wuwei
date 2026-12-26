@@ -92,7 +92,8 @@ func personalAgent(a *hostv1.AgentInstance) (agentSummary, bool) {
 }
 
 var hostStates = map[string]string{
-	"idle": "空闲", "working": "工作中", "blocked": "等待处理", "done": "本轮完成", "error": "出错",
+	"pending": "等待新一轮",
+	"idle":    "空闲", "working": "工作中", "blocked": "等待处理", "done": "本轮完成", "error": "出错",
 	"live": "进程在运行", "finished": "会话已结束", "online": "在线", "offline": "离线",
 	"connected": "已连接", "disconnected": "已断开", "connecting": "连接中", "ready": "就绪", "local": "本机",
 	"lost": "失联", "created": "已启动", "restarted": "已重启", "removed": "已移除",
@@ -307,6 +308,7 @@ func (h *libraryHost) runHostAction(ctx context.Context, root, groupID string, p
 		}
 		res, err := c.SendPrompt(ctx, &hostv1.SendPromptRequest{AgentId: p.AgentID, Text: cmp.Or(p.Content, "请从上次中断的地方继续。")})
 		if err == nil && res.GetAccepted() {
+			p.sentTurn = res.GetTurn()
 			return "消息已发给 `" + p.AgentID + "`。", nil
 		}
 	}

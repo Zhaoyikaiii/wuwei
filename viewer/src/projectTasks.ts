@@ -97,6 +97,20 @@ export function observeTasks(log: TaskLog, items: WorkItem[], now: number, muted
   return {...log, seen, later, reminders:[...added, ...history].slice(0, 500)}
 }
 
+// The inbox may see a request before the task watcher, or on the first
+// observation when there is no task reminder. Only deduplicate matching alerts.
+export function coversInbox(log: TaskLog, row: WorkItem | undefined, address: string, status: string, banner: number) {
+  if (!row || row.phase === '已完成') return false
+  if (log.quiet || log.later[row.item.path]) return true
+  const link = row.links.find(l=>l.agent_id===address && !l.stale)
+  if (!banner || !link) return false
+  return log.reminders.some(r=>r.path===row.item.path && r.at===banner && !r.read && (
+    (r.reason==='等待授权' && status==='blocked' && link.state==='permission') ||
+    (r.reason==='异常退出' && status==='error' && (link.failed || link.state==='error')) ||
+    (r.reason==='待验收' && status==='done' && link.state==='done')
+  ))
+}
+
 export function delayTask(log: TaskLog, path: string, until?: number): TaskLog {
   const later = {...log.later}
   if (until) later[path] = until

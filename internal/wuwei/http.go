@@ -1354,7 +1354,7 @@ func reportError(w http.ResponseWriter, err error) {
 		apiError(w, http.StatusBadRequest, err)
 	case errors.Is(err, sql.ErrNoRows):
 		apiError(w, http.StatusNotFound, errors.New("索引中找不到这篇笔记"))
-	case errors.Is(err, errIndexing), errors.Is(err, index.ErrNoteExists), errors.Is(err, semantic.ErrUnavailable), errors.Is(err, semantic.ErrNotReady):
+	case errors.Is(err, errIndexing), errors.Is(err, errProjectChanged), errors.Is(err, index.ErrNoteExists), errors.Is(err, semantic.ErrUnavailable), errors.Is(err, semantic.ErrNotReady):
 		apiError(w, http.StatusConflict, err)
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		apiError(w, http.StatusRequestTimeout, err)
@@ -1523,7 +1523,19 @@ func batchEdit(a *application, ctx context.Context, req index.BatchEditRequest) 
 }
 
 func moveBoardCards(a *application, ctx context.Context, req index.BoardMoveRequest) (index.BatchEditResult, error) {
-	return writeBatch(a, ctx, req, (*index.Store).MoveBoardCards, true)
+	// Recheck prerequisites after waiting for pending index writes. Regular
+	// manual moves and undo still follow the board's transition rules.
+	return writeBatch(a, ctx, req, func(store *index.Store, ctx context.Context, root string, req index.BoardMoveRequest) (index.BatchEditResult, error) {
+		if req.Review {
+			if len(req.Moves) != 1 || req.Field != "status" || req.Moves[0].Entity != "task" || req.Moves[0].To != "done" {
+				return index.BatchEditResult{}, index.ErrInvalidEdit
+			}
+			if err := a.checkProjectTask(ctx, req.Moves[0].Path, req.Moves[0].ExpectedHash); err != nil {
+				return index.BatchEditResult{}, err
+			}
+		}
+		return store.MoveBoardCards(ctx, root, req)
+	}, true)
 }
 
 func writeBatch[Req any](a *application, ctx context.Context, req Req, save func(*index.Store, context.Context, string, Req) (index.BatchEditResult, error), wait bool) (index.BatchEditResult, error) {

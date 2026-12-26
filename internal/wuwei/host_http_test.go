@@ -36,6 +36,7 @@ type mockHostService struct {
 	stopped   chan struct{}
 	infos     atomic.Int32
 	blockInfo atomic.Bool
+	boardTurn atomic.Uint64
 }
 
 func installMockHost(t *testing.T, opts ...grpc.ServerOption) *mockHostService {
@@ -120,6 +121,9 @@ func (s *mockHostService) SendPrompt(_ context.Context, r *hostv1.SendPromptRequ
 	s.requests <- r
 	if r.AgentId == "board/rejected" {
 		return &hostv1.SendPromptResponse{Accepted: false}, nil
+	}
+	if r.AgentId == "board/example" {
+		s.boardTurn.Store(13)
 	}
 	return &hostv1.SendPromptResponse{Accepted: true, Turn: 13, ReplyText: r.Text}, nil
 }

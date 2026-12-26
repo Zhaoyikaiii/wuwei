@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"wuwei.local/app/internal/index"
 	"wuwei.local/app/internal/personal"
 )
 
@@ -14,6 +15,42 @@ import (
 type plannedStep struct {
 	Title string `json:"title"`
 	Task  string `json:"task"`
+}
+
+func (h *libraryHost) validateProjectPlan(w http.ResponseWriter, r *http.Request, cfg personal.Config) {
+	var req struct {
+		Root  string                `json:"root"`
+		Notes []index.CreateRequest `json:"notes"`
+	}
+	if !noteBody.decode(w, r, &req) {
+		return
+	}
+	ctx, root, cancel := h.personalRunContext(r.Context())
+	defer cancel()
+	if root == "" || req.Root != root {
+		apiError(w, http.StatusConflict, errLibraryChanged)
+		return
+	}
+	if len(req.Notes) == 0 {
+		reportError(w, index.ErrInvalidEdit)
+		return
+	}
+	for _, note := range req.Notes {
+		if note.Path == "" || note.Content == nil {
+			reportError(w, index.ErrInvalidEdit)
+			return
+		}
+		if !boardPathAllowed(root, cfg, note.Path) {
+			writeJSON(w, http.StatusOK, map[string]string{"invalid_path": note.Path})
+			return
+		}
+	}
+	invalid, err := index.InvalidTaskDraft(ctx, root, req.Notes)
+	if err != nil {
+		reportError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"invalid_path": invalid})
 }
 
 func parsePlannedSteps(raw string) ([]plannedStep, error) {

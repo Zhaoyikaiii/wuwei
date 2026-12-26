@@ -437,7 +437,7 @@ export interface BoardReport {
   tests?: {runner: string; state: 'started' | 'completed' | 'failed'}[]
 }
 export interface BoardExecution extends PersonalExecution {
-  verified?: boolean; pending?: string; report?: BoardReport; handoff_version?: string
+  verified?: boolean; pending?: string; waiting?: boolean; report?: BoardReport; handoff_version?: string
 }
 export interface PersonalChatState {
   state: 'idle' | 'working'
@@ -494,8 +494,9 @@ export const getPersonalChat = (signal?: AbortSignal) => request<PersonalChatHis
 export const getPersonalOverview = (signal?: AbortSignal) => request<PersonalOverview>('/api/personal/overview', {signal})
 export const getBoardTracking = (root: string, signal?: AbortSignal) =>
   webPost<{links: BoardTracking[]}>('personal/tracking', {root}, signal)
+export type BriefingItem = import('./mygo').BoardItem & {waiting?: boolean}
 interface TaskBriefing {
-  tasks: import('./mygo').BoardItem[]
+  tasks: BriefingItem[]
   completed?: import('./mygo').BoardItem[]
   links: BoardTracking[]
 }
@@ -507,6 +508,8 @@ export const projectFeed = (root: string, dates: boolean, signal: AbortSignal) =
   webPost<ProjectFeed>('personal/tracking', {root, projects: true, dates}, signal)
 export const planGoal = (root: string, goal: string, signal: AbortSignal) =>
   webPost<{steps: {title: string; task: string}[]}>('personal/plan', {root, goal}, signal)
+export const validateProjectPlan = (root: string, notes: CreateRequest[]) =>
+  webPost<{invalid_path: string}>('personal/plan/validate', {root, notes})
 export async function getTaskBriefing(root: string, previous: string[], signal?: AbortSignal): Promise<TaskBriefing> {
   const body = {root, briefing: true, previous: previous.length ? previous : undefined}
   // Keep completion checks under the assistant API's 256 KiB request limit.

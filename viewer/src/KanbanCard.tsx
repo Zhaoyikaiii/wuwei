@@ -304,11 +304,11 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
     document.addEventListener('pointerdown', outside, true)
     return () => document.removeEventListener('pointerdown', outside, true)
   }, [])
-  async function move(item: BoardItem, next: string) {
+  async function move(item: BoardItem, next: string, accepting = false) {
     resetDrag()
     if (selecting || disabled || saving.current || !moves.get(item)?.some(c => c.value === next)) return
     if (item.content_hash && mode.eligible.has(item.path)) {
-      return commitMoves({field, moves: [{path: item.path, entity: item.entity, from: item.value, to: next, expected_hash: item.content_hash}]})
+      return commitMoves({field, review: accepting || undefined, moves: [{path: item.path, entity: item.entity, from: item.value, to: next, expected_hash: item.content_hash}]})
     }
     saving.current = true
     setIssue(''); setNotice(''); setUndo(undefined); setBusy(true)
@@ -393,7 +393,7 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
       current={!disabled && !!reviewed && reviewed.entity === review.item.entity && reviewed.value === review.item.value &&
         reviewed.content_hash === review.item.content_hash && field === review.field}
       close={() => setReview(undefined)} openNote={() => openNote(review.item.path)}
-      finish={canFinish ? () => void move(reviewed, 'done') : undefined}
+      finish={canFinish ? () => void move(reviewed, 'done', true) : undefined}
       reversible={!!reviewed && canMove(propertyRuleFor(desk.schema, field, reviewed.entity, reviewed.path), 'done', reviewed.value)} />}
   <article ref={root} className="walk-card kanban-sheet" style={frame.style} data-active={raised} hidden={docked} tabIndex={-1}
     aria-label={tr('看板 · {0}', view.name)} onPointerDownCapture={() => raise(true)} onFocusCapture={() => raise(true)}

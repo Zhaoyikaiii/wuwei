@@ -13,7 +13,7 @@ import {ProjectReceipt, useProjectReceipts, type Ticket} from './ProjectReceipts
 const identity = (a: PersonalChatAgent) => JSON.stringify([a.id,a.machine,a.created_ms])
 export function assignable(agent: PersonalChatAgent, path: string, source?: string) {
   return agent.herdr && !agent.other_vault && agent.machine && agent.created_ms && agent.id !== source &&
-    (!agent.linked_note || agent.linked_note === path) && ['live','idle','done'].includes(agent.state)
+    (!agent.linked_note || agent.linked_note === path) && ['idle','done'].includes(agent.state)
 }
 
 export type Handoff = {row:WorkItem; source:BoardTracking}

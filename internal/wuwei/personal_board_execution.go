@@ -64,6 +64,7 @@ type boardExecution struct {
 	Report         *boardReport `json:"report,omitempty"`
 	Verified       bool         `json:"verified,omitempty"`
 	Pending        string       `json:"pending,omitempty"`
+	Waiting        bool         `json:"waiting,omitempty"`
 	Agent          struct {
 		ID        string `json:"id"`
 		Machine   string `json:"machine"`
@@ -109,6 +110,7 @@ func (h *libraryHost) boardTrackingExecution(w http.ResponseWriter, r *http.Requ
 	// Link and config files are atomically replaced. Recheck both after the
 	// host calls, without blocking untracking or switching libraries during RPC.
 	var scope personalTurn
+	var snapshot map[string]personal.AgentLink
 	current := func() bool {
 		cfg, err := personal.LoadConfig(h.workspaceStateDir())
 		if err != nil {
@@ -124,6 +126,15 @@ func (h *libraryHost) boardTrackingExecution(w http.ResponseWriter, r *http.Requ
 			apiError(w, http.StatusConflict, errTrackingChanged)
 			return false
 		}
+		if snapshot != nil {
+			for id, link := range links {
+				if link.Path == req.Path && (req.Review != nil || id == req.ID) && link.MinTurn != snapshot[id].MinTurn {
+					apiError(w, http.StatusConflict, errTrackingChanged)
+					return false
+				}
+			}
+		}
+		snapshot = links
 		scope = personalTurn{root: req.Root, cfg: cfg}
 		return true
 	}
@@ -133,7 +144,7 @@ func (h *libraryHost) boardTrackingExecution(w http.ResponseWriter, r *http.Requ
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	defer context.AfterFunc(app.ctx, cancel)()
-	out, err := h.trackedExecution(ctx, req)
+	out, err := h.trackedExecution(ctx, req, snapshot)
 	if !current() {
 		return
 	}
@@ -143,12 +154,25 @@ func (h *libraryHost) boardTrackingExecution(w http.ResponseWriter, r *http.Requ
 	case err != nil:
 		apiError(w, http.StatusServiceUnavailable, errHostUnavailable)
 	default:
+		if out.Agent.State == "done" {
+			list, err := app.store.ProjectTasks(ctx, app.root, false, func(p string) bool { return boardPathAllowed(app.root, scope.cfg, p) })
+			if err != nil {
+				apiError(w, http.StatusConflict, errProjectChanged)
+				return
+			}
+			tasks := list.ByPath()
+			task := tasks[req.Path]
+			out.Waiting = task != nil && task.Waiting(tasks)
+			if req.Review != nil && (task == nil || !list.ReadyOnDisk(ctx, app.root, req.Path, task.ContentHash)) {
+				out.Verified = false
+			}
+		}
 		out.prepareHandoff(scope)
 		writeJSON(w, http.StatusOK, out)
 	}
 }
 
-func (h *libraryHost) trackedExecution(ctx context.Context, req boardExecutionRequest) (out boardExecution, err error) {
+func (h *libraryHost) trackedExecution(ctx context.Context, req boardExecutionRequest, links map[string]personal.AgentLink) (out boardExecution, err error) {
 	c, err := h.ensureAgent().HostClient(ctx)
 	if err != nil {
 		return out, err
@@ -174,7 +198,7 @@ func (h *libraryHost) trackedExecution(ctx context.Context, req boardExecutionRe
 		if session.ID == req.ID {
 			workingDir = agent.GetCwd()
 		}
-		return info, nil
+		return info.forTurn(links[session.ID].MinTurn), nil
 	}
 	selected := reviewSession{req.ID, req.Machine, req.Created}
 	if _, err = get(selected); err != nil {
@@ -206,6 +230,9 @@ func (h *libraryHost) trackedExecution(ctx context.Context, req boardExecutionRe
 	out.executionActivity = info.executionActivity()
 	out.EventsUnavailable = eventErr != nil
 	out.Events = sessionEvents(recent.GetEvents(), req.ID, req.Created, req.Machine)
+	if info.State == "pending" {
+		out.Events = []executionEvent{}
+	}
 	if info.State == "done" || info.State == "finished" || info.State == "error" {
 		out.Report = turnReport(recent.GetEvents(), info, workingDir, req.Root)
 	}

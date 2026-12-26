@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {expect, test, vi} from 'vitest'
-import {briefingGroups, briefingSnapshot, compareBriefing, readBriefing, rememberBriefing} from '../src/briefing'
+import {briefingGroups, briefingSnapshot, compareBriefing, completion, readBriefing, rememberBriefing} from '../src/briefing'
 import {getTaskBriefing, type BoardTracking} from '../src/api'
 import type {BoardItem} from '../src/mygo'
 
@@ -27,6 +27,14 @@ test('a briefing counts each task once and opens the session needing attention f
   expect(groups[0][1][0].links).toHaveLength(3)
   expect(groups[2][1][0].links).toHaveLength(2)
   expect(groups[3][1][1].link?.agent_id).toBe('dev/t7')
+})
+
+test('an unresolved prerequisite blocks review even when all linked turns succeeded', () => {
+  const taskWithDependency = {...task('ship'),waiting:true}
+  const groups = briefingGroups(schema, [taskWithDependency], [link('ship', 1, 'done')])
+  expect(groups[0][0]).toBe('等待前置')
+  expect(completion(schema,groups[0][1][0].item)).toBeUndefined()
+  expect(completion(schema,task('ship'))?.review).toBe(true)
 })
 
 test('stale, failed, unverified and disallowed results stay out of Ready for review', () => {

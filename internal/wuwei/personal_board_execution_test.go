@@ -165,6 +165,7 @@ func TestBoardReviewChecksEveryTrackedSession(t *testing.T) {
 	selected := personal.AgentLink{Machine: req.Machine, Created: req.Created, Path: req.Path, State: "done"}
 	peer := selected
 	peer.Created++
+	peer.MinTurn = 8
 	links := map[string]personal.AgentLink{
 		req.ID: selected, "board/peer": peer, "board/unrelated": {Path: "Plan.md", State: "working"},
 	}
@@ -191,8 +192,11 @@ func TestBoardReviewChecksEveryTrackedSession(t *testing.T) {
 			case req.ID:
 			case "board/peer":
 				a.CreatedMs = peer.Created
+				a.Turn = peer.MinTurn
 				a.Status = &hostv1.AgentStatus{Message: "private peer summary", State: "done"}
 				switch mode := scenario.Load().(string); mode {
+				case "previous":
+					a.Turn--
 				case "working", "permission", "error":
 					a.Status.State = mode
 				case "exit":
@@ -239,7 +243,7 @@ func TestBoardReviewChecksEveryTrackedSession(t *testing.T) {
 	}
 	links["board/peer"] = peer
 	save()
-	for _, mode := range []string{"working", "permission", "error", "exit", "offline", "restarted", "done", "added"} {
+	for _, mode := range []string{"previous", "working", "permission", "error", "exit", "offline", "restarted", "done", "added"} {
 		scenario.Store(mode)
 		code := 200
 		switch mode {

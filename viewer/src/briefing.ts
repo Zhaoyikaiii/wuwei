@@ -1,23 +1,24 @@
-import type {BoardTracking} from './api'
+import type {BoardTracking, BriefingItem} from './api'
 import {canMove} from './kanban'
 import {boardStage, groupTracking} from './KanbanTask'
 import type {BoardItem, BoardMoveRequest} from './mygo'
 import {propertyRuleFor} from './queryBuilder'
 import type {Schema} from './vault'
 
-const sections = ['等待授权', '需要处理', '进度未更新', '待验收', '进行中', '待核对', '已完成'] as const
+const sections = ['等待授权', '需要处理', '进度未更新', '待验收', '进行中', '等待前置', '待核对', '已完成'] as const
 type Section = typeof sections[number]
-type Task = {item: BoardItem; link?: BoardTracking; links: BoardTracking[]; section: Section}
+type Task = {item: BriefingItem; link?: BoardTracking; links: BoardTracking[]; section: Section}
 
 // The live inspector can see a finished turn before the next watcher tick.
 // Decide whether the column allows a move independently of the cached state.
-export function completion(schema: Schema, {entity, path, value, content_hash}: BoardItem): BoardMoveRequest | undefined {
+export function completion(schema: Schema, {entity, path, value, content_hash, waiting}: BriefingItem): BoardMoveRequest | undefined {
+  if (waiting) return
   const rule = propertyRuleFor(schema, 'status', entity, path)
   if (!content_hash || !value || !rule?.values?.includes(value) || !canMove(rule, value, 'done')) return
-  return {field: 'status', moves: [{path, entity, from: value, to: 'done', expected_hash: content_hash}]}
+  return {field: 'status', review: true, moves: [{path, entity, from: value, to: 'done', expected_hash: content_hash}]}
 }
 
-export function classify(item: BoardItem, links: BoardTracking[], schema: Schema): Task {
+export function classify(item: BriefingItem, links: BoardTracking[], schema: Schema): Task {
   const task = {item, links}
   const permission = links.find(l => !l.stale && l.state === 'permission')
   if (permission) return {...task, link: permission, section: '等待授权'}
@@ -27,6 +28,7 @@ export function classify(item: BoardItem, links: BoardTracking[], schema: Schema
   if (stale) return {...task, link: stale, section: '进度未更新'}
   const active = links.find(l => boardStage(l) === 'active')
   const link = active ?? links.find(l => boardStage(l) !== 'done') ?? links[0]
+  if (item.waiting) return {...task, link, section: '等待前置'}
   if (link && links.every(l => boardStage(l) === 'done') && completion(schema, item)) {
     return {...task, link, section: '待验收'}
   }
@@ -37,7 +39,7 @@ export function classify(item: BoardItem, links: BoardTracking[], schema: Schema
 
 // Count tasks, not sessions. Keep every linked identity for the review,
 // even when only the highest-priority session is surfaced in the list.
-export function briefingGroups(schema: Schema, items: BoardItem[] = [], tracking: BoardTracking[] = []) {
+export function briefingGroups(schema: Schema, items: BriefingItem[] = [], tracking: BoardTracking[] = []) {
   const links = groupTracking(tracking)
   const groups = new Map(sections.map(section => [section, [] as Task[]]))
   for (const item of items) {

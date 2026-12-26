@@ -10,6 +10,7 @@ type SessionContext = {
 export const PersonalSessions = createContext<SessionContext | undefined>(undefined)
 type Tone = 'active' | 'blocked' | 'idle' | 'done' | 'error'
 const agentState: Record<string, {label: Parameters<typeof tr>[0]; tone: Tone}> = {
+  pending: {label: '等待新一轮', tone: 'active'},
   working: {label: '工作中', tone: 'active'}, live: {label: '进程在运行', tone: 'active'},
   blocked: {label: '等待处理', tone: 'blocked'}, permission: {label: '等待授权', tone: 'blocked'},
   question: {label: '等待回答', tone: 'blocked'}, auth: {label: '等待登录', tone: 'blocked'}, needs_login: {label: '需要登录', tone: 'blocked'},

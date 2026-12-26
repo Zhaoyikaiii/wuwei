@@ -21,6 +21,25 @@ type ProjectList struct {
 	Projects map[string]string `json:"projects"`
 }
 
+// InvalidTaskDraft runs the same entity matching as indexing, even when
+// lint enforcement is disabled. It does not create files or directories.
+func InvalidTaskDraft(ctx context.Context, root string, notes []CreateRequest) (string, error) {
+	return withVault(root, func(_ *os.Root, rules *Schema) (string, error) {
+		for _, note := range notes {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+			if note.Content == nil || validateNotePath(note.Path) != nil {
+				return "", ErrInvalidEdit
+			}
+			if rules.IsIgnored(note.Path) || rules.parseNote(note.Path, []byte(*note.Content), false).note.Entity != "task" {
+				return note.Path, nil
+			}
+		}
+		return "", nil
+	})
+}
+
 func (s *Store) ProjectTasks(ctx context.Context, root string, dates bool, allow func(string) bool) (ProjectList, error) {
 	result := ProjectList{Tasks: []ProjectTask{}, Projects: map[string]string{}}
 	g, err := s.ensureFresh(ctx)
@@ -97,18 +116,53 @@ func (s *Store) ProjectTasks(ctx context.Context, root string, dates bool, allow
 	return result, nil
 }
 
-// Ready checks the current note version and all prerequisites immediately
-// before a queued assignment leaves the local assistant.
-func (p ProjectList) Ready(name, version string) bool {
-	states := map[string]string{}
-	var item *ProjectTask
+func (p ProjectList) ByPath() map[string]*ProjectTask {
+	tasks := make(map[string]*ProjectTask, len(p.Tasks))
 	for i := range p.Tasks {
-		t := &p.Tasks[i]
-		states[t.Path] = t.Value
-		if t.Path == name {
-			item = t
+		tasks[p.Tasks[i].Path] = &p.Tasks[i]
+	}
+	return tasks
+}
+
+func (t *ProjectTask) Waiting(tasks map[string]*ProjectTask) bool {
+	return t.Unresolved || slices.ContainsFunc(t.Dependencies, func(dep string) bool {
+		return tasks[dep] == nil || tasks[dep].Value != "done"
+	})
+}
+
+func (t *ProjectTask) ready(tasks map[string]*ProjectTask, version string) bool {
+	return t != nil && version != "" && t.ContentHash == version && t.Value != "done" && !t.Waiting(tasks)
+}
+
+func (p ProjectList) Ready(name, version string) bool {
+	tasks := p.ByPath()
+	return tasks[name].ready(tasks, version)
+}
+
+// Match the exact snapshot that supplied the prerequisite states. The index
+// can lag an external save or deletion, even immediately after a query.
+func (p ProjectList) ReadyOnDisk(ctx context.Context, root, name, version string) bool {
+	tasks := p.ByPath()
+	item := tasks[name]
+	if !item.ready(tasks, version) {
+		return false
+	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return false
+	}
+	defer dir.Close()
+	current := func(t *ProjectTask) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		_, _, err := readEditableNote(dir, t.Path, t.ContentHash, nil)
+		return err == nil
+	}
+	for _, dep := range item.Dependencies {
+		if !current(tasks[dep]) {
+			return false
 		}
 	}
-	return item != nil && version != "" && item.ContentHash == version && item.Value != "done" && !item.Unresolved &&
-		!slices.ContainsFunc(item.Dependencies, func(dep string) bool { return states[dep] != "done" })
+	return current(item)
 }

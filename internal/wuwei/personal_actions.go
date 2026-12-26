@@ -11,6 +11,7 @@ import (
 
 type chatAction struct {
 	spawned  *agentSummary
+	sentTurn uint64
 	Kind     string `json:"kind"`
 	Path     string `json:"path,omitempty"`
 	Content  string `json:"content,omitempty"`

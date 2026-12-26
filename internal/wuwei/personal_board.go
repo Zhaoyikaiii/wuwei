@@ -82,7 +82,7 @@ func (t *personalTurn) boardAgent(ctx context.Context, h *libraryHost) (agentSum
 		s.Created != t.user.BoardCreated || s.State == "finished" || s.State == "removed" {
 		return agentSummary{}, errors.New("Herdr 会话已结束或更换，请重新选择")
 	}
-	if t.boardFollow != nil && t.boardFollow.ProjectVersion != "" && s.vaultRoot != "" && s.vaultRoot != t.root {
+	if t.boardFollow != nil && s.vaultRoot != "" && s.vaultRoot != t.root {
 		return agentSummary{}, errors.New("接收会话已绑定其他知识库，请重新选择")
 	}
 	return s, nil
@@ -103,7 +103,7 @@ func (t *personalTurn) checkHandoff(ctx context.Context, h *libraryHost, cfg per
 	req := boardTrackRequest{ID: b.HandoffFrom, boardFollowRequest: boardFollowRequest{
 		Root: t.root, Path: b.Path, Machine: src.Machine, Created: src.Created,
 	}}
-	out, err := h.trackedExecution(ctx, boardExecutionRequest{boardTrackRequest: req})
+	out, err := h.trackedExecution(ctx, boardExecutionRequest{boardTrackRequest: req}, links)
 	if err != nil {
 		return errors.New("无法核实来源会话，未发送交接说明")
 	}
@@ -139,11 +139,8 @@ func (t *personalTurn) boardDestination(ctx context.Context, h *libraryHost) (pe
 	if b.SyncStatus != "" && (note.Entity != "task" || note.Properties["status"] != b.SyncStatus) {
 		return link, errors.New("任务状态已变化，请刷新看板再试")
 	}
-	if b.ProjectVersion != "" {
-		project, err := app.store.ProjectTasks(ctx, t.root, false, func(p string) bool { return boardPathAllowed(t.root, cfg, p) })
-		if err != nil || note.ContentHash != b.ProjectVersion || !project.Ready(b.Path, b.ProjectVersion) {
-			return link, errors.New("任务版本或前置依赖已变化，请刷新项目总览")
-		}
+	if b.ProjectVersion != "" && note.ContentHash != b.ProjectVersion {
+		return link, errProjectChanged
 	}
 	links, err := personal.LoadAgentLinks(t.dir)
 	if err != nil {
@@ -151,8 +148,21 @@ func (t *personalTurn) boardDestination(ctx context.Context, h *libraryHost) (pe
 	}
 	link = personal.AgentLink{Path: b.Path, Machine: b.Machine, Created: b.Created,
 		Task: executionText(cmp.Or(note.Title, "看板任务")), SyncStatus: b.SyncStatus}
-	_, err = mergeAgentLink(links, t.user.AgentID, link)
-	return link, err
+	return mergeAgentLink(links, t.user.AgentID, link)
+}
+
+var errProjectChanged = errors.New("任务版本或前置依赖已变化，请刷新项目总览")
+
+func (a *application) checkProjectTask(ctx context.Context, name, version string) error {
+	cfg, err := personal.LoadConfig(a.dataDir)
+	if err != nil {
+		return errProjectChanged
+	}
+	project, err := a.store.ProjectTasks(ctx, a.root, false, func(p string) bool { return boardPathAllowed(a.root, cfg, p) })
+	if err != nil || !project.ReadyOnDisk(ctx, a.root, name, version) {
+		return errProjectChanged
+	}
+	return nil
 }
 
 // applyActions holds switchMu. Send once, then attach the local watcher
@@ -166,11 +176,17 @@ func (t *personalTurn) sendBoardTask(h *libraryHost, reply *chatReply) error {
 	reply.hostSnapshot = true
 	sent := h.personalRuntime.beginTool(t, "host_resume")
 	link, err := t.boardDestination(ctx, h)
+	var target agentSummary
 	if err == nil {
-		var target agentSummary
 		target, err = t.boardAgent(ctx, h)
-		if err == nil && t.boardFollow.ProjectVersion != "" && target.State != "live" && target.State != "idle" && target.State != "done" {
+	}
+	if err == nil && t.boardFollow.ProjectVersion != "" {
+		if target.Turn < link.MinTurn || target.State != "idle" && target.State != "done" {
 			err = errors.New("会话已不再空闲，请重新选择")
+		} else if app, activeErr := h.activeApp(); activeErr != nil {
+			err = activeErr
+		} else {
+			err = app.checkProjectTask(ctx, link.Path, t.boardFollow.ProjectVersion)
 		}
 	}
 	if err == nil {
@@ -183,7 +199,14 @@ func (t *personalTurn) sendBoardTask(h *libraryHost, reply *chatReply) error {
 	}
 
 	tracked := h.personalRuntime.beginTool(t, "host_track")
-	agent, err := t.boardAgent(ctx, h)
+	link.MinTurn = max(link.MinTurn, reply.Actions[0].sentTurn, target.Turn+1)
+	// An existing link must stop crediting its old turn even if the next
+	// GetAgent or the note write fails after the host accepted this prompt.
+	err = t.advanceBoardLink(h, link)
+	var agent agentSummary
+	if err == nil {
+		agent, err = t.boardAgent(ctx, h)
+	}
 	if err == nil {
 		cfg, loadErr := personal.LoadConfig(h.workspaceStateDir())
 		if loadErr != nil {
@@ -242,56 +265,47 @@ func (h *libraryHost) boardTracking(w http.ResponseWriter, r *http.Request, cfg 
 	}
 	allowed := func(path string) bool { return boardPathAllowed(req.Root, cfg, path) }
 	result := map[string]any{}
-	if req.Projects {
-		list, err := h.current.store.ProjectTasks(r.Context(), req.Root, req.Dates, allowed)
+	if req.Projects || req.Briefing {
+		list, err := h.current.store.ProjectTasks(r.Context(), req.Root, req.Projects && req.Dates, allowed)
 		if err != nil {
 			reportError(w, err)
 			return
 		}
-		visible := make(map[string]bool, len(list.Tasks))
-		for _, item := range list.Tasks {
-			visible[item.Path] = true
-		}
-		allowed = func(path string) bool { return visible[path] }
-		result["tasks"], result["projects"] = list.Tasks, list.Projects
-	} else if req.Briefing {
-		// Use indexed task titles, never the original dispatch prompt or the
-		// last progress line. No host, terminal, model or note body reads.
-		tracked := make(map[string]bool, len(links))
-		for _, link := range links {
-			tracked[link.Path] = true
-		}
-		previous := make(map[string]bool, len(req.Previous))
-		for _, name := range req.Previous {
-			previous[name] = true
-		}
-		tasks, err := h.current.store.TaskCards(r.Context(), func(n index.Node) bool {
-			if n.Status == "done" {
-				return previous[n.Path] && allowed(n.Path)
+		tasks := list.ByPath()
+		if req.Projects {
+			result["tasks"], result["projects"] = list.Tasks, list.Projects
+			allowed = func(path string) bool { return tasks[path] != nil }
+		} else {
+			// A brief exposes only the wait flag, never prerequisite names,
+			// task bodies or links for completed/hidden tasks.
+			type briefingTask struct {
+				index.BoardItem
+				Waiting bool `json:"waiting,omitempty"`
 			}
-			return (tracked[n.Path] || n.Status == "blocked" || n.Status == "in_progress") && allowed(n.Path)
-		})
-		if err != nil {
-			reportError(w, err)
-			return
-		}
-		// A disappearance (e.g. a deletion or a new privacy exclusion) is
-		// not a completion. Do not include session links for closed notes.
-		visible := make(map[string]bool, len(tasks))
-		active := tasks[:0]
-		var completed []index.BoardItem
-		for _, item := range tasks {
-			if item.Value == "done" {
-				completed = append(completed, item)
-				continue
+			tracked := make(map[string]bool, len(links))
+			for _, link := range links {
+				tracked[link.Path] = true
 			}
-			active = append(active, item)
-			visible[item.Path] = true
-		}
-		allowed = func(path string) bool { return visible[path] }
-		result["tasks"] = active
-		if len(completed) != 0 {
-			result["completed"] = completed
+			previous := make(map[string]bool, len(req.Previous))
+			for _, name := range req.Previous {
+				previous[name] = true
+			}
+			active := []briefingTask{}
+			var completed []index.BoardItem
+			for _, item := range list.Tasks {
+				if item.Value == "done" {
+					if previous[item.Path] {
+						completed = append(completed, item.BoardItem)
+					}
+				} else if tracked[item.Path] || item.Value == "blocked" || item.Value == "in_progress" {
+					active = append(active, briefingTask{item.BoardItem, item.Waiting(tasks)})
+				}
+			}
+			allowed = func(path string) bool { return tasks[path] != nil && tasks[path].Value != "done" }
+			result["tasks"] = active
+			if len(completed) != 0 {
+				result["completed"] = completed
+			}
 		}
 	}
 	out := make([]boardTrackSnapshot, 0, len(links))

@@ -4,7 +4,7 @@ import {parse} from 'yaml'
 import {assignable} from '../src/ProjectAssign'
 import {projectReceipt} from '../src/ProjectReceipts'
 import {splitGoal, stepNote, stepPath} from '../src/ProjectPlan'
-import {blockDelay, delayTask, emptyTaskLog, observeTasks, projectItems, readTaskLog, reviewPeriod, reviewSections, taskLogKey} from '../src/projectTasks'
+import {blockDelay, coversInbox, delayTask, emptyTaskLog, observeTasks, projectItems, readTaskLog, reviewPeriod, reviewSections, taskLogKey} from '../src/projectTasks'
 import type {ProjectTask, BoardTracking, PersonalChatAgent} from '../src/api'
 
 const schema = {entities:[{entity:'task',match:{},required_headings:['检查'],properties:{
@@ -96,6 +96,8 @@ test('assignment requires a fresh idle session, a compatible link and a differen
   expect(assignable(agent,'A.md')).toBe(true)
   expect(assignable(agent,'A.md','t1')).toBe(false)
   expect(assignable({...agent,state:'permission'},'A.md')).toBe(false)
+  expect(assignable({...agent,state:'live'},'A.md')).toBe(false)
+  expect(assignable({...agent,state:'done'},'A.md')).toBe(true)
   expect(assignable({...agent,linked_note:'B.md'},'A.md')).toBe(false)
   expect(assignable({...agent,other_vault:true},'A.md')).toBe(false)
   expect(assignable({...agent,created_ms:0},'A.md')).toBeFalsy()
@@ -115,6 +117,19 @@ test('muting one group leaves unrelated permission prompts visible and snoozed w
   expect(done.reminders).toEqual([])
   expect(done.later).toEqual({})
   expect(observeTasks(done,items([row('A','done')]),400)).toBe(done)
+})
+
+test('only suppress an inbox banner when muted, snoozed or showing the matching task notification',()=>{
+  const current=items([row('A')],[tracked('permission')])[0]
+  const log=observeTasks(emptyTaskLog(),[current],10)
+  expect(coversInbox(log,current,'t1','blocked',0)).toBe(false)
+  expect(coversInbox({...log,quiet:true},current,'t1','blocked',0)).toBe(true)
+  expect(coversInbox(delayTask(log,'A.md',100),current,'t1','blocked',0)).toBe(true)
+  const prior=observeTasks(emptyTaskLog(),items([row('A')],[tracked('working')]),1)
+  const notified=observeTasks(prior,[current],10)
+  expect(coversInbox(notified,current,'t1','blocked',10)).toBe(true)
+  expect(coversInbox(notified,current,'t1','error',10)).toBe(false)
+  expect(coversInbox(notified,current,'t1','blocked',0)).toBe(false)
 })
 
 test('project receipts distinguish tracking failures and never infer delivery from the agent name or reply text',()=>{

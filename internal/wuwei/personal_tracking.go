@@ -64,6 +64,7 @@ func mergeAgentLink(links map[string]personal.AgentLink, id string, link persona
 		}
 		previous.Task = cmp.Or(previous.Task, link.Task)
 		previous.SyncStatus = cmp.Or(previous.SyncStatus, link.SyncStatus)
+		previous.MinTurn = max(previous.MinTurn, link.MinTurn)
 		link = previous
 	}
 	if link.SyncStatus != "" {
@@ -74,6 +75,29 @@ func mergeAgentLink(links map[string]personal.AgentLink, id string, link persona
 		}
 	}
 	return link, nil
+}
+
+func (t *personalTurn) advanceBoardLink(h *libraryHost, sent personal.AgentLink) error {
+	h.linksMu.Lock()
+	defer h.linksMu.Unlock()
+	links, err := personal.LoadAgentLinks(t.dir)
+	if err != nil {
+		return errors.New("无法确认原跟进记录")
+	}
+	id := t.user.AgentID
+	old, ok := links[id]
+	if !ok {
+		return nil
+	}
+	if old.Path != sent.Path || old.Machine != sent.Machine || old.Created != sent.Created {
+		return errTrackingChanged
+	}
+	old.MinTurn, old.Stale = max(old.MinTurn, sent.MinTurn), true
+	links[id] = old
+	if personal.SaveAgentLinks(t.dir, links) != nil {
+		return errors.New("无法更新原跟进记录")
+	}
+	return nil
 }
 
 func (t *personalTurn) followBoard(ctx context.Context, h *libraryHost, agent agentSummary, link personal.AgentLink) error {
@@ -123,7 +147,17 @@ func trackedColumn(state string) string {
 // second marker, note link or a new YAML/Markdown block.
 var trackingMarkup = strings.NewReplacer("<", "&lt;", ">", "&gt;", "[", "&#91;", "]", "&#93;", "#", "&#35;")
 
+// A successful send can precede publication of the next turn. Never credit
+// the previous turn's summary, permission request or completion to this task.
+func (a agentSummary) forTurn(minTurn uint64) agentSummary {
+	if a.Turn < minTurn && a.State != "finished" && a.State != "removed" {
+		a.State, a.Detail, a.Progress, a.ExitCode, a.Turn = "pending", "", 0, nil, 0
+	}
+	return a
+}
+
 func agentProgress(a agentSummary, link personal.AgentLink) personal.AgentLink {
+	a = a.forTurn(link.MinTurn)
 	next := link
 	next.Stale = false
 	next.Task = executionText(cmp.Or(link.Task, a.Task, a.Title, a.Kind))
@@ -200,6 +234,9 @@ func (t *personalTurn) syncTaskColumn(note indexedNote, content string, next per
 func (t *personalTurn) updateAgentNote(ctx context.Context, h *libraryHost, a agentSummary, link *personal.AgentLink) error {
 	if a.ID == "" || a.Machine != link.Machine || (link.Created != 0 && link.Created != a.Created) {
 		return errors.New("原会话已更换")
+	}
+	if a.vaultRoot != "" && a.vaultRoot != t.root {
+		return errors.New("会话已绑定其他知识库，已暂停跟进")
 	}
 	if err := t.check(h); err != nil {
 		return err

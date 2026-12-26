@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react'
 import {stringify} from 'yaml'
-import {createDocument, errorText, planGoal} from './api'
+import {createDocument, errorText, planGoal, validateProjectPlan} from './api'
 import {useDesk} from './desk'
 import {tr} from './i18n'
 import {Icon} from './Icon'
@@ -25,7 +25,8 @@ export function stepPath(folder: string, title: string) {
 }
 
 export function stepNote(schema: Schema, step: Step, path: string, project: string, after?: string) {
-  const rule = schema.entities?.find(e => e.entity === 'task' && (!e.scope_dir || path.startsWith(e.scope_dir+'/')))
+  const rule = schema.entities?.find(e => e.entity === 'task' &&
+    (!e.scope_dir || path.startsWith(e.scope_dir+'/')) && path.startsWith(templateFolder(e.match?.path)))
   const match = rule?.match?.frontmatter
   const state = propertyRuleFor(schema,'status','task',path)
   const header: Record<string,unknown> = {[match?.key || 'kind']:match?.equals ?? 'task',
@@ -72,11 +73,14 @@ export function ProjectPlan({project, created, busy, setBusy}: {
     setBusy(true)
     setIssue('')
     try {
-      for (const [i,s] of steps.entries()) {
-        if (s.saved) continue
-        if (desk.drafts.hasPending(paths[i])) throw Error(tr('请先处理笔记的草稿或冲突'))
-        const content = stepNote(desk.schema,s,paths[i],project,paths[s.after])
-        const result = await createDocument(desk.root,{path:paths[i],content})
+      const drafts = steps.flatMap((s,i) => s.saved ? [] : [{i, note:{
+        path:paths[i], content:stepNote(desk.schema,s,paths[i],project,paths[s.after]),
+      }}])
+      const {invalid_path} = await validateProjectPlan(desk.root, drafts.map(d=>d.note))
+      if (invalid_path) throw Error(tr('「{0}」无法识别为可用任务，请检查目录和任务模板', invalid_path))
+      for (const {i,note} of drafts) {
+        if (desk.drafts.hasPending(note.path)) throw Error(tr('请先处理笔记的草稿或冲突'))
+        const result = await createDocument(desk.root,note)
         change(i, {saved:result.path})
       }
       created()

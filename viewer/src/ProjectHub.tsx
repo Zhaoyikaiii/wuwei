@@ -18,7 +18,7 @@ import {ProjectAssign, type Handoff} from './ProjectAssign'
 import {DelayTask, localTime, ProjectControls, useProjects, type ProjectTab} from './ProjectControls'
 import {ProjectPlan} from './ProjectPlan'
 import {ProjectRecap} from './ProjectRecap'
-import {delayTask, observeTasks, projectItems, readTaskLog, taskLogKey, type TaskLog, type WorkItem} from './projectTasks'
+import {coversInbox, delayTask, observeTasks, projectItems, readTaskLog, taskLogKey, type TaskLog, type WorkItem} from './projectTasks'
 import {propertyRuleFor} from './queryBuilder'
 import {Modal} from './Search'
 import {TaskPermission} from './TaskPermission'
@@ -89,8 +89,9 @@ export function ProjectHub({children, inbox, ...actions}: Actions & {children:Re
   }
   const latest = unread.find(r=>r.at===alert)
   const subject = latest && byPath.get(latest.path)
-  const linked = new Set(rows.flatMap(t=>t.phase==='已完成' ? [] : t.links.filter(l=>!l.stale).map(l=>l.agent_id)))
-  const managed = new Set(inbox.rows.filter(r=>r.current_vault && linked.has(r.terminal.address)).map(r=>inboxKey(r.terminal)))
+  const linked = new Map(rows.flatMap(row=>row.links.filter(l=>!l.stale).map(l=>[l.agent_id, row] as const)))
+  const managed = new Set(inbox.rows.filter(r=>r.current_vault &&
+    coversInbox(log,linked.get(r.terminal.address),r.terminal.address,r.status,alert)).map(r=>inboxKey(r.terminal)))
   const controls = enabled ? {log,count:unread.length,tab,show,managed,
     later:(path:string,until?:number)=>save(delayTask(log,path,until))} : undefined
   return <ProjectControls value={controls}>
@@ -127,6 +128,10 @@ function Overview({tab,show,rows,byPath,projects,loading,error,refresh,read,quie
     onSettled:()=>cache.invalidateQueries({queryKey:['personal','tracking',desk.root]}),
   })
   const busy = saving || move.isPending
+  function refreshView() {
+    refresh()
+    if (tab==='项目复盘') void cache.invalidateQueries({queryKey:['personal','tracking',desk.root,'recap']})
+  }
   const close = ()=>{if (!busy) show()}
   const open = (path:string)=>{ close(); openNote(path) }
   const selected = review && byPath.get(review.item.path)
@@ -162,7 +167,7 @@ function Overview({tab,show,rows,byPath,projects,loading,error,refresh,read,quie
           {!common && <option value="">{tr('全部项目')}</option>}
           {Object.entries(projects).map(([path,name])=><option key={path} value={path}>{name || path}</option>)}
         </select>
-        <button type="button" className="icon-button" aria-label={tr('刷新项目')} title={tr('刷新项目')} disabled={busy || loading} onClick={refresh}><Icon name="refresh" /></button>
+        <button type="button" className="icon-button" aria-label={tr('刷新项目')} title={tr('刷新项目')} disabled={busy || loading} onClick={refreshView}><Icon name="refresh" /></button>
         <button type="button" className="icon-button" aria-label={tr('关闭')} disabled={busy} onClick={close}><Icon name="close" /></button>
       </header>
       <nav aria-label={title}>{tabs.map(t=><button type="button" key={t} aria-pressed={t===tab} disabled={busy}
@@ -198,11 +203,16 @@ function Overview({tab,show,rows,byPath,projects,loading,error,refresh,read,quie
                 <DelayTask item={row.item} /></div>
             })}
           </>}
-          {tab==='拆解目标' && <ProjectPlan key={project} project={project} busy={busy} setBusy={setBusy}
-            created={()=>{refresh();setSearch('');show('任务清单')}} />}
-          {tab==='批量分派' && <ProjectAssign key={project+(handoff?.source.agent_id || '')} items={rowsInProject} handoff={handoff} busy={busy} setBusy={setBusy} />}
           {tab==='项目复盘' && <ProjectRecap project={project} title={projects[project] || (common && projects[only]) || tr('全部项目')} inspect={path=>{const row=byPath.get(path); if (row) inspect(row)}} />}
         </>}
+        {/* Keep drafts, saved steps and receipt IDs mounted through a failed poll.
+            Hide stale data and suspend submissions until a fresh list arrives. */}
+        {(tab==='拆解目标' || tab==='批量分派') && <div hidden={loading || error}>
+          {tab==='拆解目标' ? <ProjectPlan key={project} project={project} busy={busy || loading || error} setBusy={setBusy}
+            created={()=>{refresh();setSearch('');show('任务清单')}} /> :
+            <ProjectAssign key={project+(handoff?.source.agent_id || '')} items={rowsInProject} handoff={handoff}
+              busy={busy || loading || error} setBusy={setBusy} />}
+        </div>}
       </div>
     </Modal>
     {review && <KanbanReview root={desk.root} review={review} close={()=>setReview(undefined)}

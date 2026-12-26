@@ -13,6 +13,7 @@ type AgentLink struct {
 	Task       string `json:"task"`
 	Machine    string `json:"machine"`
 	Created    uint64 `json:"created_ms,omitempty"`
+	MinTurn    uint64 `json:"min_turn,omitempty"`
 	Last       string `json:"last,omitempty"`
 	State      string `json:"state,omitempty"`
 	Progress   uint32 `json:"progress,omitempty"`

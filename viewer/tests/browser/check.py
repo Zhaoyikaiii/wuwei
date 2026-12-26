@@ -449,7 +449,7 @@ def check_kanban_review(page):
     assert page.evaluate("kanban.inspections.slice(-2)") == [confirmation, confirmation]
     expect(board.locator('[data-value="done"] .kb-open[data-path="docs.md"]')).to_be_visible()
     expect(board.locator('[data-value="in_progress"] .kb-open[data-path="build.md"]')).to_be_visible()
-    assert page.evaluate("kanban.batches") == [{"root": "fixture-kanban", "note": {"field": "status", "moves": [
+    assert page.evaluate("kanban.batches") == [{"root": "fixture-kanban", "note": {"field": "status", "review": True, "moves": [
         {"path": "docs.md", "entity": "task", "from": "in_progress", "to": "done", "expected_hash": "docs.md-v1"},
     ]}}]
     assert page.evaluate("personalWrites.length + kanban.edits.length") == 0
@@ -518,6 +518,14 @@ def check_projects(page):
     hub = page.get_by_role("dialog", name="项目总览")
     button = lambda title: hub.get_by_role("button", name=title, exact=True)
     row = lambda title: hub.locator(".project-row").filter(has=page.locator(".project-name", has_text=title))
+    def failed_refresh():
+        page.evaluate("kanban.projectError = true")
+        button("刷新项目").click()
+        expect(hub).to_contain_text("项目暂时不可用")
+        page.evaluate("kanban.projectError = false")
+        button("刷新项目").click()
+        expect(hub).not_to_contain_text("项目暂时不可用")
+
     reminders = hub.locator("nav button").nth(1)
     expect(hub.locator(".project-row")).to_have_count(6)
     assert hub.evaluate("d=>[d,...d.querySelectorAll('.project-row,.project-content,nav')].every(t=>t.scrollWidth<=t.clientWidth)")
@@ -567,6 +575,15 @@ def check_projects(page):
     button("本周").click()
     expect(hub).to_contain_text("docs/installation.md")
     expect(hub).to_contain_text("执行记录 · 3")
+    page.evaluate("""() => {
+        Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{writeText:async text=>{window.recap=text}}})
+        kanban.executions['devbox/t10'].report.files.push('updated.md')
+    }""")
+    button("刷新项目").click()
+    expect(hub).to_contain_text("updated.md")
+    button("复制复盘").click()
+    expect(button("已复制")).to_be_visible()
+    assert "updated.md" in page.evaluate("window.recap")
     assert hub.locator(".project-content").evaluate("t=>t.scrollWidth<=t.clientWidth")
     page.set_viewport_size({"width": 1280, "height": 800})
     button("任务清单").click()
@@ -578,6 +595,9 @@ def check_projects(page):
     option = form.locator("option").filter(has_text="devbox/t11")
     form.locator("select").select_option(value=option.get_attribute("value"))
     form.locator("textarea").fill("保留我的交接草稿")
+    failed_refresh()
+    expect(form.locator("textarea")).to_have_value("保留我的交接草稿")
+    expect(form.locator("select")).to_have_value(option.get_attribute("value"))
     button("核对派发内容").click()
     page.evaluate("kanban.executions['devbox/t10'].handoff_version='2'.repeat(64)")
     button("确认派发 1 项").click()
@@ -597,6 +617,8 @@ def check_projects(page):
     assert not page.evaluate("personalWrites.length")
     button("确认派发 2 项").click()
     expect(form.get_by_text("正在发送到 Herdr", exact=False)).to_have_count(2)
+    failed_refresh()
+    expect(form.get_by_text("正在发送到 Herdr", exact=False)).to_have_count(2)
     page.evaluate("kanban.receipt('devbox/t12',false); kanban.receipt('devbox/t11',true)")
     button("刷新回执").click()
     expect(form.locator(".project-step").filter(has_text="发布安装包")).to_contain_text("@devbox/t11 · 已送达并开启跟进")
@@ -615,6 +637,16 @@ def check_projects(page):
     button("本地拆解").click()
     plan.get_by_label("任务名称").last.fill("整理发布说明")
     plan.locator("select").select_option("0")
+    failed_refresh()
+    expect(plan.get_by_label("任务名称").last).to_have_value("整理发布说明")
+    expect(plan.locator("select")).to_have_value("0")
+    folder = plan.get_by_label("任务目录")
+    previous_folder = folder.input_value()
+    folder.fill("notes")
+    button("创建 2 条任务笔记").click()
+    expect(plan).to_contain_text("请检查目录和任务模板")
+    assert len(page.evaluate("kanban.planChecks")) == 2
+    folder.fill(previous_folder)
     assert not page.evaluate("kanban.created.length")
     button("创建 2 条任务笔记").click()
     expect(hub.locator(".project-row")).to_have_count(6)
@@ -633,6 +665,30 @@ def check_projects(page):
     assert sent["board_follow"]["handoff_version"] == "2"*64
     assert "docs/installation.md" in sent["message"]
     button("关闭").click()
+
+    # Briefing must respect the same prerequisite gate as the project list.
+    page.goto("http://reader.test/index.html?kanban&review&briefing&projects&blocked#personal")
+    page.evaluate("kanban.others.find(t=>t.path==='docs.md').dependencies=['running.md']")
+    page.locator(".personal-launch").click()
+    page.locator(".personal-brief").click()
+    brief = page.locator(".personal-briefing")
+    expect(brief).to_contain_text("等待前置")
+    brief.locator(".briefing-task").filter(has_text="更新安装文档").click()
+    expect(page.locator(".kb-verdict")).to_contain_text("不允许")
+    expect(page.get_by_role("button", name="验收并完成")).to_have_count(0)
+    assert not page.evaluate("kanban.batches.length")
+
+    # On first observation the project watcher has no transition to announce.
+    # A linked terminal's real inbox notification must still be visible.
+    page.evaluate("""() => {
+        localStorage.removeItem('wuwei.project.v1.fixture-projects')
+        localStorage.removeItem('wuwei.inbox.v1.fixture-projects')
+    }""")
+    page.goto("http://reader.test/index.html?kanban&review&briefing&projects&firstApproval#personal")
+    page.wait_for_function("!!localStorage.getItem('wuwei.project.v1.fixture-projects')")
+    banner = page.locator(".inbox-banner")
+    expect(banner).to_have_count(1)
+    expect(banner).to_contain_text("签名授权")
 
 
 def check_personal_briefing(page):
@@ -675,6 +731,7 @@ def check_personal_briefing(page):
     expect(docs).to_be_visible()
     expect(briefing).to_contain_text("已撤销移列")
     assert page.evaluate("kanban.batches.map(b => b.note.moves[0].expected_hash)") == ["docs.md-v1", "docs.md-v2"]
+    assert page.evaluate("kanban.batches.map(b => !!b.note.review)") == [True, False]
     # A different editor changed the note after the summary was read.
     docs.click()
     page.evaluate("kanban.others.find(item => item.path === 'docs.md').content_hash = 'external'")
