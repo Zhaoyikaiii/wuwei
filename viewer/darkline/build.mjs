@@ -39,5 +39,6 @@ export function buildDarkline(assets) {
     ['vendor/hayro-font/assets/LICENSE_FOXIT', 'LICENSE-fonts.txt'],
     ['LICENSE-MIT', 'LICENSE-darkline.txt'],
   ]) copyFileSync(join(source, file), join(out, dest))
+  copyFileSync('darkline/index.worker.js', join(out, 'index.worker.js'))
   copyFileSync('darkline/frame.html', join(out, 'frame.html'))
 }

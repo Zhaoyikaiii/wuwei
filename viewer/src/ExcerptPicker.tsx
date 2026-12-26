@@ -1,11 +1,11 @@
 import {createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject} from 'react'
 import {createPortal} from 'react-dom'
 import {useQuery} from '@tanstack/react-query'
-import {errorText, post, readStorage} from './api'
+import {errorText, post, readStorage, uploadAsset} from './api'
 import {readNote, useDesk} from './desk'
 import {collectExcerpt, destinationKey, excerptPoint, existingExcerpt, formatExcerpt, insertedLink, insertExcerpt, pdfExcerpt, undoExcerpt, type CollectionPoint, type PdfExcerpt, type Backlink, type Destination, type Excerpt, type Section} from './excerpt'
 import type {CanvasDraft} from './canvasDraft'
-import {isPdf} from './pdf'
+import {isPdf, pdfPath} from './pdf'
 import {fuzzyFindNotesByName} from './cardSpatial'
 import {Icon} from './Icon'
 import {tr} from './i18n'
@@ -60,7 +60,7 @@ export function ReceiveExcerpts({path, session, cursor, panel}: {
 }
 
 export function ExcerptProvider({board, children}: {board: Board; children: ReactNode}) {
-  const {root, groupId, drafts, setIssue: boardError} = useDesk()
+  const {root, groupId, drafts, prefs, setIssue: boardError} = useDesk()
   const scope = destinationKey(root, groupId)
   const [backlink, setBacklink] = useState<Backlink>()
   const [source, preview] = useState<PdfExcerpt>()
@@ -123,18 +123,32 @@ export function ExcerptProvider({board, children}: {board: Board; children: Reac
     session.replace(next.content)
     receive({session, path, point:next})
   }
-  function appendCollection(dest: Receiver, excerpt: Excerpt, allowDuplicate = false) {
+  const activeReceiver = useRef(receiver)
+  activeReceiver.current = receiver
+  function saveImage(image: string) {
+    return uploadAsset(root, prefs.folder, 'crop.png', image.slice(image.indexOf(',') + 1))
+  }
+  async function appendCollection(dest: Receiver, excerpt: Excerpt, allowDuplicate = false) {
+    if (writing.current) return false
     const doc = collectionDraft(dest)
     if (!doc) return false
     const link = !allowDuplicate && existingExcerpt(doc, excerpt)
     if (link) {
       setNotice({scope, path:dest.path, duplicate:{link, excerpt}})
-    } else {
-      const text = formatExcerpt(excerpt, false)
+    } else try {
+      let imagePath: string | undefined
+      if (excerpt.image) {
+        writing.current = true
+        setBusy(true)
+        imagePath = await saveImage(excerpt.image)
+        if (activeReceiver.current !== dest || !collectionDraft(dest)) return false
+      }
+      const text = formatExcerpt(excerpt, false, imagePath)
       const next = collectExcerpt(dest.point, text)
       replaceCollection(dest, next)
       setNotice({scope, path:dest.path, collected:true, link:insertedLink(dest.path, excerpt, text, next.line)})
-    }
+    } catch (e) { boardError(errorText(e)); return false }
+    finally { if (excerpt.image) { writing.current = false; setBusy(false) } }
     return true
   }
   const undoCollection = receiver?.point.previous ? () => {
@@ -171,7 +185,9 @@ export function ExcerptProvider({board, children}: {board: Board; children: Reac
       }
       check()
       if (excerpt) {
-        const text = formatExcerpt(excerpt, plain)
+        const imagePath = excerpt.image ? await saveImage(excerpt.image) : undefined
+        check()
+        const text = formatExcerpt(excerpt, plain, imagePath)
         let link: Backlink | undefined
         await drafts.insertExcerpt(path, doc => {
           check()
@@ -194,6 +210,9 @@ export function ExcerptProvider({board, children}: {board: Board; children: Reac
         Math.abs(card.y + card.h / 2 - v.y) + card.h / 2 > v.height / 2)
       board.walk.locate(path)
   }
+  // A note selection can still preview the source when only a second view is open.
+  const sourceCard = source && (board.walk.visible.find(c => c.path === source.path)
+    ?? (source.selection && board.walk.visible.find(c => pdfPath(c.path) === source.path)))
   const controls: Controls = {
     canReceive, receiver, receive, undoCollection,
     backlink, followed: () => setBacklink(undefined),
@@ -203,7 +222,7 @@ export function ExcerptProvider({board, children}: {board: Board; children: Reac
       board.walk.open(link.path, link.pdf)
       reveal(link.path)
     },
-    source: source && board.walk.visible.some(c => c.path === source.path) ? source : undefined,
+    source: source && sourceCard ? (sourceCard.path === source.path ? source : {...source,path:sourceCard.path}) : undefined,
     preview: next => {
       preview(next)
       if (next) reveal(next.path)
@@ -211,7 +230,7 @@ export function ExcerptProvider({board, children}: {board: Board; children: Reac
     target, busy, configure: () => show({scope}),
     capture: (excerpt, choose, clear) => {
       if (!choose && receiver && excerpt.mark.page) {
-        if (appendCollection(receiver, excerpt)) clear()
+        void appendCollection(receiver, excerpt).then(ok => { if (ok) clear() })
         return
       }
       const req = {scope, excerpt, clear}
@@ -282,7 +301,7 @@ function Picker({board, opened, preference, request: {excerpt}, busy, error, clo
   return <Modal title={title} close={close} className="excerpt-picker">
     <div className="modal-head"><h2>{title}</h2><button className="icon-button" disabled={busy} aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button></div>
     <fieldset disabled={busy}>
-      {excerpt && <blockquote>{formatExcerpt(excerpt, plain)}</blockquote>}
+      {excerpt && <blockquote>{excerpt.image && <img src={excerpt.image} alt={tr('框选区域')} style={{maxWidth:'100%', maxHeight:160, display:'block'}} />}{formatExcerpt(excerpt, plain)}</blockquote>}
       <div className="excerpt-search">
         <input autoFocus type="search" aria-label={tr('搜索目标笔记')} placeholder={tr('搜索标题、路径或正文')} value={search}
           onChange={e => changeSearch(e.currentTarget.value)} />

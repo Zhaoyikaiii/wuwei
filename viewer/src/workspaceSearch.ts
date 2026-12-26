@@ -46,30 +46,41 @@ export function workspaceMatches(query: string, scope: SearchScope, groups: Pick
   return hits
 }
 
-type Reader = {pages: number; text: (page: number) => string
+type Reader = {active?: () => boolean; pages: number; text: (page: number) => string
   request: (req: PDFRequest, attached: () => boolean) => Promise<PDFResponse>}
-const readers = new Map<string, Reader>()
+const readers = new Map<string, Map<string, Reader>>()
+function selectedReader(id: string) {
+  const views = readers.get(id)
+  if (!views) return
+  return [...views.values()].find(reader => reader.active?.()) ?? views.values().next().value
+}
 const key = (root: string, group: string, path: string) => JSON.stringify([root,group,path])
-export function registerPdf(root: string, group: string, path: string, reader: Reader) {
+export function registerPdf(root: string, group: string, path: string, reader: Reader, view = path) {
   const id = key(root,group,path)
-  readers.set(id, reader)
-  return () => { if (readers.get(id) === reader) readers.delete(id) }
+  const views = readers.get(id) ?? new Map<string, Reader>()
+  readers.set(id, views)
+  views.set(view, reader)
+  return () => {
+    if (views.get(view) !== reader) return
+    views.delete(view)
+    if (!views.size) readers.delete(id)
+  }
 }
 
 export function requestWorkspacePdf(req: PDFRequest) {
-  const id = key(req.root,req.group,req.path), reader = readers.get(id)
+  const id = key(req.root,req.group,req.path), reader = selectedReader(id)
   if (!reader) throw Error('PDF card is not loaded in this workspace')
-  return reader.request(req, () => readers.get(id) === reader)
+  return reader.request(req, () => selectedReader(id) === reader)
 }
 
 // One step extracts at most one page. Palette searches stay local.
 export function* pdfMatches(root: string, group: string, paths: string[], query: string, perBook: number, onError: (e: unknown) => void) {
   for (const path of paths) {
-    const id = key(root,group,path), reader = readers.get(id)
+    const id = key(root,group,path), reader = selectedReader(id)
     if (!reader) continue
     let count = 0
     for (let page = 1; page <= reader.pages && count < perBook; page++) {
-      if (reader !== readers.get(id)) break
+      if (reader !== selectedReader(id)) break
       let match: string | undefined
       try { match = snippet(reader.text(page), query) }
       catch (e) { onError(e) }

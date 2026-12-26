@@ -55,11 +55,17 @@ Use the arrow next to the tile button to choose **Columns**, **Rows** or **Grid*
 
 Press `Ctrl+K` or `⌘K` and enter a keyword in Entities using full-text or hybrid search. Choose notes, PDF, highlights and comments, terminals or groups. Use the arrow keys and Enter to open a result. Expanding the query filters switches to note search.
 
-PDF search scans text layers in loaded documents in the current group. A text match opens the matching page. Annotation results cover documents recorded on this device, including quotes, comments and replies, excluding trash. Terminal results match card titles, machines, programs and directories in this group. Terminal output stays out of search.
+When you open a vault, Wuwei indexes PDF paths and page text locally in batches, skipping ignored paths and symbolic links. Search includes unopened PDFs. A text result opens the matching page. Scans need a text layer. After adding or replacing files outside Wuwei, choose **PDF → Refresh PDF index**. Interrupted jobs resume from the last saved page.
+
+Annotation results cover documents recorded on this device, including quotes, comments and replies, excluding trash. Terminal results match card titles, machines, programs and directories in this group. Terminal output stays out of search.
 
 ### PDF contents and search
 
-Hover over the icons for Contents, Area, Translate page and Excerpts to see their labels and the excerpt count. The list icon opens a floating panel. Switching between chapters, thumbnails, bookmarks, notes and search keeps the PDF at its current width. Expand bookmarks, filter headings or jump to a section. The reader uses the exact position when the bookmark specifies one and marks the current section as you scroll.
+Drop one or more PDFs on the canvas or choose **Import PDF**. Wuwei copies each file to the attachment folder, adds a number if the name is taken, and opens a card. The upload limit is 32 MiB per file. You can place larger files directly in the vault. The reader supports password-free PDFs up to 128 MiB.
+
+Choose **More PDF actions → Open another view in a new card** to compare pages in the same group. Each card remembers its own page, scroll position and zoom. Views share bookmarks, annotations and excerpts. **Create a PDF reading note** starts a draft with a link to the current page.
+
+Hover over the icons for Contents, Area and Excerpts to see their labels and the excerpt count. The list icon opens a floating panel. Switching between chapters, thumbnails, bookmarks, notes and search keeps the PDF at its current width. Expand bookmarks, filter headings or jump to a section. The reader uses the exact position when the bookmark specifies one and marks the current section as you scroll.
 
 Click the magnifier or press `Ctrl+F` / `⌘F` to search this PDF locally. Results are grouped by page. Click a result to visit its first match, then use `Enter` and `Shift+Enter` to move between matches. `Esc` closes the panel and clears the temporary highlight. Searches do not create annotations. PDFs without bookmarks remain searchable if they have a text layer.
 
@@ -77,11 +83,19 @@ During collection, Wuwei skips an excerpt already in the destination note if its
 
 After inserting a linked PDF excerpt, choose View note to jump to the new paragraph. The quote icon in the PDF toolbar opens a list you can search by excerpt text, note title or path. Choose This page to include only excerpts that cover the current page. Click a result to open the note at that paragraph or press Enter to open the first result. The target icon on the right takes you back to the passage in the PDF.
 
-When using Area on its own, drag a rectangle on one page. Releasing the pointer appends the text and a link to the default note, or opens the note picker if needed. Area links always retain page coordinates, even in plain text mode. Click the link to revisit the box. Illustrations without text keep a region link without an image attachment.
+With **Area**, draw a rectangle on one page. Wuwei appends the selection to the default note or opens the note picker if needed. The Markdown excerpt embeds a PNG from the attachment folder, any available text and a link back to the original area, even in plain text mode. Undo keeps the image file available to any other notes that use it.
+
+### Recognize scanned text and formulas
+
+On desktop, open **More PDF actions** and choose **Recognize page text** or **Select text or a formula to recognize**. The default **Local OCR** uses Vision on macOS. On other platforms, install Tesseract on the command path with English language data and optionally `chi_sim` for simplified Chinese.
+
+For a full page without native text, review the local OCR output and choose **Save text layer**. Keep the same number of lines so the reader can estimate word positions within each line. You can then search, select or translate the text, or choose **Remove local layer**. Wuwei stores this layer in the local index and leaves the original PDF intact. Replacing the file or clearing the index cache removes the layer. Save important corrections in a note.
+
+**Model OCR** and **Formula to LaTeX** require a vision-capable auxiliary model in Settings. Check the preview, endpoint and model before clicking **Send image and recognize**. Only that action sends the preview image. Review, edit and copy the result or append it to a note. Formulas are inserted as Markdown math blocks with source links.
 
 ### Translate PDF pages
 
-Open **Translate page** in the desktop PDF toolbar and check the service and languages. Opening the panel extracts text locally. Scanned pages require a text layer. Wide cards show the translation on the right and narrow cards below the PDF. **Translate this page** sends just the current page. **Translate as I read** waits until you stay on a page for about 750 ms before sending it. It pauses on inactive cards and never prefetches later pages. Use **Stop translating** in the panel header, change service or language, or close the panel to end continuous translation.
+In the desktop PDF toolbar, choose **More PDF actions → Translate page** and check the service and languages. Opening the panel extracts text locally. Scanned pages require a text layer. Wide cards show the translation on the right and narrow cards below the PDF. **Translate this page** sends just the current page. **Translate as I read** waits until you stay on a page for about 750 ms before sending it. It pauses on inactive cards and never prefetches later pages. Use **Stop translating** in the panel header, change service or language, or close the panel to end continuous translation.
 
 Pages are sent in sequence to the selected service in chunks of up to 16,000 characters for the model or 500 UTF-8 bytes for MyMemory. Check your provider’s charges and quota. Only send public text to MyMemory, which may retain it. **Retry** resumes at the first unfinished chunk. The panel holds up to 16 results in memory by page, languages and service. Closing the panel clears them. Nothing is written to the PDF or notes.
 
@@ -96,9 +110,9 @@ The desktop app also supports translation without an API key. Check the destinat
 
 In **Settings → Auxiliary model** on desktop, enter the base URL of an OpenAI-compatible Chat Completions service (for example, `https://api.openai.com/v1`) and the API key. Wuwei automatically requests /models at that address. Choose a chat model from the list. A single result is selected if the field is empty. Refresh the list or enter a custom model ID as needed. Re-enter the key after changing the service address. Remote services require HTTPS. Local loopback services can use HTTP. **Test connection** sends a fixed test message and may incur provider charges. Click **Save** to apply the configuration.
 
-Select text in a note, the source editor or focus mode and click **Translate, polish and summarize** in the toolbar. You can also type directly in the dialog. Choose an action and, for translations, a target language. Review the text, destination and model, then click the action button to send up to 16,000 characters. Preview or copy the result. With a selection in the editor, choose **Replace selection** to apply the result in one undoable edit. If you edit the input in the dialog, you can only copy the result.
+Select text in a note, the source editor or focus mode and click **Translate, polish and summarize** in the toolbar. You can also type directly in the bubble. Choose an action and, for translations, a target language. Review the text, destination and model, then click the action button to send up to 16,000 characters. Preview or copy the result. With a selection in the editor, choose **Replace selection** to apply the result in one undoable edit. If you edit the input in the bubble, you can only copy the result.
 
-Select text in a PDF or a rendered note and choose **Translate** on the floating toolbar. After sending and reviewing the result, choose **Add note** to edit and save an annotation, or **Append to note** to select a destination and section. Keeping the source link saves the original quote and its citation above the result. Plain text mode appends only the result.
+Select text in a PDF and click **Translate** on the PDF toolbar. In a rendered note, select text and click **Translate** on the floating toolbar. A bubble opens near the bottom of the window. You can keep scrolling the document. Review the text and service, then click the action button or press `⌘Enter` / `Ctrl+Enter` to send. Press `Esc` or click outside to dismiss. After reviewing the result, choose **Add note** to edit and save an annotation, or **Append to note** to select a destination and section. Keeping the source link saves the original quote and its citation above the result. Plain text mode appends only the result.
 
 Wuwei calls the auxiliary model directly without starting an agent. Each vault has its own configuration. **Save** encrypts the API key, base URL and model name together in `.wuwei/auxiliary/model.enc` inside the current vault. Wuwei adds Git ignore rules for this file and temporary files. The system credential manager stores the decryption key by vault path on this device. Keep a copy of the original API key so that you can configure it again after moving the vault or switching computers.
 

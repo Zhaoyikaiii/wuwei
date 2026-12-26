@@ -446,6 +446,14 @@ export interface KillIdleHerdrRequest {
   terminal: HerdrTerminal;
 }
 
+export interface Line {
+  text: string;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
 export interface LineDifference {
   start_line: number;
   proposed: string;
@@ -573,6 +581,7 @@ export interface NoteSchemaExplanation {
 }
 
 export interface PDFChunk {
+  version: string;
   size: number;
   data: string;
   offset: number;
@@ -582,6 +591,53 @@ export interface PDFChunk {
 export interface PDFChunkRequest {
   path: string;
   offset: number;
+}
+
+export interface PDFHit {
+  path: string;
+  page?: number;
+  snippet?: string;
+}
+
+/**
+ * The desktop and web renderers use the same Darkline text extractor. The vault
+ * owns the index and checks the file version again before accepting each batch.
+ */
+export interface PDFIndexRequest {
+  lines?: Line[];
+  paths?: string[];
+  action: string;
+  path?: string;
+  version?: string;
+  from?: number;
+  pages?: string[];
+  complete?: boolean;
+  query?: string;
+}
+
+export interface PDFIndexResult {
+  notes?: PDFReferenceNote[];
+  next?: number;
+  layers?: PDFLayer[];
+  jobs?: PDFJob[];
+  hits?: PDFHit[];
+}
+
+export interface PDFJob {
+  path: string;
+  version: string;
+  from: number;
+}
+
+export interface PDFLayer {
+  page: number;
+  lines: Line[];
+}
+
+export interface PDFReferenceNote {
+  path: string;
+  title: string;
+  content: string;
 }
 
 export interface PDFRequest {
@@ -749,6 +805,11 @@ export interface QueryResult {
   entity_counts?: Record<string, number>;
   property_counts?: Record<string, number>;
   parent_groups?: Record<string, ParentGroup>;
+}
+
+export interface Recognition {
+  text: string;
+  lines?: Line[];
 }
 
 export interface RelatedNote {
@@ -1314,6 +1375,7 @@ export const Library = {
   moveNote: bind<[string, ArchiveRequest], ArchiveResult>("Library.MoveNote", (root: string, req: ArchiveRequest) => [root, req]),
   note: bind<[string], unknown>("Library.Note", (path: string) => [path]),
   pdfChunk: bind<[string, PDFChunkRequest], PDFChunk>("Library.PDFChunk", (root: string, req: PDFChunkRequest) => [root, req]),
+  pdfIndex: bind<[string, PDFIndexRequest], PDFIndexResult>("Library.PDFIndex", (root: string, req: PDFIndexRequest) => [root, req]),
   portableWorkspace: bind<[PortableRequest], PortableFile>("Library.PortableWorkspace", (req: PortableRequest) => [req]),
   query: bind<[QueryRequest], QueryResult>("Library.Query", (req: QueryRequest) => [req]),
   readAsset: bind<[string, string, string, boolean], string>("Library.ReadAsset", (root: string, origin: string, target: string, wiki: boolean) => [root, origin, target, wiki]),
@@ -1427,6 +1489,8 @@ export const Assistant = {
   importLegacy: bind<[string], ModelSettings>("Assistant.ImportLegacy", (root: string) => [root]),
   /** ListModels uses the draft connection without saving it or submitting any text. */
   listModels: bind<[string, string, string], string[]>("Assistant.ListModels", (root: string, baseURL: string, key: string) => [root, baseURL, key]),
+  /** Recognize never switches from local to network processing on its own. */
+  recognize: bind<[string, ModelSettings, string, string], Recognition>("Assistant.Recognize", (root: string, expected: ModelSettings, mode: string, image: string) => [root, expected, mode, image]),
   run: bind<[string, ModelSettings, string, string, string], string>("Assistant.Run", (root: string, expected: ModelSettings, task: string, target: string, text: string) => [root, expected, task, target, text]),
   save: bind<[string, string, string, string], ModelSettings>("Assistant.Save", (root: string, baseURL: string, model: string, key: string) => [root, baseURL, model, key]),
   settings: bind<[string], ModelSettings>("Assistant.Settings", (root: string) => [root]),

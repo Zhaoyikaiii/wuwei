@@ -3,7 +3,7 @@ import {useLanguage} from './Language'
 import {useNearCanvas} from './useNearCanvas'
 import {memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject} from 'react'
 import {CardContent, type Connections} from './CardContent'
-import {isPdf} from './pdf'
+import {isPdf, pdfPath, pdfTitle} from './pdf'
 import {MarkRequest} from './Annotations'
 import {selectedAnchor} from './NoteAnnotations'
 import {PdfCard} from './PdfCard'
@@ -316,7 +316,7 @@ function TabStrip({walk, groupId, groupItems, sheetTabGroup, cards, search, card
       <div className="card-tabs" ref={list} role="tablist" aria-label={tr('笔记标签页')}
         onWheel={e => { if (!e.deltaX && !e.ctrlKey && !e.metaKey) e.currentTarget.scrollLeft += e.deltaY }}>
         {tabs.map(({path}, i) => {
-          const note = cards.get(path), title = note?.title || path, selected = !activeTerminalId && path === card.path
+          const note = cards.get(path), title = note?.title || pdfTitle(path), selected = !activeTerminalId && path === card.path
           const detach = tr('将「{0}」分离为独立卡片', title), close = tr('关闭标签页「{0}」', title)
           return (
             <div className="card-tab" key={path} role="presentation" data-selected={selected}
@@ -399,7 +399,8 @@ const TabBody = memo(function TabBody({walk, groupId, links, revision, cards, se
   return (
     <div ref={body} className="card-tab-body" hidden={!selected} role={id ? 'tabpanel' : undefined}
       id={id && id + '-panel-' + index} aria-labelledby={id && id + '-tab-' + index}>
-      {(visible || visited) && (isPdf(path) ? <PdfCard groupId={groupId} path={path} page={pdfPage} onPage={walk.setPdfPage}
+      {(visible || visited) && (isPdf(path) ? <PdfCard groupId={groupId} path={pdfPath(path)} viewKey={path} page={pdfPage}
+        duplicate={n => walk.duplicatePdf(path,n)} onPage={(_, n) => walk.setPdfPage(path,n)}
         active={active} onActivate={() => { onFocusNote?.(); if (!active) walk.activate(path) }} />
         : note ? <CardContent groupId={groupId} note={note} cards={cards} links={links} revision={revision} visible={visible} active={active} open={open} />
         : <div className="missing-card"><p>{tr('当前索引中找不到这篇笔记。')}</p><button className="text-button" onClick={() => search()}>{tr('搜索笔记')}</button></div>)}
@@ -471,7 +472,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
   const lockLabel = card.lockedSize && tr('已锁定平铺尺寸（{0}×{1}），点击取消锁定', card.w, card.h)
   const activeTerm = activeTerminalId ? attachedTerminals.find((t) => t.id === activeTerminalId) || null : null
   const activeTermLive = activeTerm ? liveTerminals.get(activeTerm.terminal) : undefined
-  const headerTitle = activeTerm ? (activeTermLive?.title || activeTermLive?.name || activeTerm.title || activeTerm.terminal) : (note?.title || (isPdf(path) ? path.split('/').at(-1)! : path))
+  const headerTitle = activeTerm ? (activeTermLive?.title || activeTermLive?.name || activeTerm.title || activeTerm.terminal) : (note?.title || (isPdf(path) ? pdfTitle(path).split('/').at(-1)! : path))
   const selectCard = (target: EventTarget | null) => {
     if ((target as Element)?.closest('.card-tab-terminal,.card-tab-term')) return
     onFocusNote?.()
@@ -526,7 +527,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
         ) : (
           <i className="note-dot" style={{background: note ? nodeColor(note) : 'var(--muted)'}} />
         )}
-        <h2 title={activeTerm ? [headerTitle, activeTerm.terminal, activeTerm.cwd].filter(Boolean).join(' · ') : (note?.node_type ? nodeTypeLabel(note.node_type) + ' · ' : '') + path}>{headerTitle}</h2>
+        <h2 title={activeTerm ? [headerTitle, activeTerm.terminal, activeTerm.cwd].filter(Boolean).join(' · ') : (note?.node_type ? nodeTypeLabel(note.node_type) + ' · ' : '') + pdfPath(path)}>{headerTitle}</h2>
         {!activeTerm && agents && note && <button className="icon-button" title={tr('发送笔记或选文到终端')} aria-label={tr('发送笔记或选文到终端')}
           onMouseDown={e => e.preventDefault()} onClick={() => {
             const sel = window.getSelection()
@@ -537,7 +538,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
           onClick={() => walk.toggleSizeLock(path)}><Icon name="lock" /></button>}
         <button className="icon-button tab-host" aria-label={hostLabel} title={hostLabel} aria-pressed={!!card.tabHost}
           onClick={() => walk.toggleTabHost(path)}><Icon name="tabs" /></button>
-        <CardPin walk={walk} card={card} title={note?.title || path} />
+        <CardPin walk={walk} card={card} title={note?.title || pdfTitle(path)} />
         <button className="icon-button" aria-label={tr('移到工作组')} title={tr('移动或复制到工作组')} onClick={() => organize(path)}><Icon name="groups" /></button>
         <button className="icon-button" disabled={!note} aria-label={tr('查看局部关系')} title={tr('收起卡片，查看这篇笔记的局部关系')} onClick={() => local(path)}><Icon name="network" /></button>
         <button className="icon-button" aria-label={tr('最小化到 Dock')} title={tr('最小化到 Dock')} onClick={() => walk.minimize(path)}><Icon name="minus" /></button>
@@ -671,7 +672,7 @@ export const WalkLayer = memo(function WalkLayer({board, plane, overview = false
         const activeTabGroups = new Set(visibleSheets.map((s) => sheetTabGroupId(groupItems, s.card)))
         const tabHosts = visibleSheets.map((s) => ({
           tabGroup: sheetTabGroupId(groupItems, s.card),
-          title: board.cards.get(s.card.path)?.title || s.card.path,
+          title: board.cards.get(s.card.path)?.title || pdfTitle(s.card.path),
         }))
         return (
           <div key={gid} hidden={!isCurrent}>
@@ -773,7 +774,7 @@ export function WalkDock({board}: {board: Board}) {
       <button className="dock-toggle" title={label} aria-label={label} aria-expanded={!collapsed} onClick={() => walk.setDockCollapsed(!collapsed)}><Icon name="layers" /><span>{count}</span><Icon name="down" /></button>
       <div className="dock-items" hidden={collapsed} onWheel={(e) => { if (!e.deltaX && !e.ctrlKey && !e.metaKey) e.currentTarget.scrollLeft += e.deltaY }}>
         {walk.docked.map(({path, pinned}) => {
-          const note = cards.get(path), title = note?.title || path
+          const note = cards.get(path), title = note?.title || pdfTitle(path)
           return (
             <div className="dock-item" key={path}>
               <button className="dock-note" data-dock-path={path} title={tr('{0}展开 · {1}', (pinned ? tr('已固定 · ') : ''), path)} aria-label={tr('展开 {0}', title)} onClick={() => walk.open(path)}>

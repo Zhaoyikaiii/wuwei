@@ -7,13 +7,13 @@ import {tr} from './i18n.ts'
 import {marked} from 'marked'
 import {pdfLink} from './pdf.ts'
 
-export type Excerpt = {path: string; mark: Annotation; result?: {label: string; text: string}}
+export type Excerpt = {path: string; mark: Annotation; image?: string; formula?: string; result?: {label: string; text: string}}
 export type Destination = {path: string; plain: boolean}
 export type Section = {line: number; hash: string}
 
 export const destinationKey = (root: string, group: string) => 'wuwei.excerpt.' + JSON.stringify([root, group])
 
-const excerptURL = (path: string) => path.split('/').map(s => encodeURIComponent(s).replaceAll('(', '%28').replaceAll(')', '%29')).join('/')
+export const excerptURL = (path: string) => path.split('/').map(s => encodeURIComponent(s).replaceAll('(', '%28').replaceAll(')', '%29')).join('/')
 export function referenceQueries(pdf: string) {
   const name = pdf.split('/').at(-1)!
   return [...new Set([name, excerptURL(name)].map(s => (s + '#page=').slice(-1000)))]
@@ -29,7 +29,7 @@ function excerptFragment(mark: Annotation) {
   return fragment
 }
 
-export function formatExcerpt({path, mark, result}: Excerpt, plain: boolean) {
+export function formatExcerpt({path, mark, result, formula}: Excerpt, plain: boolean, imagePath?: string) {
   // Treat selected text as text, even when a PDF contains Markdown syntax.
   const escape = (text: string) => text.replace(/[\\[\]*_~<>#|$!\x60]/g, '\\$&')
   const text = mark.quote.trim().replace(/\r\n?/g, '\n')
@@ -38,8 +38,10 @@ export function formatExcerpt({path, mark, result}: Excerpt, plain: boolean) {
   const url = excerptURL(path)
   const fragment = excerptFragment(mark)
   const link = '[' + label + ' · ' + location(mark) + '](/' + url + fragment + ')'
-  const quote = escape(text).split('\n').map(line => '> ' + line).join('\n') + '\n>\n> — ' + link
+  const image = imagePath ? '> ![](/' + excerptURL(imagePath) + ')\n>\n' : ''
+  const quote = image + escape(text).split('\n').map(line => '> ' + line).join('\n') + '\n>\n> — ' + link
   // Keep generated text outside the original block so PDF matching uses only the selection.
+  if (formula && !formula.includes('$$')) return quote + '\n\n$$\n' + formula + '\n$$'
   if (!result) return quote
   const body = result.text.trim().split(/\r?\n/).map(line => '> ' + escape(line)).join('\n')
   return quote + '\n\n> **' + result.label + '**\n>\n' + body
@@ -162,7 +164,7 @@ export function existingExcerpt(doc: Document, {path, mark}: Excerpt) {
 }
 
 // Only quotes get text overlays. Ordinary citations still belong in the chapter list.
-export function pdfReferences(doc: Document, pdf: string) {
+export function pdfReferences(doc: Pick<Document, 'path' | 'title' | 'content'>, pdf: string) {
   const {body} = frontmatter(doc.content)
   const tokens = lex(body), spans = blockSpans(doc.content, body, tokens)
   const prefix = '/' + excerptURL(pdf) + '#page='
@@ -177,7 +179,7 @@ export function pdfReferences(doc: Document, pdf: string) {
     if (!/^[1-9]\d{0,8}$/.test(page)) return []
     const at = t.text.lastIndexOf(footer.text)
     if (at <= 0) return []
-    const quote = t.text.slice(0, at).trim().replace(/\\([\\[\]*_~<>#|$!\x60])/g, '$1')
+    const quote = t.text.slice(0, at).trim().replace(/^!\[\]\(\/[^\n)]+\.png\)\n+/, '').replace(/\\([\\[\]*_~<>#|$!\x60])/g, '$1')
     const excerpt = excerptRange(quote)
     if (!excerpt) return []
     return [{...pdfPosition(Number(page), link.href.split('#')[1]), text: excerpt.text, quote,

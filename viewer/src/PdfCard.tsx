@@ -1,9 +1,10 @@
 import {useEffect, useEffectEvent, useRef, useState} from 'react'
-import {useQuery} from '@tanstack/react-query'
+import {flushSync} from 'react-dom'
+import {useQuery, useQueryClient} from '@tanstack/react-query'
 import type {QueryResult} from './mygo'
-import {referenceQueries, pdfReferences, type Backlink} from './excerpt'
-import {errorText, native, pdfBytes, post, readStorage} from './api'
-import {readNote, useDesk} from './desk'
+import {excerptURL, referenceQueries, pdfReferences, type Backlink} from './excerpt'
+import {errorText, native, pdfBytes, pdfIndex, post, readStorage} from './api'
+import {useDesk} from './desk'
 import {tr} from './i18n'
 import {Icon} from './Icon'
 import {packPdfMarks} from './pdfMarks'
@@ -12,11 +13,16 @@ import {pdfRequest} from './pdfChapters'
 import {PdfTranslation} from './PdfTranslation'
 import {PdfExcerpts, PdfNavigation, type PdfMode, type PdfNavigator} from './PdfNavigation'
 import {MarkButtons, MarkPanel, useAnnotations} from './Annotations'
+import {PdfRecognition, usePdfLayers, type Scan} from './PdfRecognition'
+import {pngCrop} from './pdfImage'
 
 const actions = ['highlight', 'note', 'terminal', 'append', 'choose', 'translate'] as const
 const autoAppend = actions.length
 interface PdfPosition {page: number; zoom?: number; left: number; top: number}
 interface Reader extends PdfNavigator {
+  page_box(page:number): Float32Array
+  set_ocr(page:number, texts:string[], boxes:Float32Array): void
+  crop(page: number, rect: Float32Array): ImageData
   page_text(page: number): string
   area(x: number, y: number, endX: number, endY: number): void
   preview_excerpt(page: number, last: number, text: string, start: number, end: number, hint: Float32Array): void
@@ -35,40 +41,67 @@ interface ReaderWindow extends Window {
     area: (rect: Float32Array, text: string) => void, excerpt: (found: boolean) => void,
     links: (indices: Uint32Array, mark?: number) => void, position?: Partial<PdfPosition>): Promise<Reader>
 }
-interface Props {groupId: string; path: string; page?: number; onPage: (path: string, page: number) => void; active: boolean; onActivate: () => void}
+interface Props {groupId: string; viewKey?: string; duplicate?: (page: number) => void; path: string; page?: number; onPage: (path: string, page: number) => void; active: boolean; onActivate: () => void}
 
 export function PdfCard(props: Props) {
   const {root} = useDesk()
-  const positionKey = 'wuwei.pdf.view.' + JSON.stringify([root, props.groupId, props.path])
+  const positionKey = 'wuwei.pdf.view.' + JSON.stringify([root, props.groupId, props.viewKey ?? props.path])
   return <PdfReader key={positionKey} {...props} root={root} positionKey={positionKey} />
 }
 
-async function readBacklinks(path: string, signal: AbortSignal) {
+type References = ReturnType<typeof pdfReferences>
+type Backlinks = {excerpts: Backlink[]; all: Backlink[]; byNote: Map<string, References>}
+
+async function readBacklinks(root: string, path: string, signal: AbortSignal, previous?: Backlinks, changed?: ReadonlySet<string>): Promise<Backlinks> {
   const results = await Promise.all(referenceQueries(path).map(q => post<QueryResult>('query', {mode:'grep', q, limit:100}, signal)))
   const notes = new Set(results.flatMap(result => (result.items ?? []).map(item => item.path).filter(p => /\.md$/i.test(p))))
-  const refs = await Promise.all([...notes].map(async p => pdfReferences(await readNote(p, signal), path)))
+  // Recheck membership on every revision. Only reuse parsed Markdown when
+  // the change list covers exactly the revision after the cached one.
+  const byNote = new Map<string, References>(), missing: string[] = []
+  for (const name of notes) {
+    const cached = changed && !changed.has(name) && previous?.byNote.get(name)
+    if (cached) byNote.set(name, cached)
+    else missing.push(name)
+  }
+  for (let start = 0; start < missing.length;) {
+    const paths = missing.slice(start, start + 32)
+    const batch = await pdfIndex(root, {action:'references', paths}, signal)
+    let until = performance.now() + 5
+    for (const note of batch.notes ?? []) {
+      if (performance.now() >= until) {
+        await new Promise(resolve => setTimeout(resolve, 0))
+        until = performance.now() + 5
+      }
+      signal.throwIfAborted()
+      byNote.set(note.path, pdfReferences(note, path))
+    }
+    start += batch.next || paths.length
+  }
+  const refs = [...notes].flatMap(name => byNote.get(name) ?? [])
   const excerpts = refs.flatMap(r => r.excerpts).sort((a, b) => a.page - b.page || a.path.localeCompare(b.path) || a.line - b.line)
-  return {excerpts, all:[...excerpts, ...refs.flatMap(r => r.citations)]}
+  return {byNote, excerpts, all:[...excerpts, ...refs.flatMap(r => r.citations)]}
 }
 
-function PdfReader({positionKey, groupId, path, page: requested, onPage, root, active, onActivate}: Props & {root: string; positionKey: string}) {
+function PdfReader({positionKey, groupId, path, viewKey = path, duplicate, page: requested, onPage, root, active, onActivate}: Props & {root: string; positionKey: string}) {
+  const isActive = useRef(active)
+  isActive.current = active
   const [saved] = useState(() => readStorage<PdfPosition | null>(positionKey, null))
   const page = requested ?? (saved && Number.isSafeInteger(saved.page) && saved.page > 0 ? saved.page : 1)
   const [translating, setTranslating] = useState(false)
-  const [navigation, setNavigation] = useState<PdfMode>()
+  const [navigation, setNavigation] = useState<PdfMode | 'tools'>()
   const [choices, setChoices] = useState<'all' | {links: Backlink[]; mark?: number}>()
-  const [areaMode, setAreaMode] = useState(false)
+  const [areaMode, setAreaMode] = useState<boolean | 'ocr'>(false)
+  const [version,setVersion] = useState('')
+  const [scan,setScan] = useState<Scan>()
   const [box, setBox] = useState<number[]>()
-  const directoryOpen = !!navigation && navigation !== 'search'
+  const directoryOpen = !!navigation && navigation !== 'search' && navigation !== 'tools'
   const card = useRef<HTMLDivElement>(null)
   const offset = useRef(0)
   const [sectionTop, setSectionTop] = useState(0)
-  const trackSection = useEffectEvent((top: number, scale: number) => {
-    // Darkline leaves 24 viewport pixels above a destination. Keep saved offsets unchanged.
-    offset.current = Math.ceil(top + 24 / scale)
+  const showSection = useEffectEvent(() => {
     if (navigation === 'outline' || navigation === 'bookmarks' || navigation === 'summary') setSectionTop(offset.current)
   })
-  function navigate(mode?: PdfMode) {
+  function navigate(mode?: PdfMode | 'tools') {
     onActivate()
     setChoices(undefined)
     setSectionTop(offset.current)
@@ -76,9 +109,23 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
     if (mode) { setAreaMode(false); setBox(undefined) }
   }
   const [frame, setFrame] = useState<ReaderWindow>()
-  const [view, setView] = useState({page, first: page, last: page, count: 0, zoom: 0, selected: false, back:false, forward:false})
+  const more = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (navigation !== 'tools') return
+    const ctl = new AbortController()
+    const dismiss = (e:Event) => {
+      if (e.target instanceof Element && (more.current?.contains(e.target) ||
+          card.current?.querySelector('.pdf-actions')?.contains(e.target))) return
+      setNavigation(undefined)
+    }
+    for (const host of [window,frame]) host?.addEventListener('pointerdown',dismiss,{capture:true,signal:ctl.signal})
+    return () => ctl.abort()
+  }, [navigation,frame])
+  const [view, setView] = useState({page, count: 0, zoom: 0, selected: false, back:false, forward:false})
+  const [range, setRange] = useState({page, first: page, last: page})
   const [error, setError] = useState('')
   const [reader, setReader] = useState<Reader>()
+  const layers = usePdfLayers(root,path,version,view.count,reader)
   const state = useAnnotations(path, () => reader?.clear_selection())
   const {marks, excerpts} = state
   const receiver = excerpts?.receiver
@@ -89,7 +136,7 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
     if (e.currentTarget === window && (!active || document.querySelector('dialog[open]') ||
       (e.target instanceof Element && !card.current?.contains(e.target) && e.target.closest('input,textarea,[contenteditable],.herdr-screen')))) return
     if (dismiss && e.currentTarget === window && (!(e.target instanceof Element) ||
-      !card.current?.contains(e.target) || !e.target.closest('.pdf-controls,.pdf-area'))) return
+      !card.current?.contains(e.target) || !e.target.closest('.pdf-controls,.pdf-area,.pdf-actions'))) return
     e.preventDefault()
     e.stopPropagation()
     if (dismiss) {
@@ -112,7 +159,7 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
   useEffect(() => {
     if (!reader || !view.count) return
     let timer: number | undefined
-    const unregister = registerPdf(root, groupId, path, {pages: view.count, text: n => reader.page_text(n),
+    const unregister = registerPdf(root, groupId, path, {active:() => isActive.current, pages: view.count, text: n => reader.page_text(n),
       request: async (req, attached) => {
         const result = await pdfRequest(req, reader, view.count, {page:shown.current!, top:offset.current}, attached)
         if (req.query && attached()) {
@@ -120,17 +167,20 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
           timer = window.setTimeout(() => reader.show_match(0, 0, 0), 4500)
         }
         return result
-      }})
+      }}, viewKey)
     return () => { clearTimeout(timer); unregister() }
-  }, [reader, view.count, root, groupId, path])
+  }, [reader, view.count, root, groupId, path, viewKey])
   const current = useRef({page, onPage})
   current.current = {page, onPage}
   const shown = useRef(requested)
-  const source = excerpts?.source?.path === path ? excerpts.source : undefined
-  const {revision} = useDesk()
+  const source = excerpts?.source?.path === viewKey ? excerpts.source : undefined
+  const {revision, changedPaths, newNote} = useDesk()
+  const client = useQueryClient()
   const backlinks = useQuery({
     queryKey: ['pdf-backlinks', root, path, revision],
-    queryFn: ({signal}) => readBacklinks(path, signal), retry: false,
+    queryFn: ({signal}) => readBacklinks(root, path, signal,
+      client.getQueryData<Backlinks>(['pdf-backlinks', root, path, revision - 1]), changedPaths),
+    retry: false, staleTime: Infinity, gcTime: 30000,
     placeholderData: previous => previous,
   })
   const chosenMark = choices && choices !== 'all' && choices.mark !== undefined ? marks[choices.mark] : undefined
@@ -147,16 +197,19 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
     else if (links.length) showExcerpts({links, mark})
   })
   useEffect(() => { setChoices(prev => prev === 'all' ? prev : undefined) }, [backlinks.data, marks])
+  const linked = useRef<Reader | undefined>(undefined)
   useEffect(() => {
     if (!reader) return
     const texts: string[] = [], positions: number[] = []
     backlinks.data?.excerpts.forEach((link, i) => {
-      if (link.page > view.last || link.last < view.first) return
+      if (link.page > range.last || link.last < range.first) return
       texts.push(link.text)
       positions.push(i, link.page, link.last, link.hint[0] ?? NaN, link.hint[1] ?? NaN, link.hint[2] ?? NaN, link.hint[3] ?? NaN)
     })
+    if (!texts.length && linked.current !== reader) return
     reader.set_links(texts, new Float32Array(positions))
-  }, [reader, backlinks.data, view.first, view.last])
+    linked.current = texts.length ? reader : undefined
+  }, [reader, backlinks.data?.excerpts, range.first, range.last])
   const [missed, setMissed] = useState(false)
   // A drag can also pan the page. Only consume a fresh text selection on release.
   const automatic = !!receiver && !state.binding && !state.disabled && !excerpts?.busy
@@ -188,7 +241,14 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
   const region = useEffectEvent((rect: Float32Array, text: string) => {
     if (!rect.length) { state.setIssue(tr('请在同一页内框选')); return }
     setAreaMode(false)
-    state.begin({quote:text.trim() || tr('框选区域'), area:true, page:rect[0], lines:Array.from(rect)}, 'append')
+    try {
+      if (areaMode === 'ocr') {
+        setScan({page:rect[0],image:pngCrop(reader!,rect[0],rect.slice(1)),rect:Array.from(rect.slice(1)),whole:false,empty:false})
+        return
+      }
+      const image = state.binding ? undefined : pngCrop(reader!, rect[0], rect.slice(1))
+      state.begin({quote:text.trim() || tr('框选区域'), area:true, page:rect[0], lines:Array.from(rect)}, 'append', image)
+    } catch (e) { state.setIssue(errorText(e)) }
   })
 
   useEffect(() => {
@@ -196,21 +256,47 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
     const ctl = new AbortController()
     const {signal} = ctl
     let pending: PdfPosition | undefined, timer: number | undefined
-    function flush() {
+    function savePosition() {
       clearTimeout(timer)
       timer = undefined
       if (!pending) return
       try { localStorage.setItem(positionKey, JSON.stringify(pending)) } catch {}
       pending = undefined
     }
-    window.addEventListener('pagehide', flush, {signal})
+    // Keep the toolbar live during trackpad momentum, but only resolve
+    // citations and publish the final page to the rest of the workspace.
+    let scrolling: number | undefined, visible: typeof range | undefined
+    let published = shown.current
+    function publish() {
+      if (scrolling !== undefined && !signal.aborted) showSection()
+      clearTimeout(scrolling)
+      scrolling = undefined
+      if (!visible) return
+      if (!signal.aborted) setRange(visible)
+      if (published !== visible.page) {
+        published = visible.page
+        current.current.onPage(path, published)
+      }
+      visible = undefined
+    }
+    function flush() { publish(); savePosition() }
+    frame.addEventListener('wheel', () => {
+      clearTimeout(scrolling)
+      scrolling = window.setTimeout(publish, 120)
+    }, {capture:true, passive:true, signal})
+    for (const host of [frame, window]) {
+      host.addEventListener('pointerdown', publish, {capture:true, signal})
+      host.addEventListener('keydown', publish, {capture:true, signal})
+    }
+    // Apply a pending page before useWalk persists the workspace on exit.
+    window.addEventListener('pagehide', () => flushSync(flush), {capture:true, signal})
     window.addEventListener('wuwei:flush-reading', flush, {signal})
     // The frame takes focus on startup. Activate the card only on actual input.
     frame.addEventListener('pointerdown', activate, {capture: true, signal})
     frame.addEventListener('keydown', activate, {capture: true, signal})
     async function load(host: ReaderWindow) {
       if (!host.openPdf) throw Error(tr('无法加载 Darkline 阅读器'))
-      const bytes = await pdfBytes(root, path, signal)
+      const bytes = await pdfBytes(root, path, signal, setVersion)
       if (signal.aborted) return
       const initial = current.current.page
       // An explicit page link wins over the old offset, but keeps the preferred zoom.
@@ -220,20 +306,30 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
         position.left = saved.left
         position.top = saved.top
       }
+      let toolbar: typeof view | undefined, previous: typeof range | undefined
       const handle = await host.openPdf(bytes, initial, (n, count, scale, selected, first, last, fitWidth, left, top, back, forward) => {
         if (signal.aborted || !host.innerWidth || !host.innerHeight) return
         const next = {page: n, zoom: fitWidth ? undefined : scale, left, top}
-        trackSection(top, scale)
+        // Darkline leaves 24 viewport pixels above a destination.
+        const section = Math.ceil(top + 24 / scale)
+        if (offset.current !== section) {
+          offset.current = section
+          if (scrolling === undefined) showSection()
+        }
         if (next.page !== position.page || next.zoom !== position.zoom || left !== position.left || top !== position.top) {
           position = pending = next
-          timer ??= window.setTimeout(flush, 350)
+          timer ??= window.setTimeout(savePosition, 350)
         }
         const zoom = Math.round(scale * 100)
-        setView(prev => prev.page === n && prev.count === count && prev.zoom === zoom && prev.selected === selected && prev.first === first && prev.last === last
-          && prev.back === back && prev.forward === forward ? prev : {page: n, count, zoom, selected, first, last, back, forward})
-        if (shown.current !== n) {
+        if (!toolbar || toolbar.page !== n || toolbar.count !== count || toolbar.zoom !== zoom ||
+            toolbar.selected !== selected || toolbar.back !== back || toolbar.forward !== forward) {
+          toolbar = {page:n, count, zoom, selected, back, forward}
+          setView(toolbar)
+        }
+        if (!previous || previous.page !== n || previous.first !== first || previous.last !== last) {
           shown.current = n
-          current.current.onPage(path, n)
+          visible = previous = {page:n, first, last}
+          if (scrolling === undefined) publish()
         }
       }, (quote, lines, action, context, message) => {
         if (!signal.aborted) capture(quote, lines, action, context, message)
@@ -274,8 +370,8 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
   }, [state.binding, reader])
 
   useEffect(() => {
-    if (view.count && active) localStorage.setItem('wuwei.page.' + JSON.stringify([root, path]), JSON.stringify([view.page, view.count]))
-  }, [root, path, active, view.page, view.count])
+    if (view.count && active) localStorage.setItem('wuwei.page.' + JSON.stringify([root, path]), JSON.stringify([range.page, view.count]))
+  }, [root, path, active, range.page, view.count])
   const [minutes, setMinutes] = useState(0)
   useEffect(() => {
     if (!active || !view.count) return
@@ -309,8 +405,8 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
         <button className="icon-button" disabled={!reader} aria-expanded={navigation === 'search'} aria-label={tr('搜索正文')}
           title={tr('搜索正文') + (navigator.platform.startsWith('Mac') ? ' (⌘F)' : ' (Ctrl+F)')}
           onClick={() => navigate(navigation === 'search' ? undefined : 'search')}><Icon name="search" /></button>
-        <button className="icon-button" title={tr('后退')} aria-label={tr('PDF 后退')} disabled={!view.back} onClick={() => reader?.history(false)}><Icon name="undo" /></button>
-        <button className="icon-button" title={tr('前进')} aria-label={tr('PDF 前进')} disabled={!view.forward} onClick={() => reader?.history(true)}><Icon name="redo" /></button>
+        <button className="icon-button pdf-history" title={tr('后退')} aria-label={tr('PDF 后退')} disabled={!view.back} onClick={() => reader?.history(false)}><Icon name="undo" /></button>
+        <button className="icon-button pdf-history" title={tr('前进')} aria-label={tr('PDF 前进')} disabled={!view.forward} onClick={() => reader?.history(true)}><Icon name="redo" /></button>
         <button className="icon-button" title={tr('上一页')} aria-label={tr('上一页')} disabled={view.page <= 1} onClick={() => jump(view.page - 1)}><Icon name="left" /></button>
         <input key={view.page} aria-label={tr('PDF 页码')} inputMode="numeric" defaultValue={view.page}
           onFocus={e => e.currentTarget.select()}
@@ -320,17 +416,26 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
             if (e.key === 'Escape') { e.currentTarget.value = String(view.page); e.currentTarget.blur() }
           }}
           onBlur={e => { jump(Number(e.currentTarget.value)); e.currentTarget.value = String(view.page) }} />
-        <span title={tr('累计阅读 {0} 分钟', minutes)}> / {view.count} · {Math.round(view.page * 100 / view.count)}%</span>
+        <span title={tr('累计阅读 {0} 分钟', minutes)}> / {view.count}<span className="pdf-percent"> · {Math.round(view.page * 100 / view.count)}%</span></span>
         <button className="icon-button" title={tr('下一页')} aria-label={tr('下一页')} disabled={view.page >= view.count} onClick={() => jump(view.page + 1)}><Icon name="right" /></button>
         <button className="icon-button" title={tr('缩小')} aria-label={tr('缩小')} onClick={() => reader?.zoom(-1)}><Icon name="minus" /></button>
         <button className="pdf-fit" title={tr('适应宽度')} aria-label={tr('适应宽度')} onClick={() => reader?.zoom(0)}>{view.zoom}%</button>
         <button className="icon-button" title={tr('放大')} aria-label={tr('放大')} onClick={() => reader?.zoom(1)}><Icon name="plus" /></button>
-        <button className="icon-button" aria-pressed={areaMode} disabled={state.disabled || !excerpts || excerpts.busy}
+        <button className="icon-button" aria-pressed={!!areaMode} disabled={state.disabled || !excerpts || excerpts.busy}
           aria-label={tr('框选')} title={areaMode ? tr('取消框选') : state.binding ? tr('绑定到这里') : tr('框选后追加到笔记')}
           onClick={() => { navigate(); setAreaMode(!areaMode); setBox(undefined) }}><Icon name="selectArea" /></button>
-        {native && <button className="icon-button" aria-expanded={translating} disabled={!reader}
-          title={tr('整页翻译')} aria-label={tr('整页翻译')}
-          onClick={() => { onActivate(); setTranslating(!translating) }}><Icon name="languages" /></button>}
+        {native && <button className="text-button auxiliary-open" aria-expanded={!!state.selection} title={tr('翻译选文')}
+          disabled={!reader || !!state.binding} onMouseDown={e => e.preventDefault()} onClick={() => {
+            if (state.selection) { state.setSelection(undefined); return }
+            navigate()
+            setAreaMode(false)
+            setTranslating(false)
+            if (view.selected) reader?.capture(actions.indexOf('translate'))
+            else state.setSelection('manual')
+          }}>{tr('翻译')}</button>}
+        <button ref={more} className="icon-button" aria-label={tr('更多 PDF 操作')} title={tr('更多 PDF 操作')}
+          disabled={!reader} aria-expanded={navigation === 'tools'}
+          onClick={() => navigate(navigation === 'tools' ? undefined : 'tools')}><Icon name="more" /></button>
         {state.binding && <button className="text-button" onClick={() => reader?.next_match()}>{tr('下一处')}</button>}
         {!!backlinks.data?.excerpts.length && <button className="icon-button" aria-expanded={!!choices}
           aria-label={tr('摘录 {0}', backlinks.data.excerpts.length)}
@@ -354,9 +459,35 @@ function PdfReader({positionKey, groupId, path, page: requested, onPage, root, a
         edit={chosenMark && (() => { state.edit(chosenMark); setChoices(undefined) })}
         source={link => {
           setChoices(undefined)
-          excerpts?.preview({...link, path:link.pdf, start:0, end:Array.from(link.text).length, selection:false})
+          excerpts?.preview({...link, path:viewKey, start:0, end:Array.from(link.text).length, selection:false})
         }} />}
-      {navigation && reader && <PdfNavigation reader={reader} page={view.page} top={sectionTop} count={view.count}
+      {scan && <PdfRecognition root={root} path={path} scan={scan} layers={layers} close={() => setScan(undefined)} />}
+      {navigation === 'tools' && reader && <aside className="pdf-nav pdf-actions" aria-label={tr('更多 PDF 操作')}>
+        <button className="pdf-history-compact" disabled={!view.back} onClick={() => { navigate(); reader.history(false) }}>{tr('PDF 后退')}</button>
+        <button className="pdf-history-compact" disabled={!view.forward} onClick={() => { navigate(); reader.history(true) }}>{tr('PDF 前进')}</button>
+        {duplicate && <button onClick={() => { navigate(); duplicate(view.page) }}>{tr('在新卡片中对照阅读')}</button>}
+        <button onClick={() => {
+          navigate()
+          newNote(path.split('/').at(-1)!.replace(/\.pdf$/i,'.md'), {from:viewKey}, {
+            title:tr('新建 PDF 阅读笔记'), body:'[PDF · ' + tr('第 {0} 页',view.page) + '](/' + excerptURL(path) + '#page=' + view.page + ')\n\n',
+          })
+        }}>{tr('新建 PDF 阅读笔记')}</button>
+        {native && <>
+          <button onClick={() => { navigate(); state.setSelection(undefined); setTranslating(!translating) }}>
+            {translating ? tr('关闭翻译') : tr('整页翻译')}</button>
+          <button onClick={() => {
+            navigate()
+            setTranslating(false)
+            try {
+              setScan({page:view.page,image:pngCrop(reader,view.page),rect:Array.from(reader.page_box(view.page)),
+                whole:true,empty:!reader.page_text(view.page).trim()})
+            } catch (e) { state.setIssue(errorText(e)) }
+          }}>{tr('识别当前页文字')}</button>
+          <button disabled={!!state.binding} onClick={() => { navigate(); setAreaMode('ocr') }}>{tr('框选识别文字或公式')}</button>
+        </>}
+      </aside>}
+      {areaMode === 'ocr' && <div className="pdf-excerpt-miss" role="status">{tr('拖动框选文字或公式 · Esc 取消')}</div>}
+      {navigation && navigation !== 'tools' && reader && <PdfNavigation reader={reader} page={view.page} top={sectionTop} count={view.count}
         bookmarkKey={'wuwei.pdf.bookmarks.' + JSON.stringify([root,path])} marks={marks} links={backlinks.data?.all ?? []}
         follow={follow} flash={state.setFlash}
         mode={navigation} change={navigate} />}

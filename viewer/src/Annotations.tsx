@@ -2,7 +2,7 @@ import {createContext, useContext, useEffect, useEffectEvent, useRef, useState} 
 import {createPortal} from 'react-dom'
 import {useQuery, useQueryClient, type QueryClient} from '@tanstack/react-query'
 import {annotations, errorText, native} from './api'
-import {TextDialog} from './AuxiliaryModel'
+import {TextBubble} from './AuxiliaryModel'
 import {colorLabel, colors, knowledgeBody, location, markColor, outdated, sortMarks, type MarkColor} from './annotationModel'
 import {useExcerpts} from './ExcerptPicker'
 import {useDesk} from './desk'
@@ -56,7 +56,7 @@ export function useAnnotations(path: string, clearSelection: () => void) {
     if (data?.items.length || data?.trash?.length) localStorage.setItem('wuwei.mark.path.' + JSON.stringify([root, path]), '1')
   }, [root, path, data])
   const [draft, setDraft] = useState<Annotation>()
-  const [selection, setSelection] = useState<Annotation>()
+  const [selection, setSelection] = useState<Annotation | 'manual'>()
   const [listing, setListing] = useState(false)
   const [issue, setIssue] = useState('')
   const [saving, setSaving] = useState(false)
@@ -102,7 +102,7 @@ export function useAnnotations(path: string, clearSelection: () => void) {
       marks.some(item => item.id === m.id) ? m.id : undefined)
   }
 
-  function begin(anchor: Omit<Annotation, 'id' | 'note'>, action: Capture) {
+  function begin(anchor: Omit<Annotation, 'id' | 'note'>, action: Capture, image?: string) {
     const mark = {...anchor, id: crypto.randomUUID?.() ?? Date.now().toString(36), note: '',
       source_hash: data?.source_hash, created_at: Date.now(), color: lastColor()}
     setListing(false)
@@ -115,7 +115,7 @@ export function useAnnotations(path: string, clearSelection: () => void) {
         lines: anchor.lines, context: anchor.context, source_hash: data?.source_hash})
       setBinding(undefined)
     } else if (action === 'append' || action === 'choose') {
-      excerpts?.capture({path, mark}, action === 'choose', clearSelection)
+      excerpts?.capture({path, mark, image}, action === 'choose', clearSelection)
     } else if (action === 'translate') setSelection(mark)
     else if (action === 'terminal') shareNote?.(path, anchor)
     else if (action === 'note') { editing.current = data; setDraft(mark) }
@@ -126,7 +126,7 @@ export function useAnnotations(path: string, clearSelection: () => void) {
     if (!draft && !saving && data) { editing.current = data; setIssue(''); setDraft(mark) }
   }
   const last = trash.find(m => m.id === deleted.at(-1))
-  const appendResult = excerpts && selection ? (label: string, text: string) => {
+  const appendResult = excerpts && selection && selection !== 'manual' ? (label: string, text: string) => {
     excerpts.capture({path, mark: selection, result: {label, text}}, true, () => {
       setSelection(undefined)
       clearSelection()
@@ -155,6 +155,7 @@ export function MarkButtons({state, active, selected, frame, pdf, capture}: {
   const undoAction = collecting ? state.excerpts?.undoCollection : state.undo
   const undoLabel = collecting ? tr('撤销上次摘录') : tr('撤销删除标注')
   const [point, setPoint] = useState<{x: number; y: number}>()
+  const hide = useEffectEvent(() => { if (point) setPoint(undefined) })
   const shortcut = useEffectEvent((e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.repeat || state.disabled || document.querySelector('dialog[open]')) return
     if (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable],.herdr-screen')) return
@@ -173,13 +174,12 @@ export function MarkButtons({state, active, selected, frame, pdf, capture}: {
     if (!enabled) { setPoint(undefined); return }
     const ctl = new AbortController()
     const options = {capture: true, signal: ctl.signal}
-    const hide = () => setPoint(undefined)
     window.addEventListener('keydown', shortcut, options)
     frame?.addEventListener('keydown', shortcut, options)
     window.addEventListener('resize', hide, options)
     window.addEventListener('scroll', hide, options)
     const host = frame ?? window
-    host.addEventListener('wheel', hide, options)
+    host.addEventListener('wheel', hide, {...options, passive:true})
     host.addEventListener('pointerdown', e => {
       if (!(e.target instanceof Element && e.target.closest('.mark-float'))) hide()
     }, options)
@@ -198,6 +198,9 @@ export function MarkButtons({state, active, selected, frame, pdf, capture}: {
     return () => ctl.abort()
   }, [enabled, frame, pdf])
   const selection = state.selection
+  useEffect(() => {
+    if (!active && selection) state.setSelection(undefined)
+  }, [active,selection,state.setSelection])
   const dest = (pdf && state.excerpts?.receiver?.path) || state.excerpts?.target?.path
   const quick = dest && dest !== state.path ? dest : ''
   const citeTitle = (quick ? tr('追加到 {0}', quick) : tr('追加到笔记')) + ' (Alt+Q)'
@@ -208,9 +211,10 @@ export function MarkButtons({state, active, selected, frame, pdf, capture}: {
   const highlight = tr('选中文字后高亮') + ' (Alt+H)'
   const comment = (pdf && !selected ? tr('批注当前页') : tr('批注所选文字')) + ' (Alt+M)'
   return <>
-    {enabled && selection && createPortal(<TextDialog root={state.root} source={selection.quote}
+    {active && selection && createPortal(<TextBubble root={state.root} frame={frame}
+      key={selection === 'manual' ? selection : selection.id} source={selection === 'manual' ? '' : selection.quote}
       close={() => state.setSelection(undefined)} append={state.appendResult}
-      annotate={note => {
+      annotate={selection === 'manual' ? undefined : note => {
         state.edit({...selection, note})
         state.setSelection(undefined)
       }} />, document.body)}
@@ -226,10 +230,10 @@ export function MarkButtons({state, active, selected, frame, pdf, capture}: {
       {undoAction && <button title={undoLabel + (navigator.platform.startsWith('Mac') ? ' (⌘Z)' : ' (Ctrl+Z)')}
         aria-label={undoLabel} disabled={state.disabled} onClick={() => void undoAction()}><Icon name="undo" /></button>}
     </>, toolbar)}
-    {enabled && selected && point && !state.disabled && !state.listing && (!pdf || !state.excerpts?.receiver || state.binding) && createPortal(
+    {enabled && !selection && selected && point && !state.disabled && !state.listing && (!pdf || !state.excerpts?.receiver || state.binding) && createPortal(
       <div className="mark-float" style={{left: point.x, top: point.y}} onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.preventDefault()}>
         {state.binding ? <button className="text-button" onClick={() => capture('note')}>{tr('绑定到这里')}</button> : <>
-        {native && <button className="text-button" title={tr('翻译、润色与摘要')}
+        {native && !pdf && <button className="text-button" title={tr('翻译、润色与摘要')}
           onClick={() => { setPoint(undefined); capture('translate') }}>{tr('翻译')}</button>}
         {state.excerpts && <div className="excerpt-split">
           <button className="text-button" disabled={state.excerpts.busy} title={citeTitle} onClick={() => cite(false)}>

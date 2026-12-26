@@ -587,7 +587,7 @@ export function Search({
           : tooLong ? <p className="search-message" role="alert">{tr('搜索内容最多可输入 1,000 个字符。')}</p>
           : fileViewLoading ? <p className="search-message" role="status">{tr('正在读取视图…')}</p>
           : fileViewError ? <p className="search-message" role="alert">{fileViewError}</p>
-          : workspaceOnly && !term ? <p className="search-message">{scope === 'pdf' ? tr('输入关键词搜索当前工作组已加载的 PDF') : tr('输入关键词搜索{0}', scopes[scope])}</p>
+          : workspaceOnly && !term ? <p className="search-message">{scope === 'pdf' ? tr('输入关键词搜索全库 PDF 文件名和正文') : tr('输入关键词搜索{0}', scopes[scope])}</p>
           : !commandOnly && !fileOnly && !ready && !entries.length ? <p className="search-message">{help}</p>
           : !commandOnly && !fileOnly && ready && (workspace.pending || (!workspaceOnly && !response)) && !entries.length ? <p className="search-message" role="status">{tr('正在搜索…')}</p>
           : !commandOnly && !fileOnly && !workspaceOnly && response?.error && !entries.length ? <p className="search-message" role="alert" title={response.error}>{response.error.includes('invalid grep expression:') ? tr('正则表达式无效。请检查括号、转义字符和重复次数。') : response.error}</p>
@@ -665,6 +665,8 @@ export function Search({
           )}
       </div>
       <div className="search-footer">
+        {scope === 'pdf' && <button className="coverage" disabled={workspace.indexing}
+          onClick={() => void workspace.reindex()}>{workspace.indexing ? tr('正在索引 PDF…') : tr('刷新 PDF 索引')}</button>}
         <span role="status">
           {commandOnly
             ? tr('共 {0} 条命令', entries.length)

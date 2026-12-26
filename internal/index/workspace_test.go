@@ -111,6 +111,24 @@ func TestReplaceTrashAndMedia(t *testing.T) {
 	}
 }
 
+func TestPDFImport(t *testing.T) {
+	_, root := fixture(t)
+	raw := base64.StdEncoding.EncodeToString([]byte("%PDF-1.7\n"))
+	write(t, root, "文件/研究.pdf", "existing")
+	got, err := SaveAsset(root, "文件", "研究.pdf", raw)
+	if err != nil || got != "文件/研究 (2).pdf" || CheckPDF(t.Context(), root, got) != nil {
+		t.Fatal(got, err)
+	}
+	if content, _ := os.ReadFile(filepath.Join(root, "文件/研究.pdf")); string(content) != "existing" {
+		t.Fatal("overwrote original")
+	}
+	for _, name := range []string{"../x.pdf", "nested/a.pdf", "a#page=2.pdf", ".pdf"} {
+		if _, err := SaveAsset(root, "文件", name, raw); err == nil {
+			t.Fatal(name)
+		}
+	}
+}
+
 func TestPDFCardAccess(t *testing.T) {
 	_, root := fixture(t)
 	ctx := t.Context()

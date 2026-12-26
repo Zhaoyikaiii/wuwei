@@ -25,7 +25,8 @@
     window.reportPdfView = report
     window.reportPdfSelection = selection
     window.editPdfMark = edit
-    window.reportPdfArea = area
+    // Rendering a crop can grow WASM memory and detach the borrowed rectangle.
+    window.reportPdfArea = (rect, text) => area(rect.slice(), text)
     window.reportPdfExcerpt = excerpt
     window.openPdfLinks = links
     const reader = new Reader(data, fonts, cmaps, page, innerWidth, innerHeight,

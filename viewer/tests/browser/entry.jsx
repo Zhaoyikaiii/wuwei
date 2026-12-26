@@ -99,6 +99,8 @@ function TestBacklink() {
 
 function TestPdf() {
   const [toolbar, setToolbar] = useState(null)
+  const [update, setUpdate] = useState({revision:1})
+  window.changeNote = path => setUpdate(prev => ({revision:prev.revision + 1, changedPaths:new Set([path])}))
   window.askPdf = req => requestWorkspacePdf({root:'demo', group:'test', path:'book.pdf', navigate:false, ...req})
   const [page,setPage] = useState(1)
   const target = {path:'demo.md',title:'Demo'}
@@ -112,14 +114,14 @@ function TestPdf() {
     window.appended = content
     window.source = pdfReferences({path,content},'book.pdf').excerpts[0]
   }}
-  return <Desk.Provider value={{...desk,drafts,setIssue: message => { window.issue = message }}}><ExcerptProvider board={workspace}>
+  return <Desk.Provider value={{...desk,...update,drafts,setIssue: message => { window.issue = message }}}><ExcerptProvider board={workspace}>
     <TestBacklink />
     {location.search === '?collect' && <Example />}
     <div style={{display:'flex',height:'90vh',width:location.search === '?collect'?'45vw':'96vw',marginLeft:location.search === '?collect'?'52vw':0}}>
     <MarkToolbar value={toolbar}>
       <PdfCard path="book.pdf" page={page} groupId="test" active onActivate={()=>{}} onPage={(_,n)=>setPage(n)} />
     </MarkToolbar>
-    {location.search === '?collect' && <span ref={setToolbar} style={{position:'fixed',bottom:10}} />}
+    <span ref={setToolbar} style={{position:'fixed',bottom:10}} />
   </div></ExcerptProvider></Desk.Provider>
 }
 

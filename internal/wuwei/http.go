@@ -772,6 +772,7 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	}), noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/canvas/lint", h.using(post(canvasOperation(canvasLint), noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/canvas/annotations", h.using(post(canvasOperation(canvasAnnotations), noteBody, http.StatusOK)))
+	mux.HandleFunc("POST /api/canvas/pdf-index", h.using(post(canvasOperation(canvasPDFIndex), noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/canvas/pdf-chunk", h.using(post(canvasOperation(canvasPDFChunk), noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/canvas/asset", h.using(post(canvasOperation(func(a *application, ctx context.Context, req assetRead) (string, error) {
 		return index.ReadAsset(ctx, a.root, req.Origin, req.Target, req.Wiki)
@@ -1358,6 +1359,15 @@ type canvasRequest[T any] struct {
 }
 
 type assetUpload struct{ Folder, Name, Data string }
+
+func canvasPDFIndex(a *application, ctx context.Context, req index.PDFIndexRequest) (index.PDFIndexResult, error) {
+	return a.store.PDFIndex(ctx, a.root, req)
+}
+func (l *Library) PDFIndex(ctx context.Context, root string, req index.PDFIndexRequest) (index.PDFIndexResult, error) {
+	return workspaceCall(l, ctx, root, func(a *application, ctx context.Context) (index.PDFIndexResult, error) {
+		return canvasPDFIndex(a, ctx, req)
+	})
+}
 
 type PDFChunkRequest struct {
 	Path   string `json:"path"`

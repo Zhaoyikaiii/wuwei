@@ -6,7 +6,7 @@ import {readingKey} from './portableWorkspace.ts'
 import type {Camera, Point} from './graphDrawing'
 import * as groups from './groupState.ts'
 import type {GroupState, Scope, WorkspaceActionRequest} from './groupState'
-import {activate, canvasLayout, change, closeCard, closeUnpinned, detachTab, locateCard, mergeIntoTabs, minimize, openCard, resizeFocused, restoreAll, step, switchTab, tileCards, togglePin, toggleSize, toggleSizeLock, toggleTabHost, type Placement, type WalkState} from './walkState.ts'
+import {activate, canvasLayout, change, closeCard, closeUnpinned, detachTab, duplicatePdf, locateCard, mergeIntoTabs, minimize, openCard, resizeFocused, restoreAll, step, switchTab, tileCards, togglePin, toggleSize, toggleSizeLock, toggleTabHost, type Placement, type WalkState} from './walkState.ts'
 
 export type {Card} from './walkState'
 export type {Group, Scope} from './groupState'
@@ -141,6 +141,8 @@ export function useWalk(root: string) {
         update(state => groups.replace(state, {...snapshot, plan: groups.current(state).plan}))
       },
       open: (path: string, from?: string, anchor?: Point) => reveal(path, {from}, anchor),
+      duplicatePdf: (key:string, page:number) => walk(p => duplicatePdf(p, key, page,
+        (items, source) => place(items, source, source.w, source.h))),
       setPdfPage: (path: string, pdfPage: number) => walk(p => ({
         ...p, items: p.items.map(c => c.path === path ? {...c, pdfPage} : c),
       })),

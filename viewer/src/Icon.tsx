@@ -1,6 +1,7 @@
 import type {ReactNode} from 'react'
 
 const shapes: Record<string, ReactNode> = {
+  importPdf: <path d="M5 10V3h10l4 4v14H5v-4M14 3v5h5M2 13h11m-3-3 3 3-3 3" />,
   inbox: <path d="M3 13 6.5 5h11L21 13v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM3 13h5l2 3h4l2-3h5" />,
   marks: <path d="M6 3h12v18l-6-4-6 4zM9 8h6m-6 4h4" />,
   highlight: <path d="m14 3 7 7-9 9H5v-7zM5 16l-3 3h3m3-10 7 7M3 22h18" />,

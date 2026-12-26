@@ -28,3 +28,14 @@ vello_cpu = { path = "../../build/darkline-src/vendor/vello_cpu" }
 [profile.release]
 opt-level = "s"
 panic = "abort"
+
+# Without WebGPU, every scroll composites the entire viewport in software.
+# Optimize the hot pixel loops for throughput, keeping the rest size-optimized.
+[profile.release.package.rune-cpu-boot]
+opt-level = 3
+
+[profile.release.package.vello_cpu]
+opt-level = 3
+
+[profile.release.package.fearless_simd]
+opt-level = 3

@@ -10,10 +10,33 @@ def check(page, url):
     # The simulated model records only the explicit request, never calls a network service.
     page.add_init_script("""window.mygo = {callWith: async (method, args) => {
       if (method === 'Assistant.Settings') return {configured:location.hash !== '#public', model:'fixture', base_url:'local'}
-      if (method === 'Library.PDFChunk') return {data:'YQ==',size:1,modified:1}
+      if (method === 'Library.PDFIndex' && !args[1].action.endsWith('-ocr')) {
+        if (args[1].action === 'references' && location.hash === '#navigation' && args[1].paths.includes('demo.md')) {
+          window.batches = (window.batches || 0) + 1
+          return {notes:[{path:'demo.md', title:'Demo', content:'> Rollout\\n>\\n> — [Demo](/book.pdf#page=3&xy=5,180)'}]}
+        }
+        if (args[1].query === 'quasar') return {hits:[{path:'closed.pdf',page:9,snippet:'Quasar'}]}
+        if (args[1].query === 'kubernetes') return {hits:[{path:'book.pdf',page:2,snippet:'Kubernetes runs applications'}]}
+        return {}
+      }
+      if (method === 'Library.PDFChunk') return {data:'YQ==',size:1,modified:1,version:'v1'}
+      if (method === 'Assistant.Recognize') {
+        (window.recognition ??= []).push(args[2])
+        if (!args[3].startsWith('data:image/png;base64,')) throw Error('no PNG')
+        return args[2]==='formula' ? {text:'x^2'} : {text:'Scan',lines:[{text:'Scan',x0:0,y0:0,x1:1,y1:0.1}]}
+      }
+      if (method === 'Library.PDFIndex' && args[1].action === 'save-ocr') {
+        window.layers=[{page:args[1].from,lines:args[1].lines}]
+        return {}
+      }
+      if (method === 'Library.PDFIndex' && args[1].action === 'read-ocr') return {layers:window.layers}
+      if (method === 'Library.SaveAsset' && args.at(-1).startsWith('iVBOR')) return 'Attachments/crop.png'
       if (location.hash === '#navigation' && method === 'Library.Annotations')
         return {items:[{id:'m1',page:3,quote:'Rollout',note:'观察部署',lines:[3,10,125,50,155]}]}
-      if (location.hash === '#navigation' && method === 'Library.Query') return {items:[{path:'demo.md'}]}
+      if (location.hash === '#navigation' && method === 'Library.Query') {
+        window.greps = (window.greps || 0) + 1
+        return {items:[{path:'demo.md'}]}
+      }
       if (location.hash === '#navigation' && method === 'Library.Note')
         return {path:'demo.md', title:'Demo', content:'> Rollout\\n>\\n> — [Demo](/book.pdf#page=3&xy=5,180)'}
       if (method === 'Assistant.Run' || method === 'Assistant.TranslatePublic') {
@@ -128,7 +151,7 @@ def check(page, url):
     edit()
     keyboard.press("Shift+Home")
     page.locator(".auxiliary-open").click()
-    expect(page.locator(".auxiliary-dialog textarea")).to_have_value("ABC")
+    expect(page.locator(".translation-bubble textarea")).to_have_value("ABC")
     assert page.evaluate("window.request") is None
     page.locator(".auxiliary-submit button").click()
     page.get_by_role("button", name="替换选文").click()
@@ -188,6 +211,10 @@ def check(page, url):
         keyboard.press("Enter")
         assert page.evaluate("window.hit.kind") == kind
     assert page.evaluate("window.hit.page") == 2
+    query.fill("quasar")
+    expect(page.get_by_role("option")).to_contain_text("closed.pdf")
+    keyboard.press("Enter")
+    assert page.evaluate("window.hit.page") == 9
     query.fill("no match")
     expect(page.get_by_role("option")).to_have_count(0)
     # 点击前不发送。公开服务第二段限流时，手动重试只补齐缺失的部分。
@@ -304,14 +331,84 @@ def check(page, url):
     # 使用卡片的真实 iframe 接口，模拟书签、同页多处匹配、没有目录的 PDF。
     page.goto("http://reader.test/index.html#navigation")
     toolbar = page.locator(".pdf-controls")
-    for name,hint in [("PDF 目录","章节目录"),("框选","框选后追加到笔记"),("整页翻译","整页翻译"),("摘录 1","摘录 1 · 查看引用此 PDF 的笔记")]:
+    for name,hint in [("PDF 目录","章节目录"),("框选","框选后追加到笔记"),("摘录 1","摘录 1 · 查看引用此 PDF 的笔记")]:
         button = toolbar.get_by_role("button", name=name, exact=True)
         expect(button).to_have_attribute("title", hint)
         expect(button).to_have_text("")
         expect(button.locator("svg")).to_have_count(1)
-    # 开关导航和切换子面板时，宽窄两种布局都不能改变阅读器的视口。
     original = page.viewport_size
     frame = page.locator(".pdf-window iframe")
+    # Recheck search membership, but only re-read changed Markdown.
+    assert page.evaluate("[greps,batches]") == [1,1]
+    page.evaluate("changeNote('unrelated.md')")
+    page.wait_for_function("greps === 2")
+    page.evaluate("changeNote('demo.md')")
+    page.wait_for_function("greps === 3 && batches >= 2")
+    assert page.evaluate("batches") == 2
+    # A trackpad gesture crosses pages 2 and 3 repeatedly. Resolve the
+    # final page's links only once and clear them on an immediate flush.
+    page.evaluate("scrollPdf(2,3,2,3)")
+    expect(page.get_by_label("PDF 页码")).to_have_value("3")
+    page.wait_for_function("window.overlays?.length && overlays.at(-1)[0] === 'Rollout'")
+    assert page.evaluate("overlays") == [["Rollout"]]
+    page.evaluate("scrollPdf(2,1); dispatchEvent(new Event('wuwei:flush-reading'))")
+    expect(page.get_by_label("PDF 页码")).to_have_value("1")
+    page.wait_for_function("overlays.length === 2 && !overlays[1].length")
+    assert page.evaluate("""JSON.parse(localStorage.getItem('wuwei.pdf.view.' + JSON.stringify(['demo','test','book.pdf']))).page""") == 1
+    bubble = page.locator(".translation-bubble")
+    translate = toolbar.get_by_role("button", name="翻译", exact=True)
+    expect(translate).to_have_text("翻译")
+    expect(toolbar.get_by_role("button", name="整页翻译")).to_have_count(0)
+    click("更多 PDF 操作")
+    click("整页翻译")
+    expect(page.locator(".pdf-translation")).to_be_visible()
+    translate.click()
+    expect(page.locator(".pdf-translation")).to_have_count(0)
+    expect(bubble.get_by_label("待处理文本")).to_have_value("")
+    expect(bubble.get_by_label("待处理文本")).to_be_focused()
+    expect(bubble.locator(".auxiliary-submit button")).to_be_disabled()
+    keyboard.press("Escape")
+    expect(bubble).to_have_count(0)
+    page.evaluate("selectPdfText('Selected from the PDF')")
+    frame.click(position={"x":120,"y":140})
+    expect(page.locator(".mark-float")).to_be_visible()
+    expect(page.get_by_role("button", name="翻译", exact=True)).to_have_count(1)
+    translate.click()
+    expect(bubble.get_by_label("待处理文本")).to_have_value("Selected from the PDF")
+    expect(page.locator("dialog[open]")).to_have_count(0)
+    assert page.evaluate("window.calls") is None
+    bubble.get_by_label("翻译服务").select_option("public")
+    for width, height in [(1680,1400),(390,680)]:
+        page.set_viewport_size({"width":width,"height":height})
+        r = bubble.bounding_box()
+        assert abs(r["x"] + r["width"]/2 - width/2) < 2 and r["height"] < 380, r
+        assert 70 < height - r["y"] - r["height"] < 130, r
+        assert bubble.evaluate("e => e.scrollWidth <= e.clientWidth")
+        assert toolbar.evaluate("e => e.scrollWidth <= e.clientWidth")
+    bubble.get_by_label("待处理文本").press("ControlOrMeta+Enter")
+    expect(bubble.locator(".auxiliary-result")).to_contain_text("公开译文")
+    assert page.evaluate("window.publicArgs") == ["demo","en","zh-CN","Selected from the PDF"]
+    expect(bubble.get_by_role("button",name="追加到笔记")).to_be_visible()
+    frame.click(position={"x":12,"y":12})
+    expect(bubble).to_have_count(0)
+    page.evaluate("selectPdfText('Updated text')")
+    translate.click()
+    expect(bubble.get_by_label("待处理文本")).to_have_value("Updated text")
+    bubble.locator(".auxiliary-submit button").click()
+    bubble.get_by_role("button",name="对照阅读").click()
+    expect(page.locator(".translation-pair")).to_be_visible()
+    keyboard.press("Escape")
+    expect(bubble).to_have_count(0)
+    translate.click()
+    expect(bubble).to_be_visible()
+    translate.click()
+    expect(bubble).to_have_count(0)
+    page.evaluate("selectPdfText('')")
+    click("更多 PDF 操作")
+    click("整页翻译")
+    expect(page.locator(".pdf-translation")).to_be_visible()
+    click("关闭翻译")
+    # 开关导航和切换子面板时，宽窄两种布局都不能改变阅读器的视口。
     for width in [450, 1240]:
         page.set_viewport_size({"width":width, "height":800})
         assert toolbar.evaluate("e => e.scrollWidth === e.clientWidth")
@@ -395,9 +492,39 @@ def check(page, url):
         page.wait_for_function("!!window.appended")
         assert page.evaluate("source.quote") == quote
         assert page.evaluate("source.hint") == [10,30,160,120]
+        assert page.evaluate("appended.includes('![](/Attachments/crop.png)')")
         assert page.evaluate("appended.startsWith('Original') && !appended.includes('data:image')")
         click("查看笔记")
         page.wait_for_function("linked.quote === source.quote && linked.line === source.line")
+    # OCR is opt-in, even when a model is configured. Saving restores the page layer.
+    click("更多 PDF 操作")
+    click("识别当前页文字")
+    expect(page.locator(".pdf-recognition img")).to_be_visible()
+    assert page.evaluate("window.recognition") is None
+    click("开始识别")
+    expect(page.get_by_label("识别结果")).to_have_value("Scan")
+    page.get_by_label("识别结果").fill("Corrected")
+    click("保存文字层")
+    page.wait_for_function("window.ocr?.[1]?.[0] === 'Corrected'")
+    assert page.evaluate("window.recognition") == ["local"]
+    click("移除本机文字层")
+    page.wait_for_function("window.ocr[1].length === 0")
+    keyboard.press("Escape")
+    click("更多 PDF 操作")
+    click("框选识别文字或公式")
+    area = page.locator(".pdf-area").bounding_box()
+    page.mouse.move(area["x"]+30,area["y"]+30)
+    page.mouse.down()
+    page.mouse.move(area["x"]+180,area["y"]+120)
+    page.mouse.up()
+    page.get_by_label("识别方式").select_option("formula")
+    assert page.evaluate("window.recognition") == ["local"]
+    click("发送图片并识别")
+    expect(page.get_by_label("识别结果")).to_have_value("x^2")
+    assert page.evaluate("window.recognition") == ["local","formula"]
+    click("追加到笔记")
+    page.wait_for_function("appended.includes('$$') && appended.includes('x^2')")
+    assert page.evaluate("source.hint") == [10,30,160,120]
     page.evaluate("window.noOutline = true")
     click("PDF 目录")
     expect(page.locator(".pdf-nav")).to_contain_text("此 PDF 没有内置目录")
@@ -518,18 +645,29 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
         const stack=[[initial,0]]
         const show = (page,top=0) => report(page,3,1,false,page,page,true,0,top,pos>0,pos<stack.length-1)
         show(initial)
+        parent.overlays = []
+        parent.scrollPdf = (...pages) => pages.forEach(p => {
+          window.dispatchEvent(new WheelEvent('wheel', {deltaY:120}))
+          show(p)
+        })
+        parent.selectPdfText = text => {
+          parent.picked = text
+          report(initial,3,1,!!text,initial,initial,true,0,0,false,false)
+        }
         return {
           outline:()=>parent.noOutline ? [] : [{title:'Chapter',depth:0,page:1},{title:'1.2 Deploy',depth:1,page:3,top:120}],
           jump:(page,top=0)=>{ parent.target=[page,top]; stack.splice(++pos,Infinity,[page,top-24]); show(...stack[pos]) },
           history:forward=>{ pos+=forward?1:-1; show(...stack[pos]) },
-          thumbnail:()=>new ImageData(60,90), section_text:()=> 'example',
+          page_text:()=>'', page_box:()=>new Float32Array([0,0,540,720]),
+          set_ocr:(page,texts)=>{parent.ocr=[page,texts]},
+          thumbnail:()=>new ImageData(60,90), crop:()=>new ImageData(100,50), section_text:()=> 'example',
           area:()=>area(new Float32Array([3,10,30,160,120]),parent.regionText),
           capture:action=>selection(parent.picked,new Float32Array([2,10,30,160,120]),action,'',''),
           clear_selection(){},
           find_page:(page,q)=>page>1 && q==='rollout' ? {ranges:page===2?[1,8,12,19]:[2,9],match:q} : undefined,
           show_match:(...args)=>{ parent.target=args; if(args[0]) show(args[0]) },
           preview_excerpt:(...args)=>{ if (args[0]) parent.previewed=args },
-          set_links(){}, set_marks(){}, search_quote(){}
+          set_links(texts){parent.overlays.push(texts)}, set_marks(){}, search_quote(){}
         }
       }
     </script>""",encoding="utf8")

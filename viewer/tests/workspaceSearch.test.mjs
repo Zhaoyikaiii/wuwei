@@ -41,3 +41,18 @@ test('search includes replies and terminal metadata but excludes trash and termi
   assert.deepEqual(hits('needle').map(h => h.kind),['terminal','mark'])
   assert.deepEqual(hits('secret'),[])
 })
+
+test('MCP uses the focused PDF view and falls back to the remaining view on close', async () => {
+  const {requestWorkspacePdf} = await import('../src/workspaceSearch.ts')
+  let second = true
+  const close1 = registerPdf('v','g','x.pdf',{active:() => !second, request:async () => 3})
+  const close2 = registerPdf('v','g','x.pdf',{active:() => second, request:async () => 8},'x.pdf#view=2')
+  const read = () => requestWorkspacePdf({root:'v', group:'g', path:'x.pdf'})
+  assert.equal(await read(),8)
+  second = false
+  assert.equal(await read(),3)
+  close1()
+  assert.equal(await read(),8)
+  close2()
+  assert.throws(read,/not loaded/)
+})

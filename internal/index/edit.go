@@ -1220,6 +1220,12 @@ func SaveAsset(root, folder, name, data string) (string, error) {
 	}
 	return withVault(root, func(dir *os.Root, rules *Schema) (string, error) {
 		target := folder + "/" + rand.Text() + ext
+		if ext == ".pdf" {
+			if !validEntry(name) || path.Base(name) != name || strings.ContainsAny(name, ":?#|[]") || len(name) == len(ext) {
+				return "", ErrInvalidEdit
+			}
+			target = folder + "/" + name
+		}
 		if rules.IsIgnored(target) {
 			return "", ErrInvalidEdit
 		}
@@ -1232,15 +1238,22 @@ func SaveAsset(root, folder, name, data string) (string, error) {
 			return "", err
 		}
 		defer dir.Remove(temp)
-		if err := linkNote(dir, temp, local); err != nil {
-			if !isLinkFallbackErr(err) {
+		for i := 2; ; i++ {
+			err := linkNote(dir, temp, filepath.FromSlash(target))
+			if isLinkFallbackErr(err) {
+				_, err = createExclusive(dir, filepath.FromSlash(target), string(raw))
+			}
+			if err == nil {
+				return target, nil
+			}
+			if ext != ".pdf" || !errors.Is(err, ErrNoteExists) || i > 1000 {
 				return "", err
 			}
-			if err := dir.Rename(temp, local); err != nil {
-				return "", err
+			target = fmt.Sprintf("%s/%s (%d)%s", folder, name[:len(name)-len(ext)], i, ext)
+			if rules.IsIgnored(target) {
+				return "", ErrInvalidEdit
 			}
 		}
-		return target, nil
 	})
 }
 
@@ -1273,6 +1286,7 @@ func PDFHash(ctx context.Context, root, target string) (string, error) {
 }
 
 type PDFChunk struct {
+	Version  string `json:"version"`
 	Size     int64  `json:"size"`
 	Data     string `json:"data"`
 	Offset   int64  `json:"offset"`
@@ -1367,6 +1381,7 @@ func readAsset(ctx context.Context, root, origin, raw string, wiki bool, mode as
 		}
 		if part != nil {
 			part.Size = info.Size()
+			part.Version = pdfVersion(info)
 			part.Modified = info.ModTime().UnixMilli()
 			if part.Offset >= part.Size {
 				return "", ErrInvalidEdit

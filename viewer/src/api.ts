@@ -10,7 +10,7 @@ import {
   type ModelChoice, type PromptRequest, type ProviderInfo, type ProviderUsage, type QueryRequest, type SaveResult,
   type SchemaOverview, type SessionInfo, type SpawnHerdrRequest, type StartRequest, type UsageBucket, type ViewRequest, type ViewRule, type Workspace,
   type VaultReview, type WorkspaceTerminalSnapshot, type WorkflowView, type WorkflowPlan, type WorkflowRunRequest, type WorkflowSave, type WorkflowSimulation,
-  type WorkflowFollowUpRequest, type WorkflowFollowUpState, type AnnotationRequest, type AnnotationSet, type PDFChunk,
+  type WorkflowFollowUpRequest, type WorkflowFollowUpState, type AnnotationRequest, type AnnotationSet, type PDFChunk, type PDFIndexRequest, type PDFIndexResult,
 } from './mygo.ts'
 
 declare const WUWEI_API_ORIGIN: string
@@ -117,17 +117,33 @@ const canvasRpc = <T>(ep: string, root: string, note: object, desktopCall: () =>
 
 export const gitSides = (root: string, note: GitSideRequest) => canvasRpc<GitSides>('git-side', root, note, () => Library.gitSides(root, note))
 export const resolveConflict = (root: string, note: EditRequest) => canvasRpc<SaveResult>('resolve', root, note, () => Library.resolveConflict(root, note))
-export async function pdfBytes(root: string, path: string, signal: AbortSignal) {
-  let bytes: Uint8Array | undefined, offset = 0, modified = 0
+export const pdfIndex = (root: string, req: PDFIndexRequest, signal?: AbortSignal) =>
+  canvasRpc<PDFIndexResult>('pdf-index', root, req, () => Library.pdfIndex.with({signal})(root, req), signal)
+
+export async function pdfBytes(root: string, path: string, signal: AbortSignal, onVersion?: (value:string) => void) {
+  let bytes: Uint8Array | undefined, offset = 0, modified = 0, version = ''
   do {
     const req = {path, offset}
     const part = await canvasRpc<PDFChunk>('pdf-chunk', root, req, () => Library.pdfChunk.with({signal})(root, req), signal)
     signal.throwIfAborted()
-    if (!bytes) { bytes = new Uint8Array(part.size); modified = part.modified }
-    if (modified !== part.modified || bytes.length !== part.size || !part.data) throw Error(tr('PDF 版本已变化'))
-    const data = atob(part.data)
-    for (let i = 0; i < data.length; i++) bytes[offset++] = data.charCodeAt(i)
+    if (!bytes) { bytes = new Uint8Array(part.size); modified = part.modified; version = part.version }
+    if (version !== part.version || modified !== part.modified || bytes.length !== part.size || !part.data) throw Error(tr('PDF 版本已变化'))
+    // Decode directly into the final buffer on recent WebViews. Older
+    // engines still need the binary string returned by atob.
+    const target = bytes.subarray(offset) as Uint8Array & {
+      setFromBase64?(s: string): {read: number; written: number}
+    }
+    if (target.setFromBase64) {
+      const {read, written} = target.setFromBase64(part.data)
+      if (!written || read !== part.data.length) throw Error(tr('PDF 版本已变化'))
+      offset += written
+    } else {
+      const data = atob(part.data)
+      if (!data.length || data.length > target.length) throw Error(tr('PDF 版本已变化'))
+      for (let i = 0; i < data.length; i++) bytes[offset++] = data.charCodeAt(i)
+    }
   } while (offset < bytes.length)
+  onVersion?.(version)
   return bytes
 }
 

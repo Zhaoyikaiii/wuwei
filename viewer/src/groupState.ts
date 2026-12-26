@@ -1,3 +1,4 @@
+import {pdfPath} from './pdf.ts'
 import {readProfile, type LaunchProfile} from './workspaceTerminal.ts'
 import {tr} from './i18n.ts'
 import {bounds, place, type Tiling} from './boardGeometry.ts'
@@ -241,15 +242,21 @@ export function snapshotGroups(state: GroupState): WorkspaceSnapshot {
     groups: state.groups.filter(g => !g.archivedAt).map((g) => {
       const hasVisible = g.walk.items.some((c) => !c.minimized)
       const activeNote = hasVisible ? (g.walk.history[g.walk.index] ?? '') : ''
+      const documents = new Map<string, Card>()
+      for (const card of g.walk.items) {
+        const path = pdfPath(card.path)
+        const prev = documents.get(path)
+        if (!prev || card.path === activeNote || (prev.minimized && !card.minimized)) documents.set(path, card)
+      }
       return {
         id: g.id,
         name: g.name,
         color: g.color,
         selected: g.id === state.selected,
-        active_note: activeNote,
-        cards: g.walk.items.map((c) => ({
-          path: c.path, pinned: !!c.pinned, minimized: !!c.minimized,
-          ...(/\.pdf$/i.test(c.path) && Number.isSafeInteger(c.pdfPage) && (c.pdfPage ?? 0) > 0 ? {pdf_page: c.pdfPage} : {}),
+        active_note: pdfPath(activeNote),
+        cards: [...documents].map(([path, c]) => ({
+          path, pinned: !!c.pinned, minimized: !!c.minimized,
+          ...(/\.pdf$/i.test(path) && Number.isSafeInteger(c.pdfPage) && (c.pdfPage ?? 0) > 0 ? {pdf_page: c.pdfPage} : {}),
         })),
       }
     }),
@@ -365,7 +372,7 @@ export function applyWorkspaceAction(state: GroupState, id: string, act: Workspa
 }
 
 export function relocate(state: GroupState, from: string, to: string): GroupState {
-  const map = (p: string) => (p === from || p.startsWith(from + '/') ? (to ? to + p.slice(from.length) : '') : p)
+  const map = (p: string) => (p === from || pdfPath(p) === from || p.startsWith(from + '/') ? (to ? to + p.slice(from.length) : '') : p)
   return {
     ...state,
     groups: state.groups.map((group) => {

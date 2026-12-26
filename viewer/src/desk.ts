@@ -14,7 +14,7 @@ import {defaults, sanitizePrefs, type Preferences} from './writingPreferences'
 const empty: Workspace = {schema: '', views: [], folders: [], tags: [], relations: [], aliases: {}}
 export type FileAction = 'create' | 'mkdir' | 'move' | 'folder' | 'archive' | 'trash' | 'replace' | 'save_ai'
 export interface AISavePayload { body: string; sourcePath?: string; provider?: string; suggestedPath?: string; title?: string; summaryGroup?: string; onSaved?: (path: string) => void }
-export interface JobPreset { taskFolder?: string; relation?: string; reverse?: boolean; entity?: string; title?: string }
+export interface JobPreset { taskFolder?: string; relation?: string; reverse?: boolean; entity?: string; title?: string; body?: string }
 export interface Job { action: FileAction; path: string; destination?: string; placement?: Placement; missing?: boolean; aiSave?: AISavePayload; preset?: JobPreset }
 
 export const readNote = (path: string, signal?: AbortSignal) => api<Document>('/api/note?' + new URLSearchParams({path}), signal)

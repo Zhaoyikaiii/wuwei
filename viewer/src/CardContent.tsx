@@ -279,8 +279,8 @@ export const CanvasReading = memo(function CanvasReading({groupId, session, curr
     const body = event.currentTarget, editor = view.current
     if (!editor || body.contains(event.relatedTarget)) return
     requestAnimationFrame(() => {
-      // Keep the selected range and undo stack while the text actions dialog owns focus.
-      if (editor === view.current && !body.contains(document.activeElement) && !document.activeElement?.closest('.auxiliary-dialog')) finish()
+      // Keep the selected range and undo stack while the translation bubble owns focus.
+      if (editor === view.current && !body.contains(document.activeElement) && !document.activeElement?.closest('.translation-bubble')) finish()
     })
   }}>{reading}
     {!blocked && visible && !asleep && <WritingOverlay host={bodyRef} view={view} format={formatSelection} />}

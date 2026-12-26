@@ -1,4 +1,7 @@
-export const isPdf = (path: string) => /\.pdf$/i.test(path)
+// Only canvas keys can have a view suffix. Files, links and annotations always use the vault path.
+export const pdfPath = (key: string) => key.replace(/(\.pdf)#view=\d+$/i, '$1')
+export const isPdf = (key: string) => /\.pdf$/i.test(pdfPath(key))
+export const pdfTitle = (key: string) => key.replace(/(\.pdf)#view=(\d+)$/i, '$1 · $2')
 
 // Keep the vault path as the card identity. Only the reading position changes
 // when another citation points at a different page of the same book.

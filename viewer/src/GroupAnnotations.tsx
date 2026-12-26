@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from 'react'
 import {useQueries, useQueryClient} from '@tanstack/react-query'
 import {createPortal} from 'react-dom'
 import {errorText, native} from './api'
+import {pdfPath} from './pdf'
 import {useExcerpts} from './ExcerptPicker'
 import {Desktop} from './mygo'
 import {markQuery, writeMarks, type MarkTarget} from './Annotations'
@@ -42,7 +43,8 @@ function GroupPanel({board: {walk, cards, agents, terminals}, select, close}: Pr
     const minutes = Math.floor(Number(localStorage.getItem('wuwei.reading.' + suffix)) / 60000)
     history.push({path, page, count, minutes})
   }
-  const paths = new Set(items.map(c => c.path))
+  const paths = new Set(items.map(c => pdfPath(c.path)))
+  const openPaths = [...paths]
   if (all) for (const key of Object.keys(localStorage)) {
     if (!key.startsWith('wuwei.mark.path.')) continue
     const [vault, path] = JSON.parse(key.slice('wuwei.mark.path.'.length))
@@ -89,7 +91,8 @@ function GroupPanel({board: {walk, cards, agents, terminals}, select, close}: Pr
   }
   function locate({path, mark}: MarkRow) {
     terminals?.deactivate()
-    if (items.some(c => c.path === path)) walk.locate(path)
+    const card = items.find(c => c.path === path) ?? items.find(c => pdfPath(c.path) === path)
+    if (card) walk.locate(card.path)
     else walk.open(path)
     select({group: group.id, path, id: mark.id})
     close()
@@ -105,9 +108,9 @@ function GroupPanel({board: {walk, cards, agents, terminals}, select, close}: Pr
   }
   async function sync() {
     try {
-      if (await Desktop.syncAnnotations(root, items.map(c => c.path))) setMessage(tr('工作组标注已同步'))
+      if (await Desktop.syncAnnotations(root, openPaths)) setMessage(tr('工作组标注已同步'))
     } finally {
-      await Promise.all(items.map(c => client.invalidateQueries({queryKey: markQuery(root, c.path).queryKey})))
+      await Promise.all(openPaths.map(path => client.invalidateQueries({queryKey: markQuery(root, path).queryKey})))
     }
   }
   async function grade(row: MarkRow, known: boolean) {

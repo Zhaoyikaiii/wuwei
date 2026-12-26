@@ -38,6 +38,8 @@ import {GitCommitModal} from './GitCommitModal'
 import {SyncCountdown} from './SyncCountdown'
 import {useGitSync} from './useGitSync'
 import {usePortableWorkspace} from './usePortableWorkspace'
+import {pdfPath} from './pdf'
+import {usePdfIndex} from './usePdfIndex'
 import {useBackgroundReview} from './VaultTools'
 import {GitDiffModal} from './GitDiffModal'
 import {buildBreadcrumbSegments, joinVaultPath} from './diffView'
@@ -1186,7 +1188,7 @@ export default function App() {
   const revealCombo = shortcutOf('note.revealInFinder')
   const copyRelCombo = shortcutOf('note.copyRelPath')
 
-  const breadcrumbPath = walk.active || center || folder || ''
+  const breadcrumbPath = pdfPath(walk.active || center || folder || '')
   const breadcrumbIsFolder = !walk.active && !center && !!folder
   const [breadcrumbCopied, setBreadcrumbCopied] = useState(false)
   const breadcrumbCopyTimer = useRef<number | undefined>(undefined)
@@ -1536,6 +1538,7 @@ export default function App() {
   })
   const gitBar = gitBarQuery.data
   const portable = usePortableWorkspace(walk, desk, gitBar)
+  usePdfIndex(desk.root)
   useBackgroundReview(desk.root, revision, !indexBusy && portable.pull.isSuccess)
   const afterGit = () => { refresh(); void portable.file.refetch() }
   const gitSync = useGitSync(desk.root, gitBar, desk.drafts.unsaved, closing || portable.pull.isFetching || portable.saving || switchBusy || !!desk.job || dialog === 'git' || dialog === 'gitDiff', afterGit)

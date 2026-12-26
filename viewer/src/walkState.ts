@@ -1,3 +1,4 @@
+import {isPdf, pdfPath} from './pdf.ts'
 import {noteSize, tileLayout, type Rect, type TileHop, type Tiling} from './boardGeometry.ts'
 
 export interface Placement { point?: {x: number; y: number}; from?: string; reverse?: boolean }
@@ -238,6 +239,18 @@ export function openCard(state: WalkState, path: string, from: string | undefine
   }
   if (citation) items = items.map(c => c.path === path ? {...c, pdfPage: Number(citation[2])} : c)
   return {...visit(state, path, card?.minimized), items, hops, jump: null}
+}
+
+export function duplicatePdf(state: WalkState, key: string, page: number, place: (items:Card[], source:Card) => Rect) {
+  const source = state.items.find(c => c.path === key)
+  if (!source || !isPdf(key)) return state
+  const paths = new Set(state.items.map(c => c.path))
+  const prefix = pdfPath(key) + '#view='
+  let id = 2
+  while (paths.has(prefix + id)) id++
+  const path = prefix + id
+  const next = openCard(state, path, undefined, items => place(items, source), false, true)
+  return {...next, items:next.items.map(c => c.path === path ? {...c, pdfPage: page} : c), jump:{to:path}}
 }
 
 export function locateCard(state: WalkState, path: string): WalkState {

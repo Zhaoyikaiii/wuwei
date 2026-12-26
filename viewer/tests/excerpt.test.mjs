@@ -157,3 +157,15 @@ test('章节汇总可定位手写页码链接，代码和其他目录里的同�
     assert.deepEqual(refs.excerpts,[])
   }
 })
+
+test('area crops stay part of one undoable, searchable excerpt without leaking image bytes', () => {
+  const clip = {path:'book.pdf',mark:{page:3,area:true,lines:[3,10,20,30,40],quote:'框选区域'},image:'data:image/png;base64,AAA'}
+  const text = formatExcerpt(clip,true,'图 表/a (1).png')
+  assert.ok(text.startsWith('> ![](/%E5%9B%BE%20%E8%A1%A8/a%20%281%29.png)'))
+  assert.ok(!text.includes('base64'))
+  const next = collectExcerpt(excerptPoint('Title\r\n'),text)
+  const link = existingExcerpt({content:next.content,path:'demo.md'},clip)
+  assert.equal(link.line,insertedLink('demo.md',clip,text,next.line).line)
+  assert.equal(link.quote,'框选区域')
+  assert.equal(undoExcerpt(next).content,'Title\r\n')
+})

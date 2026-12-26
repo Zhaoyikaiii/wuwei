@@ -12,6 +12,9 @@ import (
 //go:embed sql/migrations/001_base.sql
 var baseSQL string
 
+//go:embed sql/migrations/002_pdf.sql
+var pdfSQL string
+
 const CacheVersion = 6
 
 func Initialize(ctx context.Context, db *sql.DB) error {
@@ -32,6 +35,9 @@ func Initialize(ctx context.Context, db *sql.DB) error {
 		if version != CacheVersion {
 			return fmt.Errorf("incompatible index cache version %d, expected %d", version, CacheVersion)
 		}
+		if _, err := tx.ExecContext(ctx, pdfSQL); err != nil {
+			return err
+		}
 		return tx.Commit()
 	}
 	var occupied bool
@@ -41,7 +47,7 @@ func Initialize(ctx context.Context, db *sql.DB) error {
 	if occupied {
 		return fmt.Errorf("incompatible index cache: clear the derived SQLite database and rebuild")
 	}
-	for _, stmt := range []string{baseSQL, fmt.Sprintf("PRAGMA application_id=%d", appID), fmt.Sprintf("PRAGMA user_version=%d", CacheVersion)} {
+	for _, stmt := range []string{baseSQL, pdfSQL, fmt.Sprintf("PRAGMA application_id=%d", appID), fmt.Sprintf("PRAGMA user_version=%d", CacheVersion)} {
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
 			return err
 		}

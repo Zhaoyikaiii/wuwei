@@ -1,11 +1,10 @@
-import {useEffect, useRef, useState, type RefObject} from 'react'
+import {useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import {createPortal} from 'react-dom'
 import {EditorView} from '@codemirror/view'
 import {Assistant, type ModelSettings} from './mygo'
 import {copyText, errorText} from './api'
 import {getLocale, tr} from './i18n.ts'
 import {Icon} from './Icon'
-import {Modal} from './Search'
 
 const defaults: ModelSettings = {base_url: 'https://api.openai.com/v1', model: '', configured: false}
 export const targets = [
@@ -95,7 +94,7 @@ function ModelForm({root, settings, onSave}: {root: string; settings: ModelSetti
   }
   return <form className="settings-section auxiliary-form" autoComplete="off"
     onChange={reset} onSubmit={e => { e.preventDefault(); void submit('save') }}>
-    <p>{tr('使用 OpenAI 兼容的 Chat Completions 接口。只发送你确认的文本，独立于 Agent。')}</p>
+    <p>{tr('使用 OpenAI 兼容的 Chat Completions 接口。只发送你确认的文本或图片，独立于 Agent。')}</p>
     <p>{tr('配置加密保存在当前知识库的 .wuwei/auxiliary/model.enc，解密凭据留在本机。')}</p>
     {settings.legacy && <div className="flex-row">
       <button type="button" className="plain-button" disabled={busy} onClick={() => void submit('import')}>
@@ -179,30 +178,55 @@ function selectedText(scope: Element | null) {
 }
 
 export function TextActions({root, panel}: {root: string; panel?: RefObject<HTMLDivElement | null>}) {
-  const [source, setSource] = useState<ReturnType<typeof selectedText> | null>(null)
+  const [source, setSource] = useState<(ReturnType<typeof selectedText> & {host:Element}) | null>(null)
   const label = tr('翻译、润色与摘要')
   return <>
-    <button type="button" className="icon-button auxiliary-open" aria-label={label} title={label}
+    <button type="button" className="icon-button auxiliary-open" aria-label={label} title={label} aria-expanded={!!source}
       onMouseDown={e => e.preventDefault()} onClick={e => {
-        const scope = panel ? panel.current : e.currentTarget.closest('.focus-reader')?.querySelector('.reading')
-        setSource(selectedText(scope ?? null))
+        if (source) { setSource(null); return }
+        const focus = e.currentTarget.closest('.focus-reader')
+        const scope = panel ? panel.current : focus?.querySelector('.reading')
+        setSource({...selectedText(scope ?? null), host:focus ?? document.body})
       }}><Icon name="languages" /></button>
-    {source && createPortal(<TextDialog root={root} source={source.text} replace={source.replace} close={() => {
+    {source && createPortal(<TextBubble root={root} source={source.text} replace={source.replace} close={(restore = true) => {
       setSource(null)
       const view = source.view
-      if (view) requestAnimationFrame(() => { if (view.dom.isConnected) view.focus() })
-    }} />, document.body)}
+      if (restore && view) requestAnimationFrame(() => { if (view.dom.isConnected) view.focus() })
+    }} />, source.host)}
   </>
 }
 
-type TextDialogProps = {
-  root: string; source: string; close: () => void
+type TextBubbleProps = {
+  root: string; source: string; close: (restore?:boolean) => void; frame?: Window
   annotate?: (result: string) => void
   append?: (label: string, result: string) => void
   replace?: (result: string) => void
 }
 
-export function TextDialog({root, source, close, annotate, append, replace}: TextDialogProps) {
+export function TextBubble({root, source, close, annotate, append, replace, frame}: TextBubbleProps) {
+  const bubble = useRef<HTMLElement>(null)
+  const dismiss = useEffectEvent((restore:boolean) => close(restore))
+  useLayoutEffect(() => {
+    const el = bubble.current!
+    el.focus({preventScroll:true})
+    const ctl = new AbortController()
+    const outside = (e: Event) => {
+      if (e.target instanceof Element && (el.contains(e.target) ||
+        e.target.closest('.auxiliary-open[aria-expanded=true],dialog[open]:not(.focus-reader)'))) return
+      dismiss(false)
+    }
+    // Switching to the result or comparison view can unmount the focused button.
+    window.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented ||
+        (e.target !== document.body && (!(e.target instanceof Node) || !el.contains(e.target)))) return
+      e.preventDefault()
+      e.stopPropagation()
+      dismiss(true)
+    }, {capture:true,signal:ctl.signal})
+    // A PDF receives pointer events in its own document.
+    for (const host of [window,frame]) host?.addEventListener('pointerdown', outside, {capture:true, signal:ctl.signal})
+    return () => ctl.abort()
+  }, [frame])
   const {settings, setSettings, issue} = useSettings(root)
   const signal = useRequestSignal()
   const [editing, setEditing] = useState(false)
@@ -258,11 +282,19 @@ export function TextDialog({root, source, close, annotate, append, replace}: Tex
   const resultLabel = web ? tr('Google 翻译') : via === 'MyMemory' ? 'MyMemory' : 'AI · ' + action
   const google = translating && !busy && text.trim() && count <= 5000
     ? 'https://translate.google.com/?' + new URLSearchParams({sl:'auto', tl:target, text, op:'translate'}) : ''
-  return <Modal title={title} className={compare ? 'auxiliary-dialog comparing' : 'auxiliary-dialog'} close={close}>
-    <header className="modal-head">
-      <h2>{title}</h2>
-      <button type="button" className="icon-button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>
-    </header>
+  const exit = <button type="button" className="icon-button" title="Esc" aria-label={tr('关闭翻译')} onClick={() => close()}><Icon name="close" /></button>
+  return <section ref={bubble} aria-label={title} tabIndex={-1} className={'translation-bubble' + (compare ? ' comparing' : '')}
+    onPointerDown={e => e.stopPropagation()} onKeyDown={e => {
+      e.stopPropagation()
+      if (e.nativeEvent.isComposing) return
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && settings && !editing && !compare) {
+        e.preventDefault()
+        void run()
+      }
+    }}>
+    {(editing || compare || (!settings && !issue)) && <header>
+      <strong>{compare ? tr('对照阅读') : title}</strong>{exit}
+    </header>}
     {issue && <div role="alert" className="inline-error">{issue}</div>}
     {!settings && !issue ? <p>{tr('正在处理…')}</p>
       : settings && editing ? <>
@@ -273,7 +305,7 @@ export function TextDialog({root, source, close, annotate, append, replace}: Tex
           <div dir="auto"><p>{tr('选中原文')}</p>{text}</div>
           <div dir="auto"><p>{tr('结果来自 {0}', web ? tr('Google 翻译') : via)}</p>{result}</div>
         </div> : <>
-        <div className="flex-row">
+        <div className="translation-controls">
           <select disabled={busy} aria-label={tr('文本操作')} value={task} onChange={e => { reset(); setTask(e.target.value) }}>
             <option value="translate">{tr('翻译')}</option>
             <option value="polish">{tr('润色')}</option>
@@ -290,6 +322,7 @@ export function TextDialog({root, source, close, annotate, append, replace}: Tex
           </select>}
           <button className="icon-button" aria-label={tr('辅助模型')} disabled={busy || !settings} onClick={() => setEditing(true)}>
             <Icon name="settings" /></button>
+          {exit}
         </div>
         {translating && (external || fallback) && <div className="flex-row auxiliary-language">
           <label>{tr('原文语言')} <select disabled={busy} aria-label={tr('原文语言')} value={sourceLang}
@@ -298,7 +331,7 @@ export function TextDialog({root, source, close, annotate, append, replace}: Tex
           </select></label>
           <p>{tr('MyMemory 可能长期保存选文，仅用于公开文本。')}</p>
         </div>}
-        <textarea aria-label={tr('待处理文本')} placeholder={tr('在笔记里选中文字后打开，或直接在此输入')} value={text}
+        <textarea rows={3} autoFocus={!source} aria-label={tr('待处理文本')} placeholder={tr('选中文字后打开，或直接在此输入')} value={text}
           readOnly={busy} onChange={e => { reset(); setText(e.target.value) }} />
         {canFallback && <label className="auxiliary-backup">
           <input type="checkbox" checked={fallback} disabled={busy} onChange={e => setFallback(e.target.checked)} />
@@ -308,7 +341,7 @@ export function TextDialog({root, source, close, annotate, append, replace}: Tex
           {provider ? <p>{tr('发送至 {0}', busy ? via : provider)}</p> : <p>{tr('润色和摘要需要先配置辅助模型')}</p>}
           {external ? <small data-over={!publicReady}>{tr('{0} / 500 字节', bytes)}</small>
             : <small data-over={count > 16000}>{count} / 16000</small>}
-          {provider ? <button className="primary-button" disabled={busy || !text.trim() || count > 16000 || (external && !publicReady)}
+          {provider ? <button className="primary-button" title={action + (navigator.platform.startsWith('Mac') ? ' (⌘Enter)' : ' (Ctrl+Enter)')} disabled={busy || !text.trim() || count > 16000 || (external && !publicReady)}
             onClick={() => void run()}>{busy ? tr('正在处理…') : action}</button>
             : <button className="plain-button" disabled={!settings} onClick={() => setEditing(true)}>{tr('辅助模型')}</button>}
         </div>
@@ -343,5 +376,5 @@ export function TextDialog({root, source, close, annotate, append, replace}: Tex
           </div>
         </>}
       </>}
-  </Modal>
+  </section>
 }

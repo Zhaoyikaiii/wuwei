@@ -772,3 +772,19 @@ test('right assistant keeps the active card between sidebars without enlarging i
     if (width === 1560) assert.deepEqual(c, cam)
   }
 })
+
+test('additional PDF cards keep independent pages and publish a single real file to the workspace', async () => {
+  const {duplicatePdf} = await import('../src/walkState.ts')
+  const {snapshotGroups} = await import('../src/groupState.ts')
+  const start = restoreGroups('vault')
+  const rect = {x:20,y:40,w:320,h:460}
+  const first = updateWalk(start,w => openCard(w,'paper.pdf#page=3',undefined,() => rect))
+  const next = updateWalk(first,w => duplicatePdf(w,'paper.pdf',8,() => ({...rect,x:360})))
+  const loaded = restoreGroups('vault',saveGroups(next))
+  const items = current(loaded).walk.items
+  assert.deepEqual(items.map(i => [i.path, i.pdfPage]),[['paper.pdf',3],['paper.pdf#view=2',8]])
+  const snapshot = snapshotGroups(loaded).groups[0]
+  assert.equal(snapshot.active_note,'paper.pdf')
+  assert.deepEqual(snapshot.cards.map(c => [c.path,c.pdf_page]),[['paper.pdf',8]])
+  assert.deepEqual(current(relocate(loaded,'paper.pdf','book.pdf')).walk.items.map(i => i.path),['book.pdf','book.pdf#view=2'])
+})

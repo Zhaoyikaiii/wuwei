@@ -140,7 +140,7 @@ function FileDialog({job, moved}: {job: Job; moved: (from: string, to: string) =
 
   const [target, setTarget] = useState(() => ai ? ai.suggestedPath ?? (ai.sourcePath ? tr('{0} - AI解释.md', ai.sourcePath.replace(/\.md$/i, '')) : tr('AI 解释 {0}.md', todayISO())) : job.destination ?? (action === 'archive' ? 'Archive/' + path : path))
   const [rule, setRule] = useState(() => (job.preset?.entity ? entities.findIndex((e) => e.entity === job.preset?.entity) : -1))
-  const [linkEnabled, setLinkEnabled] = useState(() => (ai ? !!ai.sourcePath : !!(job.placement?.from && !job.missing)))
+  const [linkEnabled, setLinkEnabled] = useState(() => (ai ? !!ai.sourcePath : !!(job.placement?.from && !job.missing && !job.preset?.body)))
   const [sourceNote, setSourceNote] = useState(() => (ai ? ai.sourcePath || '' : job.missing ? '' : job.placement?.from || ''))
   const [relation, setRelation] = useState(() => {
     if (ai) for (const p of ['related_to', 'explains', 'ai_explains']) { const r = declared.get(p); if (r && !r.from && !r.to) return p }
@@ -148,7 +148,7 @@ function FileDialog({job, moved}: {job: Job; moved: (from: string, to: string) =
   })
   const [custom, setCustom] = useState(ai ? 'ai_explains' : ''), [reverse, setReverse] = useState(ai ? true : !!job.preset?.reverse)
   const [values, setValues] = useState<Record<string, unknown>>({}), [editedProps, setMetaProps] = useState<{key: string; value: string}[]>()
-  const [body, setBody] = useState(() => (ai ? (ai.provider ? tr('> 由 Wuwei AI（{0}）生成\n\n', ai.provider) : '') + ai.body.trim() : ''))
+  const [body, setBody] = useState(() => (ai ? (ai.provider ? tr('> 由 Wuwei AI（{0}）生成\n\n', ai.provider) : '') + ai.body.trim() : job.preset?.body ?? ''))
   const [hash, setHash] = useState(''), [error, setError] = useState(''), needsHash = ['move', 'archive', 'trash'].includes(action)
 
   useEffect(() => {
@@ -181,7 +181,7 @@ function FileDialog({job, moved}: {job: Job; moved: (from: string, to: string) =
       if (ai && linkEnabled && !source) throw Error(tr('请选择关联目标笔记'))
       if (source && !/^[\p{L}\p{N}_][\p{L}\p{N}_-]*$/u.test(name)) throw Error(tr('关系名可用文字、数字、下划线和连字符'))
       const createdPath = await desk.create(
-        {path: markdownPath(dest), entity: entity?.entity, properties, ...(ai ? {body} : {}), ...(source && {source, relation: name, reverse})},
+        {path: markdownPath(dest), entity: entity?.entity, properties, ...(ai || job.preset?.body ? {body} : {}), ...(source && {source, relation: name, reverse})},
         ai ? (source ? {from: source, reverse} : {}) : {...job.placement, reverse}
       )
       ai?.onSaved?.(createdPath)
@@ -267,6 +267,7 @@ function FileDialog({job, moved}: {job: Job; moved: (from: string, to: string) =
           <Field name={k} entity={entity?.entity} notePath={fullTarget} required value={requiredVal(k)} change={(v) => setValues({...values, [k]: v})} />
         </div>
       ))}
+      {job.preset?.body && <label>{tr('笔记正文（可微调后再写入）')}<textarea className="ai-save-body" rows={5} value={body} onChange={e => setBody(e.target.value)} /></label>}
       {ai && (
         <>
           <div className="ai-save-props">

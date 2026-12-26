@@ -36,6 +36,39 @@ extern "C" {
     fn report_area(rect: &[f32], text: &str);
 }
 
+// A worker can extract text without mounting a viewport or allocating tiles.
+#[wasm_bindgen]
+pub struct PdfTextIndex(reader_core::Document);
+
+#[wasm_bindgen]
+impl PdfTextIndex {
+    #[wasm_bindgen(constructor)]
+    pub fn new(bytes: Vec<u8>, fonts: &[u8], cmaps: &[u8]) -> Result<PdfTextIndex, JsError> {
+        if !reader_core::install_web_standard_fonts(fonts) || !reader_core::install_web_cmaps(cmaps)
+        {
+            return Err(JsError::new("Invalid PDF fonts"));
+        }
+        reader_core::Document::from_bytes(bytes, None)
+            .map(Self)
+            .map_err(|e| JsError::new(&e.to_string()))
+    }
+
+    pub fn count(&self) -> usize {
+        self.0.page_count()
+    }
+
+    pub fn text(&self, page: usize) -> Result<String, JsError> {
+        if page == 0 || page > self.count() {
+            return Err(JsError::new("Invalid PDF page"));
+        }
+        let text = self
+            .0
+            .text_page(page - 1)
+            .map_err(|e| JsError::new(&e.to_string()))?;
+        Ok(text.text_range(0..text.chars.len()))
+    }
+}
+
 struct Line {
     index: usize,
     page: usize,
@@ -258,7 +291,7 @@ pub struct Reader(AppHandle<State>, reader_core::Document);
 impl Reader {
     #[wasm_bindgen(constructor)]
     pub fn new(
-        bytes: &[u8],
+        bytes: Vec<u8>,
         fonts: &[u8],
         cmaps: &[u8],
         page: usize,
@@ -275,8 +308,9 @@ impl Reader {
         let mut pdf = PdfView::new();
         pdf.set_bounds([0.0, 0.0, width, height]);
         pdf.set_fit(Fit::Width);
-        pdf.open_bytes(bytes, None)
+        let document = reader_core::Document::from_bytes(bytes, None)
             .map_err(|e| JsError::new(&e.to_string()))?;
+        pdf.set_document(document);
         if pdf.page_count() == 0 {
             return Err(JsError::new("PDF has no pages"));
         }
@@ -416,6 +450,92 @@ impl Reader {
                 &reader_core::RenderRequest::page(page - 1, scale),
                 &reader_core::CancelToken::new(),
             )
+            .map_err(|e| JsError::new(&e.to_string()))?;
+        Ok(thumbnail_image(bitmap.width, bitmap.height, &bitmap.data))
+    }
+
+    pub fn page_box(&self, page: usize) -> Result<Vec<f32>, JsError> {
+        if page == 0 || page > self.1.page_count() {
+            return Err(JsError::new("Invalid PDF page"));
+        }
+        let size = self
+            .1
+            .page_size(page - 1)
+            .map_err(|e| JsError::new(&e.to_string()))?;
+        Ok(vec![0., 0., size.w, size.h])
+    }
+
+    // Local recognizers return line boxes. Estimate word positions within a line
+    // by character count, letting Darkline do selection and hit testing as usual.
+    pub fn set_ocr(&self, page: usize, texts: Vec<String>, boxes: &[f32]) -> Result<(), JsError> {
+        use reader_core::{OcrLine, OcrPage, OcrWord, Quad, Rect};
+        let size = self.page_box(page)?;
+        if boxes.len() != texts.len() * 4 {
+            return Err(JsError::new("Invalid OCR line boxes"));
+        }
+        let mut ocr = OcrPage {
+            engine: "local".into(),
+            ..Default::default()
+        };
+        for (text, b) in texts.iter().zip(boxes.chunks_exact(4)) {
+            let mut line = OcrLine::default();
+            let chars = text.chars().count().max(1) as f32;
+            let x = |n: usize| size[2] * (b[0] + (b[2] - b[0]) * n as f32 / chars);
+            let mut start = 0;
+            let mut word = String::new();
+            for (i, c) in text.chars().chain(std::iter::once(' ')).enumerate() {
+                if !c.is_whitespace() {
+                    word.push(c);
+                    continue;
+                }
+                if !word.is_empty() {
+                    let rect = Rect::new(x(start), b[1] * size[3], x(i), b[3] * size[3]);
+                    line.words.push(OcrWord {
+                        text: std::mem::take(&mut word),
+                        quad: Quad::from_rect(rect),
+                        confidence: 1.,
+                    });
+                }
+                start = i + 1;
+            }
+            ocr.lines.push(line);
+        }
+        self.1
+            .set_ocr(page - 1, ocr)
+            .map_err(|e| JsError::new(&e.to_string()))
+    }
+
+    // Render in page space, independently of the viewport, zoom and reader overlays.
+    pub fn crop(&self, page: usize, rect: &[f32]) -> Result<JsValue, JsError> {
+        if page == 0 || page > self.1.page_count() {
+            return Err(JsError::new("Invalid PDF page"));
+        }
+        let size = self
+            .1
+            .page_size(page - 1)
+            .map_err(|e| JsError::new(&e.to_string()))?;
+        let (x0, y0, x1, y1) = match rect {
+            [] => (0., 0., size.w, size.h),
+            &[a, b, c, d] => (a, b, c.min(size.w), d.min(size.h)),
+            _ => return Err(JsError::new("Invalid PDF region")),
+        };
+        let side = (x1 - x0).max(y1 - y0);
+        if !(x0 >= 0. && y0 >= 0. && x1 > x0 && y1 > y0 && side.is_finite()) {
+            return Err(JsError::new("Empty PDF region"));
+        }
+        let scale = (2048. / side).min(3.);
+        let x = (x0 * scale).floor() as u32;
+        let y = (y0 * scale).floor() as u32;
+        let w = ((x1 * scale).ceil() as u32).saturating_sub(x);
+        let h = ((y1 * scale).ceil() as u32).saturating_sub(y);
+        if w == 0 || h == 0 || w > 2050 || h > 2050 {
+            return Err(JsError::new("Invalid PDF region"));
+        }
+        let region = reader_core::PixelRect::new(x, y, w, h);
+        let request = reader_core::RenderRequest::page(page - 1, scale).region(region);
+        let bitmap = self
+            .1
+            .render(&request, &reader_core::CancelToken::new())
             .map_err(|e| JsError::new(&e.to_string()))?;
         Ok(thumbnail_image(bitmap.width, bitmap.height, &bitmap.data))
     }

@@ -14,6 +14,7 @@ import {independentTerminals} from './TileControls'
 import {OutlineHost} from './NoteOutline'
 import {MarkRequest, MarkToolbar, type MarkTarget} from './Annotations'
 import {AssistantTrigger} from './ReadingAssistant'
+import {usePdfImport} from './PdfImport'
 import {ExcerptProvider} from './ExcerptPicker'
 import {GroupAnnotations} from './GroupAnnotations'
 import {canvasPoint, canvasViewport} from './boardGeometry.ts'
@@ -66,6 +67,7 @@ export default function GlobalCanvas(props: Props) {
   const canvas = useRef<HTMLCanvasElement>(null), surface = useRef<HTMLCanvasElement>(null)
   const mini = useRef<HTMLCanvasElement>(null)
   const {walk, cards} = props.board, {id, scope} = walk.group
+  const pdfImport = usePdfImport(walk)
   const layer = center ? 'local' : scope.relation || nodes.length !== cards.size ? 'filtered' : 'global'
   const {views, save} = useMemo(() => createSnapshot(walk), [walk.root])
   const prevCards = useRef(cards), zoomPct = useRef(100)
@@ -519,7 +521,7 @@ export default function GlobalCanvas(props: Props) {
   const hasDockedCards = !!(walk.docked.length || props.board.terminals?.docked.length)
   return (
     <ExcerptProvider board={props.board}>
-    <div className="global-plot" data-graph={showGraph} data-reading={hasVisibleCards} data-overview={overview} data-mode={mode} data-busy={busy} aria-busy={busy}>
+    <div className="global-plot" {...pdfImport.drop} data-graph={showGraph} data-reading={hasVisibleCards} data-overview={overview} data-mode={mode} data-busy={busy} aria-busy={busy}>
       <canvas className="global-gl" ref={surface} aria-hidden="true" />
       <canvas className="global-stage" width={0} tabIndex={-1} ref={canvas} role="img" aria-label={showGraph ? tr('{0} 个节点、{1} 条关系的图谱', nodes.length, edges.length) : tr('无限画布')} />
       <OutlineHost locate={locate} card={walk.visible.find((c) => c.path === walk.active)} navSignal={navSignal} overview={overview}>
@@ -529,7 +531,7 @@ export default function GlobalCanvas(props: Props) {
           </MarkToolbar>
         </MarkRequest>
       </OutlineHost>
-      {(busy || error) && <div className="global-progress" role={error ? 'alert' : 'status'}>{error || tr('正在布局…')}</div>}
+      {(busy || error || pdfImport.progress) && <div className="global-progress" role={error ? 'alert' : 'status'}>{error || pdfImport.progress || tr('正在布局…')}</div>}
       <div className="canvas-toolbar">
         <div className="global-camera" role="toolbar" aria-label={tr('画布工具')}>
           <button title={tr('选择与拖动节点 (V)')} aria-label={tr('选择节点')} aria-pressed={mode === 'cursor'} onClick={() => setMode('cursor')}><Icon name="cursor" /></button>
@@ -544,6 +546,7 @@ export default function GlobalCanvas(props: Props) {
           {(showGraph ? (center || walk.active) : !!(walk.visible.length && walk.active)) && control('locate', 'focus', tr('定位选中笔记'))}
         </div>
         <div className="canvas-tools">
+          {pdfImport.button}
           {props.board.agents && props.board.terminals && (
             <TerminalPicker walk={walk} notes={cards} move={props.board.moveTerminalToGroup} agents={props.board.agents} terminals={props.board.terminals} />
           )}
