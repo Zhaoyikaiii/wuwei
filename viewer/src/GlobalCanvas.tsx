@@ -28,6 +28,23 @@ interface Props extends GlobalData {
   board: Board; center: string | null; showGraph?: boolean; labels: boolean; minimap: boolean; grid?: boolean; motion: boolean
 }
 type Action = 'in' | 'out' | 'fit' | 'locate' | 'reset'
+const noteScroller = '.card-content :is(.note-scroll,.source-editor .cm-scroller)'
+
+function forwardNoteWheel(e: WheelEvent, target: Element, card: Element) {
+  // Normally the browser scrolls the note, including nested code blocks.
+  // The overview button and a wheel sequence latched to the stage have no
+  // scrollable parent. Route only these two cases to the visible note.
+  const overview = target.closest('.open-sheet')
+  if (!overview && target === e.target) return
+  const scroller = overview
+    ? Array.from(card.querySelectorAll(noteScroller)).find(el => el.clientHeight)
+    : target.closest(noteScroller)
+  if (!scroller) return
+  e.preventDefault()
+  const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? scroller.clientHeight : 1
+  scroller.scrollBy(e.deltaX * unit, e.deltaY * unit)
+}
+
 // 关系图由 worker 计算。等待期间让卡片先响应平移与缩放，不缓存临时图。
 const preview: Drawing = {graph: geometry([], []), edges: [], result: {
   xy: new Float32Array(), degree: new Uint32Array(), bounds: [0, 0, 0, 0],
@@ -93,7 +110,7 @@ export default function GlobalCanvas(props: Props) {
   const minimapHover = useRef(false)
   const cardDragging = useRef(false)
   const live = useRef({...props, mode, grid, showGraph, hasVisibleCards})
-  const controller = useRef<{update: () => void; action: (a: Action) => void; interacting: () => boolean} | null>(null)
+  const controller = useRef<{update: () => void; action: (a: Action) => void; interacting: () => boolean; pointerDown: (e:PointerEvent) => void} | null>(null)
   const locate = useCallback(() => controller.current?.action('locate'), [])
 
   const revealMinimap = useCallback((hold = false) => {
@@ -399,7 +416,7 @@ export default function GlobalCanvas(props: Props) {
       const pt = local(e)
       if (!space && live.current.mode === 'cursor' && (!live.current.showGraph || hit(p, cam, pt, 4) < 0)) live.current.board.create(canvasPoint(cam, pt.x - p.width / 2, pt.y - p.height / 2))
     }, opt)
-    el.addEventListener('pointerdown', (e) => {
+    function pointerDown(e: PointerEvent) {
       if (e.button > 1) return
       el.focus({preventScroll: true}); stop(); el.setPointerCapture(e.pointerId)
       const start = local(e)
@@ -407,7 +424,8 @@ export default function GlobalCanvas(props: Props) {
       if (points.size > 1) notifyNavigation(true)
       drag = {start, id: !live.current.showGraph || space || e.button === 1 || live.current.mode === 'hand' ? -1 : hit(p, cam, start, e.pointerType === 'touch' ? 10 : 4), moved: points.size > 1}
       hover = -1; cursor(); draw()
-    }, opt)
+    }
+    el.addEventListener('pointerdown', pointerDown, opt)
     el.addEventListener('pointermove', (e) => {
       if (!drag && moving()) return
       const pos = local(e), prev = points.get(e.pointerId)
@@ -446,7 +464,19 @@ export default function GlobalCanvas(props: Props) {
     el.addEventListener('pointerup', up, opt)
     el.addEventListener('pointercancel', up, opt)
     plot.addEventListener('wheel', (e) => {
-      if (e.target !== el && !e.ctrlKey && !e.metaKey) return
+      if (e.defaultPrevented) return
+      if (!e.ctrlKey && !e.metaKey) {
+        const target = e.target === el && live.current.hasVisibleCards
+          ? document.elementFromPoint(e.clientX, e.clientY) : e.target
+        if (target !== el) {
+          if (!(target instanceof Element)) return
+          const card = target.closest('.walk-card')
+          if (!card) return
+          if (wheelZooming) { stop(); schedule(); draw() }
+          forwardNoteWheel(e, target, card)
+          return
+        }
+      }
       e.preventDefault(); hover = -1; cursor(); notifyNavigation(false)
       if (!e.ctrlKey && !e.metaKey && (e.deltaX || e.shiftKey)) return move({...cam, x: cam.x - (e.deltaX || e.deltaY), y: cam.y - (e.deltaX ? e.deltaY : 0)}, false)
       const {factor, smooth} = wheelZoom(e)
@@ -498,7 +528,7 @@ export default function GlobalCanvas(props: Props) {
     window.addEventListener('resize', queueResize, opt)
     const theme = new MutationObserver(refreshTheme); theme.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'data-palette']})
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshTheme, opt)
-    controller.current = {action, update, interacting: () => !!drag || moving()}
+    controller.current = {action, update, pointerDown, interacting: () => !!drag || moving()}
     if (!drawing) el.width = base.width = 0
     resize(true); update(); cancelAnimationFrame(frame); render()
     milestone(walk.root, 'canvas')
@@ -521,7 +551,15 @@ export default function GlobalCanvas(props: Props) {
   const hasDockedCards = !!(walk.docked.length || props.board.terminals?.docked.length)
   return (
     <ExcerptProvider board={props.board}>
-    <div className="global-plot" {...pdfImport.drop} data-graph={showGraph} data-reading={hasVisibleCards} data-overview={overview} data-mode={mode} data-busy={busy} aria-busy={busy}>
+    <div className="global-plot" {...pdfImport.drop} data-graph={showGraph} data-reading={hasVisibleCards} data-overview={overview} data-mode={mode} data-busy={busy} aria-busy={busy}
+      onPointerDownCapture={e => {
+        // A hand drag pans the canvas without activating or editing the note.
+        if ((mode !== 'hand' && !e.currentTarget.dataset.space) || e.button > 1 ||
+            !(e.target instanceof Element) || !e.target.closest(noteScroller)) return
+        e.preventDefault()
+        e.stopPropagation()
+        controller.current?.pointerDown(e.nativeEvent)
+      }}>
       <canvas className="global-gl" ref={surface} aria-hidden="true" />
       <canvas className="global-stage" width={0} tabIndex={-1} ref={canvas} role="img" aria-label={showGraph ? tr('{0} 个节点、{1} 条关系的图谱', nodes.length, edges.length) : tr('无限画布')} />
       <OutlineHost locate={locate} card={walk.visible.find((c) => c.path === walk.active)} navSignal={navSignal} overview={overview}>

@@ -544,6 +544,9 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .walk-card[data-dragging=true]{will-change:transform}
 .walk-card[data-active=true]{z-index:1;box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 55%,var(--line)),var(--shadow)}
 .global-plot:is([data-space=true],[data-mode=hand]) .walk-card{pointer-events:none}
+/* Keep the native scroll surface under the pointer while dragging pans the canvas. */
+.global-plot:is([data-space=true],[data-mode=hand]) .walk-card .card-content :is(.note-scroll,.source-editor .cm-scroller){pointer-events:auto;cursor:grab;touch-action:none;user-select:none}
+.global-plot:is([data-space=true],[data-mode=hand]) .walk-card .card-content :is(.note-scroll,.source-editor .cm-scroller)>*{pointer-events:none}
 .open-sheet{display:none}.global-plot[data-overview=true] .open-sheet{display:block;position:absolute;inset:0;z-index:15;cursor:zoom-in}
 .card-handle{display:flex;align-items:center;flex:none;gap:0;height:40px;padding:0 8px 0 12px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--sidebar) 55%,var(--paper));cursor:grab;touch-action:none}
 .global-plot:has(.note-outline) .walk-card[data-expanded=true][data-active=true] .card-handle{padding-right:52px}
@@ -785,7 +788,7 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .live-reading:has(.inline-source) .inline-append span{opacity:0}
 .source-tools{gap:2px;flex:none;padding:3px 8px;overflow:auto;border-bottom:1px solid var(--line)}.source-tools button{font-size:11.5px;padding:3px 7px;border-radius:var(--r-xs);color:var(--muted)}
 .source-editor .cm-editor{height:100%;min-height:0;background:var(--paper);color:var(--ink);outline:none;font-size:var(--writing-font);user-select:text}
-.source-editor .cm-scroller{font-family:var(--mono);line-height:1.8;overflow:auto;padding:0 max(10px,calc((100% - var(--writing-width) - 54px)/2))}
+.source-editor .cm-scroller{font-family:var(--mono);line-height:1.8;overflow:auto;overscroll-behavior:contain;padding:0 max(10px,calc((100% - var(--writing-width) - 54px)/2))}
 .source-editor .cm-content{padding:12px 8px 56px;caret-color:var(--accent)}.source-editor .cm-gutters{background:transparent;border:none;color:var(--faint);font-size:11px}
 .source-editor .cm-activeLine{background:var(--hover)}.source-editor .cm-panels{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-xs)}
 .inline-source{color:var(--ink);user-select:text;cursor:text}

@@ -2,6 +2,7 @@ import {createRoot} from 'react-dom/client'
 import {useState, useRef} from 'react'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
 import {CanvasReading} from '../../src/CardContent'
+import GlobalCanvas from '../../src/GlobalCanvas'
 import {Desk} from '../../src/desk'
 import {WorkspaceHistory} from '../../src/HistoryDialog'
 import {usePortableWorkspace} from '../../src/usePortableWorkspace'
@@ -92,6 +93,22 @@ function TestTiles() {
   </div>
 }
 
+function TestCanvas() {
+  const walk = useWalk('scroll')
+  const note = {path:'demo.md',title:'Reading',node_type:'note'}
+  const [draft] = useState(() => {
+    const value = {doc:{...doc,content:'Scroll this note.\n\n'.repeat(100)}}
+    return {...session, load(){}, snapshot:()=>value}
+  })
+  const cards = new Map([[note.path,note]])
+  const links = {incoming:new Map(),outgoing:new Map()}
+  return <Desk.Provider value={{...desk,root:walk.root,groupId:walk.group.id,drafts:{get:()=>draft}}}>
+    <div style={{position:'relative',height:640}}>
+      <GlobalCanvas board={{walk,cards,links,revision:1}} nodes={[note]} edges={[]} motion showGraph={false} />
+    </div>
+  </Desk.Provider>
+}
+
 function TestBacklink() {
   window.linked = useExcerpts()?.backlink
   return null
@@ -137,6 +154,10 @@ if (location.hash === '#merge') {
   window.vault = {version:1,selected:'vault',groups:[{id:'vault',name:'Reading',color:1,
     items:[card('b.md'),card('c.md')],hops:[],snapshots:[]}]}
   app = <TestPortable />
+} else if (location.hash === '#scroll') {
+  localStorage.setItem('wuwei.walk.v1.scroll',JSON.stringify({items:[{path:'demo.md',x:-220,y:-200,w:440,h:400}],
+    hops:[],history:['demo.md'],index:0}))
+  app = <TestCanvas />
 } else if (location.hash === '#tiles') {
   const term = {terminal:'shell',machine:'',w:380,h:400,x:400,y:0}
   localStorage.setItem('wuwei.canvas-terms.v2.tiles.default', JSON.stringify([term]))

@@ -626,6 +626,54 @@ def check(page, url):
     expect(page.locator(".pdf-receiving")).to_have_count(0)
     assert "连续摘录已停止" in page.evaluate("window.issue")
     assert page.evaluate("getText()") == edited
+    # On a reading card, the hand tool must still pan on drag, but wheel
+    # gestures belong to the note even at either end of its scroll range.
+    page.goto(f"{url}?canvas#scroll")
+    note = page.locator(".card-body-scroll:visible")
+    note.wait_for()
+    zoom = page.locator(".zoom-value")
+    initial = zoom.inner_text()
+    click("平移画布")
+    note.hover()
+    page.mouse.wheel(0, 180)
+    page.wait_for_function("document.querySelector('.card-body-scroll').scrollTop > 0")
+    note.evaluate("e => e.scrollTop = e.scrollHeight")
+    page.mouse.wheel(0, 180)
+    page.mouse.wheel(0, -120)
+    page.wait_for_function("() => {const n=document.querySelector('.card-body-scroll'); return n.scrollTop < n.scrollHeight - n.clientHeight - 1}")
+    expect(zoom).to_have_text(initial)
+    rect = note.bounding_box()
+    page.mouse.down()
+    page.mouse.move(rect["x"] + rect["width"]/2 + 60, rect["y"] + rect["height"]/2, steps=5)
+    page.mouse.up()
+    page.wait_for_function("x => document.querySelector('.card-body-scroll').getBoundingClientRect().x > x + 40", arg=rect["x"])
+    click("选择节点")
+    page.mouse.move(80, 210)
+    page.mouse.wheel(0, 180)
+    expect(zoom).not_to_have_text(initial)
+    # A wheel transaction may still be addressed to the stage when the
+    # cursor is over the note. Stop the zoom animation and scroll once.
+    frozen = note.evaluate("""el => {
+        el.scrollTop = 0
+        const {x,y}=el.getBoundingClientRect()
+        document.querySelector('.global-stage').dispatchEvent(new WheelEvent('wheel',
+          {bubbles:true,cancelable:true,clientX:x+40,clientY:y+40,deltaY:80}))
+        return document.querySelector('.zoom-value').textContent
+    }""")
+    assert note.evaluate("el => el.scrollTop") == 80
+    page.wait_for_function("!document.querySelector('.global-plot').hasAttribute('data-camera-moving')")
+    expect(zoom).to_have_text(frozen)
+    # A modifier is an explicit zoom request even when over the note.
+    note.evaluate("""el => {
+        const {x,y}=el.getBoundingClientRect()
+        for (let i=0;i<5;i++) el.dispatchEvent(new WheelEvent('wheel',
+          {bubbles:true,cancelable:true,clientX:x+40,clientY:y+40,ctrlKey:true,deltaY:210}))
+    }""")
+    page.wait_for_function("document.querySelector('.global-plot').dataset.overview === 'true'")
+    note.evaluate("el => el.scrollTop = 0")
+    page.locator(".open-sheet").hover()
+    page.mouse.wheel(0, 100)
+    page.wait_for_function("document.querySelector('.card-body-scroll').scrollTop > 0")
     assert not errors, errors
 
 
