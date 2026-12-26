@@ -9,6 +9,7 @@ from playwright.sync_api import sync_playwright, expect
 def check(page, url):
     # The simulated model records only the explicit request, never calls a network service.
     page.add_init_script("""window.mygo = {callWith: async (method, args) => {
+      if (method === 'Desktop.CopyPath') { window.copied = args[0]; return }
       if (method === 'Assistant.ListModels') return ['fixture']
       if (method === 'Assistant.Settings') return {configured:location.hash !== '#public' && (location.hash !== '#navigation' || !!window.visionModel), model:'fixture', base_url:'local'}
       if (method === 'Library.PDFIndex' && !args[1].action.endsWith('-ocr')) {
@@ -688,6 +689,39 @@ def check(page, url):
     expect(translate).to_have_count(1)
     expect(translate).to_be_disabled()
     code = page.get_by_text("default,high_priority", exact=True)
+    modes = page.get_by_role("group", name="正文模式")
+    expect(modes).to_have_text("")
+    for label in ("阅读", "编辑", "源码"):
+        button = modes.get_by_role("button", name=label, exact=True)
+        expect(button).to_have_attribute("title", label)
+        expect(button.locator("svg")).to_be_visible()
+    expect(modes.get_by_role("button", name="阅读")).to_have_attribute("aria-pressed", "true")
+    paragraph = page.get_by_text("Paragraph", exact=True)
+    paragraph.click()
+    code.click()
+    expect(page.locator(".inline-source, .block-handle, .inline-append")).to_have_count(0)
+    paragraph.evaluate("el => window.getSelection().selectAllChildren(el)")
+    paragraph.dispatch_event("pointerup", {"button": 0})
+    expect(page.locator(".mark-float .excerpt-split")).to_be_visible()
+    click("复制代码")
+    assert page.evaluate("window.copied") == "queue:\n  - default,high_priority"
+    expect(page.locator(".copy-code")).to_have_attribute("aria-label", "已复制")
+    page.evaluate("window.copied = null")
+    code.evaluate("el => window.getSelection().selectAllChildren(el)")
+    code.dispatch_event("pointerup", {"button": 0})
+    expect(page.locator(".mark-float .excerpt-split, .mark-tools")).to_have_count(0)
+    keyboard.press("ControlOrMeta+Shift+c")
+    assert page.evaluate("window.copied") == "queue:\n  - default,high_priority"
+    assert page.evaluate("getSelection().toString()") == "default,high_priority"
+    click("填入终端")
+    assert page.evaluate("window.sharedCode") == "default,high_priority"
+    expect(page.locator(".inline-source")).to_have_count(0)
+    code.evaluate("el => window.getSelection().selectAllChildren(el)")
+    click("编辑")
+    code.click()
+    expect(page.locator(".inline-source")).to_be_visible()
+    click("阅读")
+    expect(page.locator(".inline-source")).to_have_count(0)
     code.evaluate("el => window.getSelection().selectAllChildren(el)")
     expect(translate).to_be_enabled()
     expect(translate).to_be_in_viewport(ratio=1)
@@ -708,6 +742,7 @@ def check(page, url):
     expect(bubble.locator(".auxiliary-result")).to_have_text("测试")
     assert page.evaluate("window.request") == ["translate", "zh-CN", "From the left card"]
     keyboard.press("Escape")
+    click("编辑")
     page.locator(".inline-block").first.click(position={"x":16,"y":12})
     keyboard.press("End")
     keyboard.press("Shift+Home")

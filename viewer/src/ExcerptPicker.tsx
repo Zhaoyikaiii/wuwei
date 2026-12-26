@@ -50,7 +50,7 @@ export function ReceiveExcerpts({path, session, cursor, panel}: {
   }
   return <>
     <button type="button" className="icon-button excerpt-receive" aria-label={label} aria-pressed={!!here}
-      title={here ? tr('第 {0} 行后 · 点击停止连续摘录',here.point.line) : label + ' · ' + tr('先点击正文或空行，再开启连续摘录。未放置光标时追加到末尾。')}
+      title={here ? tr('第 {0} 行后 · 点击停止连续摘录',here.point.line) : label + ' · ' + tr('在编辑模式下点击正文或空行，再开启连续摘录。未放置光标时追加到末尾。')}
       disabled={!here && disabled} onMouseDown={e => e.preventDefault()}
       onClick={e => here ? controls.receive() : place(e.currentTarget)}><Icon name="quote" /></button>
     {here && <button type="button" className="icon-button" aria-label={tr('移动摘录位置')} disabled={disabled}

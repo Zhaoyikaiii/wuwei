@@ -2,7 +2,7 @@ import {useEffect, useState, type RefObject} from 'react'
 import {createPortal} from 'react-dom'
 import type {Command, EditorView} from '@codemirror/view'
 import {inlineFormats, pasteAddress, webAddress} from './writingCommands'
-import {selectionToolbarTops} from './writingViewport'
+import {selectedCodeBlock, selectionToolbarTops} from './writingViewport'
 import {tr} from './i18n.ts'
 import {Icon} from './Icon'
 
@@ -23,7 +23,7 @@ export function WritingOverlay({host, view, format}: Props) {
     function select() {
       const sel = window.getSelection()
       const range = sel?.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null
-      if (!range || !body.contains(range.commonAncestorContainer) || view.current?.composing ||
+      if (!range || !body.contains(range.commonAncestorContainer) || view.current?.composing || selectedCodeBlock(range) ||
           !range.toString().trim() || range.toString().includes('\n')) {
         setSelection(undefined)
         return

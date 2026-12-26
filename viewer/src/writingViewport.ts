@@ -1,6 +1,12 @@
 import type {Completion} from '@codemirror/autocomplete'
 import {repositionTooltips, tooltips, type EditorView} from '@codemirror/view'
 
+// 高亮器会把同一个代码块拆成多个 span。跨行选取时按整个选区的公共祖先判断。
+export function selectedCodeBlock(range: Range) {
+  const node = range.commonAncestorContainer
+  return (node instanceof Element ? node : node.parentElement)?.closest('.reading-code')
+}
+
 // 格式栏高 36px，摘录栏预留 40px。窗口边缘放不下时，两栏在同侧分行显示。
 export function selectionToolbarTops({top, bottom}: Pick<DOMRect, 'top' | 'bottom'>, height: number) {
   const above = top - 44, below = bottom + 8, limit = height - 48

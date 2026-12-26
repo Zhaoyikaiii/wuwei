@@ -118,9 +118,10 @@ function TestCanvas() {
   })
   const cards = new Map([[note.path,note]])
   const links = {incoming:new Map(),outgoing:new Map()}
+  const agents = location.hash === '#selection' ? {cards:[], shareNote:(_, anchor) => { window.sharedCode = anchor.quote }} : undefined
   return <Desk.Provider value={{...desk,root:walk.root,groupId:walk.group.id,drafts:{get:()=>draft},openSettings}}>
     <div style={{position:'relative',height:'calc(100dvh - 26px)'}}>
-      <GlobalCanvas board={{walk,cards,links,revision:1}} nodes={[note]} edges={[]} motion showGraph={false} />
+      <GlobalCanvas board={{walk,cards,links,revision:1,agents}} nodes={[note]} edges={[]} motion showGraph={false} />
     </div>
     {settings === 'auxiliary' && <aside className="settings-sidebar" style={{position:'fixed',top:0,left:0,width:340,zIndex:10}}>
       <AuxiliarySettings root={walk.root} />

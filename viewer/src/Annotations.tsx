@@ -6,7 +6,7 @@ import {SelectionBubble, TranslateSelection} from './AuxiliaryModel'
 import {colorLabel, colors, knowledgeBody, location, markColor, outdated, sortMarks, type MarkColor} from './annotationModel'
 import {useExcerpts} from './ExcerptPicker'
 import {useDesk} from './desk'
-import {selectionToolbarTops} from './writingViewport'
+import {selectedCodeBlock, selectionToolbarTops} from './writingViewport'
 import {tr} from './i18n'
 import {Icon} from './Icon'
 import type {AgentController} from './useAgentCards'
@@ -155,7 +155,7 @@ export function MarkButtons({state, active, selected, frame, pdf, panel, capture
   const collecting = pdf && !!state.excerpts?.receiver
   const undoAction = collecting ? state.excerpts?.undoCollection : state.undo
   const undoLabel = collecting ? tr('撤销上次摘录') : tr('撤销删除标注')
-  const [point, setPoint] = useState<{x: number; y: number}>()
+  const [point, setPoint] = useState<{x: number; y: number; code: boolean}>()
   const hide = useEffectEvent(() => { if (point) setPoint(undefined) })
   const shortcut = useEffectEvent((e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.repeat || state.disabled || document.querySelector('dialog[open]')) return
@@ -191,10 +191,11 @@ export function MarkButtons({state, active, selected, frame, pdf, panel, capture
       const x = rect && el ? rect.left + e.clientX * rect.width / el.clientWidth : e.clientX
       const y = rect && el ? rect.top + e.clientY * rect.height / el.clientHeight : e.clientY
       const selection = !pdf && window.getSelection()
-      const top = selection && selection.rangeCount && !selection.isCollapsed
-        ? selectionToolbarTops(selection.getRangeAt(0).getBoundingClientRect(), innerHeight).excerpt
+      const range = selection && selection.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : undefined
+      const top = range
+        ? selectionToolbarTops(range.getBoundingClientRect(), innerHeight).excerpt
         : y > 94 ? y - (innerWidth < 480 ? 78 : 54) : y + 20
-      setPoint({x: Math.max(Math.min(164, innerWidth / 2), Math.min(innerWidth - 164, x)), y: top})
+      setPoint({x: Math.max(Math.min(164, innerWidth / 2), Math.min(innerWidth - 164, x)), y: top, code: !!range && !!selectedCodeBlock(range)})
     }, options)
     return () => ctl.abort()
   }, [enabled, frame, pdf])
@@ -237,10 +238,11 @@ export function MarkButtons({state, active, selected, frame, pdf, panel, capture
       {undoAction && <button title={undoLabel + (navigator.platform.startsWith('Mac') ? ' (⌘Z)' : ' (Ctrl+Z)')}
         aria-label={undoLabel} disabled={state.disabled} onClick={() => void undoAction()}><Icon name="undo" /></button>}
     </>, toolbar)}
-    {enabled && !selection && selected && point && !state.disabled && !state.listing && (!collecting || state.binding) && createPortal(
+    {enabled && !selection && selected && point && !state.disabled && !state.listing && (!collecting || state.binding) &&
+      (state.binding || state.shareNote || (state.excerpts && !point.code)) && createPortal(
       <div className="mark-float" style={{left: point.x, top: point.y}} onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.preventDefault()}>
         {state.binding ? <button className="text-button" onClick={() => capture('note')}>{tr('绑定到这里')}</button> : <>
-        {state.excerpts && <div className="excerpt-split">
+        {state.excerpts && !point.code && <div className="excerpt-split">
           <button className="text-button" disabled={state.excerpts.busy} title={citeTitle} onClick={() => cite(false)}>
             {quick ? tr('追加到 {0}', quick.split('/').at(-1)!.replace(/\.md$/i, '')) : tr('追加到笔记')}
           </button>

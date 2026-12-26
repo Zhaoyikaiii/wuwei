@@ -25,11 +25,13 @@ Choose **Use system language** (the default), **简体中文** or **English** fr
 
 Open **Quick views** at the lower left and choose a quick view to see matching notes in the sidebar. Press `⌘K` (`Ctrl+K` on Windows/Linux) to search by text, property or folder (**Entities**) or follow a hierarchy or relation from a note (**Relations**). Follow a link, backlink, or **Related notes → Relation query** result to open the next note on the canvas. The standalone app embeds Wuwei Viewer and calls the Go index directly.
 
-Click a paragraph to edit it. Click an empty line between paragraphs to insert a new paragraph, or click below the last paragraph to continue writing. Leaving the empty line without typing keeps the file unchanged.
+Existing notes open in **Read** mode. Click or select text without changing the layout. Click the copy button at the top right of a code block to copy the entire block. You can also hover over the block or select part of it and press `⌘⇧C` (`Ctrl+Shift+C` on Windows/Linux). The standard copy shortcut copies only the selection.
+
+New notes open in **Edit** mode. In an existing note, choose **Edit** and click a paragraph to edit it in place. Click an empty line between paragraphs to insert a new paragraph, or click below the last paragraph to continue writing. Leaving the empty line without typing keeps the file unchanged.
 
 Live preview reveals the Markdown for bold, italic, strikethrough, inline code and links as the caret or selection reaches them. In lists, only the current or selected lines show their markers. You can check off other tasks without moving the caret. Press `Enter` to continue a list or quote. A new bullet task starts unchecked. Press `Enter` on an empty list item to move up a level or return to the body text.
 
-Use the up and down arrow keys to move between paragraphs. Press `Esc` to stop editing. Reopening the note restores your reading position. With the note body focused, press `Enter` to resume at the last caret position.
+Use the up and down arrow keys to move between paragraphs. Press `Esc` to stop editing. Reopening the note restores your reading position. In **Edit** mode, focus the note body and press `Enter` to resume at the last caret position.
 
 - Type `/` on an empty line and use the arrow keys and `Enter` to insert a heading, list, quote, code block, table or divider. Use `/meeting`, `/journal` or `/review` for a dated template.
 - Select text within one paragraph to toggle bold, italics, strikethrough or inline code, or insert a link. Paste an HTTP or HTTPS URL over a selection to use that text as the link label. Brackets, quotes and backticks close automatically.
@@ -75,7 +77,7 @@ Back and Forward restore jumps within the card, including positions on one page.
 - Bookmarks saves positions locally by vault and PDF path. Bookmarks support names, groups and deletion.
 - Notes groups highlights, comments, excerpts and note links with `#page=` by section. Select a mark to revisit the PDF or a citation to open its note. Links without coordinates use the first heading on their page when available.
 
-Open a note and PDF side by side. Click a blank line or paragraph in the note, then choose the quote icon (Collect PDF selections here) in the note toolbar. A line marks the insertion point after the current block or at the end if there is no caret. Drag over text or draw an area in the PDF. Each release inserts the next excerpt with a source link. Press Esc in the PDF or click × beside the destination name to stop. Collection also stops when you switch groups, hide the destination note or hide the last PDF.
+Open a note and PDF side by side. Choose **Edit** in the note, click a blank line or paragraph, then choose the quote icon (Collect PDF selections here) in the note toolbar. A line marks the insertion point after the current block or at the end if there is no caret. Drag over text or draw an area in the PDF. Each release inserts the next excerpt with a source link. Press Esc in the PDF or click × beside the destination name to stop. Collection also stops when you switch groups, hide the destination note or hide the last PDF.
 
 Click Undo in the confirmation or press Ctrl+Z (⌘Z on macOS) in the PDF to remove one excerpt at a time. To move the insertion point, click another paragraph or blank line in the note and choose the pointer icon beside the quote icon. Moving the insertion point or stopping collection keeps existing excerpts and clears the undo history. If the note changes independently, the next undo or insertion stops collection to protect those edits.
 

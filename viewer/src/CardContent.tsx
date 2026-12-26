@@ -275,7 +275,7 @@ export const CanvasReading = memo(function CanvasReading({groupId, session, curr
       </button>}
     </>
   }, [asleep, page, preview, editing, groupId, session, open, cursor, finish, handlers, blocked, begin, count, showLinks, locale])
-  return <div className="live-reading" ref={bodyRef} {...tools.events} onMouseDown={startBetween} onBlur={event => {
+  return <div className="live-reading" data-editable={!blocked} ref={bodyRef} {...tools.events} onMouseDown={startBetween} onBlur={event => {
     const body = event.currentTarget, editor = view.current
     if (!editor || body.contains(event.relatedTarget)) return
     requestAnimationFrame(() => {
@@ -390,6 +390,8 @@ function RelatedNotes(props: LinkProps) {
 
 const tabs = ['document', 'properties', 'connections'] as const
 type Tab = (typeof tabs)[number]
+const noteModes = [['read', '阅读', 'eye'], ['edit', '编辑', 'edit'], ['source', '源码', 'code']] as const
+type NoteMode = (typeof noteModes)[number][0]
 
 function Panel({id, visible, tab, children, source, panelRef}: {id: string; visible: boolean; tab: Tab; children: ReactNode; source?: boolean; panelRef?: RefObject<HTMLDivElement | null>}) {
   const [visited, setVisited] = useState(visible)
@@ -409,7 +411,8 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
   const desk = useDesk(), id = useId(), session = useMemo(() => desk.drafts.get(note.path), [desk.drafts, note.path])
   const snapshot = useSyncExternalStore(session.subscribe, session.snapshot), {doc, busy, dirty, recover, conflict, issues, loadError} = snapshot
   useEffect(() => { void session.load(revision, desk.changedPaths) }, [session, revision, desk.changedPaths])
-  const cursor = useRef(0), [source, setSource] = useState(false), [lintPanel, setLintPanel] = useState(0)
+  const cursor = useRef(0), [mode, setMode] = useState<NoteMode>('read'), [lintPanel, setLintPanel] = useState(0)
+  const source = mode === 'source'
   const [tab, setTab] = useState<Tab>('document'), [linkMode, setLinkMode] = useState<'direct' | 'query'>('direct')
   const [focus, setFocus] = useState(false)
   const docPanelRef = useRef<HTMLDivElement>(null)
@@ -419,7 +422,7 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
   const link = excerpts?.backlink
   useEffect(() => {
     if (!active || !link || link.path !== note.path) return
-    if (source || tab !== 'document') { setSource(false); setTab('document'); return }
+    if (source || tab !== 'document') { setMode('read'); setTab('document'); return }
     if (!doc && !loadError) return
     const viewport = docPanelRef.current!
     const row = viewport.querySelector<HTMLElement>('.inline-block[data-source-line="' + link.line + '"]')
@@ -434,7 +437,7 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
     excerpts.followed()
   }, [active, link, note.path, source, tab, doc, loadError])
   useEffect(() => {
-    if (active && target?.path === note.path) { setSource(false); setTab('document') }
+    if (active && target?.path === note.path) { setMode('read'); setTab('document') }
   }, [active, target, note.path])
   const findInputRef = useRef<HTMLInputElement>(null)
   const noteFind = useView(s => s.noteFind)
@@ -448,7 +451,7 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
     if (noteMotion.kind === 'toggleSource') {
       if (doc && !recover) {
         setTab('document')
-        setSource(s => !s)
+        setMode(source ? 'read' : 'source')
         setLintPanel(0)
       }
       return
@@ -611,13 +614,21 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
 
   useEffect(() => { if (active && session.snapshot().issues) session.check() }, [active, session, revision])
   const fresh = active && desk.created === note.path && !!doc
-  useEffect(() => { if (fresh) { setSource(false); setTab('document'); desk.setCreated('') } }, [fresh])
+  useEffect(() => { if (fresh) { setMode('edit'); setTab('document'); desk.setCreated('') } }, [fresh])
 
   const paths = useMemo(() => ({outgoing: links.outgoing.get(note.path) || [], incoming: links.incoming.get(note.path) || []}), [links, note.path])
   const count = useMemo(() => new Set([...paths.outgoing, ...paths.incoming]).size, [paths])
   const select = useCallback((next: Tab) => { setTab(next); document.getElementById(id + next + '-tab')?.focus({preventScroll: true}) }, [id])
   const showLinks = useCallback(() => select('connections'), [select]), showDocument = useCallback(() => setTab('document'), [])
   const chip = doc ? statusChip(snapshot) : null, taskFolder = projectTaskFolder(desk.schema, note.path, note.node_type)
+  function changeMode(next: NoteMode) {
+    if (mode === next) return
+    // WebKit 和 Chromium 都可能在点工具栏后保留选区，导致下一次单击只取消选中。
+    const selection = window.getSelection()
+    if (selection && docPanelRef.current?.contains(selection.anchorNode)) selection.removeAllRanges()
+    setMode(next)
+    setLintPanel(0)
+  }
 
   return (
     <>
@@ -634,19 +645,25 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
             </button>
           ))}
         </div>
+        {doc && tab === 'document' && <div className="note-modes" role="group" aria-label={tr('正文模式')}>
+          {noteModes.map(([value, label, icon]) => <button type="button" className="icon-button" key={value}
+            title={tr(label)} aria-label={tr(label)} aria-pressed={mode === value}
+            disabled={value !== 'read' && !!recover} onClick={() => changeMode(value)}>
+            <Icon name={icon} />
+          </button>)}
+        </div>}
         <div className="card-meta">
           {doc && tab === 'document' && <ReceiveExcerpts path={note.path} session={session} cursor={cursor} panel={docPanelRef} />}
           {doc && tab === 'document' && !source && <NoteAnnotations active={active} path={note.path} panel={docPanelRef} />}
           {native && active && doc && tab === 'document' && source && toolbar &&
             createPortal(<TranslateSelection root={desk.root} panel={docPanelRef} />, toolbar)}
           {chip && <button className="status-chip" data-tone={chip.tone} disabled={busy || !dirty || !!conflict || !!recover} onClick={() => void session.save()} title={tr('点击立即保存')}>{chip.text}</button>}
-          {!!issues?.length && <button className="status-chip" data-tone="danger" disabled={!!recover} onClick={() => { setTab('document'); setSource(true); setLintPanel((v) => v + 1) }} title={issues.map((i) => tr('第 {0} 行 · {1}', i.line, i.message)).join('\n')}>Lint · {issues.length}</button>}
+          {!!issues?.length && <button className="status-chip" data-tone="danger" disabled={!!recover} onClick={() => { setTab('document'); setMode('source'); setLintPanel((v) => v + 1) }} title={issues.map((i) => tr('第 {0} 行 · {1}', i.line, i.message)).join('\n')}>Lint · {issues.length}</button>}
           <button type="button" className="card-entity-badge" aria-label={nodeTypeLabel(note.node_type || 'note')} title={tr('查看分类规则与生效属性')} onClick={() => desk.openSchema(note.path)}>
             <i className="note-dot" aria-hidden="true" style={{background: nodeColor(note)}} /><span>{nodeTypeLabel(note.node_type || 'note')}</span>
           </button>
           {doc && <WriterStats content={doc.content} session={session} />}
-          {doc && tab === 'document' && <TypewriterToggle compact />}
-          <button className="text-button edit-card" disabled={!doc || !!recover} aria-pressed={source && tab === 'document'} onClick={() => { setSource(!source || tab !== 'document'); setTab('document'); setLintPanel(0) }}>{source && tab === 'document' ? tr('阅读') : tr('源码')}</button>
+          {doc && tab === 'document' && mode !== 'read' && <TypewriterToggle compact />}
           <button className="icon-button" type="button" disabled={!doc} title={tr('专注写作')} aria-label={tr('专注写作')} onClick={() => setFocus(true)}><Icon name="expand" /></button>
           {native && doc && tab === 'document' && <TextActions key={desk.root} root={desk.root} panel={docPanelRef} />}
           <CopyPath path={note.path} />
@@ -710,7 +727,7 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
           : source ? <CardEditor groupId={groupId} session={session} open={open} cursor={cursor} lintPanel={lintPanel} find={sourceFindTarget} />
           : (
             <ActiveReader value={active ? showDocument : null}>
-              <CanvasReading groupId={groupId} session={session} current={doc} blocked={!!recover} open={open} cursor={cursor} fresh={fresh}
+              <CanvasReading groupId={groupId} session={session} current={doc} blocked={!!recover || (mode === 'read' && !fresh)} open={open} cursor={cursor} fresh={fresh}
                 visible={visible || findOpen} count={count} showLinks={showLinks} />
             </ActiveReader>
           )}

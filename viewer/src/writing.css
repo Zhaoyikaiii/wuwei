@@ -22,7 +22,7 @@
 .inline-block[data-insert]::after{content:"";position:absolute;inset-inline:0;height:2px;pointer-events:none;background:var(--accent)}
 .inline-block[data-insert=before]::after{top:-5px}
 .inline-block[data-insert=after]::after{bottom:-5px}
-.live-reading .reading-table :is(td,th):hover{background:var(--hover);cursor:cell}
+.live-reading[data-editable=true] .reading-table :is(td,th):hover{background:var(--hover);cursor:cell}
 .reading .writing-image{display:block;margin-block:8px}
 .reading .writing-image img{margin-block:0}
 .writing-image>span{display:block;margin-top:4px;font-size:.9em;color:var(--muted)}
@@ -30,8 +30,8 @@
 .writing-image[data-align=right],.image-stage[data-align=right]{text-align:right}
 .reading .writing-image[data-align=center] img{margin-inline:auto}
 .reading .writing-image[data-align=right] img{margin-inline-start:auto}
-.live-reading img[data-image-source]{cursor:pointer}
-.live-reading img[data-image-source]:hover{outline:1px solid var(--accent)}
+.live-reading[data-editable=true] img[data-image-source]{cursor:pointer}
+.live-reading[data-editable=true] img[data-image-source]:hover{outline:1px solid var(--accent)}
 dialog.modal.block-dialog[open]{width:min(640px,92vw);padding:16px;display:flex;flex-direction:column;gap:12px;font-size:13px}
 .block-dialog>header,.block-dialog>footer,.grid-commands,.focus-writer>header{display:flex;align-items:center;gap:6px}
 .block-dialog>header{justify-content:space-between}

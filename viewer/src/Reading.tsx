@@ -7,7 +7,7 @@ import DOMPurify from 'dompurify'
 import {lex, taskOffsets, blockSpans, blankRows, type BlockSpan} from './markdown'
 import {useDesk, readNote} from './desk'
 import {frontmatter, resolveWiki, section} from './vault'
-import {errorText, native, readAsset, type Document} from './api'
+import {copyText, errorText, native, readAsset, type Document} from './api'
 import {MarkRequest} from './Annotations'
 import {pdfExcerpt} from './excerpt'
 import {useExcerpts} from './ExcerptPicker'
@@ -16,6 +16,7 @@ import {Icon} from './Icon'
 import {imageLayout} from './writingBlocks'
 import {NoteOutline} from './NoteOutline'
 import {headingOffset, headingTargets} from './outline'
+import {selectedCodeBlock} from './writingViewport'
 
 function Formula({value, block}: {value: string; block: boolean}) {
   try {
@@ -60,11 +61,50 @@ function Diagram({code}: {code: string}) {
   return image ? <img className="diagram" src={image} alt={tr('Mermaid 图表')} /> : <pre>{failed ? tr('图表解析失败\n') : ''}{code}</pre>
 }
 
+// 所有代码块共用一个快捷键。优先使用选区，普通复制仍只复制选中的文字。
+let copyButtons = 0
+function copyCodeKey(event: KeyboardEvent) {
+  if (event.code !== 'KeyC' || !event.shiftKey || !(event.metaKey || event.ctrlKey) || event.altKey ||
+      event.defaultPrevented || event.isComposing || event.repeat) return
+  if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable],.herdr-screen')) return
+  const selection = window.getSelection()
+  const block = selection?.rangeCount && !selection.isCollapsed ? selectedCodeBlock(selection.getRangeAt(0))
+    : document.querySelector('.reading-code:focus-within') ?? document.querySelector('.reading-code:hover')
+  const button = block?.querySelector<HTMLButtonElement>('.copy-code')
+  if (!button || (document.querySelector('dialog[open]') && !button.closest('dialog[open]'))) return
+  event.preventDefault()
+  button.click()
+}
+
+function CopyCode({code}: {code: string}) {
+  const [state, setState] = useState<'idle' | 'copying' | 'done' | 'error'>('idle')
+  useEffect(() => {
+    if (++copyButtons === 1) window.addEventListener('keydown', copyCodeKey)
+    return () => { if (--copyButtons === 0) window.removeEventListener('keydown', copyCodeKey) }
+  }, [])
+  useEffect(() => {
+    if (state !== 'done' && state !== 'error') return
+    const timer = window.setTimeout(() => setState('idle'), 1600)
+    return () => window.clearTimeout(timer)
+  }, [state])
+  const label = state === 'done' ? tr('已复制') : state === 'error' ? tr('复制失败') : tr('复制代码')
+  const mac = navigator.platform.startsWith('Mac')
+  return <button type="button" className="icon-button copy-code" aria-label={label} data-state={state}
+    title={label + (mac ? ' (⌘⇧C)' : ' (Ctrl+Shift+C)')} aria-keyshortcuts={mac ? 'Meta+Shift+C' : 'Control+Shift+C'}
+    onMouseDown={e => e.preventDefault()} onClick={async e => {
+      e.stopPropagation()
+      if (state === 'copying') return
+      setState('copying')
+      try { await copyText(code); setState('done') } catch { setState('error') }
+    }}><Icon name={state === 'done' ? 'check' : state === 'error' ? 'alert' : 'copy'} /></button>
+}
+
 function CodeBlock({language, code}: {language: string; code: string}) {
   const lang = language.split(/\s/)[0].toLowerCase()
   if (lang === 'mermaid') return <Diagram code={code} />
-  if (!lang || !highlight.getLanguage(lang) || code.length > 150000) return <pre><code>{code}</code></pre>
-  return <pre><code dangerouslySetInnerHTML={{__html: highlight.highlight(code, {language: lang, ignoreIllegals: true}).value}} /></pre>
+  const body = !lang || !highlight.getLanguage(lang) || code.length > 150000 ? <code>{code}</code>
+    : <code dangerouslySetInnerHTML={{__html: highlight.highlight(code, {language: lang, ignoreIllegals: true}).value}} />
+  return <pre className="reading-code">{body}<CopyCode code={code} /></pre>
 }
 
 function Asset({origin, target, wiki, label, raw}: {raw?: string; origin: string; target: string; wiki: boolean; label: string}) {

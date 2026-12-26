@@ -52,14 +52,14 @@ For a manual install, download the `wuwei-desktop-` archive for your system from
 ## Collect passages from a PDF
 
 1. Drop a PDF onto the canvas or follow a link to one in your vault, such as `[Paper](paper.pdf#page=3)`. Open the destination note alongside the PDF.
-2. Click a blank line or paragraph in the note, then choose **Collect PDF selections here** in its toolbar. Each time you select text or draw a box in the PDF, Wuwei inserts an excerpt and a source link into the note.
+2. In the note, choose **Edit**, click a blank line or paragraph, then choose **Collect PDF selections here** in its toolbar. Each time you select text or draw a box in the PDF, Wuwei inserts an excerpt and a source link into the note.
 3. With the PDF focused, press `⌘Z` or `Ctrl+Z` to undo one excerpt at a time, or `Esc` to stop. Wuwei flags duplicate selections from the same location. Open **Excerpts** in the PDF toolbar to search and jump back to a note.
 
 The [PDF reader](docs/reference.md#pdf-contents-and-search) opens password-free PDFs up to 128 MiB. Dropping a file copies it to the attachment folder, with a limit of 32 MiB per file. A box selection embeds a PNG, any available text and a link to the original area. Use **More PDF actions** to open a second view. On desktop, you can also recognize scanned text locally or convert a formula to LaTeX with a vision-capable auxiliary model.
 
 ## Working with your notes
 
-- **Writing and tabs.** Click a paragraph to edit Markdown in place. Move the cursor away to see the formatted text. Turn on typewriter scrolling to center the current line. Choose **Set as tab area** to keep [multiple tab areas](docs/reference.md#tabbed-reading-container) in one group.
+- **Writing and tabs.** Existing notes open in **Read** mode. Choose **Edit** to change a paragraph in place or **Source** to edit the full Markdown file. Turn on typewriter scrolling to center the current line. Choose **Set as tab area** to keep [multiple tab areas](docs/reference.md#tabbed-reading-container) in one group.
 - **Search and shared views.** Press `⌘K` or `Ctrl+K` to [find notes, PDF names and text across the vault, annotations, terminals and groups](docs/reference.md#search-the-workspace). [Save as shared view](docs/reference.md#save-and-share-a-view) stores note filters in `.wuwei/views.yaml`.
 - **Resume your work.** Save a layout snapshot or [sync groups, tasks and reading positions](docs/reference.md#switching-devices-and-closing-a-vault) through Git. Terminal sessions stay on their host machines. Check their status in the [Herdr inbox](docs/reference.md#herdr-inbox).
 - **Translation and summaries.** On desktop, translate selections or [whole PDF pages](docs/reference.md#translate-pdf-pages). Configure **Settings → Auxiliary model** per vault for polishing and summaries. Check the receiving service before sending text. MyMemory may retain text, so only send public content.

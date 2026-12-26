@@ -1073,6 +1073,7 @@ export function HelpModal({close, onCustomize}: {close: () => void; onCustomize?
         [tr('跳转到顶部 / 底部'), `${keyOf('note.scrollTop')} · ${keyOf('note.scrollBottom')}`],
         [tr('跳转到上一个 / 下一个标题'), `${keyOf('note.prevHeading')} · ${keyOf('note.nextHeading')}`],
         [tr('切换当前笔记源码编辑模式'), keyOf('note.toggleSource')],
+        [tr('复制代码'), `${command.trim()}+Shift+C`],
         [tr('沿链接展开 / 后退前进'), tr('点正文双链 / {0} · {1}', keyOf('canvas.back'), keyOf('canvas.forward'))],
       ],
     },
