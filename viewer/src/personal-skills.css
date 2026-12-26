@@ -1,0 +1,71 @@
+.personal-pick-skill,.personal-pin button,.personal-used-skill{
+  display:inline-flex;align-items:center;gap:6px;min-width:0;height:28px;border-radius:var(--r-sm);padding:0 8px;
+  font-size:12px;color:var(--muted);white-space:nowrap;transition:background-color .12s ease-out;
+}
+.personal-pick-skill{flex:none;border:1px solid var(--line)}
+:is(.personal-pick-skill,.personal-pin button,.personal-used-skill,.personal-skill-more):enabled:hover,
+.personal-pick-skill[aria-expanded=true]{background:var(--soft);color:var(--ink)}
+:is(.personal-pick-skill,.personal-pin button,.personal-used-skill,.personal-skill-search) .icon{
+  width:14px;height:14px;flex:none;
+}
+.personal-pin{
+  display:flex;align-items:center;margin:8px 12px 0;width:fit-content;max-width:calc(100% - 24px);
+  background:var(--soft);border-radius:var(--r-sm);
+}
+.personal-pin button{color:var(--text)}
+.personal-pin button:first-child{padding-right:4px}
+.personal-pin button:first-child .icon{color:var(--accent)}
+.personal-pin button:last-child{flex:none;padding:0 6px}
+.personal-pin span,.personal-used-skill{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.personal-pin+textarea{padding-top:8px;min-height:44px}
+.personal-used-skill{display:flex;height:22px;padding:0;margin-bottom:4px;color:var(--muted)}
+.personal-used-skill:hover{text-decoration:underline;text-underline-offset:3px}
+.personal-skill-summary{
+  color:var(--muted);font-size:13px;line-height:1.65;margin:4px 8px 8px;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
+}
+.personal-examples[data-compact=true]{
+  display:flex;align-items:center;gap:4px;flex:none;margin:0 auto;padding-top:0;
+  overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain;
+}
+.personal-examples[data-compact=true] button{width:auto;flex:none;max-width:100%;min-height:28px;font-size:12px;color:var(--muted)}
+.personal-examples[data-compact=true] .personal-skill-summary{margin-block:0;-webkit-line-clamp:1;font-size:12px}
+@container personal (height < 400px){
+  .personal-examples[data-compact=true]{display:none}
+}
+.personal-commands.personal-skill-menu{
+  width:min(448px,100%);
+  display:flex;flex-direction:column;overflow:hidden;
+}
+.personal-skill-menu [role=listbox]{min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.personal-skill-search{display:flex;align-items:center;gap:8px;padding:0 8px;height:34px;flex:none;color:var(--muted);border-bottom:1px solid var(--hairline);margin-bottom:4px}
+.personal-skill-search input,.personal-skill-list input{
+  min-width:0;flex:1;background:transparent;border:0;outline-offset:-2px;color:var(--ink);font:inherit;height:30px;
+}
+.personal-skill-search input:focus-visible{outline:none}
+.personal-skill-search code{font-size:11px;font-variant-numeric:tabular-nums;margin-right:4px}
+.personal-skill-list{margin-top:12px;border-block:1px solid var(--hairline);padding:4px 0}
+.personal-skill-list input{display:block;width:100%;padding:0 8px;border-bottom:1px solid var(--hairline);margin-bottom:4px}
+.personal-skill-list>p{font-size:13px;color:var(--muted);padding:8px}
+.personal-skill-more{margin-top:4px;text-align:left;min-height:30px;padding:0 8px;font-size:12px;color:var(--muted);border-radius:var(--r-sm)}
+:is(.personal-skill-menu,.personal-skill-list) .personal-skill-option{
+  width:100%;height:auto;min-height:34px;display:flex;align-items:center;gap:12px;border-radius:var(--r-sm);
+  text-align:left;color:var(--ink);padding:6px 8px;font-size:13px;line-height:18px;
+}
+.personal-skill-option:hover{background:var(--soft)}
+.personal-skill-info{display:flex;flex:1;flex-direction:column;min-width:0;color:var(--ink);gap:2px}
+.personal-skill-info>span{display:flex;gap:8px;align-items:baseline;min-width:0}
+.personal-skill-info strong,.personal-skill-info small,.personal-skill-info code{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.personal-skill-info strong{font-weight:500;color:var(--ink)}
+.personal-skill-info code{color:var(--faint);font-size:11px;width:auto;max-width:50%}
+.personal-skill-info small{color:var(--muted);width:100%;font-size:12px}
+.personal-skill-source{flex:none;font-size:11px;color:var(--faint)}
+@container personal (width < 400px){
+  .personal-toolbar{gap:4px}
+  .personal-pick-skill{padding-inline:6px}
+  .personal-context{padding-left:6px;gap:2px}
+  .personal-pick-skill .icon{display:none}
+}
+@media(pointer:coarse){
+  .personal-skill-search input,.personal-skill-list input{font-size:16px}
+}

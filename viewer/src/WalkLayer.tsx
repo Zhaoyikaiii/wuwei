@@ -29,6 +29,7 @@ export interface Board {
   walk: Walk; cards: Map<string, GlobalNode>; links: Connections; revision: number
   search: () => void; local: (path: string) => void; create: (point?: {x: number; y: number}) => void
   organize: (path: string) => void; agents?: AgentController; terminals?: CanvasTerminalsController
+  replies?: {items: Rect[]; layer: React.ReactNode; openSource: (path: string) => void}
   moveTerminalToGroup?: (address: string, targetGroupId: string, sourceGroupId?: string) => void
 }
 
@@ -670,6 +671,7 @@ export const WalkLayer = memo(function WalkLayer({board, plane, overview = false
           </div>
         )
       })}
+      {board.replies?.layer}
     </div>
   )
 })

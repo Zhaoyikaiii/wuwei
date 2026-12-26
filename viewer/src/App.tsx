@@ -1,3 +1,4 @@
+import {flushSync} from 'react-dom'
 import {inboxKey} from './inboxModel'
 import {milestone, trackVault} from './performanceStats'
 import {groupLabel} from './groupState'
@@ -56,6 +57,10 @@ import {Desk, useWorkspace} from './desk'
 import {HelpModal, IndexModal, SettingsPanel, VaultControls, WorkspaceDialogs} from './WorkspaceDialogs'
 import {ReadingAssistant} from './ReadingAssistant'
 import {AgentPanel} from './AgentPanel'
+import {PersonalAgentPanel} from './PersonalAgentPanel'
+import {createPersonalDrafts} from './personalDrafts'
+import {PersonalCanvas, usePersonalCanvas} from './PersonalCanvas'
+import {selectedText} from './AuxiliaryModel'
 import {useAgentCards} from './useAgentCards'
 import {useCanvasTerminals} from './useCanvasTerminals'
 import {useMCPTunnels} from './useMCPTunnels'
@@ -262,11 +267,54 @@ export default function App() {
   const clearPeekTimer = useCallback(() => { window.clearTimeout(peekTimer.current); peekTimer.current = undefined }, [])
   useEffect(() => clearPeekTimer, [clearPeekTimer])
   const agents = useAgentCards(walk.root, group.id)
+  const personalCombo = resolveShortcut('agent.personal', keybindings)
+  const activeNote = walk.active || center || ''
+  const [personalMode, setPersonalMode] = useState<'bubble' | 'focus' | null>(() => {
+    if (native || location.pathname !== '/personal') return null
+    return new URLSearchParams(location.search).get('mode') === 'bubble' ? 'bubble' : 'focus'
+  })
+  const personalOpen = personalMode !== null
+  const conversationOnly = personalMode === 'focus'
+  const personalDrafts = useMemo(createPersonalDrafts, [walk.root])
+  const [personalSelection, setPersonalSelection] = useState('')
+  const captureSelection = useCallback(() => {
+    const card = activeNote && document.querySelector(`.walk-card[data-note-path="${CSS.escape(activeNote)}"]`)
+    setPersonalSelection(card ? selectedText(card.querySelector('.card-body-scroll:not([hidden]),.card-source:not([hidden])')).text : '')
+  }, [activeNote])
+  useEffect(() => setPersonalSelection(''), [activeNote, group.id, walk.root])
+  useEffect(() => {
+    if (!personalOpen) return
+    const select = (e: Event) => {
+      if (e.target instanceof Element && e.target.closest('.walk-card[data-note-path]')) captureSelection()
+    }
+    document.addEventListener('pointerup', select)
+    document.addEventListener('keyup', select)
+    return () => {
+      document.removeEventListener('pointerup', select)
+      document.removeEventListener('keyup', select)
+    }
+  }, [personalOpen, captureSelection])
+  const hidePersonal = () => {
+    setPersonalMode(null)
+    setPersonalSelection('')
+  }
+  const closePersonal = () => {
+    // The launcher is inert until the focused view has been dismissed.
+    flushSync(hidePersonal)
+    document.querySelector<HTMLElement>('.personal-launch')?.focus({preventScroll: true})
+  }
+  const openPersonal = useCallback(() => {
+    captureSelection()
+    setMenu(null)
+    setPersonalMode(mode => mode ?? 'bubble')
+    document.querySelector<HTMLTextAreaElement>('.personal-composer textarea')?.focus()
+  }, [captureSelection])
   const inbox = useHerdrInbox(walk.root, group.id, agents, dialog === 'inbox')
   const mcpTunnels = useMCPTunnels(walk.root)
   const terminals = terminalActivity(agents.herdr, agents.cards)
   const visibleRef = useRef(walk.visible); visibleRef.current = walk.visible
   const canvasTerminals = useCanvasTerminals(walk.root, group.id, agents.herdr, agents.herdrScope, () => visibleRef.current, () => walk.viewportCenter.current)
+  const replies = usePersonalCanvas(walk, canvasTerminals.visible)
   useEffect(() => {
     if (!walk.root) return
     const liveMap = new Map((agents.herdr?.terminals || []).map((t) => [t.address, t]))
@@ -789,8 +837,15 @@ export default function App() {
 
   const handleGlobalKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.isComposing || e.defaultPrevented || groupAction || desk.job) return
+    const targetEl = e.target instanceof Element ? e.target : null
+    if (targetEl?.closest('.personal-settings')) return
+    if (!native && !schemaModal && !dialog && isModifiedStroke(personalCombo) && matchesCombo(e, personalCombo)) {
+      e.preventDefault(); clearPendingSeq()
+      if (!e.repeat) personalOpen ? closePersonal() : openPersonal()
+      return
+    }
+    if (targetEl?.closest('.personal-panel')) return
     if (e.key === 'Escape' && sidebar === 'settings' && document.querySelector<HTMLElement>('.settings-sidebar .agent-model-menu')?.offsetHeight) return
-    const targetEl = e.target instanceof HTMLElement ? e.target : null
     const inTerminal = !!targetEl?.closest('.herdr-screen[data-control=true],.terminal-card')
     if (desk.root && !schemaModal && !dialog && inTerminal && matchesCombo(e, 'Mod+Shift+ArrowLeft')) {
       e.preventDefault()
@@ -1181,7 +1236,6 @@ export default function App() {
   const viewsCombo = shortcutOf('sidebar.views')
   const schemaCombo = shortcutOf('sidebar.schema')
   const wfCombo = shortcutOf('sidebar.workflows')
-  const termCombo = shortcutOf('sidebar.terminal')
   const settingsCombo = shortcutOf('sidebar.settings')
   const graphCombo = shortcutOf('canvas.graph')
   const filterCombo = shortcutOf('canvas.filter')
@@ -1339,6 +1393,7 @@ export default function App() {
       make('terminal.toCanvas', () => void placeTerminalOnCanvas(), {disabled: !desk.root}),
       make('terminal.escapeFocus', toggleCanvasTerminalFocus),
       make('agent.workspace', openWorkspaceAgent, {disabled: !desk.root, badge: terminals.summary || undefined, badgeTone: terminals.running ? 'running' : terminals.pending ? 'warn' : 'neutral'}),
+      ...native ? [] : [make('agent.personal', openPersonal)],
       make('agent.usage', () => { setMenu(null); setDialog('usage') }),
       make('git.pull', () => void runGitQuickAction('pull'), {disabled: !desk.root}),
       make('git.commit', () => { setMenu(null); setDialog('git') }, {disabled: !desk.root}),
@@ -1413,7 +1468,7 @@ export default function App() {
           title: tr('终端') + ' · ' + (t.title || t.name || t.agent || t.program || t.address),
           description: [t.machine || tr('本机'), row.current_vault && t.group_id ? names.get(t.group_id) : t.vault, t.cwd].filter(Boolean).join(' · '),
           keywords: ['terminal', 'herdr', 'inbox', t.agent || ''],
-          run: () => { inbox.setHistory(false); inbox.setTarget(inboxKey(t)); setDialog('inbox') },
+          run: () => { inbox.setTarget(inboxKey(t)); setDialog('inbox') },
         })
       }
     }
@@ -1465,9 +1520,9 @@ export default function App() {
 
     return items
   }, [
-    keybindings, desk, cards, addCard, workflowSnap, terminals.summary, terminals.running, terminals.pending, inbox.rows, inbox.setHistory, inbox.setTarget,
+    keybindings, desk, cards, addCard, workflowSnap, terminals.summary, terminals.running, terminals.pending, inbox.rows, inbox.setTarget,
     runTileCommand, walk, canvasTerminals, agents.panelOpen, graph, folder, submitting, theme, toggleThemeMode,
-    groups, group.id, selectGroup, cycleGroup, moveFocusedToAdjacentGroup, recent, openWorkflowDesigner, openSettings, setCanvasOption, search, openHistory,
+    groups, group.id, selectGroup, cycleGroup, moveFocusedToAdjacentGroup, recent, openWorkflowDesigner, openSettings, setCanvasOption, search, openHistory, openPersonal,
     noteFind, openNoteFind, stepNoteFind, dispatchNoteMotion, breadcrumbPath, copyCurrentPath, revealCurrentPath, locale,
   ])
 
@@ -1545,14 +1600,32 @@ export default function App() {
 
   const showGroup = useCallback((action: GroupAction) => { setMenu(null); setGroupAction(action) }, [])
   const organize = useCallback((path: string) => showGroup({type: 'transfer', path}), [showGroup])
-  const board = {walk, cards, links, revision, search, local, create: (point?: {x: number; y: number}) => desk.newNote(folder, {point}), organize, agents, terminals: canvasTerminals, moveTerminalToGroup}
+  const pulling = portable.pull.isPending && !gitBarQuery.error
+  const loadingGraph = (loading || status?.indexing) && !data.nodes.length
+  const personalLauncher = !native && (
+    <button className="icon-button personal-launch" aria-label={tr('个人助手')} aria-expanded={personalOpen}
+      aria-controls={personalOpen ? 'personal-panel' : undefined} aria-haspopup="dialog"
+      aria-keyshortcuts={toAriaKeyShortcuts(personalCombo, leaderKey)} title={withShortcutHint(tr('个人助手'), personalCombo, leaderKey)}
+      onMouseDown={e => e.preventDefault()} onClick={personalOpen ? closePersonal : openPersonal}>
+      <Icon name="message" /><span>{tr('个人助手')}</span>
+    </button>
+  )
+  const board = {walk, cards, links, revision, search, local, create: (point?: {x: number; y: number}) => desk.newNote(folder, {point}), organize, agents, terminals: canvasTerminals, moveTerminalToGroup, replies}
 
   return (
     <Desk value={desk}>
       {closing && <div className="vault-transition" role="status"><span>{tr('正在保存并结束当前工作区…')}</span></div>}
       <div className="app" data-sidebar={sidebar || 'closed'} inert={closing}>
-        <div className="layout">
-          <main className="workspace">
+        <div className="layout" data-conversation={conversationOnly || undefined}>
+          <main className="workspace" inert={conversationOnly}
+            onPointerDownCapture={e => {
+              // Keep the bubble available while selecting text in a note.
+              if (personalMode === 'bubble' && !(e.target as Element).closest('.personal-launch,.walk-card[data-note-path]')) hidePersonal()
+            }}
+            onDragOverCapture={replies.onDrag} onDropCapture={e => {
+              replies.onDrag(e)
+              if (e.defaultPrevented) hidePersonal()
+            }}>
             <header className="workspace-heading">
               {!!walk.root && <GroupBar live={agents.herdr} background={inbox.background} walk={walk} cards={cards} show={showGroup}
                 history={openHistory} saveSnapshot={target => {
@@ -1562,6 +1635,7 @@ export default function App() {
                   } catch (e) { desk.setIssue(tr('快照保存失败 · {0}', errorText(e))) }
                 }}
                 expanded={menu === 'notes'} setExpanded={(o) => setMenu(o ? 'notes' : null)} onDropTerminal={moveTerminalToGroup} />}
+              {(welcome || loadError || pulling || loadingGraph) && personalLauncher}
             </header>
             <div className="workspace-body">
               <nav className="canvas-actions" aria-label={tr('画布导航')} onPointerEnter={keepPeek}>
@@ -1643,14 +1717,14 @@ export default function App() {
                   </div>
                 ) : loadError ? (
                   <div className="plot-message" role="alert"><Icon name="network" /><p>{loadError}</p><button className="plain-button" onClick={() => setGraphRetry(v => v + 1)}>{tr('重新读取')}</button></div>
-                ) : portable.pull.isPending && !gitBarQuery.error ? (
+                ) : pulling ? (
                   <div className="plot-message" role="status">{tr('正在拉取…')}</div>
-                ) : (loading || status?.indexing) && !data.nodes.length ? (
+                ) : loadingGraph ? (
                   <div className="plot-message" role="status">{status?.indexing ? tr('正在索引当前文件夹…') : tr('正在读取图谱…')}</div>
                 ) : (
                   <>
-                    <GlobalCanvas key={walk.root} markTarget={markTarget} setMarkTarget={setMarkTarget} {...visible} center={center} board={board} canvasControls={canvasControls} motion={motion} showGraph={graph} labels={labels} minimap={minimap} grid={grid} />
-                    {!visible.nodes.length && !walk.items.length && (
+                    <GlobalCanvas key={walk.root} markTarget={markTarget} setMarkTarget={setMarkTarget} {...visible} center={center} board={board} canvasControls={canvasControls} personalLauncher={personalLauncher} motion={motion} showGraph={graph} labels={labels} minimap={minimap} grid={grid} />
+                    {!visible.nodes.length && !walk.items.length && !replies.items.length && (
                       <div className="plot-message">
                         <Icon name="network" /><h2>{data.nodes.length ? tr('没有匹配的笔记') : tr('还没有已索引的笔记')}</h2>
                         {!!data.nodes.length && <button className="plain-button" onClick={() => (hasFilter ? clear() : chooseFolder(''))}>{tr('清除筛选')}</button>}
@@ -1839,18 +1913,30 @@ export default function App() {
                       {!!gitBar.files?.length && <span className="statusbar-badge">{gitBar.files.length}</span>}
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="statusbar-btn"
-                    aria-expanded={agents.hubOpen} aria-haspopup="dialog" popoverTarget="workspace-terminal-picker"
-                    title={withShortcutHint(tr('工作区终端'), termCombo, leaderKey)}
-                  >
-                    <Icon name="terminal" />
-                  </button>
                 </div>
               </footer>
             )}
           </main>
+          {personalOpen && <PersonalCanvas value={walk.root ? {...replies, placeReply: message => {
+            hidePersonal()
+            replies.placeReply(message)
+          }} : undefined}>
+            <PersonalAgentPanel key={walk.root} focused={conversationOnly} toggleCanvas={() => setPersonalMode(conversationOnly ? 'bubble' : 'focus')} vaultRoot={walk.root} activeNote={activeNote} groupId={walk.root ? group.id : ''}
+              groupName={groupLabel(group)} openGroup={id => {
+                if (!groups.some(g => g.id === id)) return
+                hidePersonal()
+                selectGroup(id)
+              }} selection={personalSelection} clearSelection={() => setPersonalSelection('')}
+              drafts={personalDrafts} close={closePersonal} openNote={path => {
+                setMenu(null)
+                setWorkflowsFocused(false)
+                hidePersonal()
+                clearPeekTimer()
+                setHoverPeek(false)
+                closeDrawer()
+                replies.openSource(path)
+              }} />
+          </PersonalCanvas>}
         </div>
         {groupAction && <GroupDialog action={groupAction} walk={walk} cards={cards} close={() => setGroupAction(null)} />}
         {dialog === 'help' && <HelpModal close={() => setDialog(null)} onCustomize={() => openSettings('shortcuts')} />}

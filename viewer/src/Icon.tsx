@@ -59,6 +59,8 @@ const shapes: Record<string, ReactNode> = {
   panelLeft: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></>,
   panelRight: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></>,
   arrowUp: <path d="M12 20V4m-7 7 7-7 7 7" />,
+  message: <path d="M7 18H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-7l-5 3v-3ZM8 9h8m-8 4h5" />,
+  mic: <><rect x="8.5" y="2" width="7" height="13" rx="3.5" /><path d="M5 10.5a7 7 0 0 0 14 0M12 18v4m-3 0h6" /></>,
   menu: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 5v14" /></>,
   refresh: <><path d="M20 4v5h-5M4 20v-5h5" /><path d="M5 9a7 7 0 0 1 12-3l3 3M4 15l3 3a7 7 0 0 0 12-3" /></>,
   sun: <><circle cx="12" cy="12" r="3.5" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.6 1.6m10.8 10.8L19 19M5 19l1.6-1.6M17.4 6.6 19 5" /></>,

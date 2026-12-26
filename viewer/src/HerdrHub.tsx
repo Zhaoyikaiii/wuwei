@@ -1,11 +1,13 @@
 import {launchArgs, yoloArgs} from './workspaceTerminal'
 import {tr} from './i18n.ts'
-import {useMemo, useState} from 'react'
+import {useMemo, useRef, useState, type RefObject} from 'react'
 import {errorText, type HerdrMachine, type HerdrTerminal} from './api'
 import {Icon} from './Icon'
 import {Modal} from './Search'
 import {TerminalMenu, type MenuPoint, type TerminalAction} from './TerminalMenu'
-import {groupTerminals, terminalLabels, terminalOrder} from './agentLabels'
+import {groupTerminals, isLiveTerminal, terminalLabels, terminalOrder} from './agentLabels'
+import {matchTerminal} from './inboxModel'
+import {focusCanvasTerminalById} from './HerdrScreen'
 import {useExternalTerminals, type AgentController} from './useAgentCards'
 import type {CanvasTerminalsController} from './useCanvasTerminals'
 import {groupLabel} from './groupState'
@@ -22,6 +24,18 @@ export function machineAccent(name: string, local?: boolean): string {
 
 export function machineLabel(term: Pick<HerdrTerminal, 'machine'>, coreName?: string): string {
   return term.machine || coreName || tr('本机')
+}
+
+// Management and resume both claim sessions by address. The process or owner may have changed since the last poll.
+export async function bindExternal(controller: AgentController, term: HerdrTerminal, groupId: string, view: RefObject<HTMLElement | null>) {
+  const list = await controller.listExternalTerminals()
+  if (!view.current) return null
+  if (!list.some(t => isLiveTerminal(t) && t.address === term.address && t.machine === term.machine && t.pid === term.pid &&
+    t.cwd === term.cwd && t.group_id === term.group_id && t.vault === term.vault)) throw Error(tr('终端已变化，请刷新后重试'))
+  const bound = await controller.bindTerminal(term.address)
+  if (!view.current) return null
+  if (!matchTerminal({...term, group_id: groupId}, [bound])) throw Error(tr('终端已变化，请刷新后重试'))
+  return bound
 }
 
 function TerminalRow({term, title, status, active, current, disabled, sourceGroupName, open, actions}: {
@@ -73,18 +87,18 @@ function TerminalRow({term, title, status, active, current, disabled, sourceGrou
   )
 }
 
-export function HerdrHub({initialScope = 'workspace', controller, canvasTerminals, vaultRoot, groupId, groupName, allGroups = [], onMoveTerminalToGroup, openSettings}: {
-  initialScope?: 'workspace' | 'external'
+export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, groupName, allGroups = [], onMoveTerminalToGroup, openSettings}: {
   controller: AgentController
   canvasTerminals: CanvasTerminalsController
   vaultRoot: string
-  groupId?: string
+  groupId: string
   groupName?: string
   allGroups?: Group[]
   onMoveTerminalToGroup?: (address: string, targetGroupId: string, sourceGroupId?: string) => void
   openSettings?: () => void
 }) {
   const {herdr, hubMachine, setHubMachine} = controller
+  const view = useRef<HTMLElement>(null)
   const machines = herdr?.machines || []
   const boundTerminals = herdr?.terminals || []
   const templates = herdr?.templates || []
@@ -92,7 +106,7 @@ export function HerdrHub({initialScope = 'workspace', controller, canvasTerminal
   const otherGroups = useMemo(() => allGroups.filter((g) => g.id !== groupId), [allGroups, groupId])
   const groupNamesById = useMemo(() => new Map(allGroups.map((g) => [g.id, groupLabel(g)])), [allGroups])
 
-  const [scope, setScope] = useState<'workspace' | 'external'>(initialScope)
+  const [scope, setScope] = useState<'workspace' | 'external'>('workspace')
   const [search, setSearch] = useState('')
   const needle = search.trim().toLowerCase()
   const profile = allGroups.find(g => g.id === groupId)?.launch
@@ -166,11 +180,15 @@ export function HerdrHub({initialScope = 'workspace', controller, canvasTerminal
     if (busy) return
     setBusy(true); setError('')
     try {
-      const bound = await controller.bindTerminal(term.address)
-      const movedCanvas = !!(term.group_id && groupId && canvasTerminals.transferToGroup(term.address, groupId, term.group_id))
-      setScope('workspace')
-      if (placeOnCanvas && !movedCanvas) await canvasTerminals.place({...bound, group_id: groupId})
-      else if (!placeOnCanvas && !movedCanvas) await controller.openTerminalInPanel(bound)
+      const bound = await bindExternal(controller, term, groupId, view)
+      if (!bound) return
+      const movedCanvas = term.group_id && canvasTerminals.transferToGroup(term.address, groupId, term.group_id)
+      if (placeOnCanvas && !movedCanvas) {
+        const id = await canvasTerminals.place(bound)
+        if (!id) throw Error(tr('工作组已切换'))
+        if (!view.current) return
+        requestAnimationFrame(() => focusCanvasTerminalById(id))
+      } else if (!movedCanvas) await controller.openTerminalInPanel(bound)
       controller.setHubOpen(false)
     } catch (err) {
       setError(errorText(err))
@@ -270,7 +288,7 @@ export function HerdrHub({initialScope = 'workspace', controller, canvasTerminal
   }
 
   return (
-    <section className="herdr-hub" aria-label={tr('工作区终端')}>
+    <section ref={view} className="herdr-hub" aria-label={tr('工作区终端')}>
       <div className="herdr-filter-stack">
         <div className="herdr-hub-bar">
           <div className="herdr-scope-tabs" role="tablist" aria-label={tr('会话范围')}>
@@ -406,13 +424,6 @@ export function HerdrHub({initialScope = 'workspace', controller, canvasTerminal
         ) : !filteredTerminals.length ? (
           <div className="herdr-term-empty">
             <p>{scope === 'workspace' ? tr('当前筛选下暂无工作区终端。') : tr('当前筛选下没有未关联的其他会话。')}</p>
-            {scope === 'workspace' && (
-              <div className="herdr-form-actions">
-                <button type="button" className="plain-button" onClick={() => setScope('external')}>
-                  {tr('查看未关联会话')}
-                </button>
-              </div>
-            )}
           </div>
         ) : terminalOrder.map(group => {
           const items = groups[group]

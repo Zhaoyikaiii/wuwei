@@ -6,7 +6,7 @@ import {machineAccent} from './HerdrHub'
 import {herdrSummary, isLiveTerminal, terminalLabels} from './agentLabels'
 import {groupLabel} from './groupState'
 import {tr} from './i18n.ts'
-import {canVisit, inboxRows, matchTerminal, emptyInbox, inboxKey, markInboxRead, observeInbox, type InboxLog, type InboxFilter, type InboxRow} from './inboxModel'
+import {canVisit, inboxRows, matchTerminal, emptyInbox, inboxKey, markInboxRead, observeInbox, type InboxEvent, type InboxLog, type InboxFilter, type InboxRow} from './inboxModel'
 import {Icon} from './Icon'
 import {resolveShortcut, toAriaKeyShortcuts, withShortcutHint} from './commands'
 import {useView} from './store'
@@ -23,7 +23,6 @@ export function useHerdrInbox(root: string, groupId: string, agents: AgentContro
   if (state.root !== root) setState({root, log: load()})
   const log = state.log
   const [banner, setBanner] = useState(0)
-  const [showHistory, setHistory] = useState(false)
   const [target, setTarget] = useState('')
   function updateLog(next: InboxLog) {
     if (next === log) return
@@ -64,10 +63,10 @@ export function useHerdrInbox(root: string, groupId: string, agents: AgentContro
     const timer = window.setTimeout(() => setBanner(0), 6000)
     return () => clearTimeout(timer)
   }, [banner])
-  useEffect(() => { setTarget(''); setHistory(false); setBanner(0) }, [root])
+  useEffect(() => { setTarget(''); setBanner(0) }, [root])
   const unread = log.events.filter(e => !e.read).length
   const count = enabled && !isError ? rows.filter(row => row.filter === 'attention' && !log.muted.includes(row.terminal.group_id || '')).length : 0
-  return {query, rows, background, count, log, updateLog, unread, showHistory, setHistory, target, setTarget,
+  return {query, rows, background, count, log, updateLog, unread, target, setTarget,
     alert: banner && log.events[0]?.at === banner && !log.events[0].read ? log.events[0] : undefined, setBanner}
 }
 
@@ -99,7 +98,7 @@ export function HerdrInbox({open, onOpenChange, ...props}: Props & {open: boolea
   const {anchor, bubble} = useToolbarBubble(open)
   const combo = resolveShortcut('workspace.inbox', useView(s => s.keybindings))
   const leader = useView(s => s.leaderKey)
-  const {count, unread, alert, setBanner, setHistory} = props.inbox
+  const {count, unread, alert, setBanner} = props.inbox
   const label = tr('Herdr 收件箱 · {0} 未读 · {1} 待处理', unread, count)
   const badge = unread || count
   return <>
@@ -109,7 +108,7 @@ export function HerdrInbox({open, onOpenChange, ...props}: Props & {open: boolea
       <Icon name="inbox" />{badge > 0 && <b className="launcher-count" data-unread={!!unread} aria-hidden="true">{badge > 99 ? '99+' : badge}</b>}
     </button>
     {!open && alert && <button type="button" className="inbox-banner" aria-live="polite" onClick={() => {
-      setBanner(0); setHistory(true); onOpenChange(true)
+      setBanner(0); onOpenChange(true)
     }}>{alert.machine ? tr('远端 · {0}', alert.machine) : tr('本机')} · {({...terminalLabels(), done: tr('已完成'), finished: tr('已退出')})[alert.status]} · {alert.title}</button>}
     <div popover="auto" id="herdr-inbox" ref={bubble} className="toolbar-bubble herdr-inbox"
       role="dialog" aria-label={tr('Herdr 收件箱')} onToggle={e => onOpenChange(e.newState === 'open')}
@@ -127,13 +126,16 @@ export function HerdrInbox({open, onOpenChange, ...props}: Props & {open: boolea
 }
 
 function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props & {close: () => void}) {
-  const {rows, query, log, updateLog, showHistory, setHistory, unread, target} = inbox
+  const {rows, query, log, updateLog, count, unread, target} = inbox
+  // Match the badge on open, then leave the user's tab and filters alone during refreshes.
+  // A palette selection must remain visible even when another session needs attention.
+  const [showHistory, setHistory] = useState(!target && (unread > 0 || count === 0))
+  const [onlyUnread, setOnlyUnread] = useState(unread > 0)
+  const [filter, setFilter] = useState<InboxFilter>(target || !count ? 'all' : 'attention')
   const [scopeId, setScope] = useState('')
-  const [onlyUnread, setOnlyUnread] = useState(false)
-  const [filter, setFilter] = useState<InboxFilter>('all')
   const [machine, setMachine] = useState('*')
   const [search, setSearch] = useState('')
-  const [pending, setPending] = useState<{term: HerdrTerminal; verified: boolean} | null>(null)
+  const [pending, setPending] = useState<{term: HerdrTerminal; verified: boolean; events?: InboxEvent[]} | null>(null)
   const [notice, setNotice] = useState('')
   const [selected, setSelected] = useState(target)
   const [destination, setDestination] = useState(walk.group.id)
@@ -141,10 +143,6 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
   const [connecting, setConnecting] = useState('')
   const list = useRef<HTMLDivElement>(null)
   const busy = linking || !!pending || !!connecting
-  useEffect(() => {
-    if (!selected) return
-    list.current?.querySelector('[data-match=true]')?.scrollIntoView({block: 'nearest'})
-  }, [selected])
   const groups = new Map(walk.groups.map(g => [g.id, groupLabel(g)]))
   const names = new Map(walk.allGroups.map(g => [g.id, groupLabel(g)]))
   const muted = log.muted.includes(scopeId)
@@ -177,6 +175,10 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
       scope(row), labels[row.status], row.message].join(' ').toLowerCase().includes(needle)
   })
   const visible = matches.filter(r => filter === 'all' || r.filter === filter)
+  const selectedIndex = !showHistory && selected ? visible.findIndex(r => inboxKey(r.terminal) === selected) : -1
+  useEffect(() => {
+    if (selectedIndex >= 0) list.current?.querySelector('[data-match=true]')?.scrollIntoView({block: 'nearest'})
+  }, [selected, selectedIndex])
   const history = log.events.filter(e => (!onlyUnread || !e.read) && (!scopeId || scopeId === e.group) &&
     (machine === '*' || e.machine === machine) && [e.title, info(e.machine).detail, names.get(e.group), labels[e.status]].join(' ').toLowerCase().includes(needle))
   const liveByKey = new Map(rows.filter(r => reachable(r) && canVisit(r, groups)).map(r => [inboxKey(r.terminal), r]))
@@ -196,7 +198,7 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
     finally { setConnecting('') }
   }
 
-  const visit = (row: InboxRow) => {
+  const visit = (row: InboxRow, event?: InboxEvent) => {
     if (busy) return
     if (!reachable(row) || !canVisit(row, groups)) {
       setSelected(selected === inboxKey(row.terminal) ? '' : inboxKey(row.terminal))
@@ -204,26 +206,31 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
       setNotice('')
       return
     }
-    updateLog(markInboxRead(log, e => e.key === inboxKey(row.terminal)))
+    // Only acknowledge the selected notifications after a successful jump. New events may arrive while connecting.
+    const key = inboxKey(row.terminal)
+    const events = event ? [event] : log.events.filter(e => !e.read && e.key === key)
     setNotice('')
-    setPending({term: row.terminal, verified: false})
+    setPending({term: row.terminal, verified: false, events})
   }
   const switchGroup = useEffectEvent((term: HerdrTerminal) => {
     if (!term.group_id || !groups.has(term.group_id)) throw new Error(tr('工作组不存在'))
     walk.selectGroup(term.group_id)
-    setPending({term, verified: true})
+    setPending(current => current && {...current, term, verified: true})
   })
   const openTerminal = useEffectEvent(async (term: HerdrTerminal) => {
     if (agents.cards.some(c => c.terminal === term.address)) {
       await agents.openTerminalInPanel(term)
-      close()
-      return
+      return null
     }
     const id = await terminals.place(term, walk.viewportCenter.current)
     if (!id) throw new Error(tr('终端已变化，请刷新后重试'))
-    if (agents.panelOpen) agents.hide()
+    return id
+  })
+  const finish = useEffectEvent((id: string | null, events?: InboxEvent[]) => {
+    if (events?.length) updateLog(markInboxRead(log, e => events.includes(e)))
+    if (id && agents.panelOpen) agents.hide()
     close()
-    requestAnimationFrame(() => focusCanvasTerminalById(id))
+    if (id) requestAnimationFrame(() => focusCanvasTerminalById(id))
   })
   const failed = useEffectEvent((message: string) => {
     setPending(null)
@@ -238,7 +245,11 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
     if (verified && (!ready || term.group_id !== group)) return
     let cancelled = false
     const connect = async () => {
-      if (verified) return openTerminal(term)
+      if (verified) {
+        const id = await openTerminal(term)
+        if (!cancelled) finish(id, pending.events)
+        return
+      }
       const info = await agentApi.herdr(root, term.group_id)
       if (cancelled) return
       if (!inboxMachine(term.machine, info.machines).online) throw Error(tr('目标机器不可用，请刷新后重试'))
@@ -270,9 +281,10 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
   }
   const unavailable = agents.herdr && !agents.herdr.available
   const stale = query.isError && !!query.dataUpdatedAt
+  const placeholder = showHistory ? tr('搜索通知、工作组或机器') : tr('搜索终端、工作组或目录')
   return <>
     <header>
-      <strong>Inbox</strong><span>Herdr</span>
+      <strong>{tr('Herdr 收件箱')}</strong>
       <button className="text-button" onClick={onUsage}>{tr('用量')}</button>
       <time>{query.dataUpdatedAt > 0 && new Date(query.dataUpdatedAt).toLocaleTimeString()}</time>
       <button className="icon-button" title={tr('刷新列表')} aria-label={tr('刷新列表')} disabled={query.isFetching} onClick={refresh}><Icon name="refresh" /></button>
@@ -280,14 +292,17 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
     </header>
     <div className="inbox-search">
       <Icon name="search" />
-      <input autoFocus type="search" placeholder={tr('搜索终端、工作组或目录')} aria-label={tr('搜索终端、工作组或目录')}
+      <input autoFocus type="search" placeholder={placeholder} aria-label={placeholder}
         value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => {
           if (e.nativeEvent.isComposing) return
           if (e.key === 'ArrowDown') {
             e.preventDefault()
             e.currentTarget.closest('.herdr-inbox')!.querySelector<HTMLButtonElement>('.inbox-row')?.focus()
           }
-          if (!showHistory && e.key === 'Enter' && visible.length === 1) visit(visible[0])
+          if (e.key === 'Enter' && (showHistory ? history : visible).length === 1) {
+            e.preventDefault()
+            list.current?.querySelector<HTMLButtonElement>('.inbox-row')?.click()
+          }
         }} />
       <select aria-label={tr('按机器筛选')} value={machine} title={source?.detail || tr('全部机器')} onChange={e => { setMachine(e.target.value); setNotice('') }}>
         <option value="*">{tr('全部机器')}</option>
@@ -295,9 +310,12 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
       </select>
     </div>
     <div className="inbox-scopes">
-      <button aria-pressed={!showHistory} onClick={() => { setNotice(''); setHistory(false) }}>{tr('会话')}</button>
       <button aria-pressed={showHistory} onClick={() => { setNotice(''); if (scopeId === '@none') setScope(''); setHistory(true) }}>{tr('通知')} {unread || ''}</button>
-      <select aria-label={tr('筛选工作组')} value={scopeId} onChange={e => setScope(e.target.value)}>
+      <button aria-pressed={!showHistory} onClick={() => { setNotice(''); setHistory(false) }}>{tr('跨组会话')}</button>
+      <select aria-label={tr('筛选工作组')} value={scopeId} onChange={e => {
+        setScope(e.target.value)
+        if (e.target.value === '@none') setFilter('all')
+      }}>
         <option value="">{tr('全部工作组')}</option>
         {!showHistory && <option value="@none">{tr('可关联')}</option>}
         {walk.allGroups.map(g => <option key={g.id} value={g.id}>{groupLabel(g)}{g.archivedAt ? ' · ' + tr('已归档') : g.id === group ? ' · ' + tr('当前组') : ''}</option>)}
@@ -307,7 +325,10 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
     </div>
     {showHistory ? <div className="inbox-filters">
       <button aria-pressed={onlyUnread} onClick={() => setOnlyUnread(!onlyUnread)}>{tr('仅未读')}</button>
-      <button disabled={!history.some(e => !e.read)} onClick={() => updateLog(markInboxRead(log, e => history.includes(e)))}>{tr('全部标为已读')}</button>
+      <button disabled={!history.some(e => !e.read)} onClick={() => {
+        updateLog(markInboxRead(log, e => history.includes(e)))
+        setOnlyUnread(false)
+      }}>{tr('全部标为已读')}</button>
     </div> : <div className="inbox-filters">
       {filters.map(([id, name]) => <button key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>
         {name} <small>{id === 'all' ? matches.length : matches.filter(r => r.filter === id).length}</small>
@@ -329,12 +350,12 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
       if (next instanceof HTMLButtonElement) next.focus()
       else if (e.key === 'ArrowUp') e.currentTarget.closest('.herdr-inbox')!.querySelector('input')?.focus()
     }}>
-      {showHistory && !history.length && <p>{tr('暂无记录')}</p>}
+      {showHistory && !history.length && <p>{log.events.length ? tr('没有匹配项') : tr('暂无通知')}</p>}
       {showHistory && history.map(event => {
         const live = liveByKey.get(event.key)
         return <button key={event.key + event.at} className="inbox-row" data-status={event.status} data-unread={!event.read}
-          disabled={busy} onClick={() => {
-            if (live) visit(live)
+          disabled={busy || query.isPending || query.isError} onClick={() => {
+            if (live) visit(live, event)
             else { updateLog(markInboxRead(log, e => e === event)); setNotice(tr('本机没有对应的在线会话，已保留记录')) }
           }}>
           <strong>{event.title}</strong><span className="inbox-state">{labels[event.status]}</span>

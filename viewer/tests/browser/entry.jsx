@@ -1,6 +1,7 @@
 import {createRoot} from 'react-dom/client'
 import {useState, useRef} from 'react'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
+import App from '../../src/App'
 import {CanvasReading} from '../../src/CardContent'
 import GlobalCanvas from '../../src/GlobalCanvas'
 import {Desk} from '../../src/desk'
@@ -165,7 +166,54 @@ function TestPdf() {
 }
 
 let app = <Example />
-if (location.hash === '#merge') {
+if (location.hash === '#personal') {
+  // Exercise the real launcher, canvas and conversation without a vault or model.
+  window.WUWEI_API_ORIGIN = ''
+  const time = new Date().toISOString()
+  const agent = {id:'devbox/t8',machine:'devbox',title:'界面回归',state:'working',provider:'codex',herdr:true,progress:40}
+  const history = location.search === '?queue' ? {
+    state:'working',active_turn_id:'active',queued_count:2,activity:'notes',streaming_text:'正在整理记录',messages:[
+      {id:'active',role:'user',content:'整理会议记录',status:'running',time},
+      {id:'summary',role:'user',content:'列出关键决定',status:'queued',time},
+      {id:'tasks',role:'user',content:'提取本周的待办事项和对应负责人',status:'queued',time},
+    ],
+  } : {state:'idle',active_turn_id:'',queued_count:0,activity:'',streaming_text:'',messages:[
+    {id:'u',role:'user',content:'Question',status:'done',time},
+    {id:'a',turn_id:'u',role:'assistant',content:'Answer',status:'done',time},
+  ]}
+  window.EventSource = class extends EventTarget {
+    constructor(url) {
+      super()
+      if (url.endsWith('/personal/events')) {
+        window.emitPersonal = (type, data) => this.dispatchEvent(new MessageEvent(type, {data:JSON.stringify(data)}))
+        queueMicrotask(() => window.emitPersonal('snapshot', history))
+      }
+    }
+    close() {}
+  }
+  const responses = {
+    '/api/status': {root:'/demo',name:'Demo',vectors:{},revision:1},
+    '/api/graph': {nodes:[{title:'Demo',path:'demo.md'}],edges:[]},
+    '/api/canvas/workspace': {aliases:{},folders:[],tags:[],schema:'',views:[],relations:[]},
+    '/api/workspace/actions': [], '/api/agent/herdr/inbox': [], '/api/agent/providers': [],
+    '/api/personal/config': {config:{ignored_paths:[],default_tier:'deep'}}, '/api/personal/skills': {skills:[]},
+    '/api/personal/agents': {agents:[agent]},
+    '/api/personal/execution': {agent,turn:2,observed_ms:Date.now(),detail:'正在验证移动布局',
+      events:[{kind:'status',state:'working',at:Date.now()}],controls:{version:'v1',pause:true,fork:'brief'}},
+  }
+  window.requests = []
+  window.personalWrites = []
+  window.fetch = async (path, init = {}) => {
+    window.requests.push(path)
+    if (path.startsWith('/api/personal/') && init.method === 'POST') {
+      const body = JSON.parse(init.body)
+      window.personalWrites.push({path, body})
+      if (path === '/api/personal/queue/cancel') return Response.json({ok:true,turn_id:body.turn_id,queued_count:1})
+    }
+    return Response.json(responses[path.split('?')[0]] ?? {})
+  }
+  app = <App />
+} else if (location.hash === '#merge') {
   const card = path => ({path,x:0,y:0,w:320,h:400})
   if (!localStorage.getItem('wuwei.walk.v2.merge')) {
     const group = {id:'device',name:'Reading',color:0,dockCollapsed:false,

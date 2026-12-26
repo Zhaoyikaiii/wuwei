@@ -12,7 +12,7 @@ export default defineConfig(
     languageOptions: {globals: globals.nodeBuiltin},
   },
   {
-    files: ['src/**/*.{ts,tsx}'],
+    files: ['src/**/*.{ts,tsx}', 'tests/**/*.test.tsx'],
     extends: [js.configs.recommended, tseslint.configs.recommended],
     plugins: {'react-hooks': reactHooks},
     rules: {

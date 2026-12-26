@@ -1,0 +1,57 @@
+.personal-companion{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
+.aw-greet{display:grid;place-items:center;width:40px;height:44px;flex:none;border-radius:var(--r-sm);touch-action:manipulation}
+.aw-greet .aw-portrait{max-height:44px}
+button.aw-greet:enabled:is(:hover,:active){background:transparent}
+.aw-portrait{display:block;width:100%;height:auto;overflow:visible;pointer-events:none;filter:grayscale(1)}
+.aw-portrait[data-avatar=portrait]{
+  overflow:hidden;border-radius:0 0 50% 50%/0 0 15% 15%;
+  filter:grayscale(1) drop-shadow(0 0 .7px light-dark(transparent,rgb(255 255 255 / 85%)));
+}
+.aw-hello,.aw-lids,.aw-portrait[data-pose=wave] .aw-rest{opacity:0}
+.aw-portrait[data-pose=wave] .aw-hello,.aw-portrait:is([data-pose=happy],[data-pose=offline]) .aw-lids{opacity:1}
+.aw-portrait[data-pose=thinking] .aw-iris{transform:translate(-6px,-6px)}
+.aw-portrait[data-pose=reading] .aw-iris{transform:translateY(7px)}
+.aw-portrait[data-pose=listening] .aw-iris{transform:translate(6px,5px)}
+.aw-portrait[data-pose=curious] .aw-iris{transform:translate(8px,-3px)}
+.aw-portrait[data-pose=caring] .aw-iris{transform:translateY(3px)}
+.aw-caption{flex:1;min-width:0;line-height:1.5}
+.aw-caption>div{display:flex;align-items:center;gap:8px}
+.aw-caption strong,.aw-caption p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aw-caption strong{font-size:14px;font-weight:600;letter-spacing:-.015em;color:var(--ink)}
+.aw-caption p{color:var(--muted);font-size:12px}
+.aw-settings summary span{font-weight:400;color:var(--muted);margin-left:8px}
+.aw-preview .aw-portrait{width:80px}
+.aw-preview p{flex:1;min-width:100px}
+.personal-evidence{font-size:12px;line-height:1.65;color:var(--muted);margin-top:8px}
+.personal-problem{color:var(--muted);font-size:13px;margin-block:4px}
+.personal-problem button{padding:2px 6px;border-radius:var(--r-sm);font-size:12px;color:var(--muted)}
+.personal-problem pre{font:12px/1.5 var(--mono);max-height:16dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+
+@media(prefers-reduced-motion:no-preference){
+  .aw-iris{transform:translate(calc(var(--look-x,0px) * 3),calc(var(--look-y,0px) * 3));transition:transform .12s ease-out}
+  .aw-portrait:not([data-pose=happy],[data-pose=offline]) .aw-lids{animation:aw-lids 5.7s steps(1) infinite}
+  .aw-portrait[data-pose=reading] .aw-iris{animation:aw-scan 1.8s ease-in-out infinite}
+  .aw-speech{animation:aw-speech .84s steps(1) infinite}
+  @keyframes aw-lids{0%,65%{opacity:0}63%{opacity:1}}
+  @keyframes aw-scan{0%,100%{transform:translate(-8px,6px)}78%{transform:translate(8px,6px)}}
+  @keyframes aw-speech{0%,36%,74%{opacity:1}22%,61%,87%{opacity:0}}
+  .aw-head{transform-origin:120px 168px;transition:transform .15s ease-out}
+  .aw-gaze{transform:translate(var(--look-x,0),var(--look-y,0));transition:transform .12s ease-out}
+  .aw-blink,.aw-talk{transform-box:fill-box;transform-origin:center}
+  .aw-blink{animation:aw-blink 5.7s linear infinite}
+  .aw-talk{animation:aw-talk .58s ease-in-out infinite}
+  .aw-hand{transform-origin:185px 203px;animation:aw-wave .48s ease-in-out 4 alternate}
+  .aw-portrait:is([data-pose=wave],[data-pose=curious]) .aw-head{transform:rotate(-6deg)}
+  .aw-portrait:is([data-pose=caring],[data-pose=listening]) .aw-head{transform:rotate(5deg) translateY(2px)}
+  .aw-portrait[data-pose=listening] .aw-gaze{transform:translate(2px,2px)}
+  .aw-portrait[data-pose=thinking] .aw-head{transform:rotate(-4deg)}
+  .aw-portrait[data-pose=thinking] .aw-gaze{transform:translate(-2px,-2px)}
+  .aw-portrait[data-pose=reading] .aw-head{transform:translateY(3px) rotate(3deg)}
+  .aw-portrait[data-pose=reading] .aw-gaze{animation:aw-read 1.6s ease-in-out infinite}
+  .aw-portrait[data-pose=happy] .aw-head{animation:aw-nod .5s ease-out}
+  @keyframes aw-blink{0%,61%,65%,100%{transform:scaleY(1)}63%{transform:scaleY(.06)}}
+  @keyframes aw-wave{from{transform:rotate(-10deg)}to{transform:rotate(11deg)}}
+  @keyframes aw-talk{0%,55%,100%{transform:scaleY(.25)}28%{transform:scaleY(1)}80%{transform:scaleY(.65)}}
+  @keyframes aw-read{0%,100%{transform:translate(-2.5px,2px)}80%{transform:translate(2.5px,2px)}}
+  @keyframes aw-nod{45%{transform:translateY(4px) rotate(4deg)}}
+}

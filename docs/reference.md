@@ -146,13 +146,17 @@ Use the magnifier at the bottom of Settings to find a page. When recording a sho
 
 ### Herdr inbox
 
-After an attachment fails, terminal cards try to reconnect up to five times while the same terminal remains live on the matching machine, address and group. Retries stop for authentication or permission failures and finished processes. Reconnection never replays commands or starts a new process.
+Click **Herdr inbox** at the bottom of the canvas or press `SPC w i`. If you have unread notifications, the badge shows their count and the inbox opens with **Unread** selected. If all notifications are read but some sessions need attention, the badge shows the session count and the inbox opens the **To do** list. Otherwise, it opens on notification history.
 
-Click **Inbox** next to the terminal or press **Space w i**. Search by title, directory or group and filter by machine, group or status. **Done** marks a completed turn. Exited sessions appear under **Other** or **Attention** for failures. Notifications for the current vault stay on this device. The badge counts unread notifications, then outstanding requests and errors. Mute individual groups on each device. The newest 100 notifications include titles and status changes. Terminal output stays out of the log.
+- The **Notifications** tab keeps the latest 100 entries for the current vault on this device. Entries include titles and status changes. Terminal output stays out of the log. **Mark all read** applies only to the filtered results. Select a group to mute it on this device.
+- The **session list** lets you search across groups by title or directory and filter by machine, group or status. **Done** marks a completed turn. Normal exits appear under **Other** and failures under **To do**. Running time starts when Wuwei first observes the turn.
+- Select a terminal in the **command palette** to highlight its row in the inbox. Choose **Open** to switch to its group and focus the terminal. For sessions linked to another vault, switch to that vault first. **Usage** shows provider metrics when available.
 
-Each row shows the binding reported by Herdr. **Open** switches to the group and focuses the terminal. For an unlinked session choose **Link**, select a group and use **Link only** or **Link & open**. View the original vault for sessions linked elsewhere. A shared directory alone does not establish ownership. **Usage** shows provider metrics when available. Running time starts when Wuwei first observes the turn.
+Herdr reports which group owns each terminal. Sessions can share a directory without being linked. In the session list, set the group filter to **Available to link**, select a row and choose a destination group. Then choose **Link only** or **Link & open**. To bring an existing terminal into the current group, use **Workspace terminals → Manage terminals → Other / Unlinked**. To resume a previous Codex or Claude session, choose **Workspace terminals → Resume**.
 
 Each session identifies its local or remote machine. The machine filter shows connection states. Selecting a machine also shows its host name when available. Linking a session leaves its process on the original machine. If a registered remote disconnects, select it, choose **Reconnect**, then open an available session.
+
+After an attachment fails, terminal cards try to reconnect up to five times while the same terminal remains live on the matching machine, address and group. Retries stop for authentication or permission failures and finished processes. Reconnection never replays commands or starts a new process.
 
 ### Performance
 
@@ -164,7 +168,7 @@ Cards are interactive during graph layout. Distant notes load on approach and re
 
 ### Group usage and session digests
 
-Open **Inbox → Usage → Group usage** and select a group in the current vault. Wuwei counts Codex and Claude Code sessions still listed by Herdr and explicitly linked to that group. Each machine counts a given client and session ID once. Totals cover the full session, including usage before linking. Unavailable sessions show a reason and are excluded from the total.
+Open **Herdr inbox → Usage → Group usage** and select a group in the current vault. Wuwei counts Codex and Claude Code sessions still listed by Herdr and explicitly linked to that group. Each machine counts a given client and session ID once. Totals cover the full session, including usage before linking. Unavailable sessions show a reason and are excluded from the total.
 
 Preview a summary from the group menu or its task list. Choose the option to extract highlights from linked sessions. Wuwei uses keywords to group recent assistant replies into progress, risks and next steps. It combines duplicate excerpts and labels their sources. Review the wording and any sensitive details, select the points to add to the draft and edit before saving. Only saving writes a note. Archiving alone never extracts highlights.
 

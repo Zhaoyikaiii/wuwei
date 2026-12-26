@@ -169,7 +169,7 @@ function focusedEditor(scope: Element | null) {
   return null
 }
 
-function selectedText(scope: Element | null) {
+export function selectedText(scope: Element | null) {
   if (!scope) return {text: ''}
   const view = focusedEditor(scope)
   if (view) {

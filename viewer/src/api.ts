@@ -251,6 +251,248 @@ export const agentApi = {
   },
 }
 
+export type PersonalTier = 'fast' | 'deep'
+export interface PersonalCompanion {
+  name?: string
+  call_me?: string
+  tone?: 'warm' | 'playful' | 'direct'
+  avatar?: 'portrait' | 'robot' | 'none'
+}
+export interface PersonalConfig {
+  companion?: PersonalCompanion
+  memory_root: string
+  default_tier?: PersonalTier
+  provider?: string
+  model?: string
+  auto_sync?: boolean
+  ignored_paths?: string[]
+}
+export interface PersonalConfigResponse {
+  config: PersonalConfig & {default_tier: PersonalTier; ignored_paths: string[]}
+  initialized: boolean
+  git_status: GitStatus
+}
+export interface PersonalInitRequest {dir: string; git?: boolean; git_init?: boolean; bind?: boolean}
+export interface PersonalInitResult {dir: string; created: string[]; skipped: string[]; git_initialized: boolean}
+export interface PersonalSkillTrigger {type: string; command?: string; event?: string; cron?: string}
+export interface PersonalSkillRuntime {tier: PersonalTier; autonomy: string}
+export interface PersonalSkillCollaboration {
+  mode?: string
+  label?: string
+  style?: string
+  preferred_skills?: string[]
+  starters?: string[]
+}
+export type PersonalSkillRequires = Record<string, unknown>
+export interface PersonalSkill {
+  id: string
+  name: string
+  description: string
+  layer: 'vault' | 'personal' | 'user' | 'builtin'
+  path: string
+  triggers: PersonalSkillTrigger[]
+  collaboration?: PersonalSkillCollaboration
+  runtime: PersonalSkillRuntime
+  requires?: PersonalSkillRequires
+  memory_scope?: string
+}
+export interface PersonalProfileFile {path: string; content: string; truncated?: boolean}
+export interface PersonalInboxItem {path: string; title: string; status: string; created_at?: string}
+export interface PersonalContextResponse {
+  memory_root: string
+  initialized: boolean
+  profile: PersonalProfileFile[]
+  inbox: PersonalInboxItem[]
+  active_vault: {name: string; root?: string; group_id?: string; active_note?: string; open_notes?: string[]}
+}
+interface PersonalInput {
+  active_note?: string
+  selection?: string
+  group_id?: string
+  exclude_context?: boolean
+  tier?: PersonalTier
+}
+export interface PersonalChatRequest extends PersonalInput {request_id: string; message: string; agent_id?: string; skill_id?: string; review_for?: string; mode?: string; vault_only?: boolean}
+export interface PersonalTriggeredSkill {
+  id: string
+  name: string
+  source: PersonalSkill['layer']
+  reason: string
+  draft_path?: string
+}
+export interface PersonalChatMessage {
+  request_id?: string
+  tools?: PersonalToolCall[]
+  agent_id?: string
+  host_snapshot?: boolean
+  skill_id?: string
+  skill_name?: string
+  skill_list?: boolean
+  expression?: 'happy' | 'curious' | 'caring'
+  id: string
+  role: 'user' | 'assistant'
+  turn_id?: string
+  status?: '' | 'queued' | 'running' | 'done' | 'stopped' | 'error' | 'topic'
+  content: string
+  time: string
+  active_note?: string
+  mode?: string
+  triggered_skills?: PersonalTriggeredSkill[]
+  sources?: {kind: 'vault' | 'memory'; path: string}[]
+  lookup_status?: 'disabled' | 'limited' | 'empty' | 'found'
+  tier?: PersonalTier
+  error?: string
+  tasks?: PersonalChatTask[]
+  agents?: PersonalChatAgent[]
+  draft_list?: boolean
+  review_hint?: boolean
+  drafts?: PersonalDraftRef[]
+  review?: {for: string; index: number; action: DraftAction}
+}
+export interface PersonalChatTask {path: string; title?: string; status: string}
+export interface PersonalDraftRef {path: string; version: string}
+export interface PersonalOverview {
+  pending?: number; herdr: boolean; sessions: number; waiting: number; working: number
+  focus?: Pick<PersonalChatAgent, 'state' | 'workspace' | 'directory'>
+}
+export interface PersonalChatAgent {
+  id: string; provider: string; machine: string; state: string; title?: string; progress?: number
+  herdr?: boolean; workspace?: string; directory?: string; group_id?: string; group_name?: string; linked_note?: string
+}
+export interface PersonalExecutionEvent {
+  at: number
+  call_id?: string
+  kind: 'status' | 'tool' | 'permission' | 'lifecycle'
+  state: string
+  title?: string
+  turn?: number
+  percent?: number
+}
+export interface PersonalToolCall {
+  name: string
+  state: 'started' | 'completed' | 'failed' | 'stopped'
+  started_ms: number
+  completed_ms?: number
+}
+export interface SessionControls {
+  version: string
+  pause?: boolean
+  resume?: boolean
+  fork: 'native' | 'brief'
+}
+export type SessionOperation = 'pause' | 'resume' | 'fork' | 'handoff'
+export interface SessionRequest {
+  id: string
+  version: string
+  action: SessionOperation
+  text?: string
+  target?: string
+  target_version?: string
+  provider?: string
+}
+export interface PersonalExecution {
+  agent: PersonalChatAgent
+  controls?: SessionControls
+  tools?: PersonalToolCall[]
+  turn?: number
+  observed_ms: number
+  created_ms?: number
+  detail?: string
+  exit_code?: number
+  events: PersonalExecutionEvent[]
+  events_unavailable?: boolean
+}
+export interface PersonalChatState {
+  state: 'idle' | 'working'
+  active_turn_id: string
+  activity: string
+  phases?: string[]
+  tools?: PersonalToolCall[]
+  queued_count: number
+  message_count?: number
+  error?: string
+}
+export interface PersonalChatHistory extends PersonalChatState {
+  streaming_text: string
+  messages: PersonalChatMessage[]
+}
+export interface PersonalChatResponse extends PersonalChatState {
+  status: 'queued' | 'running' | 'done' | 'error' | 'stopped'
+  user_message: PersonalChatMessage
+  messages: PersonalChatMessage[]
+}
+export type PersonalEvent =
+  | {type: 'snapshot'; data: PersonalChatHistory}
+  | {type: 'state'; data: PersonalChatState}
+  | {type: 'message'; data: PersonalChatMessage}
+  | {type: 'delta'; data: {turn_id: string; delta: string}}
+  | {type: 'activity'; data: {turn_id: string; activity: string; reset?: boolean}}
+  | {type: 'cleared'}
+export interface PersonalRunRequest extends PersonalInput {
+  skill_id: string
+  input?: string
+  save_draft?: boolean
+}
+export interface PersonalRunResult {
+  skill_id: string
+  tier: PersonalTier
+  output?: string
+  draft_path?: string
+  draft_error?: string
+  error?: string
+}
+
+export const getPersonalConfig = (signal?: AbortSignal) => request<PersonalConfigResponse>('/api/personal/config', {signal})
+export const savePersonalConfig = (cfg: Partial<PersonalConfig>) => webPost<PersonalConfigResponse>('personal/config', cfg)
+export const initPersonalRepo = (req: PersonalInitRequest) => webPost<PersonalInitResult>('personal/init', req)
+export const getPersonalSkills = (signal?: AbortSignal) => request<{skills: PersonalSkill[]}>('/api/personal/skills', {signal})
+export const getPersonalContext = (groupId?: string, signal?: AbortSignal) =>
+  request<PersonalContextResponse>('/api/personal/context' + (groupId ? '?' + new URLSearchParams({group_id: groupId}) : ''), {signal})
+export type DraftAction = 'fact' | 'decision' | 'dismiss'
+export const previewPersonalDraft = (path: string, signal?: AbortSignal) =>
+  request<{body: string; version: string; title?: string}>('/api/personal/draft?' + new URLSearchParams({path}), {signal})
+export const reviewPersonalDraft = (data: {path: string; version: string; action: DraftAction}) =>
+  webPost<{path: string}>('personal/review', data)
+export const getPersonalChat = (signal?: AbortSignal) => request<PersonalChatHistory>('/api/personal/chat', {signal})
+export const getPersonalOverview = (signal?: AbortSignal) => request<PersonalOverview>('/api/personal/overview', {signal})
+export const getHerdrSessions = (signal?: AbortSignal) =>
+  request<{agents: PersonalChatAgent[]}>('/api/personal/agents?herdr=1&links=1', {signal})
+export const getPersonalExecution = (id: string, signal?: AbortSignal) =>
+  request<PersonalExecution>('/api/personal/execution?' + new URLSearchParams({id}), {signal, cache: 'no-store'})
+export const controlSession = (req: SessionRequest) =>
+  webPost<{action: SessionOperation; id: string}>('personal/session', req)
+export const getPersonalAgents = (ids: string[], signal?: AbortSignal, links = false, herdr = false) =>
+  request<{agents: PersonalChatAgent[]}>('/api/personal/agents?' + new URLSearchParams(ids.map(id => ['id', id])) + (links ? '&links=1' : '') + (herdr ? '&herdr=1' : ''), {signal})
+export const newPersonalTopic = () => webPost<PersonalChatHistory>('personal/topic', {})
+export const stopPersonalChat = (turnId: string) =>
+  webPost<{ok: boolean}>('personal/stop', {turn_id: turnId, clear_queue: false})
+export const cancelPersonalQueueItem = (turnId: string) =>
+  webPost<{ok: boolean; turn_id: string; queued_count: number}>('personal/queue/cancel', {turn_id: turnId})
+
+export function subscribePersonalEvents(receive: (event: PersonalEvent) => void, disconnected: () => void = () => {}) {
+  if (typeof EventSource === 'undefined') {
+    disconnected()
+    return () => {}
+  }
+  const events = new EventSource(WUWEI_API_ORIGIN + '/api/personal/events')
+  for (const type of ['snapshot', 'message', 'state', 'delta', 'activity', 'cleared'] as const) {
+    events.addEventListener(type, event => {
+      if (type === 'cleared') return receive({type})
+      const data = JSON.parse((event as MessageEvent).data)
+      receive({type, data})
+    })
+  }
+  // EventSource reconnects automatically. Every new stream starts with a
+  // full snapshot, so a disconnected tab never needs to replay old deltas.
+  events.onerror = disconnected
+  return () => events.close()
+}
+
+export const sendPersonalChat = (req: PersonalChatRequest, signal?: AbortSignal) => webPost<PersonalChatResponse>('personal/chat', req, signal)
+export const clearPersonalChat = () => request<{ok: boolean}>('/api/personal/chat', {method: 'DELETE', headers: {'X-Wuwei-Request': '1'}})
+export const runPersonalSkill = (req: PersonalRunRequest, signal?: AbortSignal) => webPost<PersonalRunResult>('personal/run-skill', req, signal)
+export const syncPersonalRepo = () => webPost<GitActionResult>('personal/sync', {})
+
 export const gitApi = {
   sync: (target: GitSyncTarget) => native ? Desktop.gitSync(target) : webPost<GitActionResult>('git/sync', target),
   status: (signal?: AbortSignal) => (native ? Desktop.gitStatus.with({signal})() : request<GitStatus>('/api/git/status', {signal})),

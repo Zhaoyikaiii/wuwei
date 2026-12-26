@@ -141,6 +141,7 @@ export function useWalk(root: string) {
         update(state => groups.replace(state, {...snapshot, plan: groups.current(state).plan}))
       },
       open: (path: string, from?: string, anchor?: Point) => reveal(path, {from}, anchor),
+      openAt: (path: string, rect: Rect) => walk(prev => openCard(prev, path, undefined, () => rect, false, true)),
       duplicatePdf: (key:string, page:number) => walk(p => duplicatePdf(p, key, page,
         (items, source) => place(items, source, source.w, source.h))),
       setPdfPage: (path: string, pdfPage: number) => walk(p => ({

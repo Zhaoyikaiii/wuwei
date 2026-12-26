@@ -6,9 +6,135 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright, expect
 
 
+def check_personal(page):
+    page.emulate_media(reduced_motion="reduce")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.goto("http://reader.test/index.html?canvas#personal")
+    launch = page.locator(".canvas-toolbar .personal-launch")
+    canvas = page.locator(".global-plot")
+    panel = page.locator(".personal-panel")
+    field = panel.locator("textarea")
+    expect(page.locator('[popovertarget="workspace-terminal-picker"]')).to_have_count(1)
+    page.locator(".inbox-trigger").click()
+    scopes = page.locator(".inbox-scopes")
+    expect(scopes.locator("[aria-pressed=true]")).to_contain_text("通知")
+    scopes.get_by_text("跨组会话").click()
+    expect(page.locator(".inbox-filters")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator(".herdr-inbox")).not_to_be_visible()
+    before = canvas.bounding_box()
+    launch.click()
+    expect(panel.locator(".personal-assistant")).to_contain_text("Answer")
+    assert before == canvas.bounding_box()
+    field.fill("/")
+    expect(panel.locator(".personal-commands")).to_be_visible()
+    field.press("Escape")
+    expect(panel.locator(".personal-commands")).not_to_be_attached()
+    field.fill("Draft")
+    # The assistant inherits both surfaces and state colors during a live palette switch.
+    for palette, theme in [("silver35", "light"), ("nord", "dark")]:
+        assert panel.evaluate("""(panel, prefs) => {
+          const root = document.documentElement
+          Object.assign(root.dataset, prefs)
+          const swatch = document.createElement('span')
+          document.querySelector('.workspace').append(swatch)
+          const matches = (element, token) => {
+            swatch.style.backgroundColor = 'var(--' + token + ')'
+            return getComputedStyle(element).backgroundColor === getComputedStyle(swatch).backgroundColor
+          }
+          const reply = getComputedStyle(panel.querySelector('.personal-assistant .personal-markdown'))
+          swatch.style.color = 'var(--ink)'
+          const ok = matches(panel, 'paper') && matches(panel.querySelector('.personal-composer'), 'raised')
+            && reply.color === getComputedStyle(swatch).color && reply.backgroundColor === 'rgba(0, 0, 0, 0)'
+            && matches(panel.querySelector('.personal-user'), 'active') && matches(panel.querySelector('.personal-send'), 'accent')
+          swatch.remove()
+          return ok
+        }""", {"palette": palette, "theme": theme})
+    for width, height in [(1280, 800), (375, 812)]:
+        page.set_viewport_size({"width": width, "height": height})
+        box = panel.bounding_box()
+        assert abs(box["x"] + box["width"] / 2 - width / 2) < 1
+        assert box["y"] + box["height"] / 2 > height / 2
+        assert box["y"] + box["height"] <= launch.bounding_box()["y"]
+        assert panel.locator(".personal-user").bounding_box()["x"] > panel.locator(".personal-assistant .personal-markdown").bounding_box()["x"]
+        assert field.bounding_box()["y"] > height / 2
+    panel.locator(".personal-switch").click()
+    expect(canvas).not_to_be_visible()
+    expect(field).to_have_value("Draft")
+    assert not page.evaluate("window.requests.some(p => p.startsWith('/api/personal/execution'))")
+    panel.locator(".personal-mode select").select_option("fast")
+    panel.locator(".personal-session-picker").click()
+    panel.get_by_role("combobox", name="搜索 Herdr 会话").fill("devbox")
+    panel.get_by_role("option", name="界面回归").click()
+    expect(panel.locator(".execution-line")).to_contain_text("40%")
+    expect(panel.locator(".personal-mode")).not_to_be_attached()
+    expect(panel.locator(".personal-session-picker")).not_to_be_attached()
+    panel.get_by_role("button", name="更换会话 devbox/t8").click()
+    panel.get_by_role("option", name="界面回归").click()
+    panel.locator(".execution-line").click()
+    dialog = page.locator(".execution-dialog")
+    expect(dialog).to_contain_text("界面回归")
+    expect(dialog).to_contain_text("正在验证移动布局")
+    dialog.get_by_role("button", name="暂停").click()
+    dialog.get_by_role("button", name="取消").click()
+    assert "/api/personal/session" not in page.evaluate("window.requests")
+    page.keyboard.press("Escape")
+    expect(dialog).not_to_be_attached()
+    page.set_viewport_size({"width": 320, "height": 640})
+    assert panel.evaluate("p => p.scrollWidth <= p.clientWidth")
+    panel.locator(".personal-session-clear").click()
+    expect(field).to_have_value("Draft")
+    page.set_viewport_size({"width": 375, "height": 812})
+    panel.locator(".personal-switch").click()
+    expect(canvas).to_be_visible()
+    page.mouse.click(40, 100)
+    expect(panel).not_to_be_attached()
+    launch.click()
+    expect(field).to_have_value("Draft")
+    field.press("Escape")
+    expect(launch).to_be_focused()
+    page.goto("http://reader.test/personal?mode=bubble#personal")
+    expect(panel).to_have_attribute("data-mode", "bubble")
+    expect(launch).to_have_attribute("aria-expanded", "true")
+    page.goto("http://reader.test/personal#personal")
+    expect(panel).to_have_attribute("data-mode", "focus")
+    panel.locator(".personal-place").click()
+    expect(panel).not_to_be_attached()
+    expect(page.locator(".personal-reply")).to_contain_text("Answer")
+
+    # Withdraw the second waiting turn on a narrow phone while the first reply streams.
+    page.set_viewport_size({"width": 320, "height": 640})
+    page.goto("http://reader.test/personal?queue#personal")
+    live = panel.locator(".personal-live")
+    waiting = panel.locator(".personal-queue")
+    keep = panel.get_by_role("button", name="撤回排队消息「列出关键决定」")
+    withdraw = panel.get_by_role("button", name="撤回排队消息「提取本周的待办事项和对应负责人」")
+    fits = """panel => [document.documentElement, panel,
+        ...panel.querySelectorAll('.personal-thread,.personal-queue,.personal-composer')
+    ].every(el => el.scrollWidth <= el.clientWidth)"""
+    expect(live).to_have_text("正在整理记录")
+    expect(waiting).to_have_count(2)
+    expect(keep).to_be_enabled()
+    field.fill("未发送的草稿")
+    assert panel.evaluate(fits)
+    withdraw.click()
+    expect(withdraw).not_to_be_attached()
+    expect(waiting).to_have_count(1)
+    expect(keep).to_be_enabled()
+    expect(panel.locator(".personal-turn").filter(has_text="提取本周的待办事项")).to_contain_text("已停止")
+    expect(panel.locator(".personal-status")).to_have_attribute("data-working", "true")
+    page.evaluate("window.emitPersonal('delta', {turn_id:'active', delta:'，已找到三项决定'})")
+    expect(live).to_have_text("正在整理记录，已找到三项决定")
+    expect(field).to_have_value("未发送的草稿")
+    assert panel.evaluate(fits)
+    assert page.evaluate("window.personalWrites") == [
+        {"path": "/api/personal/queue/cancel", "body": {"turn_id": "tasks"}}
+    ]
+
+
 def check(page, url):
     # The simulated model records only the explicit request, never calls a network service.
-    page.add_init_script("""window.mygo = {callWith: async (method, args) => {
+    page.add_init_script("""if (location.hash !== '#personal') window.mygo = {callWith: async (method, args) => {
       if (method === 'Desktop.CopyPath') { window.copied = args[0]; return }
       if (method === 'Assistant.ListModels') return ['fixture']
       if (method === 'Assistant.Settings') return {configured:location.hash !== '#public' && (location.hash !== '#navigation' || !!window.visionModel), model:'fixture', base_url:'local'}
@@ -861,6 +987,7 @@ def check(page, url):
     page.locator(".open-sheet").hover()
     page.mouse.wheel(0, 100)
     page.wait_for_function("document.querySelector('.card-body-scroll').scrollTop > 0")
+    check_personal(page)
     assert not errors, errors
 
 
@@ -911,6 +1038,7 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
                      '<div id="app"></div><script src="app.js"></script>', encoding="utf8")
     browser = playwright.chromium.launch()
     page = browser.new_page(locale="zh-CN")
+    page.route("http://reader.test/personal*", lambda route: route.fulfill(path=index, content_type="text/html"))
     for file, mime in [(index,"text/html"), (frame,"text/html"), (output / "app.css","text/css"), (output / "app.js","text/javascript")]:
         page.route("http://reader.test/" + file.relative_to(output).as_posix() + ("*" if file == index else ""),
                    lambda route, request, f=file, m=mime: route.fulfill(path=f, content_type=m))

@@ -1,0 +1,35 @@
+.personal-session-bar{
+  display:flex;align-items:center;gap:4px;min-width:0;min-height:32px;padding:0 0 4px;color:var(--muted);font-size:12px;
+}
+.personal-session-bar button,.personal-address{
+  display:flex;align-items:center;gap:8px;min-width:0;min-height:28px;border-radius:var(--r-sm);padding:0 6px;color:inherit;
+  white-space:nowrap;text-align:left;transition:background-color .12s ease-out;
+}
+.personal-session-bar button:enabled:hover,.personal-address:enabled:hover,
+.personal-session-bar [aria-expanded=true]{background:var(--soft);color:var(--ink)}
+.personal-address,.personal-at{font:500 14px/1 var(--mono);color:inherit}
+.personal-address{width:28px;height:28px;justify-content:center;margin:-4px 0 -4px -4px}
+.personal-session-bar .personal-session-clear{flex:none;width:28px;justify-content:center;padding:0}
+.personal-session-bar .personal-session-focus{flex:1;padding:0 4px;gap:6px}
+.personal-session-bar[data-target=true] .personal-session-focus code{color:var(--accent)}
+.personal-session-bar :is(code,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.personal-session-focus code{max-width:68%;flex:none;color:var(--ink);text-align:left}
+.personal-session-focus small{min-width:0}
+.personal-session-clear .icon{width:14px;height:14px}
+.personal-session-state,.personal-session-live{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none;font-size:12px}
+.personal-session-state{color:var(--muted);font-variant-numeric:tabular-nums}
+.personal-session-state::before{content:"";height:6px;width:6px;border-radius:50%;background:var(--faint);flex:none}
+.personal-session-state[data-tone=active]::before{background:var(--accent)}
+.personal-session-state[data-tone=blocked]::before{background:var(--warn)}
+.personal-session-state[data-tone=error]::before{background:var(--danger)}
+.personal-session-state code{font-size:11px}
+.personal-direct-mode{flex:1;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@container personal (width < 400px){
+  .personal-session-bar .personal-session-focus{gap:4px}
+  .personal-session-bar{gap:0}
+  .personal-session-live .personal-session-state{gap:4px}
+  .personal-session-focus code{max-width:78%}
+}
+@container personal (height < 400px){
+  .personal-session-bar{padding-bottom:0;min-height:28px}
+}

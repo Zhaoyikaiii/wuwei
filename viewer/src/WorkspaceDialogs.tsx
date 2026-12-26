@@ -748,7 +748,7 @@ function ShortcutsSettings() {
     const q = query.trim()
     return CATEGORY_ORDER.map(cat => {
       const items = COMMAND_DEFS.filter(def => {
-        if (def.category !== cat) return false
+        if (def.category !== cat || (native && def.id === 'agent.personal')) return false
         if (!q) return true
         const current = formatCombo(resolveShortcut(def.id, keybindings), leaderKey)
         return [def.title(), def.description?.() || '', current, def.id, ...def.keywords]

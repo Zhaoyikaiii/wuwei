@@ -66,6 +66,7 @@ export type CommandId =
   | 'terminal.toCanvas'
   | 'terminal.escapeFocus'
   | 'agent.workspace'
+  | 'agent.personal'
   | 'agent.usage'
   | 'git.pull'
   | 'git.commit'
@@ -579,6 +580,14 @@ export const COMMAND_DEFS: readonly CommandDefinition[] = [
     keywords: ['agent', 'workspace', 'ga', 'ai', 'codex', 'claude', 'agy', 'terminal', '工作区agent', '打开agent'],
     title: () => tr('打开当前工作区 Agent'),
     description: () => tr('直接聚焦或启动当前工作组的 AI Agent 会话与终端'),
+  },
+  {
+    id: 'agent.personal',
+    category: 'ui',
+    defaultShortcut: 'Mod+Shift+KeyY',
+    icon: 'message',
+    keywords: ['personal', 'agent', 'skills', 'memory', 'chat', '技能', '记忆', '对话'],
+    title: () => tr('个人助手'),
   },
   {
     id: 'agent.usage',

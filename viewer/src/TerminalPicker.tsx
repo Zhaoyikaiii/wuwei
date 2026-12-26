@@ -7,7 +7,7 @@ import {errorText, type HerdrTerminal} from './api'
 import {groupLabel} from './groupState'
 import {focusCanvasTerminalById} from './HerdrScreen'
 import {Icon} from './Icon'
-import {HerdrHub} from './HerdrHub'
+import {bindExternal, HerdrHub} from './HerdrHub'
 import {LauncherBadge} from './LauncherBadge'
 import {providerDisplayName} from './AgentCard'
 import {useDesk} from './desk'
@@ -54,7 +54,7 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const desk = useDesk()
-  const [page, setPage] = useState<'list' | 'settings' | 'manage' | 'external' | 'resume'>('list')
+  const [page, setPage] = useState<'list' | 'settings' | 'manage' | 'resume'>('list')
   const [session, setSession] = useState('')
   const saved = walk.group.launch || localShell
   const profile = {...saved, cwd: saved.cwd || saved.repository || ''}
@@ -102,7 +102,7 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
   const selected = matches[active]
   useLayoutEffect(() => {
     list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({block: 'nearest'})
-  }, [active, selected?.key])
+  }, [active, selected?.key, page])
 
   function showGroups(value: boolean) {
     setGroups(value); setQuery(''); setIndex(0); setError('')
@@ -145,14 +145,11 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
     async function attach(term: HerdrTerminal) {
       setBusy(true); setError('')
       try {
-        // 重新核对远程地址和进程，避免在用户选择后接管已被复用的地址。
-        const list = await agents.listExternalTerminals()
-        if (!input.current || !list.some(t => t.address === term.address && t.machine === term.machine && t.pid === term.pid &&
-          t.cwd === term.cwd && t.group_id === term.group_id && t.vault === term.vault)) throw Error(tr('终端已变化，请刷新后重试'))
-        const bound = await agents.bindTerminal(term.address)
-        if (!input.current) return
+        const bound = await bindExternal(agents, term, walk.group.id, input)
+        if (!bound) return
         const card = await terminals.place(bound, walk.viewportCenter.current)
         if (!card) throw Error(tr('工作组已切换'))
+        if (!input.current) return
         close()
         requestAnimationFrame(() => focusCanvasTerminalById(card))
       } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
@@ -211,14 +208,14 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
     </>
   }
   if (page === 'settings') return <LaunchSettings walk={walk} agents={agents} back={() => setPage('list')} />
-  if (page === 'manage' || page === 'external') {
+  if (page === 'manage') {
     const conversations = agents.cards.filter(c => c.conversation)
     return <>
       <div className="terminal-picker-head">
         <button type="button" autoFocus onClick={() => setPage('list')}><Icon name="left" />{tr('返回')}</button>
         <strong>{tr('终端管理')}</strong><span>{groupLabel(walk.group)}</span>
       </div>
-      <HerdrHub initialScope={page === 'external' ? 'external' : 'workspace'} controller={agents} canvasTerminals={terminals} vaultRoot={walk.root}
+      <HerdrHub controller={agents} canvasTerminals={terminals} vaultRoot={walk.root}
         groupId={walk.group.id} groupName={groupLabel(walk.group)} allGroups={walk.groups}
         onMoveTerminalToGroup={move} openSettings={() => { close(); desk.openSettings('machines') }} />
       {conversations.length > 0 && (
@@ -298,7 +295,6 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
     </div> : <div className="terminal-picker-foot">
       {!groups && <button type="button" disabled={busy || !herdr?.available} title={tr('恢复历史会话')}
         onClick={() => { setError(''); setPage('resume') }}><Icon name="clock" />{tr('恢复会话')}</button>}
-      {!groups && <button type="button" disabled={busy} onClick={() => { agents.setHubMachine(''); setPage('external') }}>{tr('关联终端')}</button>}
       <button type="button" disabled={busy} onClick={() => setPage('manage')}>{tr('终端管理')}<Icon name="right" /></button>
       {busy ? tr('正在连接终端…') : <span className="terminal-hints">
         <kbd>↵</kbd>{groups ? tr('切换工作组') : tr('放到画布')}

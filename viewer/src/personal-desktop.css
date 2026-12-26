@@ -1,0 +1,139 @@
+@import "./session-actions.css";
+
+/* Desktop layout inherits the workspace palette, including high contrast. */
+.personal-panel[data-desktop]{--thread-width:816px}
+.personal-panel[data-desktop] .personal-top{height:52px;padding:8px 16px;gap:4px}
+.personal-panel[data-desktop] .personal-heading{gap:12px}
+.personal-panel[data-desktop] .personal-heading strong{font-size:14px;letter-spacing:-.025em}
+.personal-location{display:flex;align-items:center;gap:12px;min-width:0;font-size:13px;color:var(--text);overflow:hidden;white-space:nowrap}
+.personal-location::before{content:"/";color:var(--faint);opacity:.65}
+.personal-panel[data-desktop] .personal-status{gap:6px;flex:none}
+.personal-panel[data-desktop] .personal-switch{background:transparent;border:0;gap:6px;color:var(--text);height:32px;padding-inline:8px}
+.personal-panel[data-desktop] .personal-switch:hover{background:var(--soft);color:var(--ink)}
+.personal-panel[data-desktop] .personal-transcript{padding:24px;gap:24px}
+.personal-panel[data-desktop] .personal-user .personal-used-skill{color:var(--text);font:500 12px/1.5 var(--mono)}
+.personal-panel[data-desktop] .personal-steps{padding:4px 0}
+.personal-panel[data-desktop] .personal-entry{padding:12px 24px 24px}
+.personal-panel[data-desktop] .personal-intro{padding:8px 24px}
+.personal-panel[data-desktop] .personal-intro h1{font-size:17px}
+.personal-panel[data-desktop] .personal-examples{padding-inline:24px}
+.personal-panel[data-desktop] .personal-examples button{font-size:13px;color:var(--text);min-height:32px}
+.personal-panel[data-desktop] .personal-examples:not([data-compact=true]) button{padding:8px;border-radius:6px}
+.personal-panel[data-desktop] .personal-composer textarea{padding:12px 16px;min-height:64px;line-height:1.65}
+.personal-panel[data-desktop] .personal-toolbar{padding:4px 12px 12px}
+
+/* One compact address and live status row, shared with the canvas panel. */
+.personal-panel .execution-bar{
+  display:flex;align-items:center;gap:4px;
+  padding:6px 8px;border:1px solid var(--entry-border);border-bottom:0;background:var(--sidebar);
+  border-radius:var(--r-md) var(--r-md) 0 0;transition:border-color .12s ease-out;
+}
+.personal-panel .execution-bar+.personal-composer{border-radius:0 0 var(--r-md) var(--r-md);border-top-color:var(--line)}
+.execution-bar .personal-session-focus code{font-weight:500}
+.execution-bar .personal-session-focus .icon{width:12px;height:12px;flex:none;color:var(--muted)}
+.execution-bar .personal-session-focus small{margin-left:4px}
+.execution-bar .personal-session-live{padding:0 4px}
+.execution-bar[data-target=true] .personal-session-focus span{color:var(--accent);font-weight:500}
+.execution-bar .execution-line{flex:0 1 auto;max-width:63%;gap:8px;padding:0 4px 0 8px;min-height:28px;color:var(--muted)}
+.execution-bar .personal-session-focus{min-width:min(35%,148px)}
+.execution-line .execution-step{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);font-size:13px}
+.execution-line .icon{flex:none;width:14px;height:14px;color:var(--faint)}
+.execution-line>code{flex:none;font-size:12px}
+.personal-panel[data-desktop] .personal-session-state{font-size:12px;gap:6px}
+.personal-panel[data-desktop] .personal-session-state[data-tone=active]{color:var(--accent)}
+.personal-panel[data-desktop] .personal-session-state[data-tone=blocked]{color:var(--warn)}
+.personal-panel[data-desktop] .personal-session-state[data-tone=error]{color:var(--danger)}
+.personal-panel[data-desktop] .personal-session-state code{font-size:12px;font-variant-numeric:tabular-nums}
+@container personal (width < 600px){
+  .personal-panel[data-desktop] :is(.personal-entry,.personal-transcript,.personal-intro,.personal-examples){padding-inline:12px}
+  .personal-panel[data-desktop] .personal-top{padding-inline:8px}
+  .personal-panel[data-desktop] .personal-composer textarea{padding:12px;min-height:60px}
+  .personal-panel[data-desktop] .personal-toolbar{padding:4px 8px 8px}
+  .execution-bar .personal-session-focus small,.execution-line>code,.execution-line .execution-step{display:none}
+  .execution-bar .execution-line{gap:0;padding-inline:4px;max-width:55%}
+  .personal-panel .execution-bar{padding-inline:4px;gap:0}
+  .execution-bar .personal-session-focus code{max-width:calc(100% - 36px)}
+  .execution-bar[data-target=true] .personal-session-focus code{max-width:calc(100% - 52px)}
+}
+@container personal (height < 520px){
+  .personal-panel[data-desktop] .personal-entry{padding-block:4px 8px}
+  .personal-panel[data-desktop] .personal-composer textarea{padding:8px 12px;min-height:40px}
+  .personal-panel[data-desktop] .personal-toolbar{padding:0 8px 8px}
+}
+
+/* The canvas bubble grows with short conversations, then scrolls the log. */
+.personal-panel[data-mode=bubble] .personal-top{
+  min-height:44px;height:44px;padding:8px 8px 4px 16px;
+}
+.personal-panel[data-mode=bubble] .personal-top .icon-button{width:28px;height:28px}
+.personal-panel[data-mode=bubble] .personal-heading{gap:8px}
+.personal-panel[data-mode=bubble] .personal-heading strong{font-size:13px}
+.personal-panel[data-mode=bubble] .personal-switch{height:28px;background:transparent;border:0;margin-right:0}
+.personal-panel[data-mode=bubble] .personal-switch:hover{background:var(--hover)}
+.personal-panel[data-mode=bubble] .personal-intro{display:none}
+.personal-panel[data-mode=bubble] .personal-intro+.personal-examples{margin-top:auto;padding:8px 12px 0}
+.personal-panel[data-mode=bubble] .personal-examples:not([data-compact=true]) button{min-height:32px;padding:4px 8px;font-size:13px}
+.personal-panel[data-mode=bubble] .personal-transcript{padding:12px 16px 4px;gap:12px}
+.personal-panel[data-mode=bubble] .personal-entry{margin-top:auto;padding:8px 12px 12px}
+.personal-panel[data-mode=bubble] .personal-composer textarea{padding:12px;min-height:48px;max-height:min(120px,var(--personal-viewport,100dvh) * .16)}
+.personal-panel[data-mode=bubble] .personal-toolbar{padding:0 8px 8px}
+@media(pointer:fine){
+  .personal-panel[data-mode=bubble] :is(.personal-user,.personal-markdown,.personal-composer textarea){font-size:13px}
+}
+
+/* Session details and collapsible tool activity. */
+.execution-head{
+  display:flex;align-items:center;gap:8px;flex:none;min-height:44px;padding:8px 16px;color:var(--muted);
+}
+.execution-head strong{color:var(--ink);font-size:13px;font-weight:600;letter-spacing:-.015em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.execution-head :is(code,time){font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.execution-head .icon-button,.execution-refresh{margin-left:auto;flex:none}
+.execution-refresh{display:flex;align-items:center;gap:8px;color:var(--faint);font-size:12px}
+.execution-refresh time{font-size:12px}
+.execution-detail{display:flex;flex:1;flex-direction:column;min-height:0;min-width:0;border-top:1px solid var(--line)}
+.execution-identity{display:flex;align-items:center;gap:12px;min-width:0;padding:0 16px 12px;color:var(--muted);font-size:12px}
+.execution-identity>code{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.execution-identity>span{flex:none;white-space:nowrap;font:12px/1.5 var(--mono)}
+.execution-identity .personal-session-state{margin-left:auto}
+.execution-message,.execution-exit{font-size:13px;color:var(--text);padding:0 16px 12px;overflow-wrap:anywhere;user-select:text}
+.execution-events{
+  list-style:none;flex:none;margin:0;padding:0 16px 12px;overflow:auto;
+  scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--ink) 16%,transparent) transparent;
+}
+.execution-events li{
+  display:flex;align-items:baseline;gap:12px;position:relative;min-height:26px;padding-left:16px;font-size:13px;line-height:26px;
+}
+.execution-events li::before{
+  content:"";position:absolute;top:10px;left:1px;width:6px;height:6px;border-radius:50%;background:var(--faint);
+}
+.execution-events li:not(:last-child)::after{content:"";position:absolute;left:3.5px;top:18px;width:1px;bottom:-8px;background:var(--line)}
+.execution-events li[data-tone=error]::before{background:var(--danger)}
+.execution-events li[data-tone=blocked]::before{background:var(--warn)}
+.execution-events li[data-tone=active]::before{background:var(--accent)}
+.execution-events time{flex:none;color:var(--faint);font-size:12px}
+.execution-events span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--text);user-select:text}
+.execution-events code{margin-left:auto;flex:none;font-size:12px;color:var(--muted)}
+.herdr-activity{min-height:0;display:flex;flex-direction:column}
+.herdr-activity-toggle{
+  display:flex;align-items:center;gap:8px;min-height:28px;width:fit-content;max-width:100%;padding:0 8px;
+  margin:0 8px 4px;border-radius:5px;color:var(--muted);font-size:12px;white-space:nowrap;
+}
+.herdr-activity-toggle .icon{width:14px;height:14px;flex:none}
+.herdr-activity-toggle span{overflow:hidden;text-overflow:ellipsis}
+.herdr-activity-toggle code{font-size:12px}
+.execution-receipt{margin:8px 0}
+.execution-current{display:inline-flex;align-items:center;gap:12px;min-height:28px;font-size:12px;color:var(--muted)}
+.execution-receipt .herdr-activity-toggle{margin:0 0 0 -8px;gap:12px}
+.execution-receipt .execution-events{padding:8px 0 0;max-width:560px}
+.herdr-activity .execution-events{flex:0 1 auto;overscroll-behavior:contain}
+.herdr-activity .execution-events span{white-space:normal;overflow-wrap:anywhere;line-height:1.6}
+.execution-empty{padding:16px;font-size:13px;color:var(--muted)}
+.execution-empty button{height:28px;margin-left:8px;padding-inline:8px;border-radius:4px;color:var(--ink)}
+.execution-empty button:hover{background:var(--soft)}
+.modal.execution-dialog[open]{
+  display:flex;flex-direction:column;width:min(540px,88vw);max-height:78dvh;max-width:none;
+  padding:0;
+}
+.execution-dialog>.execution-head{height:52px}
+.execution-dialog .execution-detail{overflow:auto}
+.execution-dialog :is(.execution-message,.herdr-activity){flex:none}

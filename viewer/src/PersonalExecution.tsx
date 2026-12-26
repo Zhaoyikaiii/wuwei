@@ -1,0 +1,188 @@
+import {createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode} from 'react'
+import {flushSync} from 'react-dom'
+import {SessionActions} from './SessionActions'
+import {useQuery} from '@tanstack/react-query'
+import {getPersonalExecution, type PersonalChatAgent, type PersonalChatMessage, type PersonalExecution} from './api'
+import {activityTime, executionStep, HerdrActivity, HerdrActivityUI} from './HerdrActivity'
+import {Icon} from './Icon'
+import {tr} from './i18n'
+import {Modal} from './Search'
+import {PersonalSessions, SessionState, sessionRef, sessionContext, visibleAddress} from './PersonalSessions'
+
+const desktopQuery = '(min-width: 800px) and (hover: hover) and (pointer: fine)'
+function observeLayout(notify: () => void) {
+  const query = window.matchMedia?.(desktopQuery)
+  query?.addEventListener('change', notify)
+  return () => query?.removeEventListener('change', notify)
+}
+export function useDesktopLayout() {
+  return useSyncExternalStore(observeLayout, () => !!window.matchMedia?.(desktopQuery).matches)
+}
+
+// The event ring is bounded. During a long run it can fill with redraws of
+// the same status. Keep the first observation and real transitions while this
+// particular session is open.
+function withRecentEvents(previous: PersonalExecution | undefined, next: PersonalExecution) {
+  if (!previous || !next.created_ms || previous.created_ms !== next.created_ms ||
+      previous.agent.id !== next.agent.id || !previous.events.length || next.events_unavailable) return next
+  const events = previous.events.slice()
+  const since = events[events.length - 1].at
+  let status = events.slice().reverse().find(e => e.kind === 'status')
+  for (const row of next.events) {
+    if (row.at < since || (row.at === since && events.some(e => e.at === since && e.kind === row.kind &&
+      e.call_id === row.call_id && e.state === row.state && e.title === row.title && e.turn === row.turn && e.percent === row.percent))) continue
+    if (row.kind === 'status') {
+      if (status && row.state === status.state && row.title === status.title && row.turn === status.turn && row.percent === status.percent) continue
+      status = row
+    }
+    events.push(row)
+  }
+  return {...next, events: events.slice(-12)}
+}
+
+function useExecution(id: string) {
+  return useQuery({
+    queryKey: ['personal', 'agents', 'execution', id],
+    queryFn: async ({signal, queryKey, client}) => {
+      const next = await getPersonalExecution(id, signal)
+      if (next.agent.id !== id) throw new Error(tr('无法刷新会话状态'))
+      return withRecentEvents(client.getQueryData<PersonalExecution>(queryKey), next)
+    },
+    enabled: !!id, retry: false, gcTime: 0, staleTime: 1000,
+    refetchInterval: q => {
+      if (q.state.error) return 8000
+      const state = q.state.data?.agent.state
+      if (state === 'finished' || state === 'removed') return false
+      if (state === 'idle' || state === 'done') return 5000
+      return 1500
+    },
+  })
+}
+
+type ExecQuery = ReturnType<typeof useExecution>
+const Receipt = createContext<{request: PersonalChatMessage; query: ExecQuery; hide: () => void} | undefined>(undefined)
+
+// Only an explicit @ starts following a session. Dismissing the status stops polling.
+export function ExecutionProvider({request, children}: {request?: PersonalChatMessage; children: ReactNode}) {
+  const [hidden, setHidden] = useState('')
+  const active = request?.agent_id && request.id !== hidden ? request : undefined
+  const query = useExecution(active?.agent_id ?? '')
+  const {refetch} = query
+  useEffect(() => {
+    if (active?.status === 'done') void refetch({cancelRefetch: false})
+  }, [active?.id, active?.status, refetch])
+  return <Receipt value={active && {request: active, query, hide: () => setHidden(active.id)}}>
+    <HerdrActivityUI />
+    {children}
+  </Receipt>
+}
+
+export function ExecutionReceipt({turn}: {turn: string}) {
+  const live = useContext(Receipt)
+  if (!live || live.request.id !== turn) return null
+  const {data, isError} = live.query
+  if (isError || !data) return null
+  // Herdr returns the session's recent history. An earlier task in the same
+  // session must not appear to have run on behalf of this chat turn.
+  const since = Date.parse(live.request.time)
+  if (data.observed_ms < since) return null
+  return <div className="execution-receipt">
+    <HerdrActivity key={data.agent.id} data={data} since={since} />
+  </div>
+}
+
+function ExecutionDetail({query, follow}: {query: ExecQuery; follow?: (id: string) => void}) {
+  const {data, isError} = query
+  const notice = <div className="execution-empty" role="status">
+    {isError ? tr('无法刷新会话状态') : tr('正在读取执行状态…')}
+    {isError && <button type="button" onClick={() => void query.refetch()}>{tr('重试')}</button>}
+  </div>
+  if (!data) return notice
+  const {agent, turn, observed_ms: observed} = data
+  const title = [agent.title, sessionContext(agent)].filter(Boolean).join(' · ') || tr('执行动态')
+  return <div className="execution-detail">
+    {isError ? notice : <div className="execution-head">
+      <strong title={title}>{title}</strong>
+      <span className="execution-refresh">{tr('上次刷新')}<time dateTime={new Date(observed).toISOString()}>{activityTime(observed)}</time></span>
+    </div>}
+    <div className="execution-identity">
+      <code title={agent.id}>{agent.id}</code>
+      {!isError && !!turn && <span>{tr('第 {0} 轮', turn)}</span>}
+      {!isError && <SessionState agent={agent} />}
+    </div>
+    {!isError && data.detail && <p className="execution-message">{data.detail}</p>}
+    {!isError && data.exit_code != null && <code className="execution-exit">{tr('退出码 {0}', data.exit_code)}</code>}
+    <SessionActions data={data} unavailable={isError} follow={follow} />
+    {!isError && <HerdrActivity key={agent.id} data={data} />}
+    {!isError && data.events_unavailable && <p className="execution-empty">{tr('暂时无法读取执行记录')}</p>}
+  </div>
+}
+
+type ExecutionProps = {
+  inline?: PersonalChatAgent
+  input?: string
+  show: () => void
+  disabled: boolean
+}
+
+export function ExecutionBar({inline, input, show, disabled}: ExecutionProps) {
+  const {target, choose} = useContext(PersonalSessions)!
+  const [expanded, setExpanded] = useState('')
+  const selected = target ?? inline
+  const receipt = useContext(Receipt)
+  const latest = receipt?.request
+  const id = selected?.id || latest?.agent_id || ''
+  const same = !!receipt && id === latest?.agent_id
+  const inspected = useExecution(same ? '' : id)
+  const query = same ? receipt.query : inspected
+  useEffect(() => {
+    if (expanded && expanded !== id) setExpanded('')
+  }, [expanded, id])
+  if (!id) return null
+  const snapshot = !query.isError ? query.data : undefined
+  const agent = snapshot?.agent ?? selected ?? sessionRef(id)
+  const delivery = !selected ? latest?.status : undefined
+  const clear = selected ? tr('移除会话') : tr('收起会话状态')
+  const blocked = agent.state === 'finished' || agent.state === 'removed'
+  const line = delivery === 'queued' ? tr('任务排队中，尚未送达') : delivery === 'running' ? tr('正在发送到 Herdr…')
+    : query.isError ? tr('无法刷新会话状态') : snapshot ? executionStep(snapshot) : tr('正在读取执行状态…')
+  const description = [agent.title || selected?.title, sessionContext(agent)].filter(Boolean).join(' · ')
+  return <>
+    <div className="personal-session-bar execution-bar" data-target={!!selected}>
+      <button type="button" className="personal-session-focus" aria-label={selected ? tr('更换会话 {0}', id) : tr('发给会话 {0}', id)}
+        title={[id, description].filter(Boolean).join(' · ')} disabled={disabled || (!selected && blocked)}
+        aria-haspopup={selected ? 'listbox' : undefined}
+        onClick={() => selected ? show() : choose(agent)}>
+        <span>{selected ? tr('发给') : tr('跟进')}</span><code title={id}>{visibleAddress(id)}</code>
+        {selected && <Icon name="down" />}<small>{description}</small>
+      </button>
+      <button type="button" className="execution-line" aria-label={tr('查看执行详情')} aria-haspopup="dialog"
+        title={line || tr('查看执行详情')} onClick={() => setExpanded(id)}>
+        {line && <span className="execution-step">{line}</span>}
+        {!!snapshot?.turn && <code>{tr('第 {0} 轮', snapshot.turn)}</code>}
+        <span className="personal-session-live" role="status" aria-live="polite">
+          {delivery === 'queued' ? tr('排队中') : delivery === 'running' ? tr('发送中…')
+          : query.isError ? tr('状态不可用') : !snapshot && agent.state === 'unknown' ? tr('连接中…') : <SessionState agent={agent} />}
+        </span>
+        <Icon name="right" />
+      </button>
+      <button type="button" className="personal-session-clear" title={clear} aria-label={clear} onClick={() => {
+        receipt?.hide()
+        if (selected) choose(undefined, inline ? input : undefined)
+      }}><Icon name="close" /></button>
+    </div>
+    {expanded === id && <Modal title={tr('执行详情')} close={() => setExpanded('')} className="execution-dialog">
+      <div className="execution-head">
+        <strong>{tr('执行详情')}</strong>
+        <button type="button" className="icon-button" title={tr('关闭')} aria-label={tr('关闭')} onClick={() => setExpanded('')}><Icon name="close" /></button>
+      </div>
+      <ExecutionDetail query={query} follow={disabled ? undefined : destination => {
+        // Dismiss the modal before choose() returns focus to the composer.
+        // Changing the recipient is explicit and never sends the draft.
+        flushSync(() => setExpanded(''))
+        if (same) receipt.hide()
+        choose(sessionRef(destination), inline ? input : undefined)
+      }} />
+    </Modal>}
+  </>
+}

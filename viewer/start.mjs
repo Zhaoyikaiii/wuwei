@@ -16,7 +16,7 @@ process.env.WUWEI_API_ORIGIN = `http://${host}:${apiPort}`
 await import('./build.mjs')
 const viewer = await context({write: false})
 try {
-  await viewer.serve({host, port, servedir: 'dist'})
+  await viewer.serve({host, port, servedir: 'dist', fallback: 'dist/index.html'})
   const wuwei = spawn(bin, args, {cwd, stdio: 'inherit'})
   const stop = () => { if (!wuwei.killed) wuwei.kill('SIGTERM') }
   process.once('SIGTERM', stop); process.once('SIGINT', stop)

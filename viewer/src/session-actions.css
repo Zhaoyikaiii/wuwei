@@ -1,0 +1,11 @@
+.session-actions{
+  display:grid;flex:none;gap:8px;min-width:0;padding:0 16px 12px;color:var(--text);font-size:13px;
+}
+.session-actions p{overflow-wrap:anywhere;user-select:text;color:var(--muted);line-height:1.6}
+.session-actions [role=alert]{color:var(--danger)}
+.session-actions :is(select,textarea){
+  display:block;width:100%;min-width:0;background:var(--paper);color:var(--ink);
+  border:1px solid var(--line);border-radius:var(--r-xs);padding:4px 8px;
+}
+.session-actions select{height:32px;text-overflow:ellipsis}
+.session-actions textarea{padding:8px;line-height:1.5;resize:vertical;min-height:64px}
