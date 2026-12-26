@@ -39,9 +39,7 @@ func subscribeDynamicMCP(t *testing.T, h *libraryHost) (*mcp.ClientSession, <-ch
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { client.Close() })
-	if err = client.Subscribe(ctx, &mcp.SubscribeParams{URI: diagnosticsResourceURI}); err != nil {
-		t.Fatal(err)
-	}
+	subscribeDiagnostics(t, ctx, cli, client)
 	return client, updates
 }
 

@@ -3,12 +3,42 @@ package wuwei
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"wuwei.local/app/internal/index"
 )
+
+// Subscribe starts subscriptions/listen asynchronously. The server registers
+// its subscriber after the application handler returns, so wait for the
+// protocol acknowledgement before triggering the first index update.
+func subscribeDiagnostics(t *testing.T, ctx context.Context, client *mcp.Client, session *mcp.ClientSession) {
+	t.Helper()
+	ready := make(chan struct{})
+	acknowledge := sync.OnceFunc(func() { close(ready) })
+	client.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			result, err := next(ctx, method, req)
+			if ack, ok := req.GetParams().(*mcp.SubscriptionsAcknowledgedParams); ok && err == nil && slices.Contains(ack.Notifications.ResourceSubscriptions, diagnosticsResourceURI) {
+				acknowledge()
+			}
+			return result, err
+		}
+	})
+	if err := session.Subscribe(ctx, &mcp.SubscribeParams{URI: diagnosticsResourceURI}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	case <-time.After(3 * time.Second):
+		t.Fatal("diagnostics subscription not acknowledged")
+	}
+}
 
 func TestMCPBatchEditAndDiagnosticSubscription(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -100,9 +130,7 @@ func TestMCPBatchEditAndDiagnosticSubscription(t *testing.T) {
 	}
 
 	// 3. Subscribe to wuwei://diagnostics and simulate an external edit that introduces a broken link
-	if err := session.Subscribe(ctx, &mcp.SubscribeParams{URI: diagnosticsResourceURI}); err != nil {
-		t.Fatal(err)
-	}
+	subscribeDiagnostics(t, ctx, client, session)
 	writeLibraryFile(t, root, "Reader.md", "# Reader\n\nSee [[Plan#MissingHeading]].\n")
 	a.scheduleIndex([]string{"Reader.md"})
 
