@@ -124,12 +124,20 @@ func TestVaultChangeDuringSessionReuse(t *testing.T) {
 	}
 	target := m.opts.MCPTarget
 	m.opts.MCPTarget = func() (string, string, string, error) {
-		if !m.mu.TryLock() {
-			t.Fatal("desktop callback under Manager lock")
+		// A notification from the mock session may briefly hold mu. Check
+		// that the callback can re-enter the manager before returning.
+		closed := make(chan struct{})
+		go func() {
+			m.CloseAll()
+			close(closed)
+		}()
+		select {
+		case <-closed:
+			return target()
+		case <-ctx.Done():
+			t.Error("desktop callback blocked by Manager lock")
+			return "", "", "", ctx.Err()
 		}
-		m.mu.Unlock()
-		m.CloseAll()
-		return target()
 	}
 	req.VaultRoot = info.VaultRoot
 	if err := m.Prompt(ctx, req); err == nil {
