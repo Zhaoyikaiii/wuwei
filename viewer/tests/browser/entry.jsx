@@ -16,7 +16,7 @@ import {PdfCard} from '../../src/PdfCard'
 import {MarkToolbar} from '../../src/Annotations'
 import {ExcerptProvider, ReceiveExcerpts, useExcerpts} from '../../src/ExcerptPicker'
 import {destinationKey, pdfReferences} from '../../src/excerpt'
-import {TextActions} from '../../src/AuxiliaryModel'
+import {AuxiliarySettings, TextActions} from '../../src/AuxiliaryModel'
 import '../../src/style.css'
 
 // Keep the real editor, selection handlers and styles. Only the vault is in memory.
@@ -94,18 +94,22 @@ function TestTiles() {
 }
 
 function TestCanvas() {
-  const walk = useWalk('scroll')
+  const [settings, openSettings] = useState('')
+  const walk = useWalk(desk.groupId)
   const note = {path:'demo.md',title:'Reading',node_type:'note'}
   const [draft] = useState(() => {
-    const value = {doc:{...doc,content:'Scroll this note.\n\n'.repeat(100)}}
-    return {...session, load(){}, snapshot:()=>value}
+    const value = {doc:{...doc,content:location.hash === '#selection' ? window.name : 'Scroll this note.\n\n'.repeat(100)}}
+    return {...session, load(){}, check(){}, snapshot:()=>value}
   })
   const cards = new Map([[note.path,note]])
   const links = {incoming:new Map(),outgoing:new Map()}
-  return <Desk.Provider value={{...desk,root:walk.root,groupId:walk.group.id,drafts:{get:()=>draft}}}>
-    <div style={{position:'relative',height:640}}>
+  return <Desk.Provider value={{...desk,root:walk.root,groupId:walk.group.id,drafts:{get:()=>draft},openSettings}}>
+    <div style={{position:'relative',height:'calc(100dvh - 26px)'}}>
       <GlobalCanvas board={{walk,cards,links,revision:1}} nodes={[note]} edges={[]} motion showGraph={false} />
     </div>
+    {settings === 'auxiliary' && <aside className="settings-sidebar" style={{position:'fixed',top:0,left:0,width:340,zIndex:10}}>
+      <AuxiliarySettings root={walk.root} />
+    </aside>}
   </Desk.Provider>
 }
 
@@ -138,7 +142,9 @@ function TestPdf() {
     <MarkToolbar value={toolbar}>
       <PdfCard path="book.pdf" page={page} groupId="test" active onActivate={()=>{}} onPage={(_,n)=>setPage(n)} />
     </MarkToolbar>
-    <span ref={setToolbar} style={{position:'fixed',bottom:10}} />
+    <div className="global-camera" style={{position:'fixed',bottom:10,left:'50%',translate:'-50% 0'}}>
+      <span className="canvas-mark-tools" ref={setToolbar} />
+    </div>
   </div></ExcerptProvider></Desk.Provider>
 }
 
@@ -154,6 +160,11 @@ if (location.hash === '#merge') {
   window.vault = {version:1,selected:'vault',groups:[{id:'vault',name:'Reading',color:1,
     items:[card('b.md'),card('c.md')],hops:[],snapshots:[]}]}
   app = <TestPortable />
+} else if (location.hash === '#selection') {
+  localStorage.setItem('wuwei.walk.v1.selection', JSON.stringify({items:[
+    {path:'book.pdf',x:-452,y:-200,w:440,h:400}, {path:'demo.md',x:12,y:-200,w:440,h:400},
+  ],hops:[],history:['demo.md'],index:0}))
+  app = <TestCanvas />
 } else if (location.hash === '#scroll') {
   localStorage.setItem('wuwei.walk.v1.scroll',JSON.stringify({items:[{path:'demo.md',x:-220,y:-200,w:440,h:400}],
     hops:[],history:['demo.md'],index:0}))

@@ -9,7 +9,8 @@ from playwright.sync_api import sync_playwright, expect
 def check(page, url):
     # The simulated model records only the explicit request, never calls a network service.
     page.add_init_script("""window.mygo = {callWith: async (method, args) => {
-      if (method === 'Assistant.Settings') return {configured:location.hash !== '#public', model:'fixture', base_url:'local'}
+      if (method === 'Assistant.ListModels') return ['fixture']
+      if (method === 'Assistant.Settings') return {configured:location.hash !== '#public' && (location.hash !== '#navigation' || !!window.visionModel), model:'fixture', base_url:'local'}
       if (method === 'Library.PDFIndex' && !args[1].action.endsWith('-ocr')) {
         if (args[1].action === 'references' && location.hash === '#navigation' && args[1].paths.includes('demo.md')) {
           window.batches = (window.batches || 0) + 1
@@ -41,12 +42,10 @@ def check(page, url):
         return {path:'demo.md', title:'Demo', content:'> Rollout\\n>\\n> — [Demo](/book.pdf#page=3&xy=5,180)'}
       if (method === 'Assistant.Run' || method === 'Assistant.TranslatePublic') {
         (window.calls ??= []).push(method)
-        if (location.hash === '#pages') {
-          (window.parts ??= []).push(args.at(-1))
-          if (window.failAt === window.parts.length) throw Error('HTTP 429')
-          if (window.delay) return new Promise(resolve => { window.finish = () => resolve('stale') })
-          return args.at(-1).slice(0,6)
-        }
+        ;(window.parts ??= []).push(args.at(-1))
+        if (window.failAt === window.parts.length) throw Error('HTTP 429')
+        if (window.delay) return new Promise(resolve => { window.finish = () => resolve('stale') })
+        if (location.hash === '#pages') return args.at(-1).slice(0,6)
         if (window.fail === method) throw Error('HTTP 429')
         if (method === 'Assistant.TranslatePublic') { window.publicArgs = args; return '公开译文' }
         window.request = args.slice(2)
@@ -356,28 +355,28 @@ def check(page, url):
     page.wait_for_function("overlays.length === 2 && !overlays[1].length")
     assert page.evaluate("""JSON.parse(localStorage.getItem('wuwei.pdf.view.' + JSON.stringify(['demo','test','book.pdf']))).page""") == 1
     bubble = page.locator(".translation-bubble")
-    translate = toolbar.get_by_role("button", name="翻译", exact=True)
-    expect(translate).to_have_text("翻译")
+    translate = page.locator(".canvas-mark-tools .translate-selection")
+    expect(toolbar.get_by_role("button", name="翻译", exact=True)).to_have_count(0)
+    expect(translate).to_have_text("")
+    expect(translate.locator("svg")).to_have_count(1)
+    expect(translate).to_be_disabled()
     expect(toolbar.get_by_role("button", name="整页翻译")).to_have_count(0)
     click("更多 PDF 操作")
     click("整页翻译")
     expect(page.locator(".pdf-translation")).to_be_visible()
-    translate.click()
-    expect(page.locator(".pdf-translation")).to_have_count(0)
-    expect(bubble.get_by_label("待处理文本")).to_have_value("")
-    expect(bubble.get_by_label("待处理文本")).to_be_focused()
-    expect(bubble.locator(".auxiliary-submit button")).to_be_disabled()
-    keyboard.press("Escape")
-    expect(bubble).to_have_count(0)
+    expect(translate).to_be_disabled()
     page.evaluate("selectPdfText('Selected from the PDF')")
     frame.click(position={"x":120,"y":140})
     expect(page.locator(".mark-float")).to_be_visible()
     expect(page.get_by_role("button", name="翻译", exact=True)).to_have_count(1)
-    translate.click()
-    expect(bubble.get_by_label("待处理文本")).to_have_value("Selected from the PDF")
-    expect(page.locator("dialog[open]")).to_have_count(0)
     assert page.evaluate("window.calls") is None
-    bubble.get_by_label("翻译服务").select_option("public")
+    translate.click()
+    expect(page.locator(".pdf-translation")).to_have_count(0)
+    expect(translate).to_have_attribute("aria-expanded", "true")
+    expect(bubble.locator("select,textarea,.auxiliary-submit")).to_have_count(0)
+    expect(page.locator("dialog[open]")).to_have_count(0)
+    expect(bubble.locator(".auxiliary-result")).to_have_text("公开译文")
+    assert page.evaluate("window.publicArgs") == ["demo","en","zh-CN","Selected from the PDF"]
     for width, height in [(1680,1400),(390,680)]:
         page.set_viewport_size({"width":width,"height":height})
         r = bubble.bounding_box()
@@ -385,29 +384,44 @@ def check(page, url):
         assert 70 < height - r["y"] - r["height"] < 130, r
         assert bubble.evaluate("e => e.scrollWidth <= e.clientWidth")
         assert toolbar.evaluate("e => e.scrollWidth <= e.clientWidth")
-    bubble.get_by_label("待处理文本").press("ControlOrMeta+Enter")
-    expect(bubble.locator(".auxiliary-result")).to_contain_text("公开译文")
-    assert page.evaluate("window.publicArgs") == ["demo","en","zh-CN","Selected from the PDF"]
+    assert page.evaluate("window.calls") == ["Assistant.TranslatePublic"]
     expect(bubble.get_by_role("button",name="追加到笔记")).to_be_visible()
     frame.click(position={"x":12,"y":12})
     expect(bubble).to_have_count(0)
+    page.evaluate("selectPdfText('')")
+    expect(translate).to_be_disabled()
     page.evaluate("selectPdfText('Updated text')")
+    for width, height in [(1680,1400),(390,680)]:
+        page.set_viewport_size({"width":width,"height":height})
+        expect(translate).to_be_in_viewport(ratio=1)
+        translate.click(trial=True)
     translate.click()
-    expect(bubble.get_by_label("待处理文本")).to_have_value("Updated text")
-    bubble.locator(".auxiliary-submit button").click()
     bubble.get_by_role("button",name="对照阅读").click()
-    expect(page.locator(".translation-pair")).to_be_visible()
+    expect(page.locator(".translation-pair")).to_contain_text("Updated text")
+    assert page.evaluate("window.calls") == ["Assistant.TranslatePublic"] * 2
     keyboard.press("Escape")
     expect(bubble).to_have_count(0)
+    # Only retry the unfinished segment. Closing a pending translation stops the next request.
+    page.evaluate("window.failAt = 4; selectPdfText('A'.repeat(500) + 'B')")
     translate.click()
-    expect(bubble).to_be_visible()
+    expect(bubble.get_by_role("alert")).to_contain_text("429")
+    click("重试")
+    expect(bubble.locator(".auxiliary-result")).to_contain_text("公开译文")
+    assert page.evaluate("window.parts.slice(2)") == ["A"*500, "B", "B"]
+    page.evaluate("window.delay=true; selectPdfText('C'.repeat(600))")
+    keyboard.press("Escape")
+    translate.click()
+    page.wait_for_function("window.finish !== undefined")
     translate.click()
     expect(bubble).to_have_count(0)
+    page.evaluate("window.delay=false; window.finish()")
     page.evaluate("selectPdfText('')")
+    expect(translate).to_be_disabled()
     click("更多 PDF 操作")
     click("整页翻译")
     expect(page.locator(".pdf-translation")).to_be_visible()
     click("关闭翻译")
+    assert page.evaluate("window.parts.slice(5)") == ["C"*500]
     # 开关导航和切换子面板时，宽窄两种布局都不能改变阅读器的视口。
     for width in [450, 1240]:
         page.set_viewport_size({"width":width, "height":800})
@@ -511,6 +525,7 @@ def check(page, url):
     page.wait_for_function("window.ocr[1].length === 0")
     keyboard.press("Escape")
     click("更多 PDF 操作")
+    page.evaluate("window.visionModel = true")
     click("框选识别文字或公式")
     area = page.locator(".pdf-area").bounding_box()
     page.mouse.move(area["x"]+30,area["y"]+30)
@@ -626,6 +641,69 @@ def check(page, url):
     expect(page.locator(".pdf-receiving")).to_have_count(0)
     assert "连续摘录已停止" in page.evaluate("window.issue")
     assert page.evaluate("getText()") == edited
+    # One persistent bottom action follows the active card, including code and editor selections.
+    page.evaluate("t => window.name = t", "Paragraph\n\n```yaml\nqueue:\n  - default,high_priority\n```\n")
+    page.goto("http://reader.test/index.html?canvas#selection")
+    expect(translate).to_have_count(1)
+    expect(translate).to_be_disabled()
+    code = page.get_by_text("default,high_priority", exact=True)
+    code.evaluate("el => window.getSelection().selectAllChildren(el)")
+    expect(translate).to_be_enabled()
+    expect(translate).to_be_in_viewport(ratio=1)
+    assert page.evaluate("window.calls") is None
+    translate.click()
+    expect(bubble.locator(".auxiliary-result")).to_have_text("测试")
+    expect(page.locator(".mark-tools")).not_to_be_visible()
+    expect(bubble.locator("textarea,select")).to_have_count(0)
+    assert page.evaluate("window.request") == ["translate", "zh-CN", "default,high_priority"]
+    assert page.evaluate("window.calls") == ["Assistant.Run"]
+    translate.click()
+    expect(bubble).to_have_count(0)
+    frame.click(position={"x":340,"y":100})
+    expect(translate).to_be_disabled()
+    page.evaluate("selectPdfText('From the left card')")
+    expect(translate).to_have_count(1)
+    translate.click()
+    expect(bubble.locator(".auxiliary-result")).to_have_text("测试")
+    assert page.evaluate("window.request") == ["translate", "zh-CN", "From the left card"]
+    keyboard.press("Escape")
+    page.locator(".inline-block").first.click(position={"x":16,"y":12})
+    keyboard.press("End")
+    keyboard.press("Shift+Home")
+    translate.click()
+    expect(bubble.locator(".auxiliary-result")).to_have_text("测试")
+    assert page.evaluate("window.request") == ["translate", "zh-CN", "Paragraph"]
+    keyboard.press("Escape")
+    click("源码")
+    page.locator(".card-source .cm-content").focus()
+    keyboard.press("ControlOrMeta+Home")
+    keyboard.press("Shift+End")
+    translate.click()
+    expect(bubble.locator(".auxiliary-result")).to_have_text("测试")
+    assert page.evaluate("window.calls") == ["Assistant.Run"] * 4
+    keyboard.press("Escape")
+    expect(page.locator(".card-source .cm-content")).to_be_focused()
+    # The gear leads to vault-specific defaults. No selection is resent on configuration changes.
+    translate.click()
+    expect(bubble.locator(".auxiliary-result")).to_be_visible()
+    click("翻译设置")
+    expect(bubble).to_have_count(0)
+    settings = page.locator(".settings-pane")
+    settings.get_by_label("翻译服务").select_option("public")
+    settings.get_by_label("原文语言").select_option("de")
+    settings.get_by_label("目标语言").select_option("fr")
+    assert page.evaluate("window.calls") == ["Assistant.Run"] * 5
+    page.reload()
+    code.evaluate("el => window.getSelection().selectAllChildren(el)")
+    page.evaluate("window.fail='Assistant.TranslatePublic'")
+    translate.click()
+    expect(bubble.get_by_role("alert")).to_contain_text("429")
+    assert page.evaluate("window.calls") == ["Assistant.TranslatePublic"]
+    page.evaluate("window.fail=null")
+    click("重试")
+    expect(bubble.locator(".auxiliary-result")).to_have_text("公开译文")
+    assert page.evaluate("window.publicArgs") == ["selection","de","fr","default,high_priority"]
+    assert page.evaluate("window.calls") == ["Assistant.TranslatePublic"] * 2
     # On a reading card, the hand tool must still pan on drag, but wheel
     # gestures belong to the note even at either end of its scroll range.
     page.goto(f"{url}?canvas#scroll")

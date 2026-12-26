@@ -1,8 +1,8 @@
-import {createContext, useContext, useEffect, useEffectEvent, useRef, useState} from 'react'
+import {createContext, useContext, useEffect, useEffectEvent, useRef, useState, type RefObject} from 'react'
 import {createPortal} from 'react-dom'
 import {useQuery, useQueryClient, type QueryClient} from '@tanstack/react-query'
 import {annotations, errorText, native} from './api'
-import {TextBubble} from './AuxiliaryModel'
+import {SelectionBubble, TranslateSelection} from './AuxiliaryModel'
 import {colorLabel, colors, knowledgeBody, location, markColor, outdated, sortMarks, type MarkColor} from './annotationModel'
 import {useExcerpts} from './ExcerptPicker'
 import {useDesk} from './desk'
@@ -56,7 +56,7 @@ export function useAnnotations(path: string, clearSelection: () => void) {
     if (data?.items.length || data?.trash?.length) localStorage.setItem('wuwei.mark.path.' + JSON.stringify([root, path]), '1')
   }, [root, path, data])
   const [draft, setDraft] = useState<Annotation>()
-  const [selection, setSelection] = useState<Annotation | 'manual'>()
+  const [selection, setSelection] = useState<Annotation>()
   const [listing, setListing] = useState(false)
   const [issue, setIssue] = useState('')
   const [saving, setSaving] = useState(false)
@@ -126,7 +126,7 @@ export function useAnnotations(path: string, clearSelection: () => void) {
     if (!draft && !saving && data) { editing.current = data; setIssue(''); setDraft(mark) }
   }
   const last = trash.find(m => m.id === deleted.at(-1))
-  const appendResult = excerpts && selection && selection !== 'manual' ? (label: string, text: string) => {
+  const appendResult = excerpts && selection ? (label: string, text: string) => {
     excerpts.capture({path, mark: selection, result: {label, text}}, true, () => {
       setSelection(undefined)
       clearSelection()
@@ -146,7 +146,8 @@ function Palette({value, choose}: {value: string; choose: (color: MarkColor) => 
       onClick={() => { localStorage.setItem(preference, c); choose(c) }} />)}</div>
 }
 
-export function MarkButtons({state, active, selected, frame, pdf, capture}: {
+export function MarkButtons({state, active, selected, frame, pdf, panel, capture}: {
+  panel?: RefObject<HTMLDivElement | null>
   state: State; active: boolean; selected: boolean; frame?: Window; pdf?: boolean; capture: (action: Capture) => void
 }) {
   const toolbar = useContext(MarkToolbar)
@@ -211,10 +212,10 @@ export function MarkButtons({state, active, selected, frame, pdf, capture}: {
   const highlight = tr('选中文字后高亮') + ' (Alt+H)'
   const comment = (pdf && !selected ? tr('批注当前页') : tr('批注所选文字')) + ' (Alt+M)'
   return <>
-    {active && selection && createPortal(<TextBubble root={state.root} frame={frame}
-      key={selection === 'manual' ? selection : selection.id} source={selection === 'manual' ? '' : selection.quote}
+    {active && selection && createPortal(<SelectionBubble root={state.root} frame={frame}
+      key={selection.id} source={selection.quote}
       close={() => state.setSelection(undefined)} append={state.appendResult}
-      annotate={selection === 'manual' ? undefined : note => {
+      annotate={note => {
         state.edit({...selection, note})
         state.setSelection(undefined)
       }} />, document.body)}
@@ -227,14 +228,18 @@ export function MarkButtons({state, active, selected, frame, pdf, capture}: {
       {state.excerpts && <button title={selected ? citeTitle : tr('设置摘录目标')} aria-label={selected ? tr('追加到笔记') : tr('设置摘录目标')}
         disabled={state.disabled || state.excerpts.busy || !!state.binding} onMouseDown={e => e.preventDefault()}
         onClick={() => selected ? cite(false) : state.excerpts?.configure()}><Icon name="quote" /></button>}
+      {native && <TranslateSelection root={state.root} panel={panel} selected={selected && !state.binding && !state.draft}
+        open={!!selection} toggle={() => {
+          setPoint(undefined)
+          if (selection) state.setSelection(undefined)
+          else capture('translate')
+        }} />}
       {undoAction && <button title={undoLabel + (navigator.platform.startsWith('Mac') ? ' (⌘Z)' : ' (Ctrl+Z)')}
         aria-label={undoLabel} disabled={state.disabled} onClick={() => void undoAction()}><Icon name="undo" /></button>}
     </>, toolbar)}
-    {enabled && !selection && selected && point && !state.disabled && !state.listing && (!pdf || !state.excerpts?.receiver || state.binding) && createPortal(
+    {enabled && !selection && selected && point && !state.disabled && !state.listing && (!collecting || state.binding) && createPortal(
       <div className="mark-float" style={{left: point.x, top: point.y}} onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.preventDefault()}>
         {state.binding ? <button className="text-button" onClick={() => capture('note')}>{tr('绑定到这里')}</button> : <>
-        {native && !pdf && <button className="text-button" title={tr('翻译、润色与摘要')}
-          onClick={() => { setPoint(undefined); capture('translate') }}>{tr('翻译')}</button>}
         {state.excerpts && <div className="excerpt-split">
           <button className="text-button" disabled={state.excerpts.busy} title={citeTitle} onClick={() => cite(false)}>
             {quick ? tr('追加到 {0}', quick.split('/').at(-1)!.replace(/\.md$/i, '')) : tr('追加到笔记')}

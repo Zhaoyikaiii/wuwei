@@ -1,5 +1,8 @@
 import {useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import {createPortal} from 'react-dom'
+import {useQueryClient} from '@tanstack/react-query'
+import {useDesk} from './desk'
+import {destination, targets, translationKey, TranslationSettings, useSelectionTranslation, useTranslationHint} from './SelectionTranslation'
 import {EditorView} from '@codemirror/view'
 import {Assistant, type ModelSettings} from './mygo'
 import {copyText, errorText} from './api'
@@ -7,10 +10,7 @@ import {getLocale, tr} from './i18n.ts'
 import {Icon} from './Icon'
 
 const defaults: ModelSettings = {base_url: 'https://api.openai.com/v1', model: '', configured: false}
-export const targets = [
-  ['zh-CN', '简体中文'], ['zh-TW', '繁體中文'], ['en', 'English'], ['ja', '日本語'],
-  ['ko', '한국어'], ['fr', 'Français'], ['de', 'Deutsch'], ['es', 'Español'],
-]
+export {targets}
 
 export function useSettings(root: string) {
   const [settings, setSettings] = useState<ModelSettings>()
@@ -36,6 +36,7 @@ function useRequestSignal() {
 }
 
 function ModelForm({root, settings, onSave}: {root: string; settings: ModelSettings; onSave: (next: ModelSettings) => void}) {
+  const client = useQueryClient()
   const key = useRef<HTMLInputElement>(null)
   const signal = useRequestSignal()
   const [base, setBase] = useState(settings.base_url || defaults.base_url)
@@ -88,6 +89,7 @@ function ModelForm({root, settings, onSave}: {root: string; settings: ModelSetti
       setBase(next.base_url || defaults.base_url)
       setModel(next.model); setManual(false)
       setNotice(next.configured ? tr('辅助模型已保存到当前知识库') : tr('已移除当前知识库的辅助模型和密钥'))
+      void client.invalidateQueries({queryKey:translationKey(root)})
       onSave(next)
     } catch (e) { setIssue(errorText(e)) }
     finally { setBusy(false) }
@@ -154,16 +156,22 @@ function ModelForm({root, settings, onSave}: {root: string; settings: ModelSetti
 export function AuxiliarySettings({root}: {root: string}) {
   const {settings, setSettings, issue} = useSettings(root)
   return <div id="settings-content" className="settings-pane" role="tabpanel" aria-label={tr('辅助模型')}>
+    {settings && <TranslationSettings key={String(settings.configured)} root={root} settings={settings} />}
     <h3>{tr('辅助模型')}</h3>
     {issue ? <div className="inline-error" role="alert">{issue}</div>
       : settings ? <ModelForm root={root} settings={settings} onSave={setSettings} /> : <p>{tr('正在处理…')}</p>}
   </div>
 }
 
+function focusedEditor(scope: Element | null) {
+  const active = document.activeElement
+  if (active instanceof HTMLElement && scope?.contains(active) && active.closest('.cm-content')) return EditorView.findFromDOM(active)
+  return null
+}
+
 function selectedText(scope: Element | null) {
   if (!scope) return {text: ''}
-  const editor = scope.querySelector('.cm-editor.cm-focused')
-  const view = editor && EditorView.findFromDOM(editor as HTMLElement)
+  const view = focusedEditor(scope)
   if (view) {
     const {from, to} = view.state.selection.main
     const doc = view.state.doc
@@ -175,6 +183,46 @@ function selectedText(scope: Element | null) {
   }
   const sel = window.getSelection()
   return {text: sel && !sel.isCollapsed && scope.contains(sel.anchorNode) && scope.contains(sel.focusNode) ? sel.toString() : ''}
+}
+
+function restoreEditor(view?: EditorView) {
+  if (view) requestAnimationFrame(() => { if (view.dom.isConnected) view.focus() })
+}
+
+// PDF and rendered paragraphs have annotation anchors. A live editor instead
+// owns its selection, which may extend beyond the text currently in the DOM.
+export function TranslateSelection({root, panel, selected, open, toggle}: {
+  root: string; panel?: RefObject<HTMLDivElement | null>; selected?: boolean; open?: boolean; toggle?: () => void
+}) {
+  const [editing, setEditing] = useState(false)
+  const [source, setSource] = useState<ReturnType<typeof selectedText>>()
+  useEffect(() => {
+    if (!panel) return
+    const check = () => {
+      const view = focusedEditor(panel.current)
+      setEditing(!!view && !view.state.selection.main.empty)
+    }
+    check()
+    document.addEventListener('selectionchange', check)
+    return () => document.removeEventListener('selectionchange', check)
+  }, [panel])
+  const expanded = !!open || !!source
+  const hint = useTranslationHint(root, !!selected || editing)
+  const close = (restore = true) => {
+    setSource(undefined)
+    if (restore) restoreEditor(source?.view)
+  }
+  return <>
+    <button type="button" className="translate-selection auxiliary-open" aria-expanded={expanded}
+      aria-label={expanded ? tr('收起') : tr('翻译')} title={expanded ? tr('关闭翻译') : hint} disabled={!expanded && !selected && !editing}
+      onMouseDown={e => e.preventDefault()} onClick={() => {
+        if (source) return close()
+        if (open || selected) return toggle?.()
+        const current = selectedText(panel?.current ?? null)
+        if (current.text.trim()) setSource(current)
+      }}><Icon name="languages" /></button>
+    {source && createPortal(<SelectionBubble root={root} source={source.text} replace={source.replace} close={close} />, document.body)}
+  </>
 }
 
 export function TextActions({root, panel}: {root: string; panel?: RefObject<HTMLDivElement | null>}) {
@@ -190,8 +238,7 @@ export function TextActions({root, panel}: {root: string; panel?: RefObject<HTML
       }}><Icon name="languages" /></button>
     {source && createPortal(<TextBubble root={root} source={source.text} replace={source.replace} close={(restore = true) => {
       setSource(null)
-      const view = source.view
-      if (restore && view) requestAnimationFrame(() => { if (view.dom.isConnected) view.focus() })
+      if (restore) restoreEditor(source.view)
     }} />, source.host)}
   </>
 }
@@ -203,7 +250,7 @@ type TextBubbleProps = {
   replace?: (result: string) => void
 }
 
-export function TextBubble({root, source, close, annotate, append, replace, frame}: TextBubbleProps) {
+function useBubble(close: TextBubbleProps['close'], frame?: Window) {
   const bubble = useRef<HTMLElement>(null)
   const dismiss = useEffectEvent((restore:boolean) => close(restore))
   useLayoutEffect(() => {
@@ -227,6 +274,67 @@ export function TextBubble({root, source, close, annotate, append, replace, fram
     for (const host of [window,frame]) host?.addEventListener('pointerdown', outside, {capture:true, signal:ctl.signal})
     return () => ctl.abort()
   }, [frame])
+  return bubble
+}
+
+function TranslationPair({text, result, via}: {text: string; result: string; via: string}) {
+  return <div className="translation-pair">
+    <div dir="auto"><p>{tr('选中原文')}</p>{text}</div>
+    <div dir="auto"><p>{tr('结果来自 {0}', via)}</p>{result}</div>
+  </div>
+}
+
+function ResultActions({result, label, compare, toggle, annotate, append, replace, close, onError}: {
+  result: string; label?: string; compare: boolean; toggle?: () => void; onError: (error:string) => void
+} & Pick<TextBubbleProps, 'annotate' | 'append' | 'replace' | 'close'>) {
+  const [copied, setCopied] = useState('')
+  return <div className="auxiliary-actions">
+    {toggle && <button className="text-button" onClick={toggle}>
+      {compare ? tr('返回翻译') : tr('对照阅读')}</button>}
+    {annotate && <button className="plain-button" onClick={() => annotate(result)}>{tr('添加批注')}</button>}
+    {append && label && <button className="plain-button" onClick={() => append(label, result)}>{tr('追加到笔记')}</button>}
+    {replace && <button className="plain-button" onClick={() => {
+      try { replace(result); close() }
+      catch (e) { onError(errorText(e)) }
+    }}>{tr('替换选文')}</button>}
+    <button className="plain-button" onClick={async () => {
+      try { await copyText(result); setCopied(result) }
+      catch (e) { onError(errorText(e)) }
+    }}><Icon name={copied === result ? 'check' : 'copy'} />{copied === result ? tr('已复制') : tr('复制')}</button>
+  </div>
+}
+
+export function SelectionBubble({root, source, frame, close, annotate, append, replace}: TextBubbleProps) {
+  const bubble = useBubble(close, frame)
+  const {openSettings} = useDesk()
+  const {config, result, progress, error, retry} = useSelectionTranslation(root, source)
+  const [issue, setIssue] = useState('')
+  const [compare, setCompare] = useState(false)
+  const via = config ? destination(config) : tr('翻译选文')
+  return <section ref={bubble} aria-label={tr('翻译选文')} tabIndex={-1} data-selection
+    className={'translation-bubble' + (compare ? ' comparing' : '')}
+    onPointerDown={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+    <header>
+      <p>{via}</p>
+      <button className="icon-button" title={tr('翻译设置')} aria-label={tr('翻译设置')}
+        onClick={() => { close(false); openSettings('auxiliary') }}><Icon name="settings" /></button>
+      <button className="icon-button" title="Esc" aria-label={tr('关闭翻译')} onClick={() => close()}><Icon name="close" /></button>
+    </header>
+    {error ? <div className="flex-row">
+      <div role="alert" className="inline-error">{error}</div>
+      <button className="plain-button" onClick={retry}>{tr('重试')}</button>
+    </div> : !result ? <p role="status">{progress || tr('正在处理…')}</p> : <>
+      {compare ? <TranslationPair text={source} result={result} via={via} />
+        : <div className="auxiliary-result" role="status" dir="auto">{result}</div>}
+      {issue && <div role="alert" className="inline-error">{issue}</div>}
+      <ResultActions result={result} label={config?.service === 'public' ? 'MyMemory' : 'AI · ' + tr('翻译')}
+        compare={compare} toggle={() => setCompare(!compare)} onError={setIssue} {...{annotate, append, replace, close}} />
+    </>}
+  </section>
+}
+
+function TextBubble({root, source, close, replace}: TextBubbleProps) {
+  const bubble = useBubble(close)
   const {settings, setSettings, issue} = useSettings(root)
   const signal = useRequestSignal()
   const [editing, setEditing] = useState(false)
@@ -240,7 +348,7 @@ export function TextBubble({root, source, close, annotate, append, replace, fram
   const [compare, setCompare] = useState(false)
   const [via, setVia] = useState('')
   const [result, setResult] = useState(''), [error, setError] = useState('')
-  const [busy, setBusy] = useState(false), [copied, setCopied] = useState(false)
+  const [busy, setBusy] = useState(false)
   const count = Array.from(text).length
   const action = task === 'translate' ? tr('翻译') : task === 'polish' ? tr('润色') : tr('摘要')
   const translating = task === 'translate'
@@ -253,11 +361,11 @@ export function TextBubble({root, source, close, annotate, append, replace, fram
   const provider = external ? 'MyMemory' : model
   const backup = external ? model : 'MyMemory'
   const reset = () => {
-    setResult(''); setError(''); setCopied(false); setVia(''); setWeb(false); setFallback(false)
+    setResult(''); setError(''); setVia(''); setWeb(false); setFallback(false)
   }
   const run = async () => {
     if (busy || !text.trim() || count > 16000 || (external ? !publicReady : !model)) return
-    setResult(''); setError(''); setCopied(false); setWeb(false); setVia(provider)
+    setResult(''); setError(''); setWeb(false); setVia(provider)
     setBusy(true)
     const request = signal()
     const translate = (useMemory: boolean) => useMemory
@@ -279,7 +387,6 @@ export function TextBubble({root, source, close, annotate, append, replace, fram
     } finally { setFallback(false); setBusy(false) }
   }
   const title = editing ? tr('辅助模型') : tr('翻译、润色与摘要')
-  const resultLabel = web ? tr('Google 翻译') : via === 'MyMemory' ? 'MyMemory' : 'AI · ' + action
   const google = translating && !busy && text.trim() && count <= 5000
     ? 'https://translate.google.com/?' + new URLSearchParams({sl:'auto', tl:target, text, op:'translate'}) : ''
   const exit = <button type="button" className="icon-button" title="Esc" aria-label={tr('关闭翻译')} onClick={() => close()}><Icon name="close" /></button>
@@ -301,10 +408,7 @@ export function TextBubble({root, source, close, annotate, append, replace, fram
         <ModelForm root={root} settings={settings} onSave={next => { setSettings(next); setEditing(false); setUsePublic(false); reset() }} />
         <button className="text-button" onClick={() => setEditing(false)}>{tr('取消')}</button>
       </> : <>
-        {compare ? <div className="translation-pair">
-          <div dir="auto"><p>{tr('选中原文')}</p>{text}</div>
-          <div dir="auto"><p>{tr('结果来自 {0}', web ? tr('Google 翻译') : via)}</p>{result}</div>
-        </div> : <>
+        {compare ? <TranslationPair text={text} result={result} via={web ? tr('Google 翻译') : via} /> : <>
         <div className="translation-controls">
           <select disabled={busy} aria-label={tr('文本操作')} value={task} onChange={e => { reset(); setTask(e.target.value) }}>
             <option value="translate">{tr('翻译')}</option>
@@ -355,25 +459,13 @@ export function TextBubble({root, source, close, annotate, append, replace, fram
           <p>{tr('浏览器会在网址中包含选文，可将译文粘贴回来。')}</p>
         </div>}
         {web && <textarea aria-label={tr('粘贴译文')} placeholder={tr('粘贴译文')} value={result}
-          onChange={e => { setResult(e.target.value); setCopied(false) }} />}
+          onChange={e => setResult(e.target.value)} />}
         </>}
         {compare && error && <div role="alert" className="inline-error">{error}</div>}
         {result.trim() && <>
           {!compare && !web && <div className="auxiliary-result" role="status" dir="auto"><p>{tr('结果来自 {0}', via)}</p>{result}</div>}
-          <div className="auxiliary-actions">
-            {translating && <button className="text-button" onClick={() => setCompare(!compare)}>
-              {compare ? tr('返回翻译') : tr('对照阅读')}</button>}
-            {text === source && annotate && <button className="plain-button" onClick={() => annotate(result)}>{tr('添加批注')}</button>}
-            {text === source && append && <button className="plain-button" onClick={() => append(resultLabel, result)}>{tr('追加到笔记')}</button>}
-            {text === source && replace && <button className="plain-button" onClick={() => {
-              try { replace(result); close() }
-              catch (e) { setError(errorText(e)) }
-            }}>{tr('替换选文')}</button>}
-            <button className="plain-button" onClick={async () => {
-              try { await copyText(result); setCopied(true) }
-              catch (e) { setError(errorText(e)) }
-            }}><Icon name={copied ? 'check' : 'copy'} />{copied ? tr('已复制') : tr('复制')}</button>
-          </div>
+          <ResultActions result={result} compare={compare} toggle={translating ? () => setCompare(!compare) : undefined}
+            replace={text === source ? replace : undefined} close={close} onError={setError} />
         </>}
       </>}
   </section>

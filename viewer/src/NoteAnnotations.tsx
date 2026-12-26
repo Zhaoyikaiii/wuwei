@@ -172,7 +172,7 @@ export function NoteAnnotations({path, panel, active}: {path: string; panel: Ref
   }, [panel, state])
 
   return <>
-    <MarkButtons state={state} active={active} selected={!!anchor} capture={action => state.begin(anchor!, action)} />
+    <MarkButtons state={state} active={active} panel={panel} selected={!!anchor} capture={action => state.begin(anchor!, action)} />
     <MarkPanel state={state} active={active} position={m => locations.get(m.id)?.top ?? 0} visible={m => !!locations.get(m.id)?.visible} jump={mark => {
       const range = ranges.current.get(mark)
       if (!range) { state.setIssue(tr('原文已变化，无法定位标注')); return }

@@ -578,7 +578,6 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .pdf-card iframe{flex:1;width:100%;min-height:0;border:0}
 .pdf-controls{display:flex;flex:none;align-items:center;justify-content:safe center;gap:2px;height:36px;border-bottom:1px solid var(--line);color:var(--muted);font:12px var(--mono);font-variant-numeric:tabular-nums;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
 .pdf-controls .icon-button{width:26px}
-.pdf-controls .auxiliary-open{height:28px;flex:none;font-family:system-ui,sans-serif}
 .pdf-actions .pdf-history-compact{display:none}
 @container (width < 456px){
   .pdf-controls .pdf-history{display:none}
@@ -593,6 +592,8 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .reading>.excerpt-anchor{position:relative;height:1px;margin:0 0 -1px;pointer-events:none}
 .excerpt-anchor::after{content:"";position:absolute;inset:4px 0 auto;height:2px;background:linear-gradient(90deg,var(--accent),transparent);border-radius:2px}
 .canvas-mark-tools{display:contents}
+.global-camera .translate-selection:enabled{color:var(--accent);background:var(--active)}
+.global-camera .translate-selection:enabled:hover{background:var(--selected)}
 ::highlight(mark-yellow){background:light-dark(rgb(255 218 51 / 46%),rgb(255 218 51 / 30%))}
 ::highlight(mark-orange){background:light-dark(rgb(242 158 50 / 38%),rgb(242 158 50 / 30%))}
 ::highlight(mark-green){background:rgb(82 198 138 / 40%)}
@@ -709,7 +710,7 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .focus-reader>.icon-button{position:fixed;top:16px;right:24px}
 .focus-reader>.auxiliary-open{right:60px}
 .translation-bubble{
-  --bubble-bottom:clamp(80px,10dvh,116px);
+  --bubble-bottom:clamp(88px,10dvh,116px);
   position:fixed;z-index:44;left:50%;bottom:var(--bubble-bottom);translate:-50% 0;
   width:min(580px,100vw - 24px);max-height:min(560px,100dvh - var(--bubble-bottom) - 12px);
   display:flex;flex-direction:column;gap:8px;overflow:auto;overscroll-behavior:contain;
@@ -720,6 +721,12 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .translation-bubble.comparing{width:min(860px,100vw - 24px)}
 .translation-bubble>header,.translation-controls{display:flex;gap:8px;align-items:center}
 .translation-bubble>header{justify-content:space-between}
+.translation-bubble[data-selection]>header p{margin-right:auto}
+.translation-bubble[data-selection]>header button{flex:none}
+.translation-bubble[data-selection] .auxiliary-result{padding:0 2px 4px;border-top:0}
+.translation-languages{display:flex;gap:8px}
+.translation-languages label{flex:1}
+body:has(>.translation-bubble)>.mark-tools{display:none}
 .translation-controls select{flex:1}
 .translation-controls select:first-child{flex:.7}
 .translation-controls .icon-button:first-of-type{margin-left:auto}
@@ -730,7 +737,7 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
   .translation-controls select:nth-child(3){grid-area:2/2/3/-1}
   .translation-controls .icon-button{grid-row:1}
 }
-@media(height < 500px){.translation-bubble{--bubble-bottom:12px}}
+@media(height < 500px){.translation-bubble:not([data-selection]){--bubble-bottom:12px}}
 .translation-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px;max-height:58dvh;overflow:auto;user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.8}
 .translation-pair p{margin-bottom:8px}
 .auxiliary-actions>.text-button{margin-right:auto}

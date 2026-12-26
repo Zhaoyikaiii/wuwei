@@ -1,6 +1,6 @@
 import {useLanguage} from './Language'
-import {TextActions} from './AuxiliaryModel'
-import {flushSync} from 'react-dom'
+import {TextActions, TranslateSelection} from './AuxiliaryModel'
+import {createPortal, flushSync} from 'react-dom'
 import {tr} from './i18n.ts'
 import {memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useSyncExternalStore, useState, type ReactNode, type CSSProperties, type RefObject, type MouseEvent} from 'react'
 import {useDesk} from './desk'
@@ -26,7 +26,7 @@ import {ActiveReader} from './NoteOutline'
 import {NoteAnnotations} from './NoteAnnotations'
 import {ReceiveExcerpts, useExcerpts} from './ExcerptPicker'
 import {pdfExcerpt} from './excerpt'
-import {MarkRequest} from './Annotations'
+import {MarkRequest, MarkToolbar} from './Annotations'
 import {
   clearHighlightsInElement, findTextMatches, highlightMatchesInElement,
   initialMatchIndex, stepMatchIndex, type DomHighlightMatch, type FindDirection,
@@ -414,6 +414,7 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
   const [focus, setFocus] = useState(false)
   const docPanelRef = useRef<HTMLDivElement>(null)
   const {target} = useContext(MarkRequest)
+  const toolbar = useContext(MarkToolbar)
   const excerpts = useExcerpts()
   const link = excerpts?.backlink
   useEffect(() => {
@@ -636,6 +637,8 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
         <div className="card-meta">
           {doc && tab === 'document' && <ReceiveExcerpts path={note.path} session={session} cursor={cursor} panel={docPanelRef} />}
           {doc && tab === 'document' && !source && <NoteAnnotations active={active} path={note.path} panel={docPanelRef} />}
+          {native && active && doc && tab === 'document' && source && toolbar &&
+            createPortal(<TranslateSelection root={desk.root} panel={docPanelRef} />, toolbar)}
           {chip && <button className="status-chip" data-tone={chip.tone} disabled={busy || !dirty || !!conflict || !!recover} onClick={() => void session.save()} title={tr('点击立即保存')}>{chip.text}</button>}
           {!!issues?.length && <button className="status-chip" data-tone="danger" disabled={!!recover} onClick={() => { setTab('document'); setSource(true); setLintPanel((v) => v + 1) }} title={issues.map((i) => tr('第 {0} 行 · {1}', i.line, i.message)).join('\n')}>Lint · {issues.length}</button>}
           <button type="button" className="card-entity-badge" aria-label={nodeTypeLabel(note.node_type || 'note')} title={tr('查看分类规则与生效属性')} onClick={() => desk.openSchema(note.path)}>

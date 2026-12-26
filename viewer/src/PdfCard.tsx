@@ -424,15 +424,6 @@ function PdfReader({positionKey, groupId, path, viewKey = path, duplicate, page:
         <button className="icon-button" aria-pressed={!!areaMode} disabled={state.disabled || !excerpts || excerpts.busy}
           aria-label={tr('框选')} title={areaMode ? tr('取消框选') : state.binding ? tr('绑定到这里') : tr('框选后追加到笔记')}
           onClick={() => { navigate(); setAreaMode(!areaMode); setBox(undefined) }}><Icon name="selectArea" /></button>
-        {native && <button className="text-button auxiliary-open" aria-expanded={!!state.selection} title={tr('翻译选文')}
-          disabled={!reader || !!state.binding} onMouseDown={e => e.preventDefault()} onClick={() => {
-            if (state.selection) { state.setSelection(undefined); return }
-            navigate()
-            setAreaMode(false)
-            setTranslating(false)
-            if (view.selected) reader?.capture(actions.indexOf('translate'))
-            else state.setSelection('manual')
-          }}>{tr('翻译')}</button>}
         <button ref={more} className="icon-button" aria-label={tr('更多 PDF 操作')} title={tr('更多 PDF 操作')}
           disabled={!reader} aria-expanded={navigation === 'tools'}
           onClick={() => navigate(navigation === 'tools' ? undefined : 'tools')}><Icon name="more" /></button>
@@ -442,7 +433,11 @@ function PdfReader({positionKey, groupId, path, viewKey = path, duplicate, page:
           title={tr('摘录 {0}', backlinks.data.excerpts.length) + ' · ' + tr('查看引用此 PDF 的笔记')}
           onClick={() => showExcerpts(choices ? undefined : 'all')}>
           <Icon name="quote" /></button>}
-        <MarkButtons state={state} active={active} selected={view.selected} pdf frame={frame} capture={action => {
+        <MarkButtons state={state} active={active} selected={view.selected && !areaMode && !scan} pdf frame={frame} capture={action => {
+          if (action === 'translate') {
+            navigate()
+            setTranslating(false)
+          }
           if (view.selected) reader?.capture(actions.indexOf(action))
           else state.begin({quote: '', page: view.page}, 'note')
         }} />
