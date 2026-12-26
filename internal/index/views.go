@@ -60,6 +60,30 @@ type Workspace struct {
 }
 
 func ValidateViews(root string) error { _, err := loadViews(root); return err }
+
+// SharedViews reads validated view definitions without enumerating notes or directories.
+func SharedViews(root string) ([]ViewRule, error) { return loadViews(root) }
+
+// EntityNodes returns active indexed notes without links or note bodies.
+// Useful for completing a set of shared views that covers only some statuses.
+func (s *Store) EntityNodes(ctx context.Context, entity string) ([]Node, error) {
+	g, err := s.ensureFresh(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var nodes []Node
+	for _, p := range g.ordered {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		d := &g.docs[g.pathToID[p]]
+		if d.Entity == entity && !d.superseded {
+			nodes = append(nodes, d.Node)
+		}
+	}
+	return nodes, nil
+}
+
 func loadViews(root string) ([]ViewRule, error) {
 	return withVault(root, func(dir *os.Root, rules *Schema) ([]ViewRule, error) {
 		v, err := rules.readViews(dir)

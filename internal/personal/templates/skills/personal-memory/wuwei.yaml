@@ -1,0 +1,15 @@
+triggers:
+  - {type: slash, command: /drafts}
+  - {type: slash, command: /remember}
+  - {type: lifecycle, event: on_session_end}
+runtime: {tier: fast, autonomy: preview}
+memory_scope: personal
+collaboration:
+  mode: memory
+  label: 记忆与复盘
+  style: 一起回顾关键决定，找出值得长期保留的经验和偏好。
+  preferred_skills: [personal-memory, daily-briefing]
+  starters:
+    - 回顾今天的决定和理由
+    - 把这次对话整理成一条记忆
+    - 帮我梳理反复提到的偏好

@@ -245,10 +245,18 @@ var client = &http.Client{
 }
 
 func (c credential) complete(ctx context.Context, instruction string, content any) (string, error) {
-	body, err := json.Marshal(map[string]any{
+	return c.completeStream(ctx, instruction, content, nil)
+}
+
+func (c credential) completeStream(ctx context.Context, instruction string, content any, onDelta func(string)) (string, error) {
+	params := map[string]any{
 		"model":    c.Model,
 		"messages": []map[string]any{{"role": "system", "content": instruction}, {"role": "user", "content": content}},
-	})
+	}
+	if onDelta != nil {
+		params["stream"] = true
+	}
+	body, err := json.Marshal(params)
 	if err != nil {
 		return "", err
 	}
@@ -257,6 +265,9 @@ func (c credential) complete(ctx context.Context, instruction string, content an
 		return "", err
 	}
 	defer resp.Body.Close()
+	if onDelta != nil && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		return readSkillStream(resp.Body, onDelta)
+	}
 	var result struct {
 		Choices []struct {
 			Finish  string `json:"finish_reason"`

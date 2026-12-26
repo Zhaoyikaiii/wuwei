@@ -1,0 +1,11 @@
+views:
+  - name: 待审核草稿
+    entity: inbox
+    where: {status: pending}
+  - name: 当前目标
+    entity: profile
+    where: {kind: goals, status: active}
+  - name: 长期记忆
+    entity: memory
+  - name: 决策记录
+    entity: decision

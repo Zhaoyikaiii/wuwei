@@ -248,12 +248,18 @@ func (a *application) indexEvent(indexing bool) IndexEvent {
 }
 
 func (a *application) broadcastLocked(frame string) {
-	for ch := range a.subscribers {
+	broadcastFrame(a.subscribers, frame)
+}
+
+// Call with the subscriber registry locked. Disconnect slow clients so they
+// reconnect to a fresh snapshot instead of silently losing individual events.
+func broadcastFrame(subscribers map[chan string]struct{}, frame string) {
+	for ch := range subscribers {
 		select {
 		case ch <- frame:
 		default:
 			close(ch)
-			delete(a.subscribers, ch)
+			delete(subscribers, ch)
 		}
 	}
 }
@@ -310,6 +316,10 @@ type libraryHost struct {
 	modelDir          string
 	autoVectors       bool
 	switchMu          sync.Mutex
+	personalMu        sync.Mutex
+	linksMu           sync.Mutex
+	personalRuntime   personalRuntime
+	sessionActionMu   sync.Mutex
 	mu                sync.RWMutex
 	current           *application
 	retiring          sync.WaitGroup
@@ -518,6 +528,8 @@ func (h *libraryHost) open(root string) (string, error) {
 	if next.watchDone, err = index.Watch(ctx, dir, next.scheduleIndex, next.watchStatus); err != nil {
 		next.watchStatus(err)
 	}
+	h.personalRuntime.mu.Lock()
+	h.personalRuntime.detachLocked(h.ctx)
 	h.mu.Lock()
 	if old != nil {
 		old.cancel()
@@ -531,6 +543,8 @@ func (h *libraryHost) open(root string) (string, error) {
 	next.startWorkflowScheduler()
 	next.startIndex()
 	h.mu.Unlock()
+	go h.watchAgentNotes(next)
+	h.personalRuntime.mu.Unlock()
 	if old != nil || retiringAgent != nil {
 		h.retiring.Go(func() {
 			if old != nil {
@@ -547,6 +561,8 @@ func (h *libraryHost) open(root string) (string, error) {
 func (h *libraryHost) close() {
 	h.switchMu.Lock()
 	defer h.switchMu.Unlock()
+	h.personalRuntime.mu.Lock()
+	h.personalRuntime.detachLocked(h.ctx)
 	h.mu.Lock()
 	old := h.current
 	if old != nil {
@@ -558,6 +574,7 @@ func (h *libraryHost) close() {
 	h.agent = nil
 	h.agentMu.Unlock()
 	h.mu.Unlock()
+	h.personalRuntime.mu.Unlock()
 	if old != nil {
 		old.close()
 	}
@@ -623,6 +640,10 @@ func (h *libraryHost) events(w http.ResponseWriter, r *http.Request) {
 	a.mu.Unlock()
 	defer func() { a.mu.Lock(); delete(a.subscribers, updates); a.mu.Unlock() }()
 
+	serveSSE(w, r, a.ctx, sseFrame("status", snapshot), updates, 15*time.Second)
+}
+
+func serveSSE(w http.ResponseWriter, r *http.Request, ctx context.Context, initial string, updates <-chan string, interval time.Duration) {
 	rc := http.NewResponseController(w)
 	send := func(frame string) error {
 		_ = rc.SetWriteDeadline(time.Now().Add(5 * time.Second))
@@ -632,16 +653,16 @@ func (h *libraryHost) events(w http.ResponseWriter, r *http.Request) {
 		}
 		return rc.Flush()
 	}
-	if send(sseFrame("status", snapshot)) != nil {
+	if send(initial) != nil {
 		return
 	}
-	hb := time.NewTicker(15 * time.Second)
+	hb := time.NewTicker(interval)
 	defer hb.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-a.ctx.Done():
+		case <-ctx.Done():
 			return
 		case up, ok := <-updates:
 			if !ok || send(up) != nil {
@@ -722,6 +743,7 @@ func agentPost[Req any](h *libraryHost, status int, fn func(context.Context, *ac
 
 func (h *libraryHost) handler(port, viewer string) http.Handler {
 	mux := http.NewServeMux()
+	h.personalRoutes(mux)
 	mux.HandleFunc("POST /api/library", h.choose)
 	mux.HandleFunc("GET /api/events", h.events)
 	for _, route := range []string{"status", "note", "diagnose", "graph", "neighbors", "ancestors", "parent-cycle"} {
@@ -1117,14 +1139,14 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 				}
 				w.Header().Set("Access-Control-Allow-Origin", viewer)
 				if r.Method == http.MethodOptions {
-					w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT")
+					w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE")
 					w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Wuwei-Request")
 					w.WriteHeader(http.StatusNoContent)
 					return
 				}
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			if (r.Method == http.MethodPost || r.Method == http.MethodPut) && r.Header.Get("X-Wuwei-Request") != "1" {
+			if (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodDelete) && r.Header.Get("X-Wuwei-Request") != "1" {
 				apiError(w, http.StatusForbidden, errors.New("写入请求须包含 X-Wuwei-Request: 1"))
 				return
 			}

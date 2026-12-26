@@ -1,0 +1,13 @@
+triggers:
+  - {type: slash, command: /new-skill}
+runtime: {tier: deep, autonomy: preview}
+memory_scope: personal
+collaboration:
+  mode: builder
+  label: 技能共创
+  style: 从一次实际任务出发，一起设计、试用和改进可复用的技能。
+  preferred_skills: [skill-creator, personal-memory]
+  starters:
+    - 把我的工作流程写成技能
+    - 一起设计一个协作模式
+    - 用一个例子检查技能草稿

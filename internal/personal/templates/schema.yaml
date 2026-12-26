@@ -1,0 +1,29 @@
+ignore:
+  paths: ["local/**", "private/**", "skills/**"]
+
+lint:
+  enforce: false
+
+entities:
+  - entity: profile
+    description: 个人资料与目标
+    match: {path: "profile/**"}
+    required_keys: [kind]
+    properties:
+      kind: {type: enum, values: [identity, preferences, goals]}
+      status: {type: enum, values: [active, archived], default: active}
+  - entity: memory
+    description: 已确认的长期事实
+    match: {path: "memory/facts/**"}
+  - entity: decision
+    description: 决定与依据
+    match: {path: "memory/decisions/**"}
+  - entity: journal
+    description: 日记与回顾
+    match: {path: "journal/**"}
+  - entity: inbox
+    description: 待审核的草稿
+    match: {path: "inbox/**"}
+    required_keys: [status]
+    properties:
+      status: {type: enum, values: [pending, accepted, dismissed], default: pending}

@@ -43,6 +43,7 @@ type Options struct {
 
 type Manager struct {
 	opts             Options
+	textOnly         bool // one-shot requests with no vault MCP or canvas preamble
 	mu               sync.Mutex
 	host             *managerHost
 	retired          bool
@@ -376,7 +377,11 @@ func (m *Manager) connect(ctx context.Context, s *cardSession, cfg Config) (Sess
 		SessionID string `json:"sessionId"`
 		modelOptions
 	}
-	if err := conn.call(initCtx, "session/new", newSessionParams{Cwd: s.vaultRoot, MCPServers: []mcpServerStdio{s.mcpServer()}}, &res); err != nil {
+	servers := []mcpServerStdio{}
+	if !m.textOnly {
+		servers = append(servers, s.mcpServer())
+	}
+	if err := conn.call(initCtx, "session/new", newSessionParams{Cwd: s.vaultRoot, MCPServers: servers}, &res); err != nil {
 		if rpc, ok := errors.AsType[*rpcError](err); ok && rpc.Code == -32000 {
 			hint := ""
 			if len(caps.AuthMethods) > 0 {
@@ -462,7 +467,7 @@ func (m *Manager) runTurn(s *cardSession, t *promptTurn, req PromptRequest) {
 	}
 	if !early && err == nil {
 		m.emit(ev)
-		text := buildPromptText(req.Text, s.vaultRoot, "", first, req.SendContext, req.ActiveNote, req.OpenNotes)
+		text := buildPromptText(req.Text, s.vaultRoot, "", first && !m.textOnly, req.SendContext, req.ActiveNote, req.OpenNotes)
 		err = s.conn.callSent(s.ctx, "session/prompt", promptParams{SessionID: s.sessionID, Prompt: []contentBlock{{Type: "text", Text: text}}}, &res, t.sent)
 	}
 	m.mu.Lock()

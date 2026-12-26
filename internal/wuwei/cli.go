@@ -32,6 +32,7 @@ import (
 	"wuwei.local/app/internal/dbsql"
 	"wuwei.local/app/internal/index"
 	"wuwei.local/app/internal/mcptools"
+	"wuwei.local/app/internal/personal"
 )
 
 type CLIFailure int
@@ -52,6 +53,8 @@ func Run(args []string) error {
 				}
 			}
 			return nil
+		case "personal":
+			return runPersonal(args[1:], os.Stdout)
 		case "schema", "new", "lint", "doctor":
 			return runWorkflow(args, os.Stdout)
 		}
@@ -79,7 +82,7 @@ func Run(args []string) error {
 		flags.StringVar(&tunnels, "tunnel", "", "Optional comma-separated SSH host targets to expose this HTTP MCP endpoint on via managed reverse tunnels")
 	} else {
 		flags.Usage = func() {
-			fmt.Fprintln(flags.Output(), "Usage: wuwei [server flags] | wuwei <mcp|schema|new|lint|doctor|version> [flags]")
+			fmt.Fprintln(flags.Output(), "Usage: wuwei [server flags] | wuwei <mcp|schema|new|lint|doctor|personal|version> [flags]")
 			flags.PrintDefaults()
 		}
 		flags.StringVar(&root, "root", "", "Markdown directory to index; alternatively POST /api/library")
@@ -388,6 +391,40 @@ func indexLocation(root, directory string) (string, error) {
 	}
 	return filepath.Join(dir, fmt.Sprintf("%x-v%d.sqlite", key[:16], dbsql.CacheVersion)), nil
 }
+
+func runPersonal(args []string, out io.Writer) error {
+	const usage = "usage: wuwei personal init -dir <path> [-git]"
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+		fmt.Fprintln(out, usage)
+		return nil
+	}
+	if len(args) == 0 || args[0] != "init" {
+		return errors.New(usage)
+	}
+	flags := flag.NewFlagSet("wuwei personal init", flag.ContinueOnError)
+	flags.SetOutput(out)
+	dir := flags.String("dir", "", "Personal memory vault directory")
+	gitInit := flags.Bool("git", false, "Initialize a local Git repository if missing")
+	if err := flags.Parse(args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 || strings.TrimSpace(*dir) == "" {
+		return errors.New(usage)
+	}
+	root, err := filepath.Abs(*dir)
+	if err != nil {
+		return err
+	}
+	res, err := personal.InitRepo(root, *gitInit)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(res)
+}
+
 func runWorkflow(args []string, out io.Writer) error {
 	command, args := args[0], args[1:]
 	if command == "schema" {

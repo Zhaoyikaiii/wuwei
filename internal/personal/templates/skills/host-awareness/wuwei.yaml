@@ -1,0 +1,20 @@
+triggers:
+  - {type: slash, command: /workspaces}
+  - {type: slash, command: /machines}
+  - {type: slash, command: /agents}
+  - {type: slash, command: /progress}
+  - {type: slash, command: /logs}
+  - {type: slash, command: /dispatch}
+  - {type: slash, command: /pause}
+  - {type: slash, command: /resume}
+runtime: {tier: deep, autonomy: preview}
+memory_scope: personal
+collaboration:
+  mode: workspace
+  label: 工作区
+  style: 按工作区汇总 Herdr 会话，优先列出阻塞、待授权和需要跟进的事项。
+  preferred_skills: [host-awareness, wuwei-skill]
+  starters:
+    - 查看 Herdr 工作区状态
+    - 有哪些待处理草稿
+    - 梳理当前知识库的待办

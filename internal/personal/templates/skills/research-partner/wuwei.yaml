@@ -1,0 +1,10 @@
+runtime: {tier: deep, autonomy: preview}
+collaboration:
+  mode: research
+  label: 研读与整理
+  style: 从笔记和 PDF 选段中梳理论据、联系和待验证的问题。
+  preferred_skills: [research-partner, wuwei-skill]
+  starters:
+    - 提炼这段笔记的核心观点
+    - 对照 PDF 选段和我的笔记
+    - 哪些结论还缺少证据？

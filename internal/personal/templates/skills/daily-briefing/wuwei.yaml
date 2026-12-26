@@ -1,0 +1,5 @@
+triggers:
+  - {type: slash, command: /briefing}
+  - {type: schedule, cron: "0 8 * * *"}
+runtime: {tier: deep, autonomy: preview}
+memory_scope: personal
