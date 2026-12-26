@@ -123,19 +123,8 @@ func trackedColumn(state string) string {
 // second marker, note link or a new YAML/Markdown block.
 var trackingMarkup = strings.NewReplacer("<", "&lt;", ">", "&gt;", "[", "&#91;", "]", "&#93;", "#", "&#35;")
 
-// A single guarded edit updates both the column and the progress line. The
-// saved column is a precondition, not a request to restore it after a user edit.
-func (t *personalTurn) updateAgentNote(ctx context.Context, h *libraryHost, a agentSummary, link *personal.AgentLink) error {
-	if a.ID == "" || a.Machine != link.Machine || (link.Created != 0 && link.Created != a.Created) {
-		return errors.New("原会话已更换")
-	}
-	if err := t.check(h); err != nil {
-		return err
-	}
-	if !t.canRead(link.Path) {
-		return errors.New("笔记不在当前知识库的可用范围")
-	}
-	next := *link
+func agentProgress(a agentSummary, link personal.AgentLink) personal.AgentLink {
+	next := link
 	next.Stale = false
 	next.Task = executionText(cmp.Or(link.Task, a.Task, a.Title, a.Kind))
 	next.State, next.Progress = hostState(a.State), min(100, a.Progress)
@@ -153,35 +142,24 @@ func (t *personalTurn) updateAgentNote(ctx context.Context, h *libraryHost, a ag
 		status += fmt.Sprintf(" · 第 %d 轮", a.Turn)
 	}
 	next.Last = status
-	if link.Last == status && link.SyncStatus == "" {
-		*link = next
-		return nil
-	}
-	tools := personalMCP{host: h, turn: t}
-	defer tools.close()
-	raw, err := tools.call(ctx, personalToolCall{"read_note", map[string]any{"path": link.Path}})
-	if err != nil {
-		return err
-	}
-	note := raw.(indexedNote)
-	if note.Path != link.Path || note.Truncated || note.ContentHash == "" {
-		return errors.New("未能读取完整的跟进笔记")
-	}
-	content := note.Content
+	return next
+}
+
+func progressLine(content string, a agentSummary, last string, next personal.AgentLink) (string, error) {
 	marker := fmt.Sprintf("<!-- wuwei-herdr:%x -->", a.ID)
-	line := trackingMarkup.Replace("- **"+next.Task+"** · "+status+" · "+executionText(a.Machine)+" · `"+executionText(a.ID)+"`") + " " + marker
+	line := trackingMarkup.Replace("- **"+next.Task+"** · "+next.Last+" · "+executionText(a.Machine)+" · `"+executionText(a.ID)+"`") + " " + marker
 	if pos := strings.Index(content, marker); pos >= 0 {
 		start := strings.LastIndex(content[:pos], "\n") + 1
 		end := pos + len(marker)
 		if !strings.HasPrefix(content[start:pos], "- **") || strings.Contains(content[end:], marker) {
-			return errors.New("笔记里的跟进标记有歧义")
+			return "", errors.New("笔记里的跟进标记有歧义")
 		}
-		if link.Last != status {
+		if last != next.Last {
 			content = content[:start] + line + content[end:]
 		}
 	} else {
-		if link.Last != "" {
-			return errors.New("笔记里的跟进标记已经被移除")
+		if last != "" {
+			return "", errors.New("笔记里的跟进标记已经被移除")
 		}
 		eol := "\n"
 		if strings.Contains(content, "\r\n") {
@@ -195,20 +173,61 @@ func (t *personalTurn) updateAgentNote(ctx context.Context, h *libraryHost, a ag
 		}
 		content += line + eol
 	}
-	if from := link.SyncStatus; from != "" {
-		if note.Entity != "task" || note.Properties["status"] != from {
-			next.SyncStatus = ""
-		} else if to := trackedColumn(next.State); to != "" && to != from {
-			edited, err := index.TrackerStatusEdit(t.root, link.Path, content, from, to)
-			switch {
-			case errors.Is(err, index.ErrInvalidEdit):
-				next.SyncStatus = ""
-			case err != nil:
-				return err
-			default:
-				content, next.SyncStatus = edited, to
-			}
-		}
+	return content, nil
+}
+
+// A manual move or a schema restriction ends column sync. Progress logging
+// continues independently. Other errors abort this edit and can be retried.
+func (t *personalTurn) syncTaskColumn(note indexedNote, content string, next personal.AgentLink) (string, string, error) {
+	from := next.SyncStatus
+	if from == "" || note.Entity != "task" || note.Properties["status"] != from {
+		return content, "", nil
+	}
+	to := trackedColumn(next.State)
+	if to == "" || to == from {
+		return content, from, nil
+	}
+	edited, err := index.TrackerStatusEdit(t.root, next.Path, content, from, to)
+	if errors.Is(err, index.ErrInvalidEdit) {
+		return content, "", nil
+	}
+	return edited, to, err
+}
+
+// A single guarded edit updates both the column and the progress line. The
+// saved column is a precondition, not a request to restore it after a user edit.
+func (t *personalTurn) updateAgentNote(ctx context.Context, h *libraryHost, a agentSummary, link *personal.AgentLink) error {
+	if a.ID == "" || a.Machine != link.Machine || (link.Created != 0 && link.Created != a.Created) {
+		return errors.New("原会话已更换")
+	}
+	if err := t.check(h); err != nil {
+		return err
+	}
+	if !t.canRead(link.Path) {
+		return errors.New("笔记不在当前知识库的可用范围")
+	}
+	next := agentProgress(a, *link)
+	if link.Last == next.Last && link.SyncStatus == "" {
+		*link = next
+		return nil
+	}
+	tools := personalMCP{host: h, turn: t}
+	defer tools.close()
+	raw, err := tools.call(ctx, personalToolCall{"read_note", map[string]any{"path": link.Path}})
+	if err != nil {
+		return err
+	}
+	note := raw.(indexedNote)
+	if note.Path != link.Path || note.Truncated || note.ContentHash == "" {
+		return errors.New("未能读取完整的跟进笔记")
+	}
+	content, err := progressLine(note.Content, a, link.Last, next)
+	if err != nil {
+		return err
+	}
+	content, next.SyncStatus, err = t.syncTaskColumn(note, content, next)
+	if err != nil {
+		return err
 	}
 	if content != note.Content {
 		args := map[string]any{"path": link.Path, "expected_hash": note.ContentHash, "content": content}

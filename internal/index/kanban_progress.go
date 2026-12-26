@@ -27,10 +27,7 @@ func TrackerStatusEdit(root, path, content, expected, next string) (string, erro
 			return "", fmt.Errorf("%w: expected an unambiguous task with matching status", ErrInvalidEdit)
 		}
 		rule, ok := rules.propertyRule(before.entityRule, path, "status")
-		if !ok || rule.Type != "enum" || !slices.Contains(rule.Values, next) {
-			return "", fmt.Errorf("%w: status must be an enum containing the target state", ErrInvalidEdit)
-		}
-		if targets, defined := rule.Transitions[expected]; defined && !slices.Contains(targets, next) {
+		if !ok || !allowsTaskTransition(rule, expected, next) {
 			return "", fmt.Errorf("%w: schema disallows this status transition", ErrInvalidEdit)
 		}
 		for _, f := range before.fields {
@@ -48,6 +45,14 @@ func TrackerStatusEdit(root, path, content, expected, next string) (string, erro
 		}
 		return "", fmt.Errorf("%w: cannot safely edit task status", ErrInvalidEdit)
 	})
+}
+
+func allowsTaskTransition(rule PropertyRule, from, to string) bool {
+	if rule.Type != "enum" || !slices.Contains(rule.Values, to) {
+		return false
+	}
+	targets, restricted := rule.Transitions[from]
+	return !restricted || slices.Contains(targets, to)
 }
 
 // Replace only the literal token. YAML columns count runes, not bytes.

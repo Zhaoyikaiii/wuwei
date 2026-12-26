@@ -121,15 +121,8 @@ func (req *QueryRequest) applyViewWithBoard(root, activeNote string, board *Boar
 	}
 	v := views[i]
 	if board != nil {
-		board.Field = cmp.Or(normalizeKey(board.Field), v.GroupBy)
-		if !rules.boardFieldAllowed(v, board.Field) {
-			return invalid("view %q: board needs an enum property in scope: %q", name, board.Field)
-		}
-		if board.Fields == nil {
-			board.Fields = v.CardFields
-		}
-		if board.AllValues {
-			delete(v.Where, board.Field)
+		if err := board.configure(&v, rules); err != nil {
+			return err
 		}
 	}
 	if v.Anchor == "" && (v.Direction != "" || v.Relation != "" || v.TreeScope != "" || (v.MaxDepth > 0 && v.Folder == "")) {
@@ -165,109 +158,6 @@ func (req *QueryRequest) applyViewWithBoard(root, activeNote string, board *Boar
 func (s *Store) ViewPaths(ctx context.Context, root string, view ViewRequest) ([]string, error) {
 	paths, _, err := s.viewMatches(ctx, root, view, nil)
 	return paths, err
-}
-
-type BoardRequest struct {
-	View      ViewRequest `json:"view"`
-	Field     string      `json:"field,omitempty"`
-	AllValues bool        `json:"all_values,omitempty"`
-	Fields    []string    `json:"fields,omitempty"`
-}
-
-type BoardItem struct {
-	Path   string            `json:"path"`
-	Title  string            `json:"title"`
-	Entity string            `json:"entity"`
-	Value  string            `json:"value"`
-	Fields map[string]string `json:"fields,omitempty"`
-}
-
-// queryProperties 合并全库同名属性，分组时还需确认该视图能覆盖声明枚举的实体或目录。
-func (s *Schema) boardFieldAllowed(v ViewRule, key string) bool {
-	if key == "kind" || s.queryProperties[key].Type != "enum" {
-		return false
-	}
-	if _, ok := s.Properties[key]; ok {
-		return true
-	}
-	overlaps := func(dir string) bool { return pathInDir(v.Folder, dir) || pathInDir(dir, v.Folder) }
-	for _, scope := range s.scopedProperties {
-		if _, ok := scope.Properties[key]; ok && overlaps(scope.Dir) {
-			return true
-		}
-	}
-	for _, e := range s.Entities {
-		if _, ok := e.Properties[key]; ok && (v.Entity == "" || v.Entity == e.Entity) && overlaps(e.ScopeDir) {
-			return true
-		}
-	}
-	return false
-}
-
-// 不符合枚举的旧标量不在类型索引中。仅当快照头部含该键时读取原值，
-// 用于移列前校验，避免把已有值当成空字段。
-func boardValue(d *docNode, key string) string {
-	if value, ok := d.properties[key].(string); ok {
-		return value
-	}
-	if !strings.Contains(d.lowerContent[:d.bodyLowerOff], key) {
-		return ""
-	}
-	header, _ := frontmatter(d.content)
-	var raw map[string]any
-	if yaml.Unmarshal([]byte(header), &raw) != nil {
-		return ""
-	}
-	for k, v := range raw {
-		if normalizeKey(k) == key {
-			switch v.(type) {
-			case string, bool, int, uint64, float64:
-				return fmt.Sprint(v)
-			}
-		}
-	}
-	return ""
-}
-
-// 看板与列表共用同一份索引快照，避免为每张卡片重新读取 Markdown。
-func (s *Store) BoardItems(ctx context.Context, root string, req BoardRequest) ([]BoardItem, error) {
-	paths, g, err := s.viewMatches(ctx, root, req.View, &req)
-	if err != nil {
-		return nil, err
-	}
-	key := req.Field
-	if g.properties[key].Type != "enum" {
-		return nil, invalid("board needs an indexed enum property: %q", key)
-	}
-	items := make([]BoardItem, 0, len(paths))
-	fields := map[string]bool{}
-	for _, field := range req.Fields {
-		field = normalizeKey(field)
-		if _, ok := g.properties[field]; ok && field != key {
-			fields[field] = true
-		}
-	}
-	for _, path := range paths {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		id, ok := g.pathToID[path]
-		if !ok {
-			return nil, invalid("unknown note %q", path)
-		}
-		d := &g.docs[id]
-		item := BoardItem{Path: path, Title: d.Title, Entity: d.Entity, Value: boardValue(d, key)}
-		for field := range fields {
-			if v, ok := d.properties[field]; ok {
-				if item.Fields == nil {
-					item.Fields = map[string]string{}
-				}
-				item.Fields[field] = fmt.Sprint(viewValue(g.properties[field], v))
-			}
-		}
-		items = append(items, item)
-	}
-	return items, nil
 }
 
 func (s *Store) viewMatches(ctx context.Context, root string, view ViewRequest, board *BoardRequest) ([]string, *graphSnap, error) {
@@ -421,22 +311,8 @@ func (s *Schema) compileViews(views []ViewRule) error {
 			return fmt.Errorf("empty or duplicate view name %q", v.Name)
 		}
 		seen[v.Name] = true
-		if v.Layout != "" && v.Layout != "list" && v.Layout != "kanban" {
-			return fmt.Errorf("view %q: unknown layout %q", v.Name, v.Layout)
-		}
-		v.GroupBy = normalizeKey(v.GroupBy)
-		if v.Layout == "kanban" && v.GroupBy == "" {
-			v.GroupBy = "status"
-		}
-		if v.GroupBy == "kind" || (v.GroupBy != "" && !fieldName.MatchString(v.GroupBy)) {
-			return fmt.Errorf("view %q: group_by requires an enum property, got %q", v.Name, v.GroupBy)
-		}
-		for i, key := range v.CardFields {
-			key = normalizeKey(key)
-			if !fieldName.MatchString(key) {
-				return fmt.Errorf("view %q: invalid card field %q", v.Name, key)
-			}
-			v.CardFields[i] = key
+		if err := v.compileBoardLayout(); err != nil {
+			return err
 		}
 		if v.Direction != "" && !slices.Contains([]string{"self", "ancestors", "descendants", "siblings", "outgoing", "incoming", "neighbors"}, v.Direction) {
 			return fmt.Errorf("view %q: unknown direction %q", v.Name, v.Direction)
