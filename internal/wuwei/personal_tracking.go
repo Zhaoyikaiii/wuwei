@@ -9,17 +9,18 @@ import (
 	"strings"
 	"time"
 
+	"wuwei.local/app/internal/index"
 	"wuwei.local/app/internal/personal"
 )
 
 func (t *personalTurn) trackAgent(ctx context.Context, h *libraryHost, op chatAction) (string, error) {
-	h.linksMu.Lock()
-	defer h.linksMu.Unlock()
-	links, err := personal.LoadAgentLinks(t.dir)
-	if err != nil {
-		return "", err
-	}
 	if op.Kind == "untrack" {
+		h.linksMu.Lock()
+		defer h.linksMu.Unlock()
+		links, err := personal.LoadAgentLinks(t.dir)
+		if err != nil {
+			return "", err
+		}
 		if _, ok := links[op.AgentID]; !ok {
 			return "这个会话没有在跟进。", nil
 		}
@@ -41,38 +42,119 @@ func (t *personalTurn) trackAgent(ctx context.Context, h *libraryHost, op chatAc
 	if op.Path == "." {
 		op.Path = t.vault.ActiveNote
 	}
-	link := personal.AgentLink{Path: op.Path, Task: cmp.Or(op.Content, a.Task, a.Title, a.Kind), Machine: a.Machine, Created: a.Created}
-	if err = t.updateAgentNote(ctx, h, a, &link); err != nil {
+	link := personal.AgentLink{Path: op.Path, Task: executionText(cmp.Or(op.Content, a.Task, a.Title, a.Kind)), Machine: a.Machine, Created: a.Created}
+	if err := t.followBoard(ctx, h, a, link); err != nil {
 		return "", err
-	}
-	links[a.ID] = link
-	if err := personal.SaveAgentLinks(t.dir, links); err != nil {
-		return "", errors.New("已写入这次进展，但没能保存后续跟进设置。")
 	}
 	return "已开始跟进「" + link.Task + "」，状态变化会更新到 `" + link.Path + "`。", nil
 }
 
-// Maintain one line per session. A separate line leaves both user-authored
-// text and the vault's own task completion criteria intact.
-func (t *personalTurn) updateAgentNote(ctx context.Context, h *libraryHost, a agentSummary, link *personal.AgentLink) error {
-	if a.Machine != link.Machine || (link.Created != 0 && link.Created != a.Created) {
+// Both dispatch preflight and the post-send write use the same ownership
+// rules. Only the latter can rely on its result while holding linksMu.
+func mergeAgentLink(links map[string]personal.AgentLink, id string, link personal.AgentLink) (personal.AgentLink, error) {
+	if id == "" {
+		return personal.AgentLink{}, errors.New("缺少会话编号")
+	}
+	if link.SyncStatus != "" && link.SyncStatus != "todo" && link.SyncStatus != "in_progress" && link.SyncStatus != "blocked" {
+		return personal.AgentLink{}, errors.New("此状态不支持自动移列")
+	}
+	if previous, exists := links[id]; exists {
+		if previous.Path != link.Path || previous.Machine != link.Machine || previous.Created != link.Created {
+			return personal.AgentLink{}, errors.New("该会话已有其他跟进记录，请先停止原跟进")
+		}
+		previous.Task = cmp.Or(previous.Task, link.Task)
+		previous.SyncStatus = cmp.Or(previous.SyncStatus, link.SyncStatus)
+		link = previous
+	}
+	if link.SyncStatus != "" {
+		for otherID, other := range links {
+			if otherID != id && other.Path == link.Path && other.SyncStatus != "" {
+				return personal.AgentLink{}, errors.New("已有其他会话在同步该任务的状态")
+			}
+		}
+	}
+	return link, nil
+}
+
+func (t *personalTurn) followBoard(ctx context.Context, h *libraryHost, agent agentSummary, link personal.AgentLink) error {
+	h.linksMu.Lock()
+	defer h.linksMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if t.dir == "" {
+		return errors.New("无法保存跟进设置")
+	}
+	if agent.Machine != link.Machine || agent.Created != link.Created {
 		return errors.New("原会话已更换")
 	}
-	single := func(text string) string { return strings.Join(strings.Fields(text), " ") }
-	status := stateText(a.State)
-	if a.Progress > 0 {
-		status += fmt.Sprintf(" %d%%", a.Progress)
+	links, err := personal.LoadAgentLinks(t.dir)
+	if err != nil {
+		return err
+	}
+	link, err = mergeAgentLink(links, agent.ID, link)
+	if err != nil {
+		return err
+	}
+	if err := t.updateAgentNote(ctx, h, agent, &link); err != nil {
+		return err
+	}
+	if links[agent.ID] == link {
+		return nil
+	}
+	links[agent.ID] = link
+	if err := personal.SaveAgentLinks(t.dir, links); err != nil {
+		return errors.New("已写入这次进展，但没能保存后续跟进设置。")
+	}
+	return nil
+}
+
+func trackedColumn(state string) string {
+	switch state {
+	case "working":
+		return "in_progress"
+	case "blocked", "error", "permission", "auth", "question", "needs_login":
+		return "blocked"
+	}
+	return ""
+}
+
+// Keep progress on one line. Untrusted session text must not introduce a
+// second marker, note link or a new YAML/Markdown block.
+var trackingMarkup = strings.NewReplacer("<", "&lt;", ">", "&gt;", "[", "&#91;", "]", "&#93;", "#", "&#35;")
+
+// A single guarded edit updates both the column and the progress line. The
+// saved column is a precondition, not a request to restore it after a user edit.
+func (t *personalTurn) updateAgentNote(ctx context.Context, h *libraryHost, a agentSummary, link *personal.AgentLink) error {
+	if a.ID == "" || a.Machine != link.Machine || (link.Created != 0 && link.Created != a.Created) {
+		return errors.New("原会话已更换")
+	}
+	if err := t.check(h); err != nil {
+		return err
+	}
+	if !t.canRead(link.Path) {
+		return errors.New("笔记不在当前知识库的可用范围")
+	}
+	next := *link
+	next.Stale = false
+	next.Task = executionText(cmp.Or(link.Task, a.Task, a.Title, a.Kind))
+	next.State, next.Progress = hostState(a.State), min(100, a.Progress)
+	status := stateText(next.State)
+	if next.Progress > 0 {
+		status += fmt.Sprintf(" %d%%", next.Progress)
 	}
 	if a.ExitCode != nil {
 		status += fmt.Sprintf("（退出码 %d）", *a.ExitCode)
 	}
-	if a.Detail != "" {
-		status += " · " + single(a.Detail)
+	if detail := executionText(a.Detail); detail != "" {
+		status += " · " + detail
 	}
 	if a.Turn > 0 {
 		status += fmt.Sprintf(" · 第 %d 轮", a.Turn)
 	}
-	if link.Last == status {
+	next.Last = status
+	if link.Last == status && link.SyncStatus == "" {
+		*link = next
 		return nil
 	}
 	tools := personalMCP{host: h, turn: t}
@@ -82,28 +164,64 @@ func (t *personalTurn) updateAgentNote(ctx context.Context, h *libraryHost, a ag
 		return err
 	}
 	note := raw.(indexedNote)
-	prefix := "- **" + single(link.Task) + "** · " + status + " · " + single(a.Machine) + " · `" + single(a.ID) + "`"
+	if note.Path != link.Path || note.Truncated || note.ContentHash == "" {
+		return errors.New("未能读取完整的跟进笔记")
+	}
+	content := note.Content
 	marker := fmt.Sprintf("<!-- wuwei-herdr:%x -->", a.ID)
-	line := prefix + " " + marker
-	args := map[string]any{"path": link.Path}
-	if pos := strings.Index(note.Content, marker); pos >= 0 {
-		start := strings.LastIndex(note.Content[:pos], "\n") + 1
-		old := note.Content[start : pos+len(marker)]
-		if old == line {
-			link.Last = status
-			return nil
+	line := trackingMarkup.Replace("- **"+next.Task+"** · "+status+" · "+executionText(a.Machine)+" · `"+executionText(a.ID)+"`") + " " + marker
+	if pos := strings.Index(content, marker); pos >= 0 {
+		start := strings.LastIndex(content[:pos], "\n") + 1
+		end := pos + len(marker)
+		if !strings.HasPrefix(content[start:pos], "- **") || strings.Contains(content[end:], marker) {
+			return errors.New("笔记里的跟进标记有歧义")
 		}
-		args["old_text"], args["new_text"] = old, line
+		if link.Last != status {
+			content = content[:start] + line + content[end:]
+		}
 	} else {
 		if link.Last != "" {
 			return errors.New("笔记里的跟进标记已经被移除")
 		}
-		args["content"] = strings.TrimRight(note.Content, "\r\n") + "\n\n" + line + "\n"
+		eol := "\n"
+		if strings.Contains(content, "\r\n") {
+			eol = "\r\n"
+		}
+		if content != "" && !strings.HasSuffix(content, "\n") {
+			content += eol
+		}
+		if content != "" && !strings.HasSuffix(content, eol+eol) {
+			content += eol
+		}
+		content += line + eol
 	}
-	if _, err = tools.call(ctx, personalToolCall{"edit_note", args}); err != nil {
-		return err
+	if from := link.SyncStatus; from != "" {
+		if note.Entity != "task" || note.Properties["status"] != from {
+			next.SyncStatus = ""
+		} else if to := trackedColumn(next.State); to != "" && to != from {
+			edited, err := index.TrackerStatusEdit(t.root, link.Path, content, from, to)
+			switch {
+			case errors.Is(err, index.ErrInvalidEdit):
+				next.SyncStatus = ""
+			case err != nil:
+				return err
+			default:
+				content, next.SyncStatus = edited, to
+			}
+		}
 	}
-	link.Last = status
+	if content != note.Content {
+		args := map[string]any{"path": link.Path, "expected_hash": note.ContentHash, "content": content}
+		if _, err = tools.call(ctx, personalToolCall{"edit_note", args}); err != nil {
+			// A conflict response can contain the full note. Never log it or
+			// copy it into a chat error.
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return errors.New("笔记已变化或不允许写入，未更新本次进展")
+		}
+	}
+	*link = next
 	return nil
 }
 
@@ -144,32 +262,32 @@ func (h *libraryHost) refreshAgentNotes(app *application) error {
 	if err = t.check(h); err != nil {
 		return err
 	}
-	client, err := h.ensureAgent().HostClient(ctx)
-	if err != nil {
-		return err
-	}
+	client, hostErr := h.ensureAgent().HostClient(ctx)
 	var problems []error
+	if hostErr != nil {
+		problems = append(problems, errHostUnavailable)
+	}
 	changed := false
 	for id, link := range links {
-		agent, err := client.GetAgent(ctx, id)
-		if err != nil || agent == nil {
-			continue
+		prev := link
+		// A missing host, replaced session or failed write cannot confirm
+		// the previous progress. Keep the last good value, marked stale.
+		link.Stale = true
+		if hostErr == nil {
+			agent, getErr := client.GetAgent(ctx, id)
+			if getErr == nil && agent != nil && agent.AgentId == id {
+				a, _ := personalAgent(agent)
+				if err = t.updateAgentNote(ctx, h, a, &link); err != nil {
+					problems = append(problems, err)
+				}
+			}
 		}
-		a, ok := personalAgent(agent)
-		if !ok || a.ID != id {
-			continue
-		}
-		prev := link.Last
-		if err = t.updateAgentNote(ctx, h, a, &link); err != nil {
-			problems = append(problems, err)
-			continue
-		}
-		if link.Last != prev {
+		if link != prev {
 			links[id] = link
 			changed = true
 		}
 	}
-	if changed {
+	if changed && app.ctx.Err() == nil {
 		problems = append(problems, personal.SaveAgentLinks(dir, links))
 	}
 	return errors.Join(problems...)

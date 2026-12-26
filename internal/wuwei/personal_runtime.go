@@ -109,6 +109,8 @@ func (h *libraryHost) enqueuePersonal(t *personalTurn) (personalAccepted, error)
 	if errors.As(err, &duplicate) {
 		user := duplicate.User
 		if user.Content != t.user.Content || user.AgentID != t.user.AgentID || user.SkillID != t.user.SkillID ||
+			user.BoardPath != t.user.BoardPath || user.BoardStatus != t.user.BoardStatus ||
+			user.BoardMachine != t.user.BoardMachine || user.BoardCreated != t.user.BoardCreated ||
 			user.Mode != t.user.Mode || user.ActiveNote != t.user.ActiveNote {
 			return personalAccepted{}, errChatRequestConflict
 		}

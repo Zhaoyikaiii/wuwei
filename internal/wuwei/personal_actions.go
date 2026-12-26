@@ -67,6 +67,15 @@ func (t *personalTurn) direct(h *libraryHost, a chatAction) (chatReply, []person
 			view = "agents"
 		}
 		done := h.personalRuntime.beginTool(t, "host_"+a.Kind)
+		if t.user.BoardCreated != 0 {
+			ctx, cancel := context.WithTimeout(t.ctx, 10*time.Second)
+			_, err := t.boardAgent(ctx, h)
+			cancel()
+			if err != nil {
+				done(err)
+				return chatReply{hostSnapshot: true, hostFailed: true, Reply: err.Error()}, selected, nil
+			}
+		}
 		info, err := h.hostSnapshot(t.ctx, a.Kind, a.AgentID)
 		done(err)
 		reply.hostSnapshot = true
@@ -106,6 +115,9 @@ func (t *personalTurn) applyActions(h *libraryHost, reply *chatReply) error {
 	if err := t.check(h); err != nil {
 		return err
 	}
+	if t.boardFollow != nil {
+		return t.sendBoardTask(h, reply)
+	}
 	var results []string
 	for _, op := range reply.Actions {
 		if err := t.ctx.Err(); err != nil {
@@ -117,7 +129,12 @@ func (t *personalTurn) applyActions(h *libraryHost, reply *chatReply) error {
 		reply.hostSnapshot = true
 		if op.Kind != "track" && op.Kind != "untrack" {
 			done := h.personalRuntime.beginTool(t, "host_"+op.Kind)
-			text, err = h.runHostAction(ctx, t.root, t.dispatchGroup, &op)
+			if t.user.BoardCreated != 0 {
+				_, err = t.boardAgent(ctx, h)
+			}
+			if err == nil {
+				text, err = h.runHostAction(ctx, t.root, t.dispatchGroup, &op)
+			}
 			done(err)
 			if err == nil {
 				results = append(results, text)

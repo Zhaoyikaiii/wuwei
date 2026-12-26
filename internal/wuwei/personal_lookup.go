@@ -88,7 +88,7 @@ func (e *personalEvidence) agents() []personal.ChatAgent {
 }
 
 func (a agentSummary) chat() personal.ChatAgent {
-	return personal.ChatAgent{Herdr: a.Herdr, Workspace: a.Workspace, Directory: a.Directory, GroupID: a.Group, GroupName: a.GroupName, LinkedNote: a.LinkedNote, ID: a.ID, Provider: a.Kind, Machine: a.Machine, State: a.State, Title: cmp.Or(a.Task, a.Title), Progress: a.Progress}
+	return personal.ChatAgent{CreatedMS: a.Created, Herdr: a.Herdr, Workspace: a.Workspace, Directory: a.Directory, GroupID: a.Group, GroupName: a.GroupName, LinkedNote: a.LinkedNote, ID: a.ID, Provider: a.Kind, Machine: a.Machine, State: a.State, Title: cmp.Or(a.Task, a.Title), Progress: a.Progress}
 }
 
 // Current state of agents shown as cards. A session the host no longer

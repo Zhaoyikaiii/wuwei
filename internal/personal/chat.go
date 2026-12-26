@@ -59,6 +59,10 @@ type ChatMessage struct {
 	Status          string           `json:"status,omitempty"`
 	TurnID          string           `json:"turn_id,omitempty"`    // originating user ID for interleaved replies
 	RequestID       string           `json:"request_id,omitempty"` // client submission, separate from the server ID
+	BoardPath       string           `json:"board_path,omitempty"` // explicitly requested local progress destination
+	BoardStatus     string           `json:"board_status,omitempty"`
+	BoardMachine    string           `json:"board_machine,omitempty"`
+	BoardCreated    uint64           `json:"board_created_ms,omitempty"`
 	ActiveNote      string           `json:"active_note,omitempty"`
 	AgentID         string           `json:"agent_id,omitempty"`
 	SkillID         string           `json:"skill_id,omitempty"`
@@ -97,6 +101,7 @@ type ChatTask struct {
 }
 
 type ChatAgent struct {
+	CreatedMS  uint64 `json:"created_ms,omitempty"`
 	Herdr      bool   `json:"herdr,omitempty"`
 	Workspace  string `json:"workspace,omitempty"`
 	Directory  string `json:"directory,omitempty"`

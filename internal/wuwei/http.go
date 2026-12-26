@@ -781,6 +781,9 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	mux.HandleFunc("POST /api/canvas/workspace", h.using(post(canvasOperation(func(a *application, ctx context.Context, _ struct{}) (index.Workspace, error) {
 		return a.store.Workspace(ctx, a.root)
 	}), noteBody, http.StatusOK)))
+	mux.HandleFunc("POST /api/canvas/board", h.using(post(canvasOperation(func(a *application, ctx context.Context, req index.BoardRequest) ([]index.BoardItem, error) {
+		return a.store.BoardItems(ctx, a.root, req)
+	}), noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/canvas/view-paths", h.using(post(canvasOperation(func(a *application, ctx context.Context, req index.ViewRequest) ([]string, error) {
 		return a.store.ViewPaths(ctx, a.root, req)
 	}), noteBody, http.StatusOK)))
@@ -1814,6 +1817,11 @@ func (l *Library) LintVault(ctx context.Context, root string, req index.LintRequ
 func (l *Library) Workspace(ctx context.Context, root string) (index.Workspace, error) {
 	return workspaceCall(l, ctx, root, func(a *application, ctx context.Context) (index.Workspace, error) {
 		return a.store.Workspace(ctx, a.root)
+	})
+}
+func (l *Library) BoardItems(ctx context.Context, root string, req index.BoardRequest) ([]index.BoardItem, error) {
+	return workspaceCall(l, ctx, root, func(a *application, ctx context.Context) ([]index.BoardItem, error) {
+		return a.store.BoardItems(ctx, a.root, req)
 	})
 }
 func (l *Library) ViewPaths(ctx context.Context, root string, view index.ViewRequest) ([]string, error) {

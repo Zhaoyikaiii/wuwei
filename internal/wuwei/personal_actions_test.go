@@ -196,7 +196,13 @@ func (m *mockHostService) GetAgent(_ context.Context, r *hostv1.GetAgentRequest)
 	if m.blockInfo.Load() {
 		state = "blocked"
 	}
-	return &hostv1.GetAgentResponse{Agent: &hostv1.AgentInstance{AgentId: r.AgentId, Machine: "devbox", Kind: "codex", CreatedMs: 124, Status: &hostv1.AgentStatus{State: state}}}, nil
+	agent := &hostv1.AgentInstance{AgentId: r.AgentId, Machine: "devbox", Kind: "codex", CreatedMs: 124, Status: &hostv1.AgentStatus{State: state}}
+	if strings.HasPrefix(r.AgentId, "board/") {
+		agent.Source = hostv1.AgentSource_AGENT_SOURCE_MANAGED_HERDR
+		agent.Controllable = true
+		agent.Status.Progress = 40
+	}
+	return &hostv1.GetAgentResponse{Agent: agent}, nil
 }
 
 func TestPersonalHerdrFollow(t *testing.T) {

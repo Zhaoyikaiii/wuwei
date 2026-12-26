@@ -90,13 +90,15 @@ var errChatRequestConflict = errors.New("发送编号已被其他消息使用，
 
 type personalChatRequest struct {
 	personalInput
-	RequestID string `json:"request_id,omitempty"`
-	AgentID   string `json:"agent_id,omitempty"`
-	SkillID   string `json:"skill_id,omitempty"`
-	ReviewFor string `json:"review_for,omitempty"`
-	VaultOnly bool   `json:"vault_only,omitempty"`
-	Message   string `json:"message"`
-	Mode      string `json:"mode,omitempty"`
+	BoardFollow    *boardFollowRequest `json:"board_follow,omitempty"`
+	BoardRecipient *boardRecipient     `json:"board_recipient,omitempty"`
+	RequestID      string              `json:"request_id,omitempty"`
+	AgentID        string              `json:"agent_id,omitempty"`
+	SkillID        string              `json:"skill_id,omitempty"`
+	ReviewFor      string              `json:"review_for,omitempty"`
+	VaultOnly      bool                `json:"vault_only,omitempty"`
+	Message        string              `json:"message"`
+	Mode           string              `json:"mode,omitempty"`
 }
 
 type chatSkill struct {
@@ -559,6 +561,16 @@ func (h *libraryHost) personalChat(w http.ResponseWriter, r *http.Request, cfg p
 		return
 	}
 	root := h.activeRoot()
+	if req.BoardRecipient != nil && (req.BoardFollow != nil || !req.BoardRecipient.valid(root, req)) {
+		apiError(w, http.StatusBadRequest, errors.New("无法确认看板会话，请重新选择"))
+		return
+	}
+	if req.BoardFollow != nil {
+		if err := req.BoardFollow.validate(root, cfg, req); err != nil {
+			apiError(w, http.StatusBadRequest, err)
+			return
+		}
+	}
 	model := h.personalModel(root)
 	defaults := cfg.WithDefaults(model.settings.Configured)
 	req.Mode = strings.TrimSpace(req.Mode)
@@ -610,7 +622,8 @@ func (h *libraryHost) personalChat(w http.ResponseWriter, r *http.Request, cfg p
 		vault, selection = personalVault{Name: vault.Name}, ""
 	}
 	turn := &personalTurn{
-		reviewFor: req.ReviewFor, root: root, dir: h.personalChatDir(root), cfg: cfg, defaults: defaults, run: run,
+		boardFollow: req.BoardFollow,
+		reviewFor:   req.ReviewFor, root: root, dir: h.personalChatDir(root), cfg: cfg, defaults: defaults, run: run,
 		vault: vault, selection: selection, tier: tier, lookupAllowed: !req.ExcludeContext && !vault.hiddenFocus,
 		user: personal.ChatMessage{
 			ID: rand.Text(), RequestID: req.RequestID, Role: "user", Content: req.Message, Time: chatTime(),
@@ -623,6 +636,12 @@ func (h *libraryHost) personalChat(w http.ResponseWriter, r *http.Request, cfg p
 		if snap, err := ReadWorkspaceState(h.workspaceStateDir(), root); err == nil && snap.Available && slices.ContainsFunc(snap.Groups, func(g WorkspaceGroupSnapshot) bool { return g.ID == req.GroupID }) {
 			turn.dispatchGroup = req.GroupID
 		}
+	}
+	if req.BoardFollow != nil {
+		turn.user.BoardPath, turn.user.BoardStatus = req.BoardFollow.Path, req.BoardFollow.SyncStatus
+		turn.user.BoardMachine, turn.user.BoardCreated = req.BoardFollow.Machine, req.BoardFollow.Created
+	} else if req.BoardRecipient != nil {
+		turn.user.BoardMachine, turn.user.BoardCreated = req.BoardRecipient.Machine, req.BoardRecipient.Created
 	}
 	result, err := h.enqueuePersonal(turn)
 	if err != nil {
@@ -639,6 +658,7 @@ func (h *libraryHost) personalChat(w http.ResponseWriter, r *http.Request, cfg p
 func chatTime() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
 type personalTurn struct {
+	boardFollow     *boardFollowRequest
 	dispatchGroup   string
 	reviewFor       string
 	lookupAllowed   bool

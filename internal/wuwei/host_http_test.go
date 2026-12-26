@@ -118,6 +118,9 @@ func (s *mockHostService) KillAgent(_ context.Context, r *hostv1.KillAgentReques
 
 func (s *mockHostService) SendPrompt(_ context.Context, r *hostv1.SendPromptRequest) (*hostv1.SendPromptResponse, error) {
 	s.requests <- r
+	if r.AgentId == "board/rejected" {
+		return &hostv1.SendPromptResponse{Accepted: false}, nil
+	}
 	return &hostv1.SendPromptResponse{Accepted: true, Turn: 13, ReplyText: r.Text}, nil
 }
 
