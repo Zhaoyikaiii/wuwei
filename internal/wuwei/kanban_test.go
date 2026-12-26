@@ -26,6 +26,8 @@ entities:
         type: enum
         values: [todo, in_progress, done]
         transitions: {todo: [in_progress], in_progress: [done], done: []}
+  - entity: report
+    match: {path: "reports/**"}
 `)
 	root, err := OpenFolder(l, vault)
 	if err != nil {
@@ -52,6 +54,8 @@ entities:
 			}
 		}
 	}
+	wrongFolder := index.CanvasNoteRequest{Path: "Report.md", Entity: "report"}
+	post("canvas/new", canvasRequest[index.CanvasNoteRequest]{Root: root, Note: wrongFolder}, http.StatusBadRequest, nil)
 	view := index.ViewRule{Name: "Tasks", Layout: "kanban", Entity: "task", Where: map[string]any{"status": "todo"}, CardFields: []string{"priority"}}
 	var saved []index.ViewRule
 	post("views", sharedViewSave{Root: root, View: view}, http.StatusOK, &saved)

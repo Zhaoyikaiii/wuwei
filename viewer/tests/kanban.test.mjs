@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {boardFields, boardColumns, boardEdit, canMove, boardDefaults, boardParents, defaultBoard} from '../src/kanban.ts'
+import {boardFields, boardColumns, boardEdit, canMove, boardDefaults, boardFolder, boardParents, defaultBoard} from '../src/kanban.ts'
 
 const status = {type: 'enum', values: ['todo', 'in_progress', 'blocked', 'done'],
   transitions: {todo: ['in_progress'], done: []}}
@@ -10,6 +10,22 @@ const schema = {
   entities: [{entity: 'task', properties: {status}}],
 }
 const item = {entity: 'task', path: 'A.md', title: 'A', value: 'todo'}
+
+test('new cards inherit a single matching template directory without guessing across workspaces', () => {
+  const task = {entity: 'task'}
+  const entity = path => ({...task, match: {path}})
+  const one = {entities: [entity('work/tasks/**')]}
+  assert.equal(boardFolder(one, task), 'work/tasks/')
+  assert.equal(boardFolder(one, {...task, folder: 'work'}), 'work/tasks/')
+  assert.equal(boardFolder(one, {...task, folder: 'work/tasks/active'}), 'work/tasks/active/')
+  assert.equal(boardFolder(one, task, 'projects/X.md'), 'work/tasks/')
+  assert.equal(boardFolder(one, task, 'work/tasks/active/X.md'), 'work/tasks/active/')
+  assert.equal(boardFolder(one, {...task, folder: 'other'}), 'other/')
+  const many = {entities: [...one.entities, entity('home/tasks/*.md')]}
+  assert.equal(boardFolder(many, task), '')
+  assert.equal(boardFolder(many, {...task, folder: 'home'}), 'home/tasks/')
+  assert.equal(boardFolder({entities: [entity('teams/*/tasks/**')]}, task), '')
+})
 
 test('default board uses the workgroup pin, then the configured layout, then an all-status task view', () => {
   const todo = {name: 'todo', entity: 'task', where: {status: 'todo'}}

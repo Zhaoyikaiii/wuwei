@@ -1,7 +1,7 @@
 import {isMap, isScalar} from 'yaml'
 import type {BoardItem, ViewRule} from './mygo'
 import type {GlobalEdge} from './globalTypes'
-import {allPropertyKeys, propertyRuleFor} from './queryBuilder.ts'
+import {allPropertyKeys, propertyRuleFor, templateFolder} from './queryBuilder.ts'
 import {frontmatter, updateField, yamlDoc, type Property, type Schema} from './vault.ts'
 import {tr} from './i18n.ts'
 
@@ -36,6 +36,22 @@ export function defaultBoard(schema: Schema, views: ViewRule[], pinned?: string)
     ?? available.find(v => v.layout === 'kanban')
     ?? available.find(v => v.entity === 'task' && !Object.hasOwn(v.where || {}, 'status'))
     ?? available[0]
+}
+
+// Column creation preselects the entity, so the template picker's onChange
+// never runs. Respect the view scope and only infer an unambiguous folder.
+export function boardFolder(schema: Schema, view: ViewRule, parent = '') {
+  const scope = view.folder ? view.folder + '/' : ''
+  const requested = scope || parent.slice(0, parent.lastIndexOf('/') + 1)
+  const folders = new Set<string>()
+  for (const rule of schema.entities ?? []) {
+    if (rule.entity !== view.entity) continue
+    const pattern = rule.match?.path?.replace(/\/(?:\*\*\/)?\*\.md$/, '/**')
+    const folder = templateFolder(pattern) || (rule.scope_dir ? rule.scope_dir + '/' : '')
+    if (requested.startsWith(folder)) return requested
+    if (folder.startsWith(scope)) folders.add(folder)
+  }
+  return folders.size === 1 ? [...folders][0] : requested
 }
 
 export function boardDefaults(schema: Schema, view: ViewRule, field: string, value: string, folder: string) {

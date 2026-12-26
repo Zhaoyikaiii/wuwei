@@ -1949,7 +1949,7 @@ func (s *Store) scaffoldWithBody(ctx context.Context, root string, req ScaffoldR
 	defer dir.Close()
 	content, err := rules.scaffoldContent(req)
 	if err != nil {
-		return EditResult{}, err
+		return EditResult{}, fmt.Errorf("%w: %v", ErrInvalidEdit, err)
 	}
 	content = appendBody(content, body)
 	if !rules.Lint.Enforce {

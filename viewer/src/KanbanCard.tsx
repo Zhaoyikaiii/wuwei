@@ -7,7 +7,7 @@ import {groupColors, groupLabel, noteGroups} from './groupState'
 import {Icon} from './Icon'
 import {KanbanTask} from './KanbanTask'
 import {tr} from './i18n'
-import {boardColumns, boardDefaults, boardEdit, boardFields, boardParents, canMove, defaultBoard} from './kanban'
+import {boardColumns, boardDefaults, boardEdit, boardFields, boardFolder, boardParents, canMove, defaultBoard} from './kanban'
 import {readingArea} from './boardViewport'
 import {propertyRuleFor} from './queryBuilder'
 import type {BoardItem, ViewRule} from './mygo'
@@ -199,7 +199,7 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
   function create(value: string) {
     raise(false)
     const relation = parents.relations.get(parent)
-    const folder = view.folder ? view.folder + '/' : relation ? parent.slice(0, parent.lastIndexOf('/') + 1) : ''
+    const folder = boardFolder(desk.schema, view, relation ? parent : '')
     desk.newNote(folder, relation ? {from: parent} : {}, {
       entity: view.entity, values: boardDefaults(desk.schema, view, field, value, folder), title: tr('新建 · {0}', label(value)), relation, reverse: !!relation,
     })

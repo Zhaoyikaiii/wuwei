@@ -24,13 +24,15 @@ const write = vi.fn<Parameters<typeof canvasDrafts>[1]['write']>()
 const open = vi.fn()
 const locateInGroup = vi.fn()
 const assist = vi.fn()
+const newNote = vi.fn()
 let root: Root, client: QueryClient, drafts: ReturnType<typeof canvasDrafts>
 let rows = [first, second, last]
 
 function Fixture() {
   const walk = {...useWalk(''), root: vault, open, locateInGroup}
   const base = useWorkspace('', walk.group.id, {revision: 1}, [], vi.fn(), vi.fn(), open, vi.fn(), vi.fn(), vi.fn())
-  const desk = {...base, root: vault, info: {...base.info, views: [view]}, schema, drafts}
+  const desk = {...base, root: vault, info: {...base.info, views: [view]}, newNote,
+    schema: {...schema, entities: [{entity: 'task', match: {path: 'tasks/**'}}]}, drafts}
   const board = useKanban(walk, desk, {nodes: [], edges: []}, 0)
   return <Desk.Provider value={desk}>
     <button id="open" onClick={() => board.open(view, '')}>Open</button>
@@ -98,6 +100,13 @@ test('a narrow viewport fits a desktop pin without persisting its temporary size
   await mount()
   expect(el('.kb-controls [aria-pressed]').getAttribute('aria-pressed')).toBe('true')
   expect(document.querySelectorAll('.kb-open')).toHaveLength(3)
+})
+
+test('the column add button preselects the entity folder and overrides the original status filter', async () => {
+  await mount()
+  await click('[data-value=in_progress] header button')
+  expect(newNote).toHaveBeenCalledWith('tasks/', {}, expect.objectContaining({entity: 'task', values: {status: 'in_progress'}}))
+  expect(write).not.toHaveBeenCalled()
 })
 
 test('navigate cards across empty lanes and search by localized status', async () => {
