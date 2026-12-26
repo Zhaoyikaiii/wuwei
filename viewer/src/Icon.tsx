@@ -25,6 +25,7 @@ const shapes: Record<string, ReactNode> = {
   pin: <g transform="rotate(36 12 12)"><path d="M7 3h10v2l-1.5 1v5l3 3v1h-13v-1l3-3V6L7 5Z" /><path d="M12 15v7" /></g>,
   lock: <><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2" /></>,
   dock: <path d="M12 3v11m-5-5 5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />,
+  kanban: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16m6-16v16M5.5 8h1m5 0h1m5 0h1M5.5 12h1m11 0h1" /></>,
   expand: <path d="M14 4h6v6m0-6-7 7M4 14v6h6m-6 0 7-7" />,
   shrink: <path d="M20 10h-6V4m0 6 7-7M4 14h6v6m0-6-7 7" />,
   resize: <path d="M6 18 18 6m-5 12 5-5" />,

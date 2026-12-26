@@ -412,3 +412,14 @@
 .personal-more-agents,.personal-cards>[role=status]{display:block;width:100%;text-align:left;padding:8px 12px;color:var(--muted);font-size:12px}
 .personal-more-agents{border-top:1px solid var(--hairline)}
 .personal-more-agents:hover{color:var(--ink);background:var(--soft)}
+
+.board-follow{display:grid;gap:4px;margin:0 4px 6px;font-size:12px;color:var(--muted);max-height:20dvh;overflow:auto}
+.board-follow-note,.board-follow-link,.board-follow-options,.board-follow-options label{display:flex;align-items:center;gap:6px;min-width:0}
+.board-follow-note>.icon{width:15px;height:15px;flex:none}
+.board-follow-note strong,.board-follow-link>button:first-child{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.board-follow-note strong{font-weight:500;color:var(--ink)}
+.board-follow-link>span,.board-follow-link>button:last-child{flex:none}
+.board-follow-options{flex-wrap:wrap;column-gap:12px}
+.board-follow-options label{cursor:pointer;min-height:28px;color:var(--text)}
+.board-follow-options input{accent-color:var(--accent)}
+.board-follow small{font-size:12px}

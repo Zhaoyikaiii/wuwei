@@ -7,6 +7,7 @@ import {Icon} from './Icon'
 import {useView} from './store'
 import {useToolbarBubble} from './useToolbarBubble'
 import type {Walk} from './useWalk'
+import type {Board} from './WalkLayer'
 import type {CanvasTerminalsController} from './useCanvasTerminals'
 
 export function independentTerminals(walk: Walk, terminals?: CanvasTerminalsController) {
@@ -14,22 +15,26 @@ export function independentTerminals(walk: Walk, terminals?: CanvasTerminalsCont
   return terminals?.visible.filter(t => !t.tabGroup || !hosts.has(t.tabGroup)) ?? []
 }
 
-export function tileCanvas(plot: Element, walk: Walk, terminals?: CanvasTerminalsController) {
+export function tileCanvas(plot: Element, walk: Walk, terminals?: CanvasTerminalsController, kanban?: Board['kanban']) {
   const {width, height} = tilingArea(plot)
   if (width <= 0 || height <= 0) return
   const free = independentTerminals(walk, terminals)
-  const plan = planTiles(walk, width, height, free, walk.group.tiling, free.findIndex(t => t.id === terminals?.activeId))
+  const peers = kanban?.rect ? [...free, kanban.rect] : free
+  const active = kanban?.rect && plot.querySelector('.kanban-sheet[data-active=true]') ? free.length : free.findIndex(t => t.id === terminals?.activeId)
+  const plan = planTiles(walk, width, height, peers, walk.group.tiling, active)
   walk.tile(width, height, plan)
+  if (kanban?.rect) kanban.tile(plan.peers[free.length])
   if (free.length) terminals!.applyTiles(new Map(free.map((t, i) => [t.id, plan.peers[i]])))
 }
 
-export function TileControls({walk, terminals}: {walk: Walk; terminals?: CanvasTerminalsController}) {
+export function TileControls({walk, terminals, kanban}: Pick<Board, 'walk' | 'terminals' | 'kanban'>) {
   const [open, setOpen] = useState(false)
   const {anchor, bubble} = useToolbarBubble(open)
   const id = useId()
   const mode = walk.group.tiling
   const free = independentTerminals(walk, terminals)
-  const count = walk.visible.length + free.length
+  const board = kanban?.rect ? kanban.name : undefined
+  const count = walk.visible.length + free.length + Number(!!board)
   const combo = resolveShortcut('canvas.tile', useView(s => s.keybindings))
   const leader = useView(s => s.leaderKey)
   const keys = formatCombo(combo, leader)
@@ -41,20 +46,20 @@ export function TileControls({walk, terminals}: {walk: Walk; terminals?: CanvasT
     ...walk.sheets.filter(s => !s.card.minimized),
     ...free.map(card => ({key: card.id, card})),
   ].map(({key, card}) => [key, card.lockedSize ? [card.w, card.h] : null]))
-  const arrange = useEffectEvent((plot: Element) => tileCanvas(plot, walk, terminals))
+  const arrange = useEffectEvent((plot: Element) => tileCanvas(plot, walk, terminals, kanban))
   useLayoutEffect(() => {
     if (!layout || !count) return
     const plot = anchor.current!.closest('.global-plot')!
     const observer = new ResizeObserver(() => arrange(plot))
     observer.observe(plot)
     return () => observer.disconnect()
-  }, [mode, count, layout, anchor])
+  }, [mode, count, layout, anchor, board])
 
   const choices = [[undefined, tr('自由布局')], ['columns', tr('左右分栏')], ['rows', tr('上下分栏')], ['grid', tr('网格')]] as const
   return <>
     <button className="icon-button tile-all" disabled={!count} data-active={!!mode} aria-label={tr('平铺卡片')}
       aria-keyshortcuts={toAriaKeyShortcuts(combo, leader)} title={title} aria-description={title}
-      onClick={e => tileCanvas(e.currentTarget.closest('.global-plot')!, walk, terminals)}>
+      onClick={e => tileCanvas(e.currentTarget.closest('.global-plot')!, walk, terminals, kanban)}>
       <Icon name="layoutGrid" />
     </button>
     <button className="icon-button tile-options" ref={anchor} popoverTarget={id} data-active={!!mode}

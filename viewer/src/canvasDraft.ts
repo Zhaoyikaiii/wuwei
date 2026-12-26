@@ -60,22 +60,23 @@ export function canvasDrafts(root: string, services: Services) {
     const path = unsaved()
     if (path) throw Error(tr('请先保存或处理未保存的笔记 · {0}', path))
   }
-  // An excerpt is a separate write. Do not implicitly save another editor's
-  // draft or retry against a different version of the target.
-  async function insertExcerpt(path: string, insert: (doc: Document) => string) {
+  const hasPending = (path: string) => !!sessions.get(path)?.pending() || !!localStorage.getItem(draftKey(root, path))
+  // Excerpts and board moves are independent writes. Do not implicitly save
+  // another editor's draft or retry against a different version of the target.
+  async function editSavedNote(path: string, edit: (doc: Document) => string) {
     const doc = await services.read(path, new AbortController().signal)
-    const open = sessions.get(path)
-    if (open?.pending() || localStorage.getItem(draftKey(root, path))) {
+    if (hasPending(path)) {
       throw Error(tr('目标笔记有未保存的修改或冲突，请先处理后重试'))
     }
-    const content = insert(doc)
+    const content = edit(doc)
     const result = await services.write(path, content, doc.content_hash)
     if (result.conflict) throw Error(tr('目标笔记已更改，本次未写入，请重新选择位置'))
     const current = sessions.get(path)
     if (current && !current.pending()) await current.load()
     services.refresh()
   }
-  return {get, peek: (path: string) => sessions.get(path)?.snapshot().doc, unsaved, flush, sourceHash, insertExcerpt, reloadOpen: (path: string) => sessions.get(path)?.load()}
+  return {get, peek: (path: string) => sessions.get(path)?.snapshot().doc, unsaved, hasPending, flush, sourceHash,
+    editSavedNote, insertExcerpt: editSavedNote, reloadOpen: (path: string) => sessions.get(path)?.load()}
 }
 
 export type CanvasDraft = ReturnType<typeof createSession>

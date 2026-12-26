@@ -120,6 +120,7 @@ beforeEach(async () => {
     }
     if (path === '/api/personal/overview') return Response.json({herdr: true, sessions: 5, waiting: 2, working: 1, pending: inbox.length})
     if (path === '/api/personal/skills') return Response.json({skills})
+    if (path === '/api/personal/tracking') return Response.json({links: []})
     if (path === '/api/personal/agents?herdr=1&links=1') return Response.json({agents: [
       {id: 'devbox/t8', title: '界面回归', provider: 'codex', machine: 'devbox', workspace: 'Build', state: 'working', progress: 40, herdr: true},
       {id: 't8', title: '读书记录', provider: 'agy', machine: 'local', directory: 'Notes', state: 'idle', herdr: true},
@@ -191,6 +192,55 @@ afterEach(async () => {
   client.clear()
   document.body.replaceChildren()
   vi.unstubAllGlobals()
+})
+
+async function renderBoardDraft(hasPendingNote: (path: string) => boolean) {
+  const drafts = createPersonalDrafts()
+  drafts.openBoardNote({path: 'tasks/ship.md', title: 'Ship', status: 'todo'}, '检查进展')
+  await act(async () => root.render(<QueryClientProvider client={client}>
+    <PersonalAgentPanel key="board" vaultRoot="demo" activeNote="other.md" groupId="current" groupName="Work"
+      selection="unrelated selection" close={close} drafts={drafts} hasPendingNote={hasPendingNote} />
+  </QueryClientProvider>))
+  await settle()
+  return drafts
+}
+
+test('a board question is scoped to the saved card, never the canvas selection', async () => {
+  const pending = vi.fn().mockReturnValueOnce(true).mockReturnValue(false)
+  await renderBoardDraft(pending)
+  expect(view().querySelector('.personal-context')?.textContent).toBe('看板笔记 · ship.md')
+  await click('发送')
+  expect(pending).toHaveBeenCalledWith('tasks/ship.md')
+  expect(write('chat')).toBeUndefined()
+  expect(view().textContent).toContain('未保存的修改')
+  expect(input().value).toBe('检查进展')
+  await click('发送')
+  expect(write('chat')).toEqual({request_id: requestID, message: '检查进展', active_note: 'tasks/ship.md', group_id: 'current'})
+})
+
+test('board recipients are pinned without implicit note access, including after a blocked write', async () => {
+  const drafts = await renderBoardDraft(() => true)
+  const target = {id: 'devbox/t8', provider: 'codex', machine: 'devbox', created_ms: 35, state: 'working', herdr: true}
+  await act(async () => drafts.edit(current => ({...current, target})))
+  const record = view().querySelector<HTMLInputElement>('.board-follow-options input')!
+  await click(record)
+  await click('发送')
+  expect(write('chat')).toBeUndefined()
+  expect(view().textContent).toContain('未保存的修改')
+  await click(record)
+  await click('发送')
+  expect(write('chat')).toEqual({request_id: requestID, message: '检查进展', agent_id: target.id,
+    exclude_context: true, board_recipient: {root: 'demo', machine: target.machine, created_ms: target.created_ms}})
+})
+
+test('reopening a moved board task preserves the text and asks for status sync again', () => {
+  const drafts = createPersonalDrafts()
+  const board = {path: 'tasks/ship.md', title: 'Ship', status: 'todo', follow: true, sync: true}
+  drafts.edit({board, text: 'Edited task'})
+  drafts.openBoardNote({path: 'another.md', title: 'Another'}, 'Another task')
+  drafts.openBoardNote({...board, status: 'blocked'}, 'New template')
+  expect(drafts.snapshot().draft).toMatchObject({text: 'Edited task', board: {status: 'blocked', follow: true, sync: false}})
+  expect(drafts.snapshot().saved).toHaveLength(1)
 })
 
 test('opens a neutral conversation with a composer and live, read-only suggestions', async () => {

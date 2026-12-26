@@ -2,7 +2,7 @@ import {pdfPath} from './pdf.ts'
 import {readProfile, type LaunchProfile} from './workspaceTerminal.ts'
 import {tr} from './i18n.ts'
 import {bounds, place, type Tiling} from './boardGeometry.ts'
-import {closeCards, closeUnpinned, dissolveSoloTabs, newTabGroup, openCard, restoreLayout, restoreWalk, show, togglePin, walkFields, type Card, type WalkState} from './walkState.ts'
+import {closeCards, closeUnpinned, dissolveSoloTabs, locateCard, newTabGroup, openCard, restoreLayout, restoreWalk, show, togglePin, walkFields, type Card, type WalkState} from './walkState.ts'
 
 interface Filters { folder: string; query: string; kind: string; relation: string; connected: boolean }
 export interface Scope extends Filters { trail: (Filters & {path: string})[] }
@@ -25,6 +25,8 @@ export function retainGroups(groups: Group[]) {
   const expired = new Set(archivedGroups(groups).slice(archiveLimit))
   return expired.size ? groups.filter(g => !expired.has(g)) : groups
 }
+
+export const groupColors = [['松绿', '#0d9488'], ['蓝色', '#3b82f6'], ['紫色', '#8b5cf6'], ['琥珀', '#d97706'], ['玫红', '#e11d48'], ['青色', '#0284c7']] as const
 
 // Localize the built-in label without changing saved names or MCP identifiers.
 export const groupLabel = (group: Pick<Group, 'id' | 'name'>) =>
@@ -100,6 +102,27 @@ export function setDockCollapsed(state: GroupState, dockCollapsed: boolean) {
 
 export const selectGroup = (state: GroupState, id: string) =>
   id === state.selected || !state.groups.some((g) => g.id === id && !g.archivedAt) ? state : {...state, selected: id}
+
+// 包含收起的卡片和未选中的标签页。默认优先当前组，其余按工作组栏的顺序。
+export function noteGroups(groups: Group[], selected: string) {
+  const byPath = new Map<string, Group[]>()
+  for (const group of groups) {
+    if (group.archivedAt) continue
+    for (const {path} of group.walk.items) {
+      const list = byPath.get(path)
+      if (!list) byPath.set(path, [group])
+      else if (group.id === selected) list.unshift(group)
+      else list.push(group)
+    }
+  }
+  return byPath
+}
+
+export function locateInGroup(state: GroupState, id: string, path: string) {
+  const target = state.groups.find(g => g.id === id && !g.archivedAt)
+  if (!target?.walk.items.some(c => c.path === path)) return state
+  return updateWalk(selectGroup(state, id), walk => locateCard(walk, path, true))
+}
 
 export function archiveGroup(state: GroupState, id: string, time: number, replacementId: string): GroupState {
   const target = state.groups.find(g => g.id === id && !g.archivedAt)

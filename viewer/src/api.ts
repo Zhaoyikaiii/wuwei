@@ -155,6 +155,8 @@ export const createDocument = (root: string, note: CreateRequest) => canvasRpc<E
 export const createCanvasNote = (root: string, note: CanvasNoteRequest) => canvasRpc<EditResult>('new', root, note, () => Library.createCanvasNote(root, note))
 export const reviewVault = (root: string) => canvasRpc<VaultReview>('review', root, {}, () => Library.reviewVault(root))
 export const workspaceInfo = (root: string, s: AbortSignal) => canvasRpc<Workspace>('workspace', root, {}, () => Library.workspace.with({signal: s})(root), s)
+export const boardItems = (root: string, req: import('./mygo').BoardRequest, signal: AbortSignal) =>
+  canvasRpc<import('./mygo').BoardItem[]>('board', root, req, () => Library.boardItems.with({signal})(root, req), signal)
 export const viewPaths = (root: string, view: ViewRequest, s: AbortSignal) => canvasRpc<string[]>('view-paths', root, view, () => Library.viewPaths.with({signal: s})(root, view), s)
 export const saveSharedView = (root: string, view: ViewRule) =>
   native ? Library.saveSharedView(root, view) : webPost<ViewRule[]>('views', {root, view})
@@ -312,7 +314,17 @@ interface PersonalInput {
   exclude_context?: boolean
   tier?: PersonalTier
 }
-export interface PersonalChatRequest extends PersonalInput {request_id: string; message: string; agent_id?: string; skill_id?: string; review_for?: string; mode?: string; vault_only?: boolean}
+export interface BoardFollow {
+  root: string; path: string; machine: string; created_ms: number; sync_status?: string
+}
+export interface BoardTracking extends Omit<BoardFollow, 'root'> {
+  agent_id: string; state: string; progress?: number; stale?: boolean
+}
+export interface PersonalChatRequest extends PersonalInput {
+  request_id: string; message: string; agent_id?: string; skill_id?: string; review_for?: string; mode?: string; vault_only?: boolean
+  board_follow?: BoardFollow
+  board_recipient?: Pick<BoardFollow, 'root' | 'machine' | 'created_ms'>
+}
 export interface PersonalTriggeredSkill {
   id: string
   name: string
@@ -356,6 +368,7 @@ export interface PersonalOverview {
   focus?: Pick<PersonalChatAgent, 'state' | 'workspace' | 'directory'>
 }
 export interface PersonalChatAgent {
+  created_ms?: number
   id: string; provider: string; machine: string; state: string; title?: string; progress?: number
   herdr?: boolean; workspace?: string; directory?: string; group_id?: string; group_name?: string; linked_note?: string
 }
@@ -455,6 +468,10 @@ export const reviewPersonalDraft = (data: {path: string; version: string; action
   webPost<{path: string}>('personal/review', data)
 export const getPersonalChat = (signal?: AbortSignal) => request<PersonalChatHistory>('/api/personal/chat', {signal})
 export const getPersonalOverview = (signal?: AbortSignal) => request<PersonalOverview>('/api/personal/overview', {signal})
+export const getBoardTracking = (root: string, signal?: AbortSignal) =>
+  webPost<{links: BoardTracking[]}>('personal/tracking', {root}, signal)
+export const stopBoardTracking = (root: string, link: BoardTracking) =>
+  webPost<{ok: boolean}>('personal/tracking/stop', {root, path: link.path, agent_id: link.agent_id, machine: link.machine, created_ms: link.created_ms})
 export const getHerdrSessions = (signal?: AbortSignal) =>
   request<{agents: PersonalChatAgent[]}>('/api/personal/agents?herdr=1&links=1', {signal})
 export const getPersonalExecution = (id: string, signal?: AbortSignal) =>

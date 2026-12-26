@@ -22,6 +22,7 @@ export type CommandId =
   | 'vault.grep'
   | 'note.relations'
   | 'views.picker'
+  | 'views.board'
   | 'note.openTarget'
   | 'note.findForward'
   | 'note.findBackward'
@@ -188,6 +189,15 @@ export const COMMAND_DEFS: readonly CommandDefinition[] = [
     keywords: ['views', 'quick views', 'gv', 'treesitter', 'filter', 'saved', 'kuaijieshitu', '快捷视图', '视图树'],
     title: () => tr('打开快捷视图树（Quick Views）'),
     description: () => tr('选择已保存的快捷视图，以类 Treesitter 树形浮窗预览并直接操作笔记'),
+  },
+  {
+    id: 'views.board',
+    category: 'ui',
+    defaultShortcut: 'KeyG KeyB',
+    icon: 'kanban',
+    keywords: ['kanban', 'board', 'gb', '看板', '快捷视图'],
+    title: () => tr('打开默认看板'),
+    description: () => tr('优先打开当前工作组固定的看板，其次打开默认布局为看板的快捷视图'),
   },
   {
     id: 'note.openTarget',

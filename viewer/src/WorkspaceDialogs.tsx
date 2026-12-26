@@ -147,7 +147,7 @@ function FileDialog({job, moved}: {job: Job; moved: (from: string, to: string) =
     return ai ? 'links_to' : job.preset?.relation || 'links_to'
   })
   const [custom, setCustom] = useState(ai ? 'ai_explains' : ''), [reverse, setReverse] = useState(ai ? true : !!job.preset?.reverse)
-  const [values, setValues] = useState<Record<string, unknown>>({}), [editedProps, setMetaProps] = useState<{key: string; value: string}[]>()
+  const [values, setValues] = useState<Record<string, unknown>>(job.preset?.values || {}), [editedProps, setMetaProps] = useState<{key: string; value: string}[]>()
   const [body, setBody] = useState(() => (ai ? (ai.provider ? tr('> 由 Wuwei AI（{0}）生成\n\n', ai.provider) : '') + ai.body.trim() : job.preset?.body ?? ''))
   const [hash, setHash] = useState(''), [error, setError] = useState(''), needsHash = ['move', 'archive', 'trash'].includes(action)
 
@@ -160,7 +160,8 @@ function FileDialog({job, moved}: {job: Job; moved: (from: string, to: string) =
 
   const entity = entities[rule], source = linkEnabled ? sourceNote.trim() : '', name = (relation || custom).trim().toLowerCase()
   const aiDefaults = ai ? defaultAIProperties(schema, entity?.entity || 'note', target, todayISO(), ai.provider) : []
-  const keys = entity?.required_keys?.filter((k) => !(source && reverse && name !== 'links_to' && k.toLowerCase() === name) && k !== entity.match.frontmatter?.key && !(k === 'tags' && entity.match.tag_prefix)) || []
+  const keys = [...new Set([...(entity?.required_keys || []), ...Object.keys(job.preset?.entity === entity?.entity ? job.preset?.values || {} : {})])]
+    .filter(k => !(source && reverse && name !== 'links_to' && k.toLowerCase() === name) && k !== entity?.match.frontmatter?.key && !(k === 'tags' && entity?.match.tag_prefix && !job.preset?.values?.tags))
   const metaProps = ai ? (editedProps ?? aiDefaults.filter(({key}) => !keys.includes(key) && key !== entity?.match.frontmatter?.key)) : []
   const fullTarget = (taskFolder || '') + target
   const requiredVal = (k: string) => values[k] ?? propertyRuleFor(schema, k, entity?.entity || 'note', fullTarget)?.default ?? aiDefaults.find((p) => p.key === k)?.value ?? (propertyRuleFor(schema, k, entity?.entity || 'note', fullTarget)?.type === 'boolean' ? false : '')
@@ -1058,6 +1059,7 @@ export function HelpModal({close, onCustomize}: {close: () => void; onCustomize?
         [tr('全局全文搜索'), keyOf('vault.grep')],
         [tr('当前笔记关系树（Relation）'), keyOf('note.relations')],
         [tr('快捷视图树（Quick Views）'), keyOf('views.picker')],
+        [tr('打开默认看板'), keyOf('views.board')],
         [tr('快速打开目标笔记 / 链接'), keyOf('note.openTarget')],
         [tr('当前笔记内查找（正向 / 倒序）'), `${keyOf('note.findForward')} · ${keyOf('note.findBackward')}`],
         [tr('笔记内查找：下一个 / 上一个'), `${keyOf('note.findNext')} · ${keyOf('note.findPrev')}`],

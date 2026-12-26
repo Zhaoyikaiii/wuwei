@@ -18,7 +18,7 @@ import {usePdfImport} from './PdfImport'
 import {ExcerptProvider} from './ExcerptPicker'
 import {GroupAnnotations} from './GroupAnnotations'
 import {canvasPoint, canvasViewport} from './boardGeometry.ts'
-import {assistantCamera, walkCamera, type CardAction} from './boardViewport.ts'
+import {assistantCamera, cardCamera, walkCamera, type CardAction} from './boardViewport.ts'
 import {stepCameraZoom, wheelZoom, zoomAround} from './cameraZoom'
 import {useView} from './store'
 
@@ -94,7 +94,10 @@ function CanvasViewport(props: Props) {
   const layer = center ? 'local' : scope.relation || nodes.length !== cards.size ? 'filtered' : 'global'
   const {views, save} = useMemo(() => createSnapshot(walk), [walk.root])
   const prevCards = useRef(cards), zoomPct = useRef(100)
-  const hasVisibleCards = !!(walk.visible.length || props.board.terminals?.visible.length || props.board.replies?.items.length)
+  const lastBoardFocus = useRef(0)
+  const panel = props.board.kanban
+  const hasSheets = !!(walk.visible.length || panel?.rect)
+  const hasVisibleCards = !!(hasSheets || props.board.terminals?.visible.length || props.board.replies?.items.length)
   const cached = useMemo(() => views.find(nodes, edges), [views, nodes, edges])
   const graph = useMemo(() => cached?.graph ?? geometry(nodes, edges), [cached, nodes, edges])
   const [layout, setLayout] = useState<Drawing | null>(null)
@@ -156,7 +159,7 @@ function CanvasViewport(props: Props) {
     views.prune(walk.allGroups); save()
   }, [views, save, id, walk.allGroups.length, walk.importedViews])
   useLayoutEffect(() => { live.current = {...props, mode, grid, showGraph, hasVisibleCards} })
-  useLayoutEffect(() => { controller.current?.update() }, [center, mode, showGraph, labels, minimap, grid, walk.visible, walk.jump, walk.active, hasVisibleCards, props.board.replies?.items])
+  useLayoutEffect(() => { controller.current?.update() }, [center, mode, showGraph, labels, minimap, grid, walk.visible, walk.jump, walk.active, hasVisibleCards, props.board.replies?.items, panel?.rect, panel?.focus])
 
   useEffect(() => {
     let cancelled = false, timer: ReturnType<typeof setTimeout>, worker: Worker | undefined
@@ -213,10 +216,11 @@ function CanvasViewport(props: Props) {
     let cam = restored?.cam ?? initial(), hover = -1, frame = 0, animation = 0
     let lastJump = restored?.lastJump ?? null, docked = saved?.docked ?? walk.docked.length
     const sheets = () => live.current.board.walk.visible
-    const hasSheets = () => !!(sheets().length || live.current.board.replies?.items.length)
+    const hasSheets = () => !!(sheets().length || live.current.board.replies?.items.length || live.current.board.kanban?.rect)
     const overviewSheets = () => {
-      const replies = live.current.board.replies?.items
-      return replies?.length ? [...sheets(), ...replies] : sheets()
+      const {replies, kanban} = live.current.board
+      const notes = replies?.items.length ? [...sheets(), ...replies.items] : sheets()
+      return kanban?.rect ? [...notes, kanban.rect] : notes
     }
     const pin = () => graph.index.get(live.current.board.walk.active || live.current.center || '') ?? -1
     let pinned = saved?.pinned ?? (restored ? pin() : -1), space = false, destination: Camera | null = null, wheelZooming = false
@@ -337,8 +341,13 @@ function CanvasViewport(props: Props) {
       animation = requestAnimationFrame(tick)
     }
     function frameCards(action: CardAction) {
-      const {walk, terminals, replies} = live.current.board
-      const next = walkCamera(plot, walk, action, [...independentTerminals(walk, terminals), ...(replies?.items ?? [])])
+      const {walk, terminals, replies, kanban} = live.current.board
+      if (kanban?.rect && action === 'reset' && (!walk.visible.length || plot.querySelector('.kanban-sheet[data-active=true]'))) {
+        return move(cardCamera(plot, kanban.rect))
+      }
+      const peers = [...independentTerminals(walk, terminals), ...(replies?.items ?? [])]
+      if (kanban?.rect) peers.push(kanban.rect)
+      const next = walkCamera(plot, walk, action, peers)
       if (next) move(next)
     }
     function revealNode(force: boolean) {
@@ -348,6 +357,9 @@ function CanvasViewport(props: Props) {
     }
     function update() {
       const w = live.current.board.walk
+      const panel = live.current.board.kanban
+      const focusBoard = panel?.focus && panel.focus !== lastBoardFocus.current
+      lastBoardFocus.current = panel?.focus || 0
       const restore = w.restoreCamera.current
       const imported = w.importedViews.get(id)
       if (imported && w.group.id === id) {
@@ -356,10 +368,12 @@ function CanvasViewport(props: Props) {
       } else if (restore?.id === id && w.group.id === id) {
         w.restoreCamera.current = undefined
         move(restore.cam, false)
+      } else if (focusBoard && panel?.rect && !(w.jump !== lastJump && w.jump?.fit)) {
+        move(cardCamera(plot, panel.rect))
       } else if (live.current.hasVisibleCards && w.jump !== lastJump) {
         hover = -1
         frameCards('jump')
-      } else if (w.docked.length > docked && w.visible.length === 1 && !w.group.tiling && !independentTerminals(w, live.current.board.terminals).length) frameCards('locate')
+      } else if (w.docked.length > docked && w.visible.length === 1 && !panel?.rect && !w.group.tiling && !independentTerminals(w, live.current.board.terminals).length) frameCards('locate')
       lastJump = w.jump
       docked = w.docked.length
       if (!live.current.showGraph) hover = -1
@@ -415,6 +429,7 @@ function CanvasViewport(props: Props) {
       hover = -1
       notifyNavigation(false)
       if (a === 'fit' && live.current.hasVisibleCards) return frameCards(a)
+      if (a === 'reset' && live.current.board.kanban?.rect) return frameCards('reset')
       if (a === 'reset' && !sheets().length && live.current.board.replies?.items.length) return frameCards('fit')
       if (sheets().length && (a === 'reset' || a === 'locate')) return frameCards(a)
       if (a === 'fit' || a === 'reset') {
@@ -572,7 +587,7 @@ function CanvasViewport(props: Props) {
   const control = (act: Action, icon: string, title: string) => (
     <button title={title} aria-label={title} disabled={busy} onClick={() => controller.current?.action(act)}><Icon name={icon} /></button>
   )
-  const hasDockedCards = !!(walk.docked.length || props.board.terminals?.docked.length)
+  const hasDockedCards = !!(walk.docked.length || props.board.terminals?.docked.length || panel?.docked)
   return (
     <div className="global-plot" {...pdfImport.drop} data-graph={showGraph} data-reading={hasVisibleCards} data-overview={overview} data-mode={mode} data-busy={busy} aria-busy={busy}
       onPointerDownCapture={e => {
@@ -600,7 +615,7 @@ function CanvasViewport(props: Props) {
           <span className="canvas-mark-tools" ref={setMarkToolbar} />
           <i />
           {control('out', 'minus', tr('缩小画布'))}
-          <button ref={zoomBtn} className="zoom-value" title={walk.visible.length ? tr('恢复阅读比例') : tr('重置缩放和节点位置')} disabled={busy} onClick={() => controller.current?.action('reset')}>100%</button>
+          <button ref={zoomBtn} className="zoom-value" title={hasSheets ? tr('恢复阅读比例') : tr('重置缩放和节点位置')} disabled={busy} onClick={() => controller.current?.action('reset')}>100%</button>
           {control('in', 'plus', tr('放大画布'))}
           <i />
           {control('fit', 'fit', hasVisibleCards ? tr('查看所有卡片') : tr('适应全图'))}

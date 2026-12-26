@@ -165,6 +165,70 @@ function TestPdf() {
   </div></ExcerptProvider></Desk.Provider>
 }
 
+// The first view cannot be grouped. Neither eligible view declares a board layout.
+function kanbanFixture(responses, history, agent) {
+  const root = 'fixture-kanban'
+  const task = {path:'demo.md', title:'验证移列', entity:'task'}
+  const status = {type:'enum', values:['todo','in_progress','done'], transitions:{todo:['in_progress'],in_progress:['done'],done:[]}}
+  const schema = {entities:[{entity:'book',match:{}},{entity:'task',match:{},properties:{status}}]}
+  const views = [{name:'Books',entity:'book'}, {name:'Tasks',entity:'task'}, {name:'Team',entity:'task',where:{status:'todo'}}]
+  responses['/api/status'].root = root
+  responses['/api/graph'].nodes = [{...task,node_type:'task'}]
+  Object.assign(responses['/api/canvas/workspace'], {schema:JSON.stringify(schema),views})
+  responses['/api/query'] = {items:[task]}
+  responses['/api/canvas/view-paths'] = [task.path]
+  responses['/api/canvas/annotations'] = {path:task.path,items:[]}
+  const note = {...task,links:[],content_hash:'v1',content:'---\nstatus: todo\n---\n# 验证移列\n'}
+  const edits = []
+  const links = []
+  agent.created_ms = 1700000000000
+  window.kanban = {note,edits,links}
+  return (path, init) => {
+    if (path === '/api/personal/tracking') {
+      const request = JSON.parse(init.body)
+      if (request.root !== root) return Response.json({error:'unexpected vault'}, {status:400})
+      return Response.json({links})
+    }
+    if (path === '/api/personal/chat' && init.method === 'POST') {
+      const {request_id,agent_id,message,board_follow} = JSON.parse(init.body)
+      const time = new Date().toISOString()
+      const user = {role:'user',id:'board-turn',request_id,agent_id,content:message,time,status:'running'}
+      history.messages.push(user)
+      window.kanban.finish = () => {
+        if (board_follow) links.push({path:task.path,agent_id:agent.id,machine:agent.machine,
+          created_ms:agent.created_ms,state:agent.state,progress:agent.progress,sync_status:board_follow.sync_status})
+        const reply = {role:'assistant',id:'receipt',turn_id:user.id,time,content:'已发送',status:'done',host_snapshot:true}
+        user.status = 'done'
+        history.messages.push(reply)
+        window.emitPersonal('message', reply)
+        window.emitPersonal('state', {state:'idle',active_turn_id:'',activity:'',queued_count:0})
+      }
+      return Response.json({...history,user_message:user,status:'running',state:'working',active_turn_id:user.id}, {status:202})
+    }
+    if (path === '/api/personal/tracking/stop') {
+      links.length = 0
+      return Response.json({ok:true})
+    }
+    if (path === '/api/note?path=demo.md') return Response.json(note)
+    if (path === '/api/canvas/board') {
+      const {note:request} = JSON.parse(init.body)
+      const value = /^status: (.+)$/m.exec(note.content)[1]
+      const where = views.find(v => v.name === request.view.name).where
+      return Response.json(where && !request.all_values && value !== where.status ? [] : [{...task,value}])
+    }
+    if (path === '/api/canvas/edit') {
+      const {root:target,note:edit} = JSON.parse(init.body)
+      edits.push(edit)
+      if (target !== root || edit.path !== task.path || edit.expected_hash !== note.content_hash) {
+        return Response.json({conflict:{current_content:note.content,content_hash:note.content_hash}})
+      }
+      note.content = edit.content
+      note.content_hash = 'v' + (edits.length + 1)
+      return Response.json({content_hash:note.content_hash})
+    }
+  }
+}
+
 let app = <Example />
 if (location.hash === '#personal') {
   // Exercise the real launcher, canvas and conversation without a vault or model.
@@ -201,16 +265,17 @@ if (location.hash === '#personal') {
     '/api/personal/execution': {agent,turn:2,observed_ms:Date.now(),detail:'正在验证移动布局',
       events:[{kind:'status',state:'working',at:Date.now()}],controls:{version:'v1',pause:true,fork:'brief'}},
   }
+  const fixture = new URLSearchParams(location.search).has('kanban') ? kanbanFixture(responses, history, agent) : undefined
   window.requests = []
   window.personalWrites = []
   window.fetch = async (path, init = {}) => {
     window.requests.push(path)
-    if (path.startsWith('/api/personal/') && init.method === 'POST') {
+    if (path.startsWith('/api/personal/') && path !== '/api/personal/tracking' && init.method === 'POST') {
       const body = JSON.parse(init.body)
       window.personalWrites.push({path, body})
       if (path === '/api/personal/queue/cancel') return Response.json({ok:true,turn_id:body.turn_id,queued_count:1})
     }
-    return Response.json(responses[path.split('?')[0]] ?? {})
+    return fixture?.(path, init) ?? Response.json(responses[path.split('?')[0]] ?? {})
   }
   app = <App />
 } else if (location.hash === '#merge') {

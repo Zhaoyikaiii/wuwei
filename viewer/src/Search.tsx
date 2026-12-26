@@ -20,6 +20,7 @@ import {
 } from './queryBuilder'
 import type {QueryRequest} from './mygo'
 import type {Schema, SchemaView} from './vault'
+import {boardFields} from './kanban'
 
 export function Modal({title, close, children, className = ''}: {title: string; close: () => void; children: ReactNode; className?: string}) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -356,7 +357,13 @@ export function Search({
     return []
   }, [enabledCommands, fileOnly, commandOnly, q, kind, hasAdvanced, textMode, term, expanded])
   const requestBody = useMemo(() => buildQueryRequest(effectiveState, desk.schema, rootAnchor), [effectiveState, desk.schema, rootAnchor])
-  const viewToSave = useMemo(() => ({...sharedView(name, requestBody), description: existing?.description}), [name, requestBody, existing?.description])
+  const [layout, setLayout] = useState<string>()
+  const fields = boardFields(desk.schema, effectiveState.nodeType, requestBody.scope?.folder)
+  const requested = layout ?? (existing?.layout === 'kanban' ? existing.group_by || fields[0] : '')
+  const grouping = fields.includes(requested) ? requested : ''
+  const viewToSave = useMemo(() => ({...sharedView(name, requestBody), description: existing?.description,
+    layout: grouping ? 'kanban' : undefined, group_by: grouping || undefined, card_fields: existing?.card_fields}),
+    [name, requestBody, existing, grouping])
   const {response} = useQueryResults(requestBody, ready && !workspaceOnly, revision, 130, fallback)
   useEffect(() => setActive(0), [requestBody, ready, commandOnly, fileOnly, q, safeFileViewIdx, scope])
 
@@ -436,6 +443,11 @@ export function Search({
     <>
       <div className="flex-row view-save">
         <input aria-label={tr('视图名称')} placeholder={tr('视图名称')} value={name} onChange={(e) => setName(e.target.value)} />
+        {!!fields.length && <select className="view-layout-select" aria-label={tr('共享视图默认布局')}
+          value={grouping} onChange={e => setLayout(e.target.value)}>
+          <option value="">{tr('列表')}</option>
+          {fields.map(key => <option key={key} value={key}>{tr('看板 · {0}', key)}</option>)}
+        </select>}
         <button className="plain-button" disabled={!name.trim() || !ready} onClick={() => persist([...saved.filter((v) => v.name !== name.trim()), {name: name.trim(), state: effectiveState}])}>{tr('保存到本机')}</button>
         {(!term || textMode === 'keyword') && (
           <button type="button" className="primary-button" disabled={!viewToSave.name || !ready || share.isPending} onClick={() => share.mutate(viewToSave)}>
@@ -448,7 +460,7 @@ export function Search({
       <div className="saved-filters">
         {saved.map((v) => (
           <span key={v.name}>
-            <button onClick={() => { const h = hydrateView(v); setActiveSchemaView(''); setName(v.name); setState(h); if (h.kind === 'entity') setExpanded(true) }}>{v.name}</button>
+            <button onClick={() => { const h = hydrateView(v); setActiveSchemaView(''); setName(v.name); setLayout(undefined); setState(h); if (h.kind === 'entity') setExpanded(true) }}>{v.name}</button>
             <button aria-label={tr('删除视图 {0}', v.name)} onClick={() => persist(saved.filter((item) => item !== v))}>×</button>
           </span>
         ))}
@@ -516,7 +528,7 @@ export function Search({
       )}
       {!commandOnly && !fileOnly && !workspaceOnly && (
         <QuickViewChips views={desk.info.views} activeView={activeSchemaView} className="search-quick-views"
-          onSelect={(v) => { const h = stateFromSchemaView(v, activeNote); setActiveSchemaView(v.name); setName(v.name); setState(h); if (h.kind === 'entity') setExpanded(true) }} />
+          onSelect={(v) => { const h = stateFromSchemaView(v, activeNote); setActiveSchemaView(v.name); setName(v.name); setLayout(undefined); setState(h); if (h.kind === 'entity') setExpanded(true) }} />
       )}
       {commandOnly && workflowBanner && (
         <button type="button" className="palette-wf-strip" data-tone={workflowBanner.tone} onClick={() => { close(); workflowBanner.onOpen() }}>

@@ -133,6 +133,21 @@ export interface BindHerdrRequest {
   group_id?: string;
 }
 
+export interface BoardItem {
+  path: string;
+  title: string;
+  entity: string;
+  value: string;
+  fields?: Record<string, string>;
+}
+
+export interface BoardRequest {
+  view: ViewRequest;
+  field?: string;
+  all_values?: boolean;
+  fields?: string[];
+}
+
 export interface CanvasNoteRequest {
   path: string;
   entity?: string;
@@ -1108,6 +1123,9 @@ export interface ViewRequest {
 }
 
 export interface ViewRule {
+  layout?: string;
+  group_by?: string;
+  card_fields?: string[];
   name: string;
   description?: string;
   anchor?: string;
@@ -1362,6 +1380,7 @@ export interface WorkspaceTerminalSnapshot {
 export const Library = {
   annotations: bind<[string, AnnotationRequest], AnnotationSet>("Library.Annotations", (root: string, req: AnnotationRequest) => [root, req]),
   archiveNote: bind<[string, ArchiveRequest], ArchiveResult>("Library.ArchiveNote", (root: string, req: ArchiveRequest) => [root, req]),
+  boardItems: bind<[string, BoardRequest], BoardItem[]>("Library.BoardItems", (root: string, req: BoardRequest) => [root, req]),
   createCanvasNote: bind<[string, CanvasNoteRequest], EditResult>("Library.CreateCanvasNote", (root: string, req: CanvasNoteRequest) => [root, req]),
   createFolder: bind<[string, string], void>("Library.CreateFolder", (root: string, path: string) => [root, path]),
   createNote: bind<[string, CreateRequest], EditResult>("Library.CreateNote", (root: string, req: CreateRequest) => [root, req]),

@@ -1,0 +1,88 @@
+.view-layout-row,.view-layout-options,.kb-controls,.kb-lanes,.kb-lanes header{display:flex;align-items:center}
+.view-layout-row{gap:2px}
+.view-layout-row>.type-choice{flex:1;min-width:0}
+.view-layout-row>.type-choice span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.view-layout-row .icon-button{width:26px;height:28px;color:var(--muted)}
+.view-layout-row .icon-button[data-default=true]{color:var(--accent)}
+.view-layout-row .icon-button:hover,.view-layout-row .icon-button[aria-expanded=true]{color:var(--accent);background:var(--soft)}
+.view-layout-options{padding:2px 6px 6px;gap:6px}
+.view-layout-options button,.kb-controls button{border-radius:var(--r-xs);font-size:12px;color:var(--muted);padding:4px 8px;white-space:nowrap}
+.view-layout-options button:hover,.kb-controls button:hover{background:var(--hover);color:var(--ink)}
+.kanban-sheet{container:kanban / size}
+.kanban-sheet:focus{outline:none}
+.kanban-sheet :is(.kb-error,.kb-notice) button{margin-left:8px}
+.kanban-sheet .card-handle>.icon{width:16px;height:16px;color:var(--accent);margin-right:8px}
+.kanban-sheet .card-handle>small{margin-right:8px}
+.kanban-sheet small{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.kanban-sheet .card-handle small,.kb-lanes header small,.kb-open small[data-path=true]{font:11.5px/1.5 var(--mono);font-variant-numeric:tabular-nums}
+.kanban-sheet .card-handle button[aria-pressed=true],.kb-controls button[aria-pressed=true]{color:var(--accent);background:var(--active)}
+.kb-controls{flex:none;flex-wrap:wrap;gap:8px;padding:8px 12px;border-bottom:1px solid var(--hairline)}
+.kb-controls :is(input,select),.view-layout-select{height:28px;min-width:0;border:1px solid var(--line);background:var(--paper);padding:0 7px;border-radius:var(--r-xs);color:var(--text);font-size:12px}
+.kb-controls select{max-width:min(190px,55%)}
+.kb-controls input{flex:1 1 110px;max-width:260px}
+.kb-controls .kb-layout{margin-left:auto}
+.kb-controls button{height:28px}
+.kb-error,.kb-notice{flex:none;font-size:12px;line-height:1.5;padding:4px 12px;max-height:56px;overflow:auto;overflow-wrap:anywhere;color:var(--muted)}
+.kb-error{color:var(--danger)}
+.kb-lanes{flex:1;align-items:stretch;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 6px 8px;background:var(--sidebar);scrollbar-width:thin;scroll-padding:8px;user-select:none}
+.kb-lanes>section{flex:1 0 187px;display:flex;flex-direction:column;min-width:0;padding:0 4px}
+.kb-lanes>section[data-over=true]{background:var(--active);box-shadow:inset 0 2px var(--accent)}
+.kb-lanes>section[data-blocked=true]{opacity:.55}
+.kb-lanes header{height:40px;flex:none;padding:0 3px 0 6px;gap:7px}
+.kb-lanes header i{flex:none;width:8px;height:8px;border-radius:50%;border:1.5px solid var(--muted)}
+.kb-lanes section[data-value=in_progress] header i{border-color:var(--accent);background:var(--accent)}
+.kb-lanes section[data-value=blocked] header i{border-color:var(--warn);background:var(--warn)}
+.kb-lanes section:is([data-value=done],[data-value=verified]) header i{border-color:var(--node-5);background:var(--node-5)}
+.kb-lanes header strong{font-size:13px;font-weight:600;color:var(--text);letter-spacing:-.015em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.kb-lanes header button{margin-left:auto;color:var(--muted)}
+.kb-lanes .icon{width:14px;height:14px}
+.kb-stack{flex:1;min-height:0;padding:2px;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;scrollbar-width:thin;scroll-padding-block:4px}
+.kb-item{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;background:var(--paper);border:1px solid var(--hairline);border-radius:6px;margin-bottom:8px;padding:0 4px 4px}
+.kb-item:hover{border-color:var(--line)}
+.kb-item:focus-within{border-color:var(--accent)}
+.kb-item[data-moving=true]{opacity:.48}
+.kb-open{grid-column:1/-1;grid-row:1;min-width:0;text-align:left;padding:8px 4px 4px;border-radius:var(--r-xs)}
+.kb-open:focus-visible{outline-offset:-1px}
+.kb-groups{grid-column:1;grid-row:2;display:flex;flex-wrap:wrap;gap:4px;min-width:0;padding:4px}
+.kb-groups button{display:flex;align-items:center;gap:4px;min-width:0;max-width:100%;min-height:24px;padding:0 6px;border-radius:var(--r-xs);background:var(--soft);color:var(--text);font-size:11.5px}
+.kb-groups button[data-current=true]{color:var(--ink);font-weight:600}
+.kb-groups button:is(:hover,:focus-visible){color:var(--accent);background:var(--active)}
+.kb-groups i{flex:none;width:7px;height:7px;border-radius:50%}
+.kb-groups span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kb-item[draggable=true] .kb-open{cursor:grab}
+.kb-open strong{display:block;overflow-wrap:anywhere;font-size:13px;font-weight:550;line-height:1.48;letter-spacing:-.015em}
+.kb-item small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.5}
+.kb-open small{margin-top:6px}
+.kb-item .kb-assist,.kb-move{grid-row:2;align-self:end;display:grid;place-items:center;color:var(--muted);border-radius:var(--r-xs);width:28px;height:28px}
+.kb-item .kb-assist{grid-column:2}
+.kb-move{position:relative;grid-column:3}
+/* Without group chips the action buttons share the metadata line. */
+.kb-item:not(:has(.kb-groups)) :is(.kb-assist,.kb-move){grid-row:1;z-index:1}
+.kb-item:not(:has(.kb-groups)):has(.kb-assist,.kb-move) .kb-open small{margin-right:28px}
+.kb-item:not(:has(.kb-groups)):has(.kb-assist):has(.kb-move) .kb-open small{margin-right:56px}
+.kb-progress{grid-row:3;grid-column:1/-1;min-width:0;padding:4px}
+.kb-progress[data-state=working]{color:var(--accent)}
+.kb-progress:is([data-state=blocked],[data-state=stale]){color:var(--warn)}
+.kb-move select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.kb-move:is(:hover,:focus-within),.kb-item .kb-assist:enabled:is(:hover,:focus-visible){color:var(--accent);background:var(--active)}
+.kb-move:has(select:focus-visible){outline:2px solid var(--focus);outline-offset:-2px}
+.kb-move:has(select:disabled){opacity:.5}
+.kb-lanes .kb-empty{padding:16px 8px;color:var(--muted);font-size:12px;text-align:center}
+.kb-lanes>.kb-empty{margin:auto}
+@container kanban (width < 560px){
+  .kb-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:8px;gap:6px}
+  .kb-controls :is(input,select){width:100%;max-width:none}
+  .kb-controls button{overflow:hidden;text-overflow:ellipsis;padding-inline:4px}
+  .kb-controls .kb-layout{margin:0}
+  .kb-controls .kb-layout:nth-child(odd){grid-column:1/-1}
+  .kb-lanes>section{flex-basis:clamp(196px,78cqi,272px)}
+  .kanban-sheet .card-handle>.icon{display:none}
+}
+@container kanban (height < 330px){
+  .kb-controls{display:flex;flex-wrap:nowrap;overflow-x:auto;padding:4px 8px;scrollbar-width:thin}
+  .kb-controls>*{flex:none;max-width:160px}
+  .kb-controls :is(input,select){width:auto;max-width:160px}
+  .kb-controls input{flex:1 0 120px}
+  .kb-lanes header{height:32px}
+  .kb-lanes .kb-empty{padding-block:8px}
+}

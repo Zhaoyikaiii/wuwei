@@ -3,6 +3,8 @@ import test from 'node:test'
 import {place} from '../src/boardGeometry.ts'
 import {
   change,
+  canvasLayout,
+  mergeIntoTabs,
   closeCard,
   closeUnpinned,
   minimize,
@@ -18,6 +20,8 @@ import {
   restoreGroups,
   saveGroups,
   current,
+  locateInGroup,
+  noteGroups,
   createGroup,
   applyWorkspaceAction,
   archiveGroup,
@@ -53,6 +57,36 @@ test('workspace snapshots expose the current PDF page only on that card', () => 
 const legacy = saveWalk(board())
 const initial = () => restoreGroups('vault', null, legacy)
 const paths = (walk) => walk.items.map((c) => c.path)
+
+test('看板按笔记路径关联工作组，忽略归档和历史，优先定位当前组', () => {
+  let s = createGroup(initial(), 'copy', 'Copy', 2, ['A', 'C'], true)
+  s = createGroup(s, 'gone', 'Archived', 3, ['A'], true)
+  s = selectGroup(archiveGroup(s, 'gone', 10, 'unused'), 'copy')
+  const index = noteGroups(s.groups, s.selected)
+  for (const [path, want] of [['A', ['copy', 'default']], ['B', ['default']], ['other/A', []]]) {
+    assert.deepEqual((index.get(path) || []).map(g => g.id), want)
+  }
+  for (const [id, path] of [['gone','A'], ['removed','A'], ['copy','B']]) {
+    assert.equal(locateInGroup(s, id, path), s)
+  }
+  const closed = updateWalk(s, w => closeCard(w, 'A'))
+  assert.deepEqual(noteGroups(closed.groups, closed.selected).get('A').map(g => g.id), ['default'])
+})
+
+test('看板跨工作组定位时恢复收起卡片和后台标签，不在来源组创建副本', () => {
+  const target = updateWalk(initial(), w => mergeIntoTabs(w, 'A', ['C']))
+  const s = createGroup(target, 'source', 'Source', 2)
+  for (const path of ['A', 'B', 'C', 'D']) {
+    const next = locateInGroup(s, 'default', path)
+    const w = current(next).walk
+    assert.equal(next.selected, 'default')
+    assert.equal(w.history[w.index], path)
+    assert.deepEqual(w.jump, {to: path, focusNote: true})
+    assert.ok(canvasLayout(w).visible.some(c => c.path === path))
+    assert.deepEqual(paths(w), paths(current(target).walk))
+    assert.equal(next.groups[1], current(s))
+  }
+})
 
 test('归档保留卡片和清单，切换组和删除不能选中归档', () => {
   for (const variant of ['only','current','background']) {

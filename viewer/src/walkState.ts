@@ -9,7 +9,7 @@ export interface Card extends Rect {
 }
 export interface WalkState {
   root: string; items: Card[]; hops: {from: string; to: string}[]
-  history: string[]; index: number; jump: {to: string; fit?: boolean; tiled?: boolean} | null
+  history: string[]; index: number; jump: {to: string; fit?: boolean; tiled?: boolean; focusNote?: boolean} | null
 }
 
 const blank = (root: string): WalkState => ({root, items: [], hops: [], history: [], index: -1, jump: null})
@@ -253,9 +253,9 @@ export function duplicatePdf(state: WalkState, key: string, page: number, place:
   return {...next, items:next.items.map(c => c.path === path ? {...c, pdfPage: page} : c), jump:{to:path}}
 }
 
-export function locateCard(state: WalkState, path: string): WalkState {
+export function locateCard(state: WalkState, path: string, focusNote = false): WalkState {
   const card = state.items.find((c) => c.path === path)!
-  return {...visit(state, path, card.minimized), items: reveal(state.items, card), jump: {to: path}}
+  return {...visit(state, path, card.minimized), items: reveal(state.items, card), jump: {to: path, ...(focusNote && {focusNote})}}
 }
 
 export function minimize(state: WalkState, path?: string): WalkState {

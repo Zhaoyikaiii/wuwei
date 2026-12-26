@@ -26,6 +26,7 @@ import {HerdrScreen} from './HerdrScreen'
 import {TerminalCanvasCard, RebuildTerminal} from './TerminalCanvasCard'
 
 export interface Board {
+  kanban?: ReturnType<typeof import('./KanbanCard').useKanban>['panel']
   walk: Walk; cards: Map<string, GlobalNode>; links: Connections; revision: number
   search: () => void; local: (path: string) => void; create: (point?: {x: number; y: number}) => void
   organize: (path: string) => void; agents?: AgentController; terminals?: CanvasTerminalsController
@@ -123,6 +124,7 @@ export function CardPin({walk, card, title}: {walk: Pick<Walk, 'togglePin'>; car
 }
 
 type SheetProps = Pick<Board, 'links' | 'revision' | 'cards' | 'organize' | 'local' | 'search' | 'moveTerminalToGroup'> & {
+  jump: Walk['jump']
   walk: Walk['commands']; groupId: string; groupItems: Card[]; sheetTabGroup: string; card: Card; tabs: Card[]; canMerge: boolean; active: boolean; onLive: (path: string, rect: Rect | null) => void; onFocusNote?: () => void
   attachedTerminals: CanvasTerminalCard[]; liveTerminals: Map<string, HerdrTerminal>; terminals?: CanvasTerminalsController; agents?: AgentController
 }
@@ -372,7 +374,7 @@ const TabBody = memo(function TabBody({walk, groupId, links, revision, cards, se
   )
 })
 
-const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, links, revision, cards, organize, local, search, card, tabs, canMerge, active, onLive, onFocusNote, attachedTerminals, liveTerminals, terminals, agents, moveTerminalToGroup}: SheetProps) {
+const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, links, revision, cards, organize, local, search, card, tabs, canMerge, active, onLive, onFocusNote, attachedTerminals, liveTerminals, terminals, agents, moveTerminalToGroup, jump}: SheetProps) {
   useLanguage()
   const desk = useDesk()
   const {path} = card, note = cards.get(path)
@@ -385,10 +387,20 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
   }, [target, groupId, path])
   const [termDragOver, setTermDragOver] = useState(false)
   const focused = terminals?.activeId
+  const lastJump = useRef<Walk['jump']>(null)
   useEffect(() => {
+    // 定位已有笔记时切回正文，即使标签区之前显示的是终端。
+    const locating = active && jump?.focusNote && jump.to === path && jump !== lastJump.current
+    lastJump.current = jump
+    if (locating) {
+      setActiveTerminalId(null)
+      onFocusNote?.()
+      sheetRef.current?.focus({preventScroll: true})
+      return
+    }
     if (focused && attachedTerminals.some(t => t.id === focused)) setActiveTerminalId(focused)
     else if (activeTerminalId && !attachedTerminals.some(t => t.id === activeTerminalId)) setActiveTerminalId(null)
-  }, [attachedTerminals, activeTerminalId, focused])
+  }, [attachedTerminals, activeTerminalId, focused, active, path, jump, onFocusNote])
   const tabPaths = useMemo(() => tabs.map((t) => t.path), [tabs])
   const drop = useMemo<CardDropSpec>(() => ({
     find: (x, y) => findCardDropTarget(x, y, sheetRef.current, {terminals: true}),
@@ -448,6 +460,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
 
   return (
     <article ref={sheetRef} className="walk-card" data-note-path={path} data-tab-host={tabbed || undefined} data-tab-group={sheetTabGroup}
+      tabIndex={active && jump?.focusNote ? -1 : undefined}
       data-tab-drop-target={termDragOver || undefined}
       aria-label={headerTitle} data-active={active || !!activeTerm} data-expanded={!!card.originalSize} hidden={!!card.minimized}
       style={frame.style} onPointerDownCapture={(e) => selectCard(e.target)} onFocusCapture={(e) => selectCard(e.target)}
@@ -555,7 +568,7 @@ const GroupSheets = memo(
         : []
       return (
         <Sheet key={key} groupId={group.id} groupItems={group.walk.items} sheetTabGroup={sheetGroup} card={card} tabs={tabs} active={current && walk.active === card.path} onLive={onLive}
-          onFocusNote={terminals?.deactivate}
+          jump={group.walk.jump} onFocusNote={terminals?.deactivate}
           attachedTerminals={attached} liveTerminals={liveTerminals} terminals={terminals} agents={agents} moveTerminalToGroup={moveTerminalToGroup}
           canMerge={unpinned > tabs.filter(c => !c.pinned).length}
           walk={walk.commands} cards={cards} links={links} revision={revision} organize={organize} local={local} search={search} />
@@ -672,6 +685,7 @@ export const WalkLayer = memo(function WalkLayer({board, plane, overview = false
         )
       })}
       {board.replies?.layer}
+      {board.kanban?.card}
     </div>
   )
 })
@@ -695,7 +709,7 @@ export const WalkBar = memo(function WalkBar({board}: {board: Board}) {
   const leaderKey = useView(s => s.leaderKey)
   const keybindings = useView(s => s.keybindings)
   const {walk, terminals} = board, {visible, history, index} = walk
-  const visibleCount = visible.length + independentTerminals(walk, terminals).length
+  const visibleCount = visible.length + independentTerminals(walk, terminals).length + Number(!!board.kanban?.rect)
   if (!visibleCount && history.length < 2 && !walk.group.tiling) return null
   const backCombo = resolveShortcut('canvas.back', keybindings)
   const forwardCombo = resolveShortcut('canvas.forward', keybindings)
@@ -708,9 +722,9 @@ export const WalkBar = memo(function WalkBar({board}: {board: Board}) {
           <button className="icon-button" aria-label={tr('下一个访问的笔记')} aria-keyshortcuts={toAriaKeyShortcuts(forwardCombo, leaderKey)} title={withShortcutHint(tr('前进'), forwardCombo, leaderKey)} disabled={index >= history.length - 1} onClick={() => walk.step(1)}><Icon name="right" /></button>
         </div>
       )}
-      {(visibleCount > 0 || walk.group.tiling) && <TileControls key={walk.group.id} walk={walk} terminals={terminals} />}
+      {(visibleCount > 0 || walk.group.tiling) && <TileControls key={walk.group.id} walk={walk} terminals={terminals} kanban={board.kanban} />}
       {visibleCount > 0 && <button className="icon-button dock-all" aria-keyshortcuts={toAriaKeyShortcuts(dockCombo, leaderKey)} title={withShortcutHint(tr('将 {0} 张卡片收进 Dock', visibleCount), dockCombo, leaderKey)} aria-label={tr('全部收起到 Dock')}
-        onClick={() => { walk.minimizeAll(); terminals?.minimizeAll() }}><Icon name="dock" /></button>}
+        onClick={() => { walk.minimizeAll(); terminals?.minimizeAll(); board.kanban?.minimize() }}><Icon name="dock" /></button>}
     </div>
   )
 })
@@ -721,7 +735,8 @@ export function WalkDock({board}: {board: Board}) {
   const keybindings = useView(s => s.keybindings)
   const restoreCombo = resolveShortcut('canvas.restoreAll', keybindings)
   const dockedTerminals = terminals?.docked || []
-  const count = walk.docked.length + dockedTerminals.length, label = collapsed ? tr('展开 Dock') : tr('折叠 Dock')
+  const panel = board.kanban
+  const count = walk.docked.length + dockedTerminals.length + Number(!!panel?.docked), label = collapsed ? tr('展开 Dock') : tr('折叠 Dock')
   return (
     <nav className="walk-dock" aria-label={tr('Dock，已收起 {0} 张卡片', count)}>
       <button className="dock-toggle" title={label} aria-label={label} aria-expanded={!collapsed} onClick={() => walk.setDockCollapsed(!collapsed)}><Icon name="layers" /><span>{count}</span><Icon name="down" /></button>
@@ -737,6 +752,12 @@ export function WalkDock({board}: {board: Board}) {
             </div>
           )
         })}
+        {panel?.docked && <div className="dock-item">
+          <button className="dock-note" data-dock-board="true" aria-label={tr('展开 {0}', panel.name)} onClick={panel.restore}>
+            <i><Icon name="kanban" /></i><span>{panel.name}</span>
+          </button>
+          <button className="dock-close" aria-label={tr('关闭看板')} onClick={panel.close}><Icon name="close" /></button>
+        </div>}
         {dockedTerminals.map((card) => {
           const title = card.title || card.terminal
           const color = machineAccent(card.machine, !card.machine)
@@ -752,7 +773,7 @@ export function WalkDock({board}: {board: Board}) {
         })}
       </div>
       {!collapsed && count > 1 && <button className="dock-restore" aria-label={tr('全部展开')} aria-keyshortcuts={toAriaKeyShortcuts(restoreCombo, leaderKey)} title={withShortcutHint(tr('全部展开并查看所有卡片'), restoreCombo, leaderKey)}
-        onClick={() => { walk.restoreAll(); terminals?.restoreAll() }}><Icon name="expand" /><span>{tr('全部展开')}</span></button>}
+        onClick={() => { walk.restoreAll(); terminals?.restoreAll(); if (panel?.docked) panel.restore() }}><Icon name="expand" /><span>{tr('全部展开')}</span></button>}
     </nav>
   )
 }

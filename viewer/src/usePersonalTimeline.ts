@@ -163,13 +163,17 @@ export function usePersonalTimeline() {
         request?.abort()
         request = undefined
         clearTimeout(poll)
-        if (revision.current) refreshMemory()
+        if (revision.current) {
+          refreshMemory()
+          void cache.invalidateQueries({queryKey: ['personal', 'tracking']})
+        }
         acknowledge(event.data.messages)
         setConnection('online')
         setReadError(undefined)
       }
       if (event.type === 'message') acknowledge([event.data])
       if (event.type === 'message' && event.data.host_snapshot) {
+        void cache.invalidateQueries({queryKey: ['personal', 'tracking']})
         void cache.invalidateQueries({queryKey: ['personal', 'agents']})
         void cache.invalidateQueries({queryKey: ['personal', 'overview']})
       }

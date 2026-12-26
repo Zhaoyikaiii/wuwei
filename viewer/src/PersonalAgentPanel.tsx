@@ -13,6 +13,7 @@ import {Modal} from './Search'
 import {idle, usePersonalTimeline} from './usePersonalTimeline'
 import {PersonalComposer} from './PersonalComposer'
 import {createPersonalDrafts, hasDraftEdits, prepareSubmission} from './personalDrafts'
+import {BoardFollowControls} from './KanbanTask'
 import {ExecutionProvider, ExecutionReceipt, useDesktopLayout} from './PersonalExecution'
 import {PersonalToolTrace} from './HerdrActivity'
 import {usePersonalDictation} from './usePersonalDictation'
@@ -48,14 +49,18 @@ type PanelProps = Ambient & {
   openGroup?: (id: string) => void
   clearSelection?: () => void
   drafts?: ReturnType<typeof createPersonalDrafts>
+  hasPendingNote?: (path: string) => boolean
 }
 
-export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, openGroup, vaultRoot, activeNote, groupId, groupName, selection, clearSelection, drafts: sharedDrafts}: PanelProps) {
+export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, openGroup, vaultRoot, activeNote: canvasNote, groupId, groupName, selection: canvasSelection, clearSelection, drafts: sharedDrafts, hasPendingNote}: PanelProps) {
   const canvas = useContext(PersonalCanvas)
   const desktop = useDesktopLayout()
   const [settings, setSettings] = useState<SettingsSection>()
   const [drafts] = useState(() => sharedDrafts ?? createPersonalDrafts())
   const {draft, saved} = useSyncExternalStore(drafts.subscribe, drafts.snapshot)
+  const activeNote = draft.board?.path ?? canvasNote
+  const selection = draft.board ? undefined : canvasSelection
+  const [boardIssue, setBoardIssue] = useState('')
   const setDraft = drafts.edit
   const composer = useRef<HTMLTextAreaElement>(null)
   // Mobile browsers can resize only the visual viewport when the keyboard opens.
@@ -104,12 +109,16 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
   })
   function chooseSkill(skill?: PersonalSkill, text?: string) {
     if (send.error && skillProblem(errorText(send.error))) send.reset()
-    setDraft(current => ({...current, text: text ?? current.text, skill, target: undefined}))
+    setBoardIssue('')
+    setDraft(current => ({...current, text: text ?? current.text, skill, target: undefined,
+      board: current.board && {...current.board, follow: false, sync: false}}))
     composer.current?.focus({preventScroll: true})
   }
   function chooseSession(target?: PersonalChatAgent, text?: string) {
     if (send.error) send.reset()
-    setDraft(current => ({...current, text: text ?? current.text, target, skill: undefined}))
+    setBoardIssue('')
+    setDraft(current => ({...current, text: text ?? current.text, target, skill: undefined,
+      board: current.board && {...current.board, follow: false, sync: false}}))
     composer.current?.focus({preventScroll: true})
   }
   const stop = useMutation({mutationFn: stopPersonalChat, gcTime: 0, retry: false, networkMode: 'always'})
@@ -122,7 +131,7 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
     },
   })
   const empty = !!timeline && !chat.messages.length && !working && !pending
-  const overview = usePersonalOverview(vaultRoot, empty && !draft.skill && !draft.target ? info?.config : undefined)
+  const overview = usePersonalOverview(vaultRoot, empty && !draft.skill && !draft.target && !draft.board ? info?.config : undefined)
   const error = config.error || readError || chat.error || send.error || stop.error || history.error
   const disabled = history.isPending || !!pending || !info || !timeline
 
@@ -136,7 +145,7 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
   function historyAction(action: 'new' | 'clear', keepDraft = false) {
     const before = revision.current
     stop.reset()
-    if (!keepDraft) setDraft({...draft, text: '', skill: undefined, target: undefined})
+    if (!keepDraft) setDraft({text: ''})
     send.reset()
     if (!keepDraft) clearSelection?.()
     history.mutate(action, {
@@ -157,7 +166,23 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
     const before = revision.current
     if (stop.isError) stop.reset()
     history.reset()
-    const req = target ? {message, agent_id: target.id, exclude_context: true} : {message, tier, skill_id: skill?.id, review_for: skill ? undefined : batch?.id, ...(attached
+    setBoardIssue('')
+    const board = draft.board
+    if (board && (attached && !target || board.follow)) {
+      try {
+        if (hasPendingNote?.(board.path)) return setBoardIssue(tr('请先在源卡片中处理未保存的修改或冲突'))
+      } catch (e) { return setBoardIssue(errorText(e)) }
+    }
+    const recipient = board && vaultRoot && target?.herdr && target.created_ms && target.machine
+      ? {root: vaultRoot, machine: target.machine, created_ms: target.created_ms} : undefined
+    if (board?.follow && (!recipient || !accessible || target?.id !== draft.target?.id)) {
+      return setBoardIssue(tr('无法确认跟进目标，请重新选择会话。'))
+    }
+    const board_follow = board?.follow && recipient ? {
+      ...recipient, path: board.path,
+      sync_status: board.sync ? board.status : undefined,
+    } : undefined
+    const req = target ? {message, agent_id: target.id, exclude_context: true, board_follow, board_recipient: board_follow ? undefined : recipient} : {message, tier, skill_id: skill?.id, review_for: skill || board ? undefined : batch?.id, ...(attached
       ? {group_id: groupId, active_note: activeNote, selection}
       : vaultOnly ? {vault_only: true, group_id: groupId || undefined} : {exclude_context: true})}
     const submission = prepareSubmission(draft, req)
@@ -246,7 +271,7 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
           </div> : <ReviewContext value={{batch, disabled: disabled || working || !!draft.text || !!draft.skill || !!draft.target || !!voice.preview, send: submit}}>
             <Conversation chat={chat} withdraw={withdraw} loading={!timeline && !error} pending={pending} />
           </ReviewContext>}
-          {!draft.target && (empty || (draft.skill && !draft.text && !voice.preview)) && <PersonalStart overview={overview}
+          {!draft.target && !draft.board && (empty || (draft.skill && !draft.text && !voice.preview)) && <PersonalStart overview={overview}
             note={attached ? (selection ? 'selection' : 'note') : undefined}
             compact={!empty} disabled={disabled || !!voice.preview || !!draft.text.trim()}
             choose={(text, readOnly) => {
@@ -265,12 +290,17 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
               <span role="status">{tr('未发送 · {0}', saved[0].text || saved[0].target?.id || saved[0].skill?.name || tr('本条消息的设置'))}</span>
               <button type="button" disabled={!!voice.preview} onClick={() => {
                 drafts.restore()
+                setBoardIssue('')
                 if (send.isError) send.reset()
                 composer.current?.focus()
               }}>{hasDraftEdits(draft) ? tr('切换草稿') : tr('恢复草稿')}</button>
               <button type="button" className="icon-button" aria-label={tr('放弃草稿')} title={tr('放弃草稿')}
                 onClick={drafts.discard}><Icon name="close" /></button>
             </div>}
+            {draft.board && vaultRoot && <BoardFollowControls key={draft.board.path} root={vaultRoot} board={draft.board} target={draft.target}
+              choose={chooseSession} update={board => { setBoardIssue(''); setDraft({...draft, board}) }}
+              disabled={disabled || !!voice.preview} accessible={!!accessible} />}
+            {draft.board && boardIssue && <div role="alert">{boardIssue}</div>}
             <PersonalComposer composer={composer} voice={voice} text={draft.text} change={text => setDraft({...draft, text})}
               tier={draft.tier} setTier={tier => setDraft({...draft, tier})}
               send={submit} openSettings={setSettings} stop={stopActive} historyAction={historyAction}
@@ -282,7 +312,7 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
                 <Icon name="undo" />{tr('恢复上下文')}
               </button>}
               {(attached || vaultOnly) && <span className="personal-context" title={[contextName, attached && tr('附带笔记路径、选文和工作组上下文'), tr('可按需检索当前知识库和长期记忆，移除后本轮不检索')].filter(Boolean).join(' · ')}>
-                <span>{attached ? tr('当前笔记') : tr('知识库')} · </span><code>{contextName.split(/[\\/]/).at(-1)}</code>
+                <span>{draft.board ? tr('看板笔记') : attached ? tr('当前笔记') : tr('知识库')} · </span><code>{contextName.split(/[\\/]/).at(-1)}</code>
                 <button type="button" aria-label={tr('移除 {0}', contextName)} title={tr('移除 {0}', contextName)}
                   onClick={() => { setDraft({...draft, excludeContext: true}); composer.current?.focus() }}><Icon name="close" /></button>
               </span>}

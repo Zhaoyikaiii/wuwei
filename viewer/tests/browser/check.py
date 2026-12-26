@@ -6,6 +6,204 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright, expect
 
 
+def check_kanban(page):
+    page.emulate_media(reduced_motion="reduce")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.goto("http://reader.test/index.html?kanban#personal")
+    board = page.locator(".kanban-sheet")
+    toolbar = page.get_by_role("button", name="打开默认看板", exact=True)
+    expect(toolbar).to_be_enabled()
+    assert "Tasks" in toolbar.get_attribute("title")
+    toolbar.click()
+    expect(board).to_have_accessible_name("看板 · Tasks")
+    expect(board.locator(".kb-open")).to_contain_text("验证移列")
+    page.keyboard.press("Escape")
+    dock = page.locator(".walk-dock [data-dock-board]")
+    expect(dock).to_be_visible()
+    page.keyboard.press("g")
+    page.keyboard.press("b")
+    expect(board).to_be_visible()
+    expect(dock).not_to_be_attached()
+    page.keyboard.press("/")
+    search = board.get_by_role("searchbox")
+    expect(search).to_be_focused()
+    search.fill("不存在")
+    expect(board.locator(".kb-open")).not_to_be_attached()
+    search.press("Escape")
+    expect(search).to_have_value("")
+    search.press("Escape")
+    expect(board).to_be_focused()
+
+    # A non-groupable first view must not hide the other available boards.
+    page.keyboard.press("g")
+    page.keyboard.press("v")
+    picker = page.locator(".rel-picker-modal")
+    picker.get_by_role("button", name="看板 · Tasks").press("Enter")
+    expect(picker).not_to_be_attached()
+    expect(board).to_have_accessible_name("看板 · Tasks")
+    page.keyboard.press("g")
+    page.keyboard.press("v")
+    picker.get_by_role("tab", name="Team").click()
+    picker.get_by_role("button", name="看板", exact=True).click()
+    expect(board).to_have_accessible_name("看板 · Team")
+    all_statuses = board.get_by_role("button", name="全部状态")
+    all_statuses.click()
+    board.get_by_role("button", name="固定到当前工作组").click()
+    page.reload()
+    expect(board).to_have_accessible_name("看板 · Team")
+    expect(all_statuses).to_have_attribute("aria-pressed", "true")
+    assert "Team" in toolbar.get_attribute("title")
+    page.locator(".quick-routes").click()
+    page.get_by_role("button", name="视图选项 · Tasks").click()
+    page.locator(".view-layout-options").get_by_role("button", name="看板").click()
+    expect(board).to_have_accessible_name("看板 · Tasks")
+    board.get_by_role("button", name="关闭看板").click()
+    expect(board).to_have_accessible_name("看板 · Team")
+
+    # The note changed externally between the board read and the menu action.
+    move = board.get_by_role("combobox", name="移动「验证移列」")
+    expect(move).to_be_enabled()
+    expect(move.locator('option[value="done"]')).not_to_be_attached()
+    page.evaluate("kanban.note.content = kanban.note.content.replace('todo','done')")
+    move.select_option("in_progress")
+    expect(board.get_by_role("alert")).to_contain_text("属性已变化")
+    assert page.evaluate("kanban.edits") == []
+    page.evaluate("kanban.note.content = kanban.note.content.replace('done','todo')")
+    board.get_by_role("button", name="刷新看板").click()
+    move.select_option("in_progress")
+    running = board.locator('[data-value="in_progress"] .kb-item')
+    expect(running.locator(".kb-open")).to_be_focused()
+    running.drag_to(board.locator('[data-value="done"] .kb-stack'))
+    expect(board.locator('[data-value="done"] .kb-open')).to_contain_text("验证移列")
+    expect(move).not_to_be_attached()
+    assert page.evaluate("kanban.edits") == [
+        {"path": "demo.md", "expected_hash": "v1", "content": "---\nstatus: in_progress\n---\n# 验证移列\n"},
+        {"path": "demo.md", "expected_hash": "v2", "content": "---\nstatus: done\n---\n# 验证移列\n"},
+    ]
+
+    board.locator(".kb-open").click()
+    note = page.locator('.walk-card[data-note-path="demo.md"]')
+    expect(note).to_be_visible()
+    expect(note).to_be_focused()
+    page.locator(".tile-all").click()
+    page.wait_for_function("""() => {
+        const note = document.querySelector('.walk-card[data-note-path="demo.md"]').getBoundingClientRect()
+        const board = document.querySelector('.kanban-sheet').getBoundingClientRect()
+        return (note.right < board.left || board.right < note.left)
+          && Math.abs(note.top - board.top) < 2 && Math.abs(note.width - board.width) < 2
+    }""")
+    page.locator(".dock-all").click()
+    expect(dock).to_be_visible()
+    dock.click()
+    expect(board).to_be_visible()
+    for width in [375, 320]:
+        page.set_viewport_size({"width": width, "height": 812})
+        page.wait_for_function("document.querySelector('.kanban-sheet').offsetWidth <= innerWidth")
+        assert board.locator(".kb-controls").evaluate("e => e.scrollWidth <= e.clientWidth")
+        assert page.locator(".canvas-toolbar").evaluate("e => e.scrollWidth <= e.clientWidth")
+        expect(page.locator(".walk-dock .dock-note")).to_be_in_viewport(ratio=0.9)
+    board.get_by_role("button", name="取消固定看板").click()
+    page.keyboard.press("g")
+    page.keyboard.press("v")
+    expect(picker).to_be_visible()
+    assert picker.locator(".qv-tabs-wrap").bounding_box()["width"] > 200
+    assert page.evaluate("personalWrites") == []
+
+
+def check_kanban_assistant(page):
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.goto("http://reader.test/index.html?kanban&assistant#personal")
+    page.get_by_role("button", name="打开默认看板").click()
+    board = page.locator(".kanban-sheet")
+    assist = board.locator(".kb-assist")
+    expect(assist).to_be_enabled()
+    assert not page.evaluate("requests.some(p => p.startsWith('/api/personal/agents'))")
+    panel = page.locator(".personal-panel")
+    field = panel.locator(".personal-composer textarea")
+    page.locator(".personal-launch").click()
+    field.fill("原来的草稿")
+    field.press("Escape")
+    assist.click()
+    prompt = "请梳理「验证移列」的进展和下一步。"
+    expect(field).to_have_value(prompt)
+    expect(panel.locator(".personal-context")).to_contain_text("demo.md")
+    expect(panel.locator(".personal-unsent")).to_contain_text("原来的草稿")
+    switch = panel.get_by_role("button", name="切换草稿")
+    switch.click()
+    expect(field).to_have_value("原来的草稿")
+    expect(panel.locator(".board-follow")).not_to_be_attached()
+    switch.click()
+    expect(field).to_have_value(prompt)
+    field.fill("请验证修复 @dev")
+    panel.get_by_role("option", name="界面回归").click()
+    expect(field).to_have_value("请验证修复")
+    expect(panel.locator(".personal-context")).not_to_be_attached()
+    record = panel.get_by_role("checkbox", name="将执行进度写回笔记")
+    sync = panel.get_by_role("checkbox", name="同步任务状态")
+    expect(record).not_to_be_checked()
+    expect(sync).not_to_be_attached()
+    record.check()
+    expect(sync).not_to_be_checked()
+    sync.check()
+    expect(panel.locator(".board-follow")).to_contain_text("完成需手动确认")
+    assert page.evaluate("personalWrites") == []
+    panel.locator(".personal-send").click()
+    page.wait_for_function("!!kanban.finish")
+    chat, = page.evaluate("personalWrites")
+    assert chat["path"] == "/api/personal/chat"
+    body = chat["body"]
+    assert len(body.pop("request_id")) == 32
+    identity = {"root": "fixture-kanban", "path": "demo.md", "machine": "devbox", "created_ms": 1700000000000}
+    assert body == {"message": "请验证修复", "agent_id": "devbox/t8", "exclude_context": True,
+                    "board_follow": {**identity, "sync_status": "todo"}}
+    page.evaluate("kanban.finish()")
+    progress = board.locator(".kb-progress")
+    expect(progress).to_contain_text("@devbox/t8")
+    expect(progress).to_contain_text("40%")
+    panel.get_by_role("button", name="恢复草稿").click()
+    expect(field).to_have_value("原来的草稿")
+    field.press("Escape")
+    assist.click()
+    expect(panel.locator(".board-follow-link")).to_contain_text("同步任务状态")
+    panel.get_by_role("button", name="停止跟进").click()
+    expect(panel.locator(".board-follow-link")).not_to_be_attached()
+    expect(progress).not_to_be_attached()
+    assert page.evaluate("personalWrites.slice(1)") == [
+        {"path": "/api/personal/tracking/stop", "body": {**identity, "agent_id": "devbox/t8"}}
+    ]
+    assert page.evaluate("kanban.edits") == []
+
+
+def check_kanban_tracking_after_close(page):
+    page.clock.install()
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.goto("http://reader.test/index.html?kanban&assistant#personal")
+    page.get_by_role("button", name="打开默认看板").click()
+    board = page.locator(".kanban-sheet")
+    board.locator(".kb-assist").click()
+    panel = page.locator(".personal-panel")
+    panel.locator(".personal-composer textarea").fill("继续检查 @dev")
+    panel.get_by_role("option", name="界面回归").click()
+    panel.get_by_role("checkbox", name="将执行进度写回笔记").check()
+    panel.locator(".personal-send").click()
+    page.wait_for_function("!!kanban.finish")
+    panel.get_by_role("button", name="收起对话").click()
+    expect(panel).not_to_be_attached()
+
+    # The first link is created after the chat's event stream has closed.
+    page.evaluate("kanban.finish()")
+    progress = board.locator(".kb-progress")
+    expect(progress).not_to_be_attached()
+    page.clock.fast_forward(45_000)
+    expect(progress).to_contain_text("40%")
+
+    # Manual refresh must update progress even while the links cache is fresh.
+    page.evaluate("kanban.links[0].progress = 70")
+    board.get_by_role("button", name="刷新看板").click()
+    expect(progress).to_contain_text("70%")
+    assert page.evaluate("personalWrites.map(w => w.path)") == ["/api/personal/chat"]
+
+
 def check_personal(page):
     page.emulate_media(reduced_motion="reduce")
     page.set_viewport_size({"width": 1280, "height": 800})
@@ -987,7 +1185,10 @@ def check(page, url):
     page.locator(".open-sheet").hover()
     page.mouse.wheel(0, 100)
     page.wait_for_function("document.querySelector('.card-body-scroll').scrollTop > 0")
+    check_kanban_assistant(page)
+    check_kanban(page)
     check_personal(page)
+    check_kanban_tracking_after_close(page)
     assert not errors, errors
 
 

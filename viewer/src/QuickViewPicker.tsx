@@ -8,6 +8,7 @@ import {format, nodeColor, nodeTypeLabel, type GlobalNode} from './globalTypes'
 import {buildQueryRequest, defaultRootAnchor, stateFromSchemaView} from './queryBuilder'
 import {extractPreviewExcerpt} from './relationTree'
 import {buildQuickViewTree} from './quickViewTree'
+import {boardFields} from './kanban'
 import type {SchemaView} from './vault'
 
 interface QueryResponse {
@@ -25,13 +26,14 @@ interface QuickViewPickerProps {
   onOpen: (path: string, keepOpen?: boolean) => void
   onInspectRelations: (path: string) => void
   onEditView: (view: SchemaView) => void
+  onBoard: (view: SchemaView) => void
   onCreateView: () => void
   close: () => void
 }
 
 export function QuickViewPicker({
   views, nodes, nodeList, activeNote, openPaths, revision,
-  onOpen, onInspectRelations, onEditView, onCreateView, close,
+  onOpen, onInspectRelations, onEditView, onBoard, onCreateView, close,
 }: QuickViewPickerProps) {
   const desk = useDesk()
   const [viewIdx, setViewIdx] = useState(0)
@@ -52,6 +54,10 @@ export function QuickViewPicker({
 
   const safeViewIdx = views.length ? Math.min(viewIdx, views.length - 1) : -1
   const currentView = safeViewIdx >= 0 ? views[safeViewIdx] : null
+  const board = useMemo(() => {
+    const eligible = (v: SchemaView) => boardFields(desk.schema, v.entity, v.folder).length > 0
+    return currentView && eligible(currentView) ? currentView : views.find(eligible)
+  }, [currentView, views, desk.schema])
   const rootAnchor = useMemo(() => defaultRootAnchor([...nodeList]), [nodeList])
 
   const requestBody = useMemo(() => {
@@ -195,6 +201,7 @@ export function QuickViewPicker({
         return
       }
       if (e.key === 'Enter') {
+        if (e.target instanceof Element && e.target.closest('.rel-picker-controls')) return
         if (selected) {
           e.preventDefault()
           e.stopPropagation()
@@ -310,6 +317,9 @@ export function QuickViewPicker({
           )}
         </div>
         <div className="rel-picker-controls">
+          {board && <button type="button" className="plain-button qv-head-btn" title={tr('以看板打开「{0}」', board.name)} onClick={() => onBoard(board)}>
+            <Icon name="kanban" /><span>{board === currentView ? tr('看板') : tr('看板 · {0}', board.name)}</span>
+          </button>}
           {currentView && (
             <button type="button" className="plain-button qv-head-btn" title={tr('在检索器中编辑该视图 (e)')} onClick={() => { close(); onEditView(currentView) }}>
               {tr('编辑视图')}

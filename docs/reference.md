@@ -144,6 +144,18 @@ Use the magnifier at the bottom of Settings to find a page. When recording a sho
 - **Cards, Dock, and workspace groups.** Move spatially across note cards and canvas terminals with `Shift+Arrow` (or `h`/`l` between adjacent cards/tabs), cycle open notes and terminals with `Ctrl+Tab` or `Alt+Tab`, tile visible cards and canvas terminals with `SPC f m`, toggle fullscreen with `Ctrl+Enter` (`⌘Enter`), resize with `Ctrl++`/`Ctrl+-`, minimize/restore via the Dock with `Ctrl+↓`/`Ctrl+↑` (`g m` focuses the Dock), close with `Ctrl+W` (`SPC b d`), and switch workspace groups with `Alt+1`–`9`.
 - **Paths and schema map.** Use bottom-left breadcrumbs or `SPC y p` (copy absolute path), `SPC y r` (copy relative path), and `SPC f o` (reveal in Finder / Explorer). Press `SPC s m` to open the non-modal visual Schema ER diagram and rule inspector—even vaults without `schema.yaml` display an inferred folder graph.
 
+### Kanban in Quick Views
+
+Click the board icon on the canvas toolbar or press `G B`. Wuwei opens the board pinned to this workgroup, then falls back to the first configured board, a task view without a status filter, or the first view with an enum property.
+
+Use the board icon beside a Quick View to explore its results on the canvas. Choose an enum property for the columns. A view filtered by status initially keeps that filter. **All statuses** temporarily clears only the status condition. Search and parent filters narrow the board locally.
+
+Open a card to read the original note. Drag it or use its menu to change the selected property in Markdown. The board checks the note's schema, transitions, current value and pending drafts before saving. The plus button in a column preselects its value for a new note in a single-entity view.
+
+**Use board for this view** saves the layout in the shared view configuration. A view can specify `layout: kanban`, `group_by: status` and optional `card_fields: [belongs_to, priority]`. Pinning remembers one board per workgroup on this device. Closing a pinned board removes the pin.
+
+In the web viewer, click the chat icon on a card to draft a question about its note. Choose a Herdr session with `@` to send only the message text. You can opt in to logging progress in the note. For `task` cards grouped by `status`, a second checkbox allows transitions to `in_progress` and `blocked` subject to the schema. Moving the task manually takes precedence. Mark completion yourself. **Stop tracking** leaves the last update in place and keeps the session running.
+
 ### Herdr inbox
 
 Click **Herdr inbox** at the bottom of the canvas or press `SPC w i`. If you have unread notifications, the badge shows their count and the inbox opens with **Unread** selected. If all notifications are read but some sessions need attention, the badge shows the session count and the inbox opens the **To do** list. Otherwise, it opens on notification history.
