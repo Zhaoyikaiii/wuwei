@@ -7,7 +7,7 @@ import {activityTime, executionStep, HerdrActivity, HerdrActivityUI} from './Her
 import {Icon} from './Icon'
 import {tr} from './i18n'
 import {Modal} from './Search'
-import {PersonalSessions, SessionState, sessionRef, sessionContext, visibleAddress} from './PersonalSessions'
+import {matchesSession, PersonalSessions, SessionState, sessionRef, sessionContext, visibleAddress} from './PersonalSessions'
 
 const desktopQuery = '(min-width: 800px) and (hover: hover) and (pointer: fine)'
 function observeLayout(notify: () => void) {
@@ -40,9 +40,11 @@ function withRecentEvents(previous: PersonalExecution | undefined, next: Persona
   return {...next, events: events.slice(-12)}
 }
 
+export const executionKey = (id: string) => ['personal', 'agents', 'execution', id]
+
 function useExecution(id: string) {
   return useQuery({
-    queryKey: ['personal', 'agents', 'execution', id],
+    queryKey: executionKey(id),
     queryFn: async ({signal, queryKey, client}) => {
       const next = await getPersonalExecution(id, signal)
       if (next.agent.id !== id) throw new Error(tr('无法刷新会话状态'))
@@ -139,13 +141,14 @@ export function ExecutionBar({inline, input, show, disabled}: ExecutionProps) {
     if (expanded && expanded !== id) setExpanded('')
   }, [expanded, id])
   if (!id) return null
-  const snapshot = !query.isError ? query.data : undefined
+  const replaced = !!(selected?.created_ms && query.data && !matchesSession(query.data, id, selected.machine, selected.created_ms))
+  const snapshot = !query.isError && !replaced ? query.data : undefined
   const agent = snapshot?.agent ?? selected ?? sessionRef(id)
   const delivery = !selected ? latest?.status : undefined
   const clear = selected ? tr('移除会话') : tr('收起会话状态')
   const blocked = agent.state === 'finished' || agent.state === 'removed'
   const line = delivery === 'queued' ? tr('任务排队中，尚未送达') : delivery === 'running' ? tr('正在发送到 Herdr…')
-    : query.isError ? tr('无法刷新会话状态') : snapshot ? executionStep(snapshot) : tr('正在读取执行状态…')
+    : replaced ? tr('会话状态已变化，请取消后重新选择。') : query.isError ? tr('无法刷新会话状态') : snapshot ? executionStep(snapshot) : tr('正在读取执行状态…')
   const description = [agent.title || selected?.title, sessionContext(agent)].filter(Boolean).join(' · ')
   return <>
     <div className="personal-session-bar execution-bar" data-target={!!selected}>
@@ -156,13 +159,13 @@ export function ExecutionBar({inline, input, show, disabled}: ExecutionProps) {
         <span>{selected ? tr('发给') : tr('跟进')}</span><code title={id}>{visibleAddress(id)}</code>
         {selected && <Icon name="down" />}<small>{description}</small>
       </button>
-      <button type="button" className="execution-line" aria-label={tr('查看执行详情')} aria-haspopup="dialog"
+      <button type="button" className="execution-line" aria-label={tr('查看执行详情')} aria-haspopup="dialog" disabled={replaced}
         title={line || tr('查看执行详情')} onClick={() => setExpanded(id)}>
         {line && <span className="execution-step">{line}</span>}
         {!!snapshot?.turn && <code>{tr('第 {0} 轮', snapshot.turn)}</code>}
         <span className="personal-session-live" role="status" aria-live="polite">
           {delivery === 'queued' ? tr('排队中') : delivery === 'running' ? tr('发送中…')
-          : query.isError ? tr('状态不可用') : !snapshot && agent.state === 'unknown' ? tr('连接中…') : <SessionState agent={agent} />}
+          : replaced || query.isError ? tr('状态不可用') : !snapshot && agent.state === 'unknown' ? tr('连接中…') : <SessionState agent={agent} />}
         </span>
         <Icon name="right" />
       </button>
@@ -171,7 +174,7 @@ export function ExecutionBar({inline, input, show, disabled}: ExecutionProps) {
         if (selected) choose(undefined, inline ? input : undefined)
       }}><Icon name="close" /></button>
     </div>
-    {expanded === id && <Modal title={tr('执行详情')} close={() => setExpanded('')} className="execution-dialog">
+    {!replaced && expanded === id && <Modal title={tr('执行详情')} close={() => setExpanded('')} className="execution-dialog">
       <div className="execution-head">
         <strong>{tr('执行详情')}</strong>
         <button type="button" className="icon-button" title={tr('关闭')} aria-label={tr('关闭')} onClick={() => setExpanded('')}><Icon name="close" /></button>

@@ -220,7 +220,7 @@ test('a board question is scoped to the saved card, never the canvas selection',
 
 test('board recipients are pinned without implicit note access, including after a blocked write', async () => {
   const drafts = await renderBoardDraft(() => true)
-  const target = {id: 'devbox/t8', provider: 'codex', machine: 'devbox', created_ms: 35, state: 'working', herdr: true}
+  const target = {id: 'devbox/t8', provider: 'codex', machine: 'devbox', created_ms: 100, state: 'working', herdr: true}
   await act(async () => drafts.edit(current => ({...current, target})))
   const record = view().querySelector<HTMLInputElement>('.board-follow-options input')!
   await click(record)
@@ -231,6 +231,25 @@ test('board recipients are pinned without implicit note access, including after 
   await click('发送')
   expect(write('chat')).toEqual({request_id: requestID, message: '检查进展', agent_id: target.id,
     exclude_context: true, board_recipient: {root: 'demo', machine: target.machine, created_ms: target.created_ms}})
+})
+
+test('a reused address cannot show another session or send a saved board reply', async () => {
+  const drafts = await renderBoardDraft(() => false)
+  const target = {id: 'devbox/t8', provider: 'codex', machine: 'devbox', created_ms: 35, state: 'working', herdr: true}
+  await act(async () => drafts.edit(current => ({...current, target})))
+  await settle()
+  await act(async () => client.setQueryData(['personal', 'agents', 'execution', target.id], {
+    agent: {...target, created_ms: 100, title: 'Other session'}, created_ms: 100,
+    observed_ms: Date.now(), events: [], detail: 'Not your task',
+  }))
+  await settle()
+  expect(view().textContent).not.toContain('Not your task')
+  expect(view().textContent).not.toContain('Other session')
+  expect(view().querySelector<HTMLButtonElement>('.execution-line')?.disabled).toBe(true)
+  await click('发送')
+  expect(view().textContent).toContain('会话状态已变化')
+  expect(input().value).toBe('检查进展')
+  expect(write('chat')).toBeUndefined()
 })
 
 test('reopening a moved board task preserves the text and asks for status sync again', () => {

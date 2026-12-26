@@ -72,7 +72,8 @@ test('moving only edits the selected property and rejects stale or forbidden cha
     const result = boardEdit(schema, {...item, value}, 'status', 'in_progress', input)
     assert.equal(result, '---\n' + key + ': in_progress\n---\n# A')
   }
-  for (const bad of ['Status: todo\nstatus: todo', 'Status: [todo]', 'Status: done']) {
+  for (const bad of ['Status: todo\nstatus: todo', 'Status: [todo]', 'Status: done',
+    'status: &state todo\ncopy: *state', 'copy: &state todo\nstatus: *state']) {
     assert.throws(() => boardEdit(schema, item, 'status', 'in_progress', '---\n' + bad + '\n---\n# A'))
   }
 })

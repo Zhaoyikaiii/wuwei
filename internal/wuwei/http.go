@@ -784,6 +784,7 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	mux.HandleFunc("POST /api/canvas/board", h.using(post(canvasOperation(func(a *application, ctx context.Context, req index.BoardRequest) ([]index.BoardItem, error) {
 		return a.store.BoardItems(ctx, a.root, req)
 	}), noteBody, http.StatusOK)))
+	mux.HandleFunc("POST /api/canvas/board-move", h.using(post(canvasOperation(moveBoardCards), noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/canvas/view-paths", h.using(post(canvasOperation(func(a *application, ctx context.Context, req index.ViewRequest) ([]string, error) {
 		return a.store.ViewPaths(ctx, a.root, req)
 	}), noteBody, http.StatusOK)))
@@ -1518,11 +1519,19 @@ func writeNote[Req any](write func(*index.Store, context.Context, string, Req) (
 }
 
 func batchEdit(a *application, ctx context.Context, req index.BatchEditRequest) (index.BatchEditResult, error) {
+	return writeBatch(a, ctx, req, (*index.Store).BatchEdit, false)
+}
+
+func moveBoardCards(a *application, ctx context.Context, req index.BoardMoveRequest) (index.BatchEditResult, error) {
+	return writeBatch(a, ctx, req, (*index.Store).MoveBoardCards, true)
+}
+
+func writeBatch[Req any](a *application, ctx context.Context, req Req, save func(*index.Store, context.Context, string, Req) (index.BatchEditResult, error), wait bool) (index.BatchEditResult, error) {
 	before, err := a.beforeWrite(ctx)
 	if err != nil {
 		return index.BatchEditResult{}, err
 	}
-	res, err := a.store.BatchEdit(ctx, a.root, req)
+	res, err := save(a.store, ctx, a.root, req)
 	if err == nil {
 		var updated []string
 		var results []*index.EditResult
@@ -1533,7 +1542,7 @@ func batchEdit(a *application, ctx context.Context, req index.BatchEditRequest) 
 			}
 		}
 		if len(updated) > 0 {
-			a.indexWrites(ctx, before, updated, false, results...)
+			a.indexWrites(ctx, before, updated, wait, results...)
 		}
 	}
 	return res, err
@@ -1822,6 +1831,11 @@ func (l *Library) Workspace(ctx context.Context, root string) (index.Workspace, 
 func (l *Library) BoardItems(ctx context.Context, root string, req index.BoardRequest) ([]index.BoardItem, error) {
 	return workspaceCall(l, ctx, root, func(a *application, ctx context.Context) ([]index.BoardItem, error) {
 		return a.store.BoardItems(ctx, a.root, req)
+	})
+}
+func (l *Library) MoveBoardCards(ctx context.Context, root string, req index.BoardMoveRequest) (index.BatchEditResult, error) {
+	return workspaceCall(l, ctx, root, func(a *application, ctx context.Context) (index.BatchEditResult, error) {
+		return moveBoardCards(a, ctx, req)
 	})
 }
 func (l *Library) ViewPaths(ctx context.Context, root string, view index.ViewRequest) ([]string, error) {

@@ -36,7 +36,7 @@ func TestLibraryBindingsAndEmptyState(t *testing.T) {
 	for i := range typ.NumMethod() {
 		methods = append(methods, typ.Method(i).Name)
 	}
-	if !slices.Equal(methods, []string{"Annotations", "ArchiveNote", "BoardItems", "CreateCanvasNote", "CreateFolder", "CreateNote", "DeleteSharedView", "EditNote", "ExplainNote", "GitSides", "Graph", "InspectSchema", "LintVault", "MoveNote", "Note", "PDFChunk", "PDFIndex", "PortableWorkspace", "Query", "ReadAsset", "Reindex", "RenameFolder", "RenameNote", "Replace", "ResolveConflict", "ReviewVault", "RunWorkflow", "SaveAsset", "SaveSharedView", "SaveWorkflows", "SetWorkflowAcknowledged", "SetWorkflowPaused", "SimulateWorkflow", "Status", "TrashList", "TrashNote", "TrashPreview", "Vectors", "ViewPaths", "WorkflowFollowUp", "Workflows", "Workspace"}) {
+	if !slices.Equal(methods, []string{"Annotations", "ArchiveNote", "BoardItems", "CreateCanvasNote", "CreateFolder", "CreateNote", "DeleteSharedView", "EditNote", "ExplainNote", "GitSides", "Graph", "InspectSchema", "LintVault", "MoveBoardCards", "MoveNote", "Note", "PDFChunk", "PDFIndex", "PortableWorkspace", "Query", "ReadAsset", "Reindex", "RenameFolder", "RenameNote", "Replace", "ResolveConflict", "ReviewVault", "RunWorkflow", "SaveAsset", "SaveSharedView", "SaveWorkflows", "SetWorkflowAcknowledged", "SetWorkflowPaused", "SimulateWorkflow", "Status", "TrashList", "TrashNote", "TrashPreview", "Vectors", "ViewPaths", "WorkflowFollowUp", "Workflows", "Workspace"}) {
 		t.Fatal(methods)
 	}
 
@@ -53,13 +53,14 @@ func TestLibraryBindingsAndEmptyState(t *testing.T) {
 	_, queryErr := l.Query(ctx, index.QueryRequest{Mode: "graph_only"})
 	_, viewErr := l.ViewPaths(ctx, "", index.ViewRequest{Name: "重点"})
 	_, boardErr := l.BoardItems(ctx, "", index.BoardRequest{View: index.ViewRequest{Name: "重点"}, Field: "status"})
+	_, moveBoardErr := l.MoveBoardCards(ctx, "", index.BoardMoveRequest{})
 	_, saveViewErr := l.SaveSharedView(ctx, "", index.ViewRule{Name: "重点"})
 	_, deleteViewErr := l.DeleteSharedView(ctx, "", "重点")
 	_, runErr := l.RunWorkflow(ctx, WorkflowRunRequest{})
 	_, reviewErr := l.SetWorkflowAcknowledged(ctx, WorkflowReviewRequest{})
 	_, pauseErr := l.SetWorkflowPaused(ctx, WorkflowPauseRequest{})
 	_, followUpErr := l.WorkflowFollowUp(ctx, index.WorkflowFollowUpRequest{})
-	for _, err := range []error{pdfErr, annotationErr, noteErr, queryErr, viewErr, boardErr, saveViewErr, deleteViewErr, runErr, reviewErr, pauseErr, followUpErr, l.Reindex(ctx), l.Vectors(ctx)} {
+	for _, err := range []error{pdfErr, annotationErr, noteErr, queryErr, viewErr, boardErr, moveBoardErr, saveViewErr, deleteViewErr, runErr, reviewErr, pauseErr, followUpErr, l.Reindex(ctx), l.Vectors(ctx)} {
 		if !errors.Is(err, errNoLibrary) {
 			t.Fatalf("empty library: %v", err)
 		}

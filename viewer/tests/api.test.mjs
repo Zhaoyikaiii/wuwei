@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {agentApi, api, deleteSharedView, onAgentEvent, onIndexEvent, openFolder, saveSharedView, workflowApi} from '../src/api.ts'
+import {agentApi, api, deleteSharedView, moveBoardCards, onAgentEvent, onIndexEvent, openFolder, saveSharedView, workflowApi} from '../src/api.ts'
 import {encodeFollowUps} from '../src/followUpHistory.ts'
 import {saveFollowUps} from '../src/useFollowUpHistory.ts'
 
@@ -9,6 +9,19 @@ function mockWeb(t, handler) {
   t.after(() => { delete globalThis.WUWEI_API_ORIGIN })
   t.mock.method(globalThis, 'fetch', async (path, init) => handler(path, init.body && JSON.parse(init.body), init))
 }
+
+test('a board conflict identifies the affected file without copying the response body into the error', async t => {
+  const note = {field: 'status', moves: [{entity: 'task', path: 'A.md', from: 'todo', to: 'done', expected_hash: 'old'}]}
+  mockWeb(t, (path, body) => {
+    assert.equal(path, '/api/canvas/board-move')
+    assert.deepEqual(body, {root: 'vault', note})
+    return Response.json({error: 'changed', path: 'A.md', current_content: 'private'}, {status: 409})
+  })
+  await assert.rejects(moveBoardCards('vault', note), err => {
+    assert.deepEqual({...err}, {status: 409, path: 'A.md'})
+    return err.message === 'changed'
+  })
+})
 
 test('shared view writes pin the vault and return the updated list in both runtimes', async t => {
   const root = 'vault', view = {name: '重点', where: {priority: {gte: 4}}, q: 'cache'}

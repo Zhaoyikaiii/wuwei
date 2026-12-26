@@ -38,14 +38,14 @@ type mockHostService struct {
 	blockInfo atomic.Bool
 }
 
-func installMockHost(t *testing.T) *mockHostService {
+func installMockHost(t *testing.T, opts ...grpc.ServerOption) *mockHostService {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	mock := &mockHostService{requests: make(chan proto.Message, 16), stopped: make(chan struct{}, 2)}
-	server := grpc.NewServer()
+	server := grpc.NewServer(opts...)
 	hostv1.RegisterHostServiceServer(server, mock)
 	go server.Serve(ln)
 	t.Cleanup(server.Stop)

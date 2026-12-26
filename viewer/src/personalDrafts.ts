@@ -43,17 +43,25 @@ export function createPersonalDrafts() {
     edit(next: PersonalDraft | ((current: PersonalDraft) => PersonalDraft)) {
       update(typeof next === 'function' ? next(state.draft) : next)
     },
-    openBoardNote(board: BoardNote, text: string) {
+    openBoardNote(board: BoardNote, text: string, target?: PersonalChatAgent) {
+      const matches = (draft: PersonalDraft) => {
+        if (draft.board?.path !== board.path) return false
+        // A normal assistant question must never silently address a session.
+        if (!target) return !draft.target
+        return !!target.id && !!target.machine && !!target.created_ms &&
+          draft.target?.id === target.id && draft.target.machine === target.machine && draft.target.created_ms === target.created_ms
+      }
       const reopen = (draft: PersonalDraft) => {
         // Keep an unacknowledged submission intact for an idempotent retry.
         if (draft.retry || !draft.board) return draft
         const sameColumn = draft.board.status === board.status
         return {...draft, board: {...board, follow: draft.board.follow, sync: sameColumn && draft.board.sync}}
       }
-      if (state.draft.board?.path === board.path) return update(reopen(state.draft))
+      if (matches(state.draft)) return update(reopen(state.draft))
       const saved = hasDraftEdits(state.draft) ? [state.draft, ...state.saved] : state.saved
-      const found = saved.find(d => d.board?.path === board.path)
-      update(found ? reopen(found) : {board, text}, found ? saved.filter(d => d !== found) : saved)
+      const found = saved.find(matches)
+      if (found) return update(reopen(found), saved.filter(d => d !== found))
+      update(target ? {board: {...board, follow: false, sync: false}, text, target} : {board, text}, saved)
     },
     recover(sent: PersonalDraft) {
       if (!hasDraftEdits(sent)) return

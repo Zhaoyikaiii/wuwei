@@ -169,25 +169,81 @@ function TestPdf() {
 function kanbanFixture(responses, history, agent) {
   const root = 'fixture-kanban'
   const task = {path:'demo.md', title:'验证移列', entity:'task'}
+  const params = new URLSearchParams(location.search)
+  const batch = params.has('batch')
+  const review = params.has('review')
+  const others = batch || params.has('tracking') ? [
+    {path:'build.md', title:batch ? '核对构建' : '验证构建', entity:'task', value:batch ? 'todo' : 'in_progress', content_hash:'build.md-v1'},
+    {path:'docs.md', title:batch ? '核对文档' : '整理文档', entity:'task', value:'todo', content_hash:'docs.md-v1'},
+  ] : []
+  if (review) others.push(
+    {path:'build.md', title:'验证签名构建', entity:'task', value:'in_progress', content_hash:'build.md-v1'},
+    {path:'docs.md', title:'更新安装文档', entity:'task', value:'in_progress', content_hash:'docs.md-v1'},
+  )
+  if (params.has('stack')) {
+    for (let i = 1; i <= 6; i++) others.push({path:'check-' + i + '.md', title:'检查项 ' + i, entity:'task', value:'todo'})
+  }
+  const tasks = [task, ...others]
   const status = {type:'enum', values:['todo','in_progress','done'], transitions:{todo:['in_progress'],in_progress:['done'],done:[]}}
+  if (batch) status.transitions.in_progress.unshift('todo')
   const schema = {entities:[{entity:'book',match:{}},{entity:'task',match:{},properties:{status}}]}
   const views = [{name:'Books',entity:'book'}, {name:'Tasks',entity:'task'}, {name:'Team',entity:'task',where:{status:'todo'}}]
   responses['/api/status'].root = root
-  responses['/api/graph'].nodes = [{...task,node_type:'task'}]
+  responses['/api/graph'].nodes = tasks.map(t => ({...t,node_type:'task'}))
   Object.assign(responses['/api/canvas/workspace'], {schema:JSON.stringify(schema),views})
-  responses['/api/query'] = {items:[task]}
-  responses['/api/canvas/view-paths'] = [task.path]
+  responses['/api/query'] = {items:tasks}
+  responses['/api/canvas/view-paths'] = tasks.map(t => t.path)
   responses['/api/canvas/annotations'] = {path:task.path,items:[]}
   const note = {...task,links:[],content_hash:'v1',content:'---\nstatus: todo\n---\n# 验证移列\n'}
   const edits = []
-  const links = []
   agent.created_ms = 1700000000000
-  window.kanban = {note,edits,links}
+  responses['/api/personal/execution'].created_ms = agent.created_ms
+  const links = params.has('tracking') ? [
+    ['demo.md',agent.id], ['demo.md','devbox/review-alpha-12345'],
+    ['build.md','devbox/review-bravo-12345'], ['outside.md','devbox/t4'],
+  ].map(([path,agent_id],i) => ({path,agent_id,machine:agent.machine,created_ms:agent.created_ms+i,state:agent.state})) : []
+  const inspections = [], executions = {}
+  if (review) {
+    const now = Date.now()
+    for (const [path, id, state, title, detail] of [
+      ['build.md','devbox/t8','permission','签名验证','签名验证需要访问本地钥匙串，等待授权后才能继续。'],
+      ['build.md','devbox/t9','done','构建检查','已核对构建产物，三个平台的校验和均一致。'],
+      ['docs.md','devbox/t10','done','文档检查','已补齐安装步骤并验证全部示例命令。'],
+    ]) {
+      const created_ms = agent.created_ms + links.length
+      links.push({path,agent_id:id,machine:agent.machine,created_ms,state})
+      const session = {id,provider:agent.provider,machine:agent.machine,herdr:true,created_ms,state,title,linked_note:path}
+      executions[id] = {agent:session,created_ms,turn:2,observed_ms:now,detail,events:[
+        {at:now-60000,kind:'status',state:'working',turn:2,title},
+        {at:now,kind:state === 'permission' ? 'permission' : 'status',state,turn:2,title},
+      ]}
+    }
+    responses['/api/personal/agents'] = {agents:Object.values(executions).map(e => e.agent)}
+  }
+  const batches = []
+  window.kanban = {note,edits,links,batches,inspections,executions,inspectionConflict:false}
   return (path, init) => {
     if (path === '/api/personal/tracking') {
       const request = JSON.parse(init.body)
       if (request.root !== root) return Response.json({error:'unexpected vault'}, {status:400})
       return Response.json({links})
+    }
+    if (review && path.startsWith('/api/personal/execution?')) {
+      const id = new URL(path,location.origin).searchParams.get('id')
+      return executions[id] ? Response.json(executions[id]) : Response.json({error:'unknown session'}, {status:404})
+    }
+    if (path === '/api/personal/tracking/execution') {
+      const req = JSON.parse(init.body)
+      inspections.push(req)
+      const link = links.find(l => l.agent_id === req.agent_id)
+      if (init.method !== 'POST' || req.root !== root || !link || req.path !== link.path ||
+          req.machine !== link.machine || req.created_ms !== link.created_ms || window.kanban.inspectionConflict) {
+        return Response.json({error:'跟进记录已变化，请刷新看板'}, {status:409})
+      }
+      if (window.kanban.pauseRead) return new Promise(resolve => {
+        window.kanban.resumeRead = () => resolve(Response.json(executions[req.agent_id]))
+      })
+      return Response.json(executions[req.agent_id])
     }
     if (path === '/api/personal/chat' && init.method === 'POST') {
       const {request_id,agent_id,message,board_follow} = JSON.parse(init.body)
@@ -214,7 +270,25 @@ function kanbanFixture(responses, history, agent) {
       const {note:request} = JSON.parse(init.body)
       const value = /^status: (.+)$/m.exec(note.content)[1]
       const where = views.find(v => v.name === request.view.name).where
-      return Response.json(where && !request.all_values && value !== where.status ? [] : [{...task,value}])
+      const cards = [{...task,value,content_hash:batch ? note.content_hash : undefined}, ...others]
+      return Response.json(cards.filter(item => !where || request.all_values || item.value === where.status))
+    }
+    if (path === '/api/canvas/board-move') {
+      const request = JSON.parse(init.body)
+      batches.push(request)
+      const {field, moves} = request.note
+      const rows = moves.map(move => others.find(card => card.path === move.path))
+      if ((!batch && !review) || init.method !== 'POST' || request.root !== root || field !== 'status' ||
+          moves.some((move, i) => !rows[i] || rows[i].entity !== move.entity || rows[i].value !== move.from ||
+            rows[i].content_hash !== move.expected_hash || !status.transitions[move.from].includes(move.to))) {
+        return Response.json({error:'unexpected board move'}, {status:409})
+      }
+      const results = rows.map((card, i) => {
+        card.value = moves[i].to
+        card.content_hash = card.path + '-v' + (batches.length + 1)
+        return {path:card.path,content_hash:card.content_hash,updated:true}
+      })
+      return Response.json({results})
     }
     if (path === '/api/canvas/edit') {
       const {root:target,note:edit} = JSON.parse(init.body)
@@ -270,7 +344,8 @@ if (location.hash === '#personal') {
   window.personalWrites = []
   window.fetch = async (path, init = {}) => {
     window.requests.push(path)
-    if (path.startsWith('/api/personal/') && path !== '/api/personal/tracking' && init.method === 'POST') {
+    const trackingRead = path === '/api/personal/tracking' || path === '/api/personal/tracking/execution'
+    if (path.startsWith('/api/personal/') && !trackingRead && init.method === 'POST') {
       const body = JSON.parse(init.body)
       window.personalWrites.push({path, body})
       if (path === '/api/personal/queue/cancel') return Response.json({ok:true,turn_id:body.turn_id,queued_count:1})

@@ -1768,8 +1768,9 @@ export default function App() {
                   <div className="plot-message" role="status">{status?.indexing ? tr('正在索引当前文件夹…') : tr('正在读取图谱…')}</div>
                 ) : (
                   <>
-                    <KanbanTasks root={walk.root} visible={!!panel?.rect && !conversationOnly} open={task => {
-                      personalDrafts.openBoardNote(task, tr('请梳理「{0}」的进展和下一步。', task.title))
+                    <KanbanTasks root={walk.root} visible={!!panel?.rect && !conversationOnly} open={(task, target) => {
+                      if (target) personalDrafts.openBoardNote(task, '', target)
+                      else personalDrafts.openBoardNote(task, tr('请梳理「{0}」的进展和下一步。', task.title))
                       setPersonalSelection('')
                       setMenu(null)
                       setPersonalMode('bubble')

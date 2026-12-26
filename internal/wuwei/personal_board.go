@@ -190,11 +190,19 @@ func (h *libraryHost) boardTracking(w http.ResponseWriter, r *http.Request, cfg 
 	writeJSON(w, http.StatusOK, map[string]any{"links": out})
 }
 
+type boardTrackRequest struct {
+	boardFollowRequest
+	ID string `json:"agent_id"`
+}
+
+func (req boardTrackRequest) matches(links map[string]personal.AgentLink, cfg personal.Config) bool {
+	link, exists := links[req.ID]
+	return exists && link.Path == req.Path && link.Machine == req.Machine && link.Created == req.Created &&
+		boardPathAllowed(req.Root, cfg, req.Path)
+}
+
 func (h *libraryHost) stopBoardTracking(w http.ResponseWriter, r *http.Request, cfg personal.Config) {
-	var req struct {
-		boardFollowRequest
-		ID string `json:"agent_id"`
-	}
+	var req boardTrackRequest
 	if !agentBody.decode(w, r, &req) {
 		return
 	}
@@ -212,9 +220,7 @@ func (h *libraryHost) stopBoardTracking(w http.ResponseWriter, r *http.Request, 
 		chatStorageError(w, err)
 		return
 	}
-	link, exists := links[req.ID]
-	if !exists || link.Path != req.Path || link.Machine != req.Machine || link.Created != req.Created ||
-		!boardPathAllowed(req.Root, cfg, req.Path) {
+	if !req.matches(links, cfg) {
 		apiError(w, http.StatusConflict, errors.New("跟进记录已变化，请刷新看板"))
 		return
 	}

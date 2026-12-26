@@ -1,21 +1,24 @@
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent} from 'react'
 import {useQuery, useQueryClient} from '@tanstack/react-query'
-import {boardItems, errorText, readStorage, saveSharedView} from './api'
+import {boardItems, errorText, readStorage, saveSharedView, type BoardTracking} from './api'
 import {CardResizeHandles, useCardDrag} from './WalkLayer'
 import {useDesk} from './desk'
 import {groupColors, groupLabel, noteGroups} from './groupState'
 import {Icon} from './Icon'
-import {KanbanTask} from './KanbanTask'
+import {AddToLane, KanbanLanes} from './KanbanLanes'
+import {KanbanReview, type TaskReview} from './KanbanReview'
+import {reverseMoves, SelectLane, SelectionBar, useBoardSelection, writeBoardMoves} from './KanbanSelection'
+import {boardStage, findBoardSession, KanbanTask, useBoardTasks} from './KanbanTask'
 import {tr} from './i18n'
 import {boardColumns, boardDefaults, boardEdit, boardFields, boardFolder, boardParents, canMove, defaultBoard} from './kanban'
 import {readingArea} from './boardViewport'
 import {propertyRuleFor} from './queryBuilder'
-import type {BoardItem, ViewRule} from './mygo'
+import type {BoardItem, BoardMoveRequest, ViewRule} from './mygo'
 import {noteSize, type Rect} from './boardGeometry'
 import type {GlobalData} from './globalTypes'
 import type {Walk} from './useWalk'
 
-type Sheet = {name: string; anchor: string; field: string; rect: Rect; pinned: boolean; restore?: Rect; all?: boolean}
+type Sheet = {name: string; anchor: string; field: string; rect: Rect; pinned: boolean; restore?: Rect; all?: boolean; autoSize?: boolean}
 const limits = {...noteSize, maxW: 5600}
 const dragType = 'application/x-wuwei-kanban'
 const labels = () => ({todo: tr('待处理'), in_progress: tr('进行中'), blocked: tr('已阻塞'), done: tr('已完成'),
@@ -82,17 +85,21 @@ export function useKanban(walk: Walk, desk: ReturnType<typeof useDesk>, data: Gl
     const fields = boardFields(desk.schema, v.entity, v.folder)
     const field = fields.find(k => k === saved?.field) || fields.find(k => k === v.group_by) || fields[0]
     if (!field) { desk.setIssue(tr('此视图没有可分组的枚举属性')); return }
-    change(saved ? {...saved, anchor, field} : {name: v.name, anchor, field, rect: centered(walk), pinned: false}, true)
+    change(saved ? {...saved, anchor, field} : {
+      name: v.name, anchor, field, rect: centered(walk), pinned: false, autoSize: window.innerWidth < 680,
+    }, true)
   }
   const {focus, docked} = state
-  // Shrink a desktop pin on phones without saving the temporary size back to the workgroup.
-  const [compact, setCompact] = useState<Pick<Rect, 'w' | 'h'>>()
+  // A board first opened on a phone can grow into a desktop. Existing
+  // desktop pins only shrink temporarily, keeping their saved dimensions.
+  const autoSize = sheet?.autoSize && !sheet.restore
+  const [fit, setFit] = useState<Pick<Rect, 'w' | 'h'>>()
   useLayoutEffect(() => {
     if (!view || docked) return
     const resize = () => {
-      const size = window.innerWidth < 680 ? boardSize(true) : undefined
-      if (compact?.w === size?.w && compact?.h === size?.h) return
-      setCompact(size)
+      const size = autoSize ? boardSize() : window.innerWidth < 680 ? boardSize(true) : undefined
+      if (fit?.w === size?.w && fit?.h === size?.h) return
+      setFit(size)
       if (document.querySelector('.kanban-sheet[data-active=true]')) set(s => ({...s, focus: s.focus + 1}))
     }
     let frame = 0
@@ -103,19 +110,19 @@ export function useKanban(walk: Walk, desk: ReturnType<typeof useDesk>, data: Gl
     resize()
     window.addEventListener('resize', schedule)
     return () => { if (frame) cancelAnimationFrame(frame); window.removeEventListener('resize', schedule) }
-  }, [view, docked, compact])
+  }, [view, docked, fit, autoSize])
   const rect = useMemo(() => {
     const stored = sheet?.rect
-    if (!stored || !compact) return stored
-    const w = Math.min(stored.w, compact.w), h = Math.min(stored.h, compact.h)
+    if (!stored || !fit) return stored
+    const w = autoSize ? fit.w : Math.min(stored.w, fit.w), h = autoSize ? fit.h : Math.min(stored.h, fit.h)
     return {x: stored.x + (stored.w - w) / 2, y: stored.y + (stored.h - h) / 2, w, h}
-  }, [sheet?.rect, compact])
+  }, [sheet?.rect, fit, autoSize])
   const minimize = useCallback(() => set(s => s.sheet ? {...s, docked: true} : s), [])
   const restore = () => set(s => ({...s, docked: false, focus: s.focus + 1}))
   const panel = sheet && view && rect ? {
     name: sheet.name, rect: docked ? null : rect, focus, docked, minimize, restore,
     close: () => change(null),
-    tile: (rect: Rect) => change({...sheet, rect, restore: undefined}, !walk.visible.length),
+    tile: (rect: Rect) => change({...sheet, rect, autoSize: false, restore: undefined}, !walk.visible.length),
     card: <KanbanCard key={JSON.stringify([key, sheet.name])} {...{sheet, rect, view, data, walk, change, days, docked, focus, minimize, restore}} />,
   } : null
   return {open, panel, minimize, preferred}
@@ -127,9 +134,26 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
 }) {
   const desk = useDesk()
   const root = useRef<HTMLElement>(null)
-  const frame = useCardDrag(root, rect, limits, rect => change({...sheet, rect, restore: undefined}))
+  const frame = useCardDrag(root, rect, limits, next => {
+    if (next.w !== rect.w || next.h !== rect.h) change({...sheet, rect: next, autoSize: false, restore: undefined})
+    else change({...sheet, rect: {...sheet.rect, x: sheet.rect.x + next.x - rect.x, y: sheet.rect.y + next.y - rect.y}})
+  })
   const [raised, raise] = useState(() => !walk.jump?.focusNote || !!focus)
   const [search, setSearch] = useState('')
+  const [stage, setStage] = useState('')
+  const following = !!stage
+  const [review, setReview] = useState<TaskReview>()
+  const tasks = useBoardTasks()
+  const allLinks = tasks?.links
+  const links = useMemo(() => {
+    if (!allLinks || !stage || stage === 'all') return allLinks
+    const matched = new Map<string, BoardTracking[]>()
+    for (const [path, rows] of allLinks) {
+      const subset = rows.filter(l => boardStage(l) === stage)
+      if (subset.length) matched.set(path, subset)
+    }
+    return matched
+  }, [allLinks, stage])
   const [parent, setParent] = useState('')
   const [moving, setMoving] = useState<BoardItem>()
   const saving = useRef(false)
@@ -138,6 +162,7 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
   const [busy, setBusy] = useState(false)
   const [issue, setIssue] = useState('')
   const [notice, setNotice] = useState('')
+  const [undo, setUndo] = useState<BoardMoveRequest>()
   const [failedPath, setFailedPath] = useState('')
   const {anchor} = sheet
   const cache = useQueryClient()
@@ -155,6 +180,7 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
     networkMode: 'always', retry: false, gcTime: 0,
   })
   const items = query.data
+  const followedCount = useMemo(() => allLinks?.size ? items?.filter(item => allLinks.has(item.path)).length ?? 0 : 0, [items, allLinks])
   const groupsByPath = useMemo(() => noteGroups(walk.groups, walk.group.id), [walk.groups, walk.group.id])
   const parents = useMemo(() => {
     const {byNote, byRelation} = boardParents(items || [], data.edges, view.tree_scope)
@@ -166,26 +192,37 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
     }
     return {byNote, byRelation, titles, names, relations}
   }, [items, data, view.tree_scope])
+  const q = search.trim().toLowerCase()
   const visible = useMemo(() => {
-    const q = search.trim().toLowerCase()
     const values = labels()
     return (items || []).filter(item => {
       const owner = parents.byNote.get(item.path)?.target || ''
-      return (!parent || owner === parent) && (!q || [item.title, item.path, item.value,
+      if ((parent && owner !== parent) || (following && !links?.has(item.path))) return false
+      return !q || findBoardSession(links?.get(item.path), q) || [item.title, item.path, item.value,
         !item.value ? tr('未分组') : Object.hasOwn(values, item.value) ? values[item.value] : '',
-        parents.names.get(owner), ...Object.values(item.fields || {})].join(' ').toLowerCase().includes(q))
+        parents.names.get(owner), ...Object.values(item.fields || {})].join(' ').toLowerCase().includes(q)
     })
-  }, [items, parent, parents, search])
+  }, [items, parent, parents, q, following, links])
   const columns = useMemo(() => boardColumns(desk.schema, field, view.entity, items || [], view.folder), [desk.schema, field, view.entity, items, view.folder])
   const shown = new Set(visible.map(n => n.path))
   const names = labels()
   const label = (v: string) => !v ? tr('未分组') : Object.hasOwn(names, v) ? names[v] : v
+  const compact = rect.w < 560
   const moves = useMemo(() => new Map(items?.map(item => {
     const rule = propertyRuleFor(desk.schema, field, item.entity, item.path)
     return [item, columns.filter(c => canMove(rule, item.value, c.value))]
   })), [columns, items, desk.schema, field])
   const disabled = busy || !!query.error || query.isPlaceholderData
-  const dragging = !disabled && moving && visible.find(i => i.path === moving.path && i.value === moving.value && i.entity === moving.entity)
+  const mode = useBoardSelection(desk.schema, field, visible, moves)
+  const selecting = !!mode.cards
+  const lanes = query.isPending ? [] : columns.map(column => {
+    const rows = column.items.filter(n => shown.has(n.path))
+    const lane = {column, rows, value: column.value, title: label(column.value), count: rows.length, writable: column.writable}
+    const action = selecting ? <SelectLane mode={mode} title={lane.title} rows={rows} disabled={disabled} />
+      : <AddToLane lane={lane} create={view.entity ? create : undefined} disabled={disabled} />
+    return {...lane, action}
+  })
+  const dragging = !selecting && !disabled && moving && visible.find(i => i.path === moving.path && i.value === moving.value && i.entity === moving.entity)
   function resetDrag() { setMoving(undefined); setOver('') }
   useLayoutEffect(() => {
     if (busy || query.isFetching || !focusAfterMove.current) return
@@ -216,10 +253,19 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
   function expand() {
     change({...sheet, rect: sheet.restore || centered(walk, true), restore: sheet.restore ? undefined : sheet.rect}, true)
   }
+  function cancelSelection() {
+    if (saving.current) return
+    mode.cancel()
+    setIssue(''); setFailedPath('')
+    root.current?.focus({preventScroll: true})
+  }
   function navigate(e: KeyboardEvent<HTMLElement>) {
     if (e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
     const target = e.target as HTMLElement
-    const input = e.currentTarget.querySelector('input')
+    if (selecting && e.key === 'Escape') {
+      e.preventDefault(); e.stopPropagation(); cancelSelection(); return
+    }
+    const input = e.currentTarget.querySelector<HTMLInputElement>('input[type=search]')
     if (target === input) {
       if (e.key === 'Escape') {
         e.stopPropagation(); e.preventDefault()
@@ -241,10 +287,10 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
     if (!target.matches('.kb-open') || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
     e.preventDefault(); e.stopPropagation()
     const lane = target.closest('section')!
-    const cards = (section: Element) => Array.from(section.querySelectorAll<HTMLElement>('.kb-open'))
+    const cards = (section: Element) => Array.from(section.querySelectorAll<HTMLElement>('.kb-open:enabled'))
     const list = cards(lane), index = list.indexOf(target)
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      const lanes = Array.from(e.currentTarget.querySelectorAll('.kb-lanes>section')).filter(s => s.querySelector('.kb-open'))
+      const lanes = Array.from(e.currentTarget.querySelectorAll('.kb-lanes>section')).filter(s => s.querySelector('.kb-open:enabled'))
       const next = lanes[lanes.indexOf(lane) + (e.key === 'ArrowLeft' ? -1 : 1)]
       if (next) {
         const adjacent = cards(next)
@@ -260,15 +306,20 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
   }, [])
   async function move(item: BoardItem, next: string) {
     resetDrag()
-    if (disabled || saving.current || !moves.get(item)?.some(c => c.value === next)) return
+    if (selecting || disabled || saving.current || !moves.get(item)?.some(c => c.value === next)) return
+    if (item.content_hash && mode.eligible.has(item.path)) {
+      return commitMoves({field, moves: [{path: item.path, entity: item.entity, from: item.value, to: next, expected_hash: item.content_hash}]})
+    }
     saving.current = true
-    setIssue(''); setNotice(''); setBusy(true)
+    setIssue(''); setNotice(''); setUndo(undefined); setBusy(true)
     try {
-      // Use a separate hash-checked write. A rejected move must never leave a draft in an open editor.
+      // Legacy boards and missing or retired enum values still need a
+      // single-note repair. Never fall back here after a rejected batch.
       await desk.drafts.editSavedNote(item.path, doc => {
         if (!root.current || !doc.content_hash || doc.path !== item.path || (doc.entity || '') !== item.entity) {
           throw Error(tr('属性已变化，请刷新看板后重试'))
         }
+        if (item.content_hash && item.content_hash !== doc.content_hash) throw Error(tr('笔记版本已变化，请刷新看板后重试'))
         return boardEdit(desk.schema, item, field, next, doc.content)
       })
       if (!root.current) return
@@ -281,10 +332,41 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
       void query.refetch()
     } finally { saving.current = false; setBusy(false) }
   }
+  async function commitMoves(batch?: BoardMoveRequest, revert = false) {
+    if (disabled || saving.current || !batch?.moves.length || batch.field !== field || (!revert && mode.stale)) return
+    const pending = batch.moves.find(move => desk.drafts.hasPending(move.path))
+    if (pending) {
+      if (!revert) { setNotice(''); setUndo(undefined) }
+      setFailedPath(pending.path)
+      setIssue(tr('请先处理笔记的草稿或冲突'))
+      return
+    }
+    saving.current = true
+    setBusy(true); setIssue(''); setNotice(''); setFailedPath(''); setUndo(undefined)
+    try {
+      const hashes = await writeBoardMoves(desk, batch)
+      if (!root.current) return
+      mode.cancel()
+      setUndo(revert ? undefined : reverseMoves(desk.schema, batch, hashes))
+      focusAfterMove.current = batch.moves[0].path
+      const to = label(batch.moves[0].to)
+      setNotice(revert ? tr('已撤销移列') : batch.moves.length > 1 ? tr('已将 {0} 张卡片移至「{1}」', batch.moves.length, to) :
+        constrained && !all ? tr('已移至「{0}」，结果按原筛选更新', to) : tr('已移至「{0}」', to))
+      await query.refetch()
+    } catch (e) {
+      if (!root.current) return
+      mode.cancel()
+      const conflict = e instanceof Error && 'status' in e && e.status === 409
+      const path = conflict && 'path' in e ? e.path : ''
+      setFailedPath(batch.moves.length === 1 ? batch.moves[0].path : batch.moves.find(m => m.path === path)?.path ?? '')
+      setIssue(!conflict ? errorText(e) : revert ? tr('笔记版本已变化，未撤销移列') : tr('笔记版本已变化，未移动卡片'))
+      void query.refetch()
+    } finally { saving.current = false; setBusy(false) }
+  }
   async function saveLayout() {
     if (saving.current) return
     saving.current = true
-    setBusy(true); setIssue(''); setNotice(''); setFailedPath('')
+    setBusy(true); setIssue(''); setNotice(''); setFailedPath(''); setUndo(undefined)
     try {
       const asList = view.layout === 'kanban' && view.group_by === field
       await saveSharedView(desk.root, {...view, layout: asList ? 'list' : 'kanban', group_by: asList ? undefined : field})
@@ -293,15 +375,26 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
     } catch (e) { setIssue(errorText(e)) } finally { saving.current = false; setBusy(false) }
   }
   const pin = sheet.pinned ? tr('取消固定看板') : tr('固定到当前工作组')
-  const filtered = !!(parent || search.trim())
+  const filtered = !!(parent || q || following)
   const empty = !visible.length && filtered && !!items && !query.error
   const allLabel = field === 'status' ? tr('全部状态') : tr('全部取值')
+  const undoButton = !selecting && undo?.field === field && <button type="button" className="text-button"
+    title={tr('恢复原分组，已触发的工作流会保留')} disabled={disabled} onClick={() => void commitMoves(undo, true)}>{tr('撤销移列')}</button>
   function refresh() {
-    setIssue(''); setNotice('')
+    setIssue(''); setNotice(''); setUndo(undefined)
     void query.refetch()
     void cache.invalidateQueries({queryKey: ['personal', 'tracking', desk.root]})
   }
-  return <article ref={root} className="walk-card kanban-sheet" style={frame.style} data-active={raised} hidden={docked} tabIndex={-1}
+  const reviewed = review && items?.find(item => item.path === review.item.path)
+  const canFinish = reviewed && field === 'status' && mode.eligible.has(reviewed.path) && moves.get(reviewed)?.some(c => c.value === 'done')
+  return <>
+    {tasks && review && !docked && <KanbanReview root={desk.root} review={review}
+      current={!disabled && !!reviewed && reviewed.entity === review.item.entity && reviewed.value === review.item.value &&
+        reviewed.content_hash === review.item.content_hash && field === review.field}
+      close={() => setReview(undefined)} openNote={() => openNote(review.item.path)}
+      finish={canFinish ? () => void move(reviewed, 'done') : undefined}
+      reversible={!!reviewed && canMove(propertyRuleFor(desk.schema, field, reviewed.entity, reviewed.path), 'done', reviewed.value)} />}
+  <article ref={root} className="walk-card kanban-sheet" style={frame.style} data-active={raised} hidden={docked} tabIndex={-1}
     aria-label={tr('看板 · {0}', view.name)} onPointerDownCapture={() => raise(true)} onFocusCapture={() => raise(true)}
     onKeyDown={navigate}>
     <button className="open-sheet" aria-label={tr('放大阅读')} onClick={restore} />
@@ -315,37 +408,58 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
       <button className="icon-button" aria-label={tr('切换看板大小')} title={tr('切换看板大小')} onClick={expand}><Icon name={sheet.restore ? 'shrink' : 'expand'} /></button>
       <button className="icon-button close-card" aria-label={tr('关闭看板')} title={tr('关闭看板')} onClick={() => change(null)}><Icon name="close" /></button>
     </div>
-    {!field ? <div className="kb-error" role="alert">{tr('此视图没有可分组的枚举属性')}</div> : <div className="kb-controls">
+    {selecting ? <SelectionBar mode={mode} disabled={disabled} busy={busy} cancel={cancelSelection}
+      submit={() => void commitMoves(mode.request)} label={label} schema={desk.schema} /> :
+    !field ? <div className="kb-error" role="alert">{tr('此视图没有可分组的枚举属性')}</div> : <div className="kb-controls">
       <select aria-label={tr('分组字段')} value={field} disabled={busy} onChange={e => {
-        resetDrag(); setParent(''); setIssue(''); setNotice(''); change({...sheet, field: e.target.value, all: false})
+        resetDrag(); setParent(''); setIssue(''); setNotice(''); setUndo(undefined); change({...sheet, field: e.target.value, all: false})
       }}>{options.map(k => <option key={k} value={k}>{tr('按{0}分组', fieldName(k))}</option>)}</select>
       {constrained && <button disabled={busy} aria-pressed={all} onClick={() => {
-        resetDrag(); setNotice(''); setIssue(''); change({...sheet, field, all: !all})
+        resetDrag(); setNotice(''); setIssue(''); setUndo(undefined); change({...sheet, field, all: !all})
       }}>{allLabel}</button>}
       {(parents.names.size > 0 || parent) && <select aria-label={tr('按归属筛选')} value={parent} onChange={e => setParent(e.target.value)}>
         <option value="">{tr('全部归属')}</option>
         {parent && !parents.names.has(parent) && <option value={parent}>{parent}</option>}
         {[...parents.names].map(([path,title]) => <option key={path} value={path} title={path}>{title}</option>)}
       </select>}
-      <input type="search" aria-label={tr('筛选看板')} aria-keyshortcuts="/" placeholder={tr('筛选看板')} value={search} onChange={e => setSearch(e.target.value)} />
-      <button className="kb-layout" disabled={busy} onClick={() => void saveLayout()} title={tr('写入共享视图配置')}>
-        {view.layout === 'kanban' && view.group_by === field ? tr('此视图默认用列表') : tr('此视图默认用看板')}
-      </button>
+      <input type="search" aria-label={tr('筛选看板')} aria-keyshortcuts="/" placeholder={followedCount ? tr('筛选或 @会话') : tr('筛选看板')} value={search} onChange={e => setSearch(e.target.value)} />
+      {(followedCount > 0 || following) && <button type="button" className="kb-follow" aria-pressed={following}
+        aria-label={tr('只看跟进')} onClick={() => setStage(following ? '' : 'all')}>
+        {tr('只看跟进')} <small>{followedCount}</small>
+      </button>}
+      {following && <select aria-label={tr('跟进状态')} value={stage} onChange={e => setStage(e.target.value)}>
+        <option value="all">{tr('全部跟进')}</option>
+        <option value="attention">{tr('需要处理')}</option>
+        <option value="active">{tr('运行中')}</option>
+        <option value="done">{tr('本轮完成')}</option>
+        <option value="stale">{tr('进度未更新')}</option>
+      </select>}
+      <div className="kb-view-actions">
+        {mode.eligible.size > 0 && <button className="kb-select" type="button" aria-label={tr('多选卡片')} disabled={disabled}
+          onClick={() => { resetDrag(); setIssue(''); mode.start(); root.current?.focus({preventScroll: true}) }}>{tr('多选')}</button>}
+        <button className="kb-layout" disabled={busy} onClick={() => void saveLayout()} title={tr('写入共享视图配置')}>
+          {view.layout === 'kanban' && view.group_by === field ? tr('设为默认列表') : tr('设为默认看板')}
+        </button>
+      </div>
     </div>}
     {query.error || issue ? <div role="alert" className="kb-error">{issue || errorText(query.error)}
-      {issue && failedPath && <button className="text-button" onClick={() => openNote(failedPath)}>{tr('打开该笔记')}</button>}</div> :
-      notice && <div className="kb-notice" role="status">{notice}</div>}
-    {empty && <div className="kb-notice" role="status">{tr('没有匹配的笔记')}
-      <button className="text-button" onClick={() => { setSearch(''); setParent(''); root.current?.querySelector('input')?.focus() }}>{tr('清除筛选')}</button>
+      {issue && failedPath && <><code title={failedPath}>{failedPath}</code>
+        <button className="text-button" onClick={() => openNote(failedPath)}>{tr('打开该笔记')}</button></>}
+      {issue && undoButton}</div> :
+      !selecting && notice && <div className="kb-notice" role="status">{notice}{undoButton}</div>}
+    {!selecting && empty && <div className="kb-notice" role="status">{tr('没有匹配的笔记')}
+      <button className="text-button" onClick={() => { setSearch(''); setParent(''); setStage(''); root.current?.querySelector('input')?.focus() }}>{tr('清除筛选')}</button>
     </div>}
     {!filtered && !query.error && !query.isFetching && items?.length === 0 && constrained && !all &&
       <div className="kb-notice" role="status">{tr('当前视图没有匹配的笔记。点「{0}」可放宽分组筛选。', allLabel)}</div>}
-    <div className="kb-lanes" aria-busy={busy || query.isFetching}
-      onDragLeave={e => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setOver('') }}>
+    <KanbanLanes lanes={lanes} compact={compact} dragging={!!dragging} aria-busy={busy || query.isFetching}
+      filter={filtered ? JSON.stringify([q, parent, stage]) : ''}
+      onDragLeave={e => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setOver('') }}>{active => <>
       {!!field && !query.error && (!columns.length || query.isPending) &&
         <div role="status" className="kb-empty">{query.isPending ? tr('正在读取视图…') : tr('暂无笔记')}</div>}
-      {!query.isPending && columns.map(column => {
-        const value = column.value, rows = column.items.filter(n => shown.has(n.path))
+      {lanes.map(lane => {
+        const {column, value, rows} = lane
+        const tabIndex = active !== undefined && value !== active ? -1 : undefined
         const valid = dragging && moves.get(dragging)?.includes(column)
         return <section key={value} data-value={value} aria-label={label(value)} data-over={!!valid && over === value}
           data-blocked={!!dragging && !valid && dragging.value !== value}
@@ -355,12 +469,11 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
             if (valid && e.dataTransfer.getData(dragType) === dragging.path) void move(dragging, value)
             else resetDrag()
           }}>
-          <header><i /><strong title={value}>{label(value)}</strong><small>{rows.length}</small>
-            {view.entity && column.writable && <button className="icon-button" title={tr('在「{0}」中新建', label(value))} aria-label={tr('在「{0}」中新建', label(value))}
-              disabled={disabled} onClick={() => create(value)}>
-              <Icon name="plus" /></button>}
-          </header>
-          <div className="kb-stack">
+          {!compact && <header><i /><strong title={value}>{lane.title}</strong><small>{lane.count}</small>
+            {lane.action}
+          </header>}
+          {/* Browsers can tab to a scrollable stack even when its children are outside the tab order. */}
+          <div className="kb-stack" tabIndex={tabIndex}>
             {rows.map(item => {
               const parentPath = parents.byNote.get(item.path)?.target
               const meta = (view.card_fields?.length ? view.card_fields.map(key => {
@@ -370,29 +483,34 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
               const targets = moves.get(item) || []
               const groups = groupsByPath.get(item.path)
               const hint = groups ? tr('定位到工作组「{0}」', groupLabel(groups[0])) : tr('在当前工作组打开')
-              return <div className="kb-item" key={item.path} data-moving={dragging === item} draggable={!disabled && targets.length > 0}
+              const eligible = mode.eligible.has(item.path)
+              const selected = mode.cards?.has(item.path)
+              return <div className="kb-item" key={item.path} data-moving={dragging === item} data-selected={selected} draggable={!selecting && !disabled && targets.length > 0}
                 onDragStart={e => {
-                  if (disabled || !targets.length) { e.preventDefault(); return }
+                  if (selecting || disabled || !targets.length) { e.preventDefault(); return }
                   e.stopPropagation(); e.dataTransfer.setData(dragType, item.path); e.dataTransfer.effectAllowed = 'move'
                   setMoving(item)
                 }} onDragEnd={resetDrag}>
-                <button className="kb-open" data-path={item.path} title={hint + '\n' + item.path} onClick={() => openNote(item.path)}>
+                <button className="kb-open" data-path={item.path} tabIndex={tabIndex} aria-pressed={selected} disabled={selecting && (disabled || !eligible)}
+                  title={selecting ? item.path : hint + '\n' + item.path} onClick={() => selecting ? mode.toggle([item]) : openNote(item.path)}>
+                  {selecting && eligible && <span className="kb-check" aria-hidden="true">{selected && <Icon name="check" />}</span>}
                   <strong>{item.title || item.path}</strong>
                   <small data-path={!meta.length}>{meta.length ? meta.join(' · ') : item.path}</small>
                 </button>
-                {groups && <div className="kb-groups">
+                {!selecting && groups && <div className="kb-groups">
                   {groups.map(group => {
                     const name = groupLabel(group)
-                    return <button key={group.id} type="button" data-current={group.id === walk.group.id}
+                    return <button key={group.id} type="button" tabIndex={tabIndex} data-current={group.id === walk.group.id}
                       title={tr('定位到工作组「{0}」', name)} aria-label={tr('在工作组「{0}」中定位「{1}」', name, item.title || item.path)}
                       onClick={() => openNote(item.path, group)}>
                       <i style={{background: groupColors[group.color][1]}} /><span>{name}</span>
                     </button>
                   })}
                 </div>}
-                <KanbanTask item={item} field={field} disabled={disabled} />
-                {targets.length > 0 && <label className="kb-move"><Icon name="more" />
-                  <select aria-label={tr('移动「{0}」', item.title || item.path)} title={tr('移动到其他列')} disabled={disabled}
+                {!selecting && <KanbanTask item={item} field={field} disabled={disabled} search={q} tabIndex={tabIndex}
+                  links={links?.get(item.path)} inspect={link => setReview({item, field, link})} />}
+                {!selecting && targets.length > 0 && <label className="kb-move"><Icon name="more" />
+                  <select tabIndex={tabIndex} aria-label={tr('移动「{0}」', item.title || item.path)} title={tr('移动到其他列')} disabled={disabled}
                     value="" onChange={e => void move(item, e.target.value)}>
                     <option disabled value="">{tr('移至…')}</option>
                     {targets.map(c => <option key={c.value} value={c.value}>{label(c.value)}</option>)}
@@ -403,7 +521,7 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
           </div>
         </section>
       })}
-    </div>
+    </>}</KanbanLanes>
     <CardResizeHandles frame={frame} />
-  </article>
+  </article></>
 }

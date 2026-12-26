@@ -127,6 +127,10 @@ export interface ArchiveResult {
   content_hash: string;
 }
 
+export interface BatchEditResult {
+  results: EditResult[];
+}
+
 export interface BindHerdrRequest {
   terminal: string;
   vault_root?: string;
@@ -134,11 +138,25 @@ export interface BindHerdrRequest {
 }
 
 export interface BoardItem {
+  content_hash?: string;
   path: string;
   title: string;
   entity: string;
   value: string;
   fields?: Record<string, string>;
+}
+
+export interface BoardMove {
+  path: string;
+  entity: string;
+  from: string;
+  to: string;
+  expected_hash: string;
+}
+
+export interface BoardMoveRequest {
+  field: string;
+  moves: BoardMove[];
 }
 
 export interface BoardRequest {
@@ -1391,6 +1409,7 @@ export const Library = {
   graph: bind<[], unknown>("Library.Graph", () => []),
   inspectSchema: bind<[string], SchemaOverview>("Library.InspectSchema", (root: string) => [root]),
   lintVault: bind<[string, LintRequest], LintIssue[]>("Library.LintVault", (root: string, req: LintRequest) => [root, req]),
+  moveBoardCards: bind<[string, BoardMoveRequest], BatchEditResult>("Library.MoveBoardCards", (root: string, req: BoardMoveRequest) => [root, req]),
   moveNote: bind<[string, ArchiveRequest], ArchiveResult>("Library.MoveNote", (root: string, req: ArchiveRequest) => [root, req]),
   note: bind<[string], unknown>("Library.Note", (path: string) => [path]),
   pdfChunk: bind<[string, PDFChunkRequest], PDFChunk>("Library.PDFChunk", (root: string, req: PDFChunkRequest) => [root, req]),

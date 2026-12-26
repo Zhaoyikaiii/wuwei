@@ -114,8 +114,9 @@ export function boardEdit(schema: Schema, item: BoardItem, field: string, next: 
   const matches = isMap(source.contents) ? source.contents.items.filter(({key}) =>
     isScalar(key) && String(key.value).trim().toLowerCase() === field.trim().toLowerCase()) : []
   const key = matches.length ? String(matches[0].key) : field
+  const node = matches[0]?.value
   const value = source.get(key)
-  if (matches.length > 1 || (value != null && typeof value === 'object') || String(value ?? '') !== item.value) {
+  if (matches.length > 1 || (node != null && (!isScalar(node) || node.anchor)) || String(value ?? '') !== item.value) {
     throw Error(tr('属性已变化，请刷新看板后重试'))
   }
   if (!canMove(propertyRuleFor(schema, field, item.entity, item.path), item.value, next)) {

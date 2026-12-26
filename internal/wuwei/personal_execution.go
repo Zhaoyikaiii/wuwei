@@ -19,16 +19,20 @@ import (
 // The desktop activity view reads only session metadata and structured events.
 // Terminal reads stay behind an explicit logs request.
 type executionSnapshot struct {
-	Controls          *sessionControls    `json:"controls,omitempty"`
-	Tools             []personal.ToolCall `json:"tools,omitempty"`
-	Agent             personal.ChatAgent  `json:"agent"`
-	CreatedMS         uint64              `json:"created_ms,omitempty"`
-	Turn              uint64              `json:"turn,omitempty"`
-	ObservedMS        int64               `json:"observed_ms"`
-	Detail            string              `json:"detail,omitempty"`
-	ExitCode          *int32              `json:"exit_code,omitempty"`
-	Events            []executionEvent    `json:"events"`
-	EventsUnavailable bool                `json:"events_unavailable,omitempty"`
+	Controls *sessionControls    `json:"controls,omitempty"`
+	Tools    []personal.ToolCall `json:"tools,omitempty"`
+	Agent    personal.ChatAgent  `json:"agent"`
+	executionActivity
+}
+
+type executionActivity struct {
+	CreatedMS         uint64           `json:"created_ms,omitempty"`
+	Turn              uint64           `json:"turn,omitempty"`
+	ObservedMS        int64            `json:"observed_ms"`
+	Detail            string           `json:"detail,omitempty"`
+	ExitCode          *int32           `json:"exit_code,omitempty"`
+	Events            []executionEvent `json:"events"`
+	EventsUnavailable bool             `json:"events_unavailable,omitempty"`
 }
 
 type executionEvent struct {
@@ -58,8 +62,8 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 	agent, err := c.GetAgent(ctx, id)
 	if status.Code(err) == codes.NotFound {
 		writeJSON(w, http.StatusOK, executionSnapshot{
-			Agent:  personal.ChatAgent{ID: id, State: "removed"},
-			Events: []executionEvent{}, ObservedMS: time.Now().UnixMilli(),
+			Agent:             personal.ChatAgent{ID: id, State: "removed"},
+			executionActivity: executionActivity{Events: []executionEvent{}, ObservedMS: time.Now().UnixMilli()},
 		})
 		return
 	}
@@ -69,10 +73,7 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 	}
 
 	info, _ := personalAgent(agent)
-	out := executionSnapshot{
-		Agent: info.chat(), CreatedMS: info.Created, Turn: info.Turn,
-		Detail: info.Detail, ExitCode: info.ExitCode,
-	}
+	out := executionSnapshot{Agent: info.chat(), executionActivity: info.executionActivity()}
 	recent, eventErr := c.ListRecentEvents(ctx, &hostv1.ListRecentEventsRequest{AgentId: id, Limit: 160})
 	out.EventsUnavailable = eventErr != nil
 	out.Events = executionEvents(recent.GetEvents(), id, info.Created)
@@ -83,6 +84,10 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 	}
 	out.ObservedMS = time.Now().UnixMilli()
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (a agentSummary) executionActivity() executionActivity {
+	return executionActivity{CreatedMS: a.Created, Turn: a.Turn, Detail: a.Detail, ExitCode: a.ExitCode}
 }
 
 func executionState(s *hostv1.AgentStatus) string {
@@ -96,9 +101,14 @@ func executionState(s *hostv1.AgentStatus) string {
 // Keep tool names and their actual lifecycle, not raw hook payloads, command
 // arguments, private reasoning or terminal keystrokes.
 func executionEvents(events []*hostv1.HostEvent, id string, created uint64) []executionEvent {
+	return sessionEvents(events, id, created, "")
+}
+
+// The board pins a specific machine and excludes prompt text and call IDs.
+func sessionEvents(events []*hostv1.HostEvent, id string, created uint64, boardMachine string) []executionEvent {
 	rows := make([]executionEvent, 0, 12)
 	for _, ev := range events {
-		if ev.GetAgentId() != id || ev.GetTimestampMs() < created {
+		if ev.GetAgentId() != id || ev.GetTimestampMs() < created || boardMachine != "" && ev.GetMachine() != boardMachine {
 			continue
 		}
 		row := executionEvent{At: ev.TimestampMs}
@@ -113,7 +123,9 @@ func executionEvents(events []*hostv1.HostEvent, id string, created uint64) []ex
 			}
 		case *hostv1.HostEvent_Tool:
 			tool := payload.Tool
-			row.CallID = clipPersonal(tool.GetToolCallId(), 128)
+			if boardMachine == "" {
+				row.CallID = clipPersonal(tool.GetToolCallId(), 128)
+			}
 			row.Kind, row.Title, row.State = "tool", executionText(tool.GetToolName()), tool.GetPhase()
 			if tool.GetIsError() {
 				row.State = "failed"
@@ -124,7 +136,11 @@ func executionEvents(events []*hostv1.HostEvent, id string, created uint64) []ex
 		case *hostv1.HostEvent_Permission:
 			prompt := payload.Permission
 			row.Kind, row.State = "permission", "permission"
-			row.Title = executionText(cmp.Or(prompt.GetTitle(), prompt.GetToolName()))
+			title := prompt.GetToolName()
+			if boardMachine == "" {
+				title = cmp.Or(prompt.GetTitle(), title)
+			}
+			row.Title = executionText(title)
 		case *hostv1.HostEvent_Lifecycle:
 			row.Kind, row.State = "lifecycle", hostState(payload.Lifecycle.GetAction())
 			if row.State == "unknown" {

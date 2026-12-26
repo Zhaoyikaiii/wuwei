@@ -17,11 +17,12 @@ type BoardRequest struct {
 }
 
 type BoardItem struct {
-	Path   string            `json:"path"`
-	Title  string            `json:"title"`
-	Entity string            `json:"entity"`
-	Value  string            `json:"value"`
-	Fields map[string]string `json:"fields,omitempty"`
+	ContentHash string            `json:"content_hash,omitempty"`
+	Path        string            `json:"path"`
+	Title       string            `json:"title"`
+	Entity      string            `json:"entity"`
+	Value       string            `json:"value"`
+	Fields      map[string]string `json:"fields,omitempty"`
 }
 
 // queryProperties 合并全库同名属性，分组时还需确认该视图能覆盖声明枚举的实体或目录。
@@ -98,7 +99,7 @@ func (s *Store) BoardItems(ctx context.Context, root string, req BoardRequest) (
 			return nil, invalid("unknown note %q", path)
 		}
 		d := &g.docs[id]
-		item := BoardItem{Path: path, Title: d.Title, Entity: d.Entity, Value: boardValue(d, key)}
+		item := BoardItem{Path: path, Title: d.Title, Entity: d.Entity, Value: boardValue(d, key), ContentHash: d.contentHash}
 		for field := range fields {
 			if v, ok := d.properties[field]; ok {
 				if item.Fields == nil {

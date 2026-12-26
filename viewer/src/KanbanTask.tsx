@@ -7,8 +7,32 @@ import {sessionState, visibleAddress} from './PersonalSessions'
 import {Icon} from './Icon'
 import {tr} from './i18n'
 
-type Actions = {open: (board: BoardNote) => void; links: Map<string, BoardTracking[]>}
+type Actions = {open: (board: BoardNote, target?: PersonalChatAgent) => void; links: Map<string, BoardTracking[]>}
 const Tasks = createContext<Actions | undefined>(undefined)
+
+export function useBoardTasks() {
+  return useContext(Tasks)
+}
+
+export function boardStage(link: BoardTracking) {
+  if (link.stale) return 'stale'
+  const {tone} = sessionState(link.state)
+  if (tone === 'blocked' || tone === 'error') return 'attention'
+  if (link.state === 'done') return 'done'
+  return tone === 'active' ? 'active' : 'other'
+}
+
+export function boardNote(item: BoardItem, field: string): BoardNote {
+  const status = field === 'status' && item.entity === 'task' && ['todo','in_progress','blocked'].includes(item.value) ? item.value : undefined
+  return {path: item.path, title: item.title || item.path, status}
+}
+
+export function findBoardSession(links: BoardTracking[] | undefined, query: string) {
+  if (!query.startsWith('@')) return
+  const address = query.slice(1).toLowerCase()
+  return links?.find(link => link.agent_id.toLowerCase().includes(address) ||
+    visibleAddress(link.agent_id).toLowerCase().includes(address))
+}
 
 function useTracking(root: string, enabled: boolean) {
   return useQuery({
@@ -38,23 +62,34 @@ export function KanbanTasks({root, visible, open, children}: {
   return <Tasks value={native ? undefined : {links, open}}>{children}</Tasks>
 }
 
-export function KanbanTask({item, field, disabled}: {item: BoardItem; field: string; disabled: boolean}) {
+export function KanbanTask({item, field, disabled, search, tabIndex, links, inspect}: {
+  item: BoardItem; field: string; disabled: boolean; search: string; tabIndex?: number
+  links?: BoardTracking[]; inspect: (link?: BoardTracking) => void
+}) {
   const tasks = useContext(Tasks)
   if (!tasks) return null
-  const {path} = item
-  const title = item.title || path
-  const links = tasks.links.get(path)
-  const current = links?.find(l => !!l.sync_status) ?? links?.[0]
+  const note = boardNote(item, field)
+  const {title} = note
+  const current = findBoardSession(links, search) ?? links?.find(l => boardStage(l) === 'attention') ??
+    links?.find(l => !!l.stale) ?? links?.find(l => !!l.sync_status) ?? links?.[0]
+  const all = tasks.links.get(item.path)
   const action = tr('用助手跟进「{0}」', title)
-  const status = field === 'status' && item.entity === 'task' && ['todo','in_progress','blocked'].includes(item.value) ? item.value : undefined
+  const assign = tr('为「{0}」选择执行会话', title)
   return <>
-    <button type="button" className="kb-assist icon-button" disabled={disabled} aria-label={action} title={action}
-      onClick={() => tasks.open({path, title, status})}><Icon name="message" /></button>
-    {current && <small className="kb-progress" data-state={current.stale ? 'stale' : current.state} title={links?.map(l => '@' + l.agent_id).join(' · ')}>
-      <code>@{visibleAddress(current.agent_id)}</code> · {current.stale ? tr('进度未更新') : tr(sessionState(current.state).label)}
-      {!current.stale && current.state === 'working' && !!current.progress && ' ' + current.progress + '%'}
-      {links && links.length > 1 && ' +' + (links.length - 1)}
-    </small>}
+    {!current && item.entity === 'task' && !(field === 'status' && item.value === 'done') &&
+      <button type="button" className="kb-assign" aria-label={assign} title={assign} aria-haspopup="dialog"
+        tabIndex={tabIndex} disabled={disabled} onClick={() => inspect()}>@</button>}
+    <button type="button" className="kb-assist icon-button" tabIndex={tabIndex} disabled={disabled} aria-label={action} title={action}
+      onClick={() => tasks.open(note)}><Icon name="message" /></button>
+    {current && <button type="button" className="kb-progress" data-stage={boardStage(current)}
+      tabIndex={tabIndex} disabled={disabled} aria-haspopup="dialog" onClick={() => inspect(current)}
+      title={tr('任务跟进') + ' · ' + all?.map(l => '@' + l.agent_id).join(' · ')}>
+      <code>@{visibleAddress(current.agent_id)}</code>
+      <span>{current.stale ? tr('进度未更新') : tr(sessionState(current.state).label)}
+        {!current.stale && current.state === 'working' && !!current.progress && ' ' + current.progress + '%'}</span>
+      {all && all.length > 1 && <b>+{all.length - 1}</b>}
+      <Icon name="right" />
+    </button>}
   </>
 }
 
@@ -70,8 +105,9 @@ export function BoardFollowControls({root, board, target, choose, update, disabl
     networkMode: 'always', retry: false, gcTime: 0,
     onSettled: () => cache.invalidateQueries({queryKey: ['personal', 'tracking', root]}),
   })
-  const linked = links.find(l => l.agent_id === target?.id)
-  const allowed = accessible && !tracking.isError && target?.herdr && !!target.created_ms && !!target.machine
+  const existing = tracking.data?.links?.find(l => l.agent_id === target?.id)
+  const linked = existing?.path === board.path && existing.machine === target?.machine && existing.created_ms === target?.created_ms
+  const allowed = accessible && !!tracking.data && !tracking.isError && !existing && target?.herdr && !!target.created_ms && !!target.machine
   const syncing = links.some(l => !!l.sync_status)
   return <div className="board-follow">
     <div className="board-follow-note">
@@ -103,6 +139,7 @@ export function BoardFollowControls({root, board, target, choose, update, disabl
     </div> : board.follow
       ? <button type="button" className="text-button" disabled={disabled}
           onClick={() => update({...board, follow: false, sync: false})}>{tr('取消写回笔记')}</button>
-      : <small>{tr('当前无法启用自动跟进，仅发送正文')}</small>)}
+      : <small>{existing ? tr('该会话已有其他跟进记录，本次仅发送正文') :
+        tracking.isPending ? tr('正在读取…') : tr('当前无法启用自动跟进，仅发送正文')}</small>)}
   </div>
 }

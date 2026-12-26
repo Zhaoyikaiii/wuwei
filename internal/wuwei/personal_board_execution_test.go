@@ -1,0 +1,158 @@
+package wuwei
+
+import (
+	"context"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	"wuwei.local/app/internal/personal"
+)
+
+func trackedBoardRequest(t *testing.T, h *libraryHost, id string) boardTrackRequest {
+	t.Helper()
+	b := *boardChat(h.activeRoot()).BoardFollow
+	link := personal.AgentLink{Machine: b.Machine, Created: b.Created, Path: b.Path, Task: "private task", Last: "private progress"}
+	if err := personal.SaveAgentLinks(h.personalChatDir(b.Root), map[string]personal.AgentLink{id: link}); err != nil {
+		t.Fatal(err)
+	}
+	return boardTrackRequest{boardFollowRequest: b, ID: id}
+}
+
+func TestBoardTrackingExecution(t *testing.T) {
+	h := lookupLibrary(t)
+	req := trackedBoardRequest(t, h, "board/example")
+	call := personalTestAPI(t, h)
+	turn := &personalTurn{root: req.Root, dir: h.personalChatDir(req.Root)}
+	before, link := trackingFile(t, turn, req.Path), trackingLink(t, turn, req.ID)
+	installMockHost(t, grpc.UnaryInterceptor(func(ctx context.Context, in any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+		switch r := in.(type) {
+		case *hostv1.GetAgentRequest:
+			exit := &hostv1.AgentInstance{
+				AgentId: r.AgentId, Machine: req.Machine, CreatedMs: req.Created, Source: hostv1.AgentSource_AGENT_SOURCE_MANAGED_HERDR,
+				VaultRoot: req.Root, Kind: "codex", State: "finished", Turn: 9, HasExitCode: true, ExitCode: 1,
+				Title: "private title", Cwd: "/private", Labels: map[string]string{"wuwei_task": "private prompt"},
+				Status: &hostv1.AgentStatus{State: "working", Message: "Stopped\nTOKEN=privateValue", Title: "private spinner"},
+			}
+			return &hostv1.GetAgentResponse{Agent: exit}, nil
+		case *hostv1.ListRecentEventsRequest:
+			if r.Machine != req.Machine || r.AgentId != req.ID || r.Limit != 160 {
+				return nil, status.Error(codes.InvalidArgument, "unscoped events")
+			}
+			tool := func(machine, id string, at uint64, name string) *hostv1.HostEvent {
+				return &hostv1.HostEvent{AgentId: id, Machine: machine, TimestampMs: at, Payload: &hostv1.HostEvent_Tool{Tool: &hostv1.ToolActivityEvent{
+					ToolName: name, Phase: "started", ToolCallId: "private call", InputJson: "private args", OutputJson: "private output",
+				}}}
+			}
+			return &hostv1.ListRecentEventsResponse{Events: []*hostv1.HostEvent{
+				tool("another", req.ID, 150, "private machine"), tool(req.Machine, "other", 150, "private session"),
+				tool(req.Machine, req.ID, req.Created-1, "private old instance"), tool(req.Machine, req.ID, 150, "Read"),
+				{Machine: req.Machine, AgentId: req.ID, TimestampMs: 151, Payload: &hostv1.HostEvent_Message{Message: &hostv1.MessageEvent{Text: "private chat"}}},
+				{Machine: req.Machine, AgentId: req.ID, TimestampMs: 152, Payload: &hostv1.HostEvent_Permission{Permission: &hostv1.PermissionPromptEvent{
+					Title: "private approval", ToolName: "Write", InputJson: "private arguments",
+				}}},
+			}}, nil
+		}
+		return next(ctx, in)
+	}))
+	var got executionSnapshot
+	raw := call("tracking/execution", req, 200, &got)
+	if got.Agent.ID != req.ID || got.Agent.Machine != req.Machine || !got.Agent.Herdr || got.Agent.State != "finished" ||
+		got.CreatedMS != req.Created || got.Turn != 9 || got.ObservedMS == 0 || got.Detail != "Stopped •••" ||
+		got.ExitCode == nil || *got.ExitCode != 1 || got.EventsUnavailable || len(got.Events) != 2 ||
+		got.Events[0].Title != "Read" || got.Events[1].Title != "Write" || !strings.Contains(raw, `"progress":0`) ||
+		strings.Contains(raw, "private") || strings.Contains(raw, "controls") || strings.Contains(raw, "tools") {
+		t.Fatal(raw)
+	}
+	if trackingFile(t, turn, req.Path) != before || trackingLink(t, turn, req.ID) != link {
+		t.Fatal("execution lookup changed tracking data")
+	}
+}
+
+func TestBoardTrackingExecutionGuards(t *testing.T) {
+	h := lookupLibrary(t)
+	host := installMockHost(t)
+	call := personalTestAPI(t, h)
+	req := trackedBoardRequest(t, h, "board/example")
+	for _, change := range []func(*boardTrackRequest){
+		func(b *boardTrackRequest) { b.Root += "-other" },
+		func(b *boardTrackRequest) { b.Machine = "" },
+		func(b *boardTrackRequest) { b.Machine = "other" },
+		func(b *boardTrackRequest) { b.ID = "" },
+		func(b *boardTrackRequest) { b.ID = "unknown" },
+		func(b *boardTrackRequest) { b.Created = 0 },
+		func(b *boardTrackRequest) { b.Created++ },
+		func(b *boardTrackRequest) { b.Path = "Plan.md" },
+	} {
+		bad := req
+		change(&bad)
+		call("tracking/execution", bad, 409, nil)
+	}
+	call("config", map[string]any{"ignored_paths": []string{req.Path}}, 200, nil)
+	call("tracking/execution", req, 409, nil)
+	if len(host.requests) != 0 {
+		t.Fatal("invalid or hidden tracking reached host")
+	}
+	call("config", map[string]any{"ignored_paths": []string{"tasks/HIDDEN.md"}}, 200, nil)
+	for id, code := range map[string]int{"missing": 409, "offline": 503} {
+		call("tracking/execution", trackedBoardRequest(t, h, id), code, nil)
+		host.check(t, &hostv1.GetAgentRequest{AgentId: id})
+	}
+}
+
+func TestBoardTrackingExecutionRechecksIdentity(t *testing.T) {
+	for _, scenario := range []string{"replaced", "untracked", "ignored", "removed", "other vault", "events unavailable"} {
+		t.Run(scenario, func(t *testing.T) {
+			h := lookupLibrary(t)
+			req := trackedBoardRequest(t, h, "board/example")
+			call := personalTestAPI(t, h)
+			var reads atomic.Int32
+			installMockHost(t, grpc.UnaryInterceptor(func(ctx context.Context, in any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+				switch in.(type) {
+				case *hostv1.GetAgentRequest:
+					res, err := next(ctx, in)
+					a := res.(*hostv1.GetAgentResponse).Agent
+					if reads.Add(1) == 2 && scenario == "replaced" {
+						a.CreatedMs++
+					}
+					switch scenario {
+					case "removed":
+						a.Status = &hostv1.AgentStatus{State: "removed"}
+					case "other vault":
+						a.VaultRoot = req.Root + "-other"
+					}
+					return res, err
+				case *hostv1.ListRecentEventsRequest:
+					switch scenario {
+					case "untracked":
+						h.linksMu.Lock()
+						defer h.linksMu.Unlock()
+						if err := personal.SaveAgentLinks(h.personalChatDir(req.Root), map[string]personal.AgentLink{}); err != nil {
+							return nil, err
+						}
+					case "ignored":
+						if err := personal.SaveConfig(h.workspaceStateDir(), personal.Config{IgnoredPaths: []string{req.Path}}); err != nil {
+							return nil, err
+						}
+					case "events unavailable":
+						return nil, status.Error(codes.Unavailable, "unavailable")
+					}
+				}
+				return next(ctx, in)
+			}))
+			if scenario == "events unavailable" {
+				var got executionSnapshot
+				raw := call("tracking/execution", req, 200, &got)
+				if !got.EventsUnavailable || got.Events == nil || got.Agent.Progress != 40 {
+					t.Fatal(raw)
+				}
+			} else if raw := call("tracking/execution", req, 409, nil); strings.Contains(raw, "agent") {
+				t.Fatal(raw)
+			}
+		})
+	}
+}

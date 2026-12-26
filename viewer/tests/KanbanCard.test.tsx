@@ -9,6 +9,7 @@ import {Desk, useWorkspace} from '../src/desk'
 import {setLanguage} from '../src/i18n'
 import {useKanban} from '../src/KanbanCard'
 import {KanbanTasks} from '../src/KanbanTask'
+import type {BoardItem} from '../src/mygo'
 import {useWalk} from '../src/useWalk'
 
 const vault = 'board-test'
@@ -26,7 +27,7 @@ const locateInGroup = vi.fn()
 const assist = vi.fn()
 const newNote = vi.fn()
 let root: Root, client: QueryClient, drafts: ReturnType<typeof canvasDrafts>
-let rows = [first, second, last]
+let rows: BoardItem[] = [first, second, last]
 
 function Fixture() {
   const walk = {...useWalk(''), root: vault, open, locateInGroup}
@@ -67,6 +68,7 @@ beforeEach(() => {
   write.mockResolvedValue({content_hash: 'saved'})
   drafts = canvasDrafts(vault, {read, write, copy: vi.fn(), lint: async () => [], delay: () => 1000, refresh: vi.fn(), report: vi.fn()})
   vi.spyOn(api, 'boardItems').mockImplementation(async (_, request) => request.all_values ? rows : rows.filter(r => r.value === 'todo'))
+  vi.spyOn(api, 'moveBoardCards').mockResolvedValue({results: []})
   vi.spyOn(api, 'getBoardTracking').mockResolvedValue({links: [
     {path: first.path, agent_id: 'dev/t1', machine: 'dev', created_ms: 1, state: 'working', progress: 45},
   ]})
@@ -106,6 +108,45 @@ test('the column add button preselects the entity folder and overrides the origi
   await mount()
   await click('[data-value=in_progress] header button')
   expect(newNote).toHaveBeenCalledWith('tasks/', {}, expect.objectContaining({entity: 'task', values: {status: 'in_progress'}}))
+  expect(write).not.toHaveBeenCalled()
+})
+
+test('compact headers create in the selected empty lane without modifying a pinned board', async () => {
+  vi.stubGlobal('innerWidth', 375)
+  vi.stubGlobal('innerHeight', 812)
+  await mount()
+  await click('[aria-label="固定到当前工作组"]')
+  const pinned = localStorage.getItem(key)
+  expect(document.querySelectorAll('.kb-lanes header')).toHaveLength(0)
+  await click('.kb-tabs button:nth-child(2)')
+  await click('.kb-switcher [aria-label="在「进行中」中新建"]')
+  expect(newNote).toHaveBeenCalledWith('tasks/', {}, expect.objectContaining({values: {status: 'in_progress'}}))
+  await click('.kb-follow')
+  expect(el('.kb-tabs [aria-pressed="true"]').textContent).toContain('待处理')
+  expect(el('.kb-follow small').textContent).toBe('1')
+  expect(localStorage.getItem(key)).toBe(pinned)
+  expect(write).not.toHaveBeenCalled()
+})
+
+test('session search shows the matching link without double counting or fetching the roster', async () => {
+  vi.mocked(api.getBoardTracking).mockResolvedValue({links: [
+    {path: first.path, agent_id: 'dev/t1', machine: 'dev', created_ms: 1, state: 'working', progress: 45, sync_status: 'todo'},
+    {path: first.path, agent_id: 'dev/team-review-98765', machine: 'dev', created_ms: 2, state: 'working', progress: 72},
+    {path: last.path, agent_id: 'dev/t3', machine: 'dev', created_ms: 3, state: 'working'},
+  ]})
+  await mount()
+  expect(el('.kb-follow small').textContent).toBe('1')
+  expect(el('.kb-progress').textContent).toContain('45%')
+  const input = el('.kb-controls input')
+  for (const query of ['@DEV/TEAM-REVIEW-98765', '@dev/tea…98765']) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, query)
+      input.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    expect(document.querySelectorAll('.kb-open')).toHaveLength(1)
+    expect(el('.kb-progress').textContent).toContain('72%')
+  }
+  expect(api.getBoardTracking).toHaveBeenCalledTimes(1)
   expect(write).not.toHaveBeenCalled()
 })
 
@@ -165,6 +206,159 @@ test('moving a card refreshes the original filter, committing once against the r
   expect(el(firstCard)).toBeNull()
   expect(el('.kb-notice').textContent).toContain('按原筛选更新')
   expect(document.activeElement).toBe(el('.kb-controls input'))
+  expect(el('.kb-notice button')).toBeNull()
+})
+
+test('an indexed single move and undo only send the selected field and exact version', async () => {
+  rows = [{...first, content_hash: 'base'}, second, last]
+  await mount()
+  vi.mocked(api.moveBoardCards).mockImplementationOnce(async () => {
+    rows = [{...first, value: 'in_progress', content_hash: 'saved'}, second, last]
+    return {results: [{path: first.path, content_hash: 'saved', updated: true}]}
+  })
+  await move()
+  await settle()
+  expect(api.moveBoardCards).toHaveBeenCalledExactlyOnceWith(vault, {field: 'status', moves: [
+    {path: first.path, entity: 'task', from: 'todo', to: 'in_progress', expected_hash: 'base'},
+  ]})
+  expect(el(firstCard)).toBeNull()
+  expect(write).not.toHaveBeenCalled()
+  await click('.kb-notice button')
+  expect(api.moveBoardCards).toHaveBeenLastCalledWith(vault, {field: 'status', moves: [
+    {path: first.path, entity: 'task', from: 'in_progress', to: 'todo', expected_hash: 'saved'},
+  ]})
+  expect(el('.kb-notice').textContent).toContain('已撤销移列')
+  expect(el('.kb-notice button')).toBeNull()
+})
+
+test('an obsolete enum value can be repaired individually but cannot invalidate a selection', async () => {
+  rows = [{...first, value: 'retired', content_hash: 'A1'}, {...second, content_hash: 'B1'}]
+  await mount()
+  await click('.kb-controls [aria-pressed]')
+  await settle()
+  expect(el('[data-value=retired] .kb-move')).not.toBeNull()
+  await click('.kb-select')
+  expect((el(firstCard) as HTMLButtonElement).disabled).toBe(true)
+  expect(el('[data-value=retired] .kb-select-lane')).toBeNull()
+})
+
+const selectAll = '.kb-select-lane input'
+const submit = '.kb-selection .kb-submit'
+const pickTarget = (value: string) => act(async () => {
+  const target = document.querySelector<HTMLSelectElement>('.kb-selection select')!
+  target.value = value
+  target.dispatchEvent(new Event('change', {bubbles: true}))
+})
+async function selectPair() {
+  rows = [{...first, content_hash: 'A1'}, {...second, content_hash: 'B1'}]
+  await mount()
+  await click('.kb-select')
+  await click(firstCard)
+  expect((el(selectAll) as HTMLInputElement).indeterminate).toBe(true)
+  await click(selectAll)
+  expect((el(selectAll) as HTMLInputElement).checked).toBe(true)
+  expect(el('.kb-selection span').textContent).toContain('2')
+  expect((el(submit) as HTMLButtonElement).disabled).toBe(true)
+  await pickTarget('in_progress')
+}
+
+test('a pending local recovery for one card keeps the entire selection on disk unchanged', async () => {
+  await selectPair()
+  localStorage.setItem('wuwei.draft.v1.' + JSON.stringify([vault, second.path]), 'draft')
+  await click(submit)
+  expect(el('.kb-error').textContent).toContain(second.path)
+  expect(api.moveBoardCards).not.toHaveBeenCalled()
+  expect(write).not.toHaveBeenCalled()
+  expect(el(firstCard).getAttribute('aria-pressed')).toBe('true')
+  await click('.kb-error button')
+  expect(locateInGroup).toHaveBeenLastCalledWith('default', second.path)
+  await click('[aria-label="取消多选"]')
+  expect(el('.kb-error')).toBeNull()
+})
+
+test('a draft blocks undo locally and the retry still checks each saved version', async () => {
+  await selectPair()
+  const results = rows.map(r => ({path: r.path, content_hash: r.path + '-saved', updated: true}))
+  vi.mocked(api.moveBoardCards).mockResolvedValueOnce({results})
+  await click(submit)
+  await settle()
+  const key = 'wuwei.draft.v1.' + JSON.stringify([vault, second.path])
+  localStorage.setItem(key, 'draft')
+  await click('.kb-notice button')
+  expect(api.moveBoardCards).toHaveBeenCalledTimes(1)
+  expect(el('.kb-error').textContent).toContain(second.path)
+  expect(el('.kb-error button:last-child').textContent).toBe('撤销移列')
+  localStorage.removeItem(key)
+  await click('.kb-error button:last-child')
+  expect(api.moveBoardCards).toHaveBeenCalledTimes(2)
+  expect(api.moveBoardCards).toHaveBeenLastCalledWith(vault, {field: 'status', moves: [
+    {path: first.path, entity: 'task', from: 'in_progress', to: 'todo', expected_hash: 'A.md-saved'},
+    {path: second.path, entity: 'task', from: 'in_progress', to: 'todo', expected_hash: 'B.md-saved'},
+  ]})
+  expect(el('.kb-error')).toBeNull()
+  expect(el('.kb-notice button')).toBeNull()
+})
+
+test('a write conflict clears the old selection even before a new index is available', async () => {
+  await selectPair()
+  vi.mocked(api.moveBoardCards).mockRejectedValueOnce(Object.assign(new Error('stale'), {status: 409, path: second.path}))
+  await click(submit)
+  await settle()
+  expect(el('.kb-error').textContent).toContain('版本已变化')
+  expect(el('.kb-error code').textContent).toBe(second.path)
+  await click('.kb-error button')
+  expect(locateInGroup).toHaveBeenLastCalledWith('default', second.path)
+  expect(el(submit)).toBeNull()
+  await click('.kb-select')
+  expect(el('.kb-selection span').textContent).toContain('0')
+  expect(api.moveBoardCards).toHaveBeenCalledTimes(1)
+})
+
+test('selection cannot adopt a newer file revision without another click', async () => {
+  await selectPair()
+  rows = [rows[0], {...rows[1], content_hash: 'B2'}]
+  await click('[aria-label="刷新看板"]')
+  await settle()
+  expect(el('.kb-notice').textContent).toContain('已变化')
+  expect((el(submit) as HTMLButtonElement).disabled).toBe(true)
+  await click(submit)
+  expect(api.moveBoardCards).not.toHaveBeenCalled()
+})
+
+test('a one-way batch warns before committing and never offers a forbidden undo', async () => {
+  await selectPair()
+  await pickTarget('done')
+  expect(el('.kb-notice').textContent).toContain('无法整批撤销')
+  expect(api.moveBoardCards).not.toHaveBeenCalled()
+  vi.mocked(api.moveBoardCards).mockResolvedValueOnce({results: rows.map(r => ({
+    path: r.path, content_hash: r.path + '-saved', updated: true,
+  }))})
+  await click(submit)
+  expect(api.moveBoardCards).toHaveBeenCalledTimes(1)
+  expect(el('.kb-notice button')).toBeNull()
+  expect(el('.kb-notice').textContent).toContain('已完成')
+})
+
+test('a second click cannot send a second batch, and an undo conflict never retries', async () => {
+  await selectPair()
+  const results = rows.map(r => ({path: r.path, content_hash: r.path + '-saved', updated: true})).reverse()
+  let finish!: () => void
+  vi.mocked(api.moveBoardCards).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({results}) }))
+  await click(submit)
+  await click(submit)
+  expect(api.moveBoardCards).toHaveBeenCalledTimes(1)
+  await act(async () => finish())
+  await settle()
+  vi.mocked(api.moveBoardCards).mockRejectedValueOnce(Object.assign(new Error('stale'), {status: 409, path: 'unrelated.md'}))
+  await click('.kb-notice button')
+  expect(api.moveBoardCards).toHaveBeenLastCalledWith(vault, {field: 'status', moves: [
+    {path: first.path, entity: 'task', from: 'in_progress', to: 'todo', expected_hash: 'A.md-saved'},
+    {path: second.path, entity: 'task', from: 'in_progress', to: 'todo', expected_hash: 'B.md-saved'},
+  ]})
+  expect(api.moveBoardCards).toHaveBeenCalledTimes(2)
+  expect(el('.kb-error').textContent).toContain('未撤销移列')
+  expect(el('.kb-error button')).toBeNull()
+  expect(write).not.toHaveBeenCalled()
 })
 
 test('a failed or conflicting move never replaces an open editor or leaves an unsaved board change', async () => {

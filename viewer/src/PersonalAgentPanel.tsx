@@ -5,7 +5,7 @@ import {
   agentApi, clearPersonalChat, newPersonalTopic, copyText, errorText, getPersonalChat, getPersonalConfig, getPersonalContext, getPersonalSkills,
   initPersonalRepo, previewPersonalDraft, reviewPersonalDraft, type DraftAction, savePersonalConfig, stopPersonalChat, syncPersonalRepo,
   type PersonalChatMessage, type PersonalChatHistory, type PersonalConfig, type PersonalConfigResponse,
-  type PersonalSkill, type PersonalTier, type PersonalChatAgent,
+  type PersonalSkill, type PersonalTier, type PersonalChatAgent, type PersonalExecution,
 } from './api'
 import {tr} from './i18n'
 import {Icon} from './Icon'
@@ -14,12 +14,12 @@ import {idle, usePersonalTimeline} from './usePersonalTimeline'
 import {PersonalComposer} from './PersonalComposer'
 import {createPersonalDrafts, hasDraftEdits, prepareSubmission} from './personalDrafts'
 import {BoardFollowControls} from './KanbanTask'
-import {ExecutionProvider, ExecutionReceipt, useDesktopLayout} from './PersonalExecution'
+import {executionKey, ExecutionProvider, ExecutionReceipt, useDesktopLayout} from './PersonalExecution'
 import {PersonalToolTrace} from './HerdrActivity'
 import {usePersonalDictation} from './usePersonalDictation'
 import type {SettingsSection} from './personalCommands'
 import {PersonalActivity, PersonalProblem, skillProblem} from './PersonalActivity'
-import {PersonalSessions, SessionTag} from './PersonalSessions'
+import {matchesSession, PersonalSessions, SessionTag} from './PersonalSessions'
 import {PersonalStart, usePersonalOverview} from './PersonalStart'
 import {PersonalReview, ReviewContext, reviewBatch} from './PersonalReview'
 import {PersonalCanvas} from './PersonalCanvas'
@@ -175,6 +175,13 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
     }
     const recipient = board && vaultRoot && target?.herdr && target.created_ms && target.machine
       ? {root: vaultRoot, machine: target.machine, created_ms: target.created_ms} : undefined
+    if (target && recipient) {
+      const latest = cache.getQueryData<PersonalExecution>(executionKey(target.id))
+      if (latest && (!matchesSession(latest, target.id, recipient.machine, recipient.created_ms) ||
+          ['removed', 'finished'].includes(latest.agent.state))) {
+        return setBoardIssue(tr('会话状态已变化，请取消后重新选择。'))
+      }
+    }
     if (board?.follow && (!recipient || !accessible || target?.id !== draft.target?.id)) {
       return setBoardIssue(tr('无法确认跟进目标，请重新选择会话。'))
     }

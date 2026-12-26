@@ -119,6 +119,126 @@ def check_kanban(page):
     assert page.evaluate("personalWrites") == []
 
 
+def check_compact_kanban(page):
+    page.set_viewport_size({"width": 320, "height": 640})
+    page.goto("http://reader.test/index.html?kanban&tracking&stack&view=kanban#personal")
+    board = page.locator(".kanban-sheet")
+    strip = board.get_by_role("group", name="切换看板列")
+    tabs = strip.get_by_role("button")
+    lanes = board.locator(".kb-lanes")
+    search = board.get_by_role("searchbox")
+    expect(tabs).to_have_count(3)
+    expect(tabs.first).to_have_attribute("aria-pressed", "true")
+    expect(board.locator(".kb-lanes header")).to_have_count(0)
+    tabs.last.click()
+    expect(board.locator("[data-value=done]")).to_be_in_viewport(ratio=0.95)
+    expect(board.get_by_role("button", name="在「已完成」中新建")).to_be_visible()
+    tabs.last.press("ArrowLeft")
+    expect(tabs.nth(1)).to_be_focused()
+    expect(board.locator('[data-path="build.md"]')).to_be_in_viewport(ratio=0.95)
+    # A scrollable stack in an offscreen column must not capture Tab.
+    assert board.locator("[data-value=todo] .kb-stack").evaluate("el => el.scrollHeight > el.clientHeight")
+    page.keyboard.press("Tab")
+    expect(board.get_by_role("button", name="在「进行中」中新建")).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(board.locator('[data-path="build.md"]')).to_be_focused()
+    expect(tabs.nth(1)).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Shift+Tab")
+    expect(board.get_by_role("button", name="在「进行中」中新建")).to_be_focused()
+    tabs.nth(1).press("Home")
+    expect(tabs.first).to_be_focused()
+
+    # A search can reveal another column without stealing input focus.
+    search.fill("验证构建")
+    expect(tabs.nth(1)).to_have_attribute("aria-pressed", "true")
+    expect(search).to_be_focused()
+    expect(board.locator(".kb-open")).to_be_in_viewport(ratio=0.95)
+    tabs.last.click()
+    expect(tabs.last).to_have_attribute("aria-pressed", "true")
+    search.clear()
+    lanes.evaluate("el => { el.scrollLeft = 0 }")
+    expect(tabs.first).to_have_attribute("aria-pressed", "true")
+    expect(board.get_by_role("button", name="在「待处理」中新建")).to_be_visible()
+    board.get_by_role("button", name="只看跟进").click()
+    expect(board.locator(".kb-open")).to_have_count(2)
+    assert page.evaluate("personalWrites.length + kanban.edits.length") == 0
+
+    # Changing from a phone to a desktop restores simultaneous columns.
+    page.set_viewport_size({"width": 1280, "height": 800})
+    expect(strip).not_to_be_attached()
+    expect(board.locator(".kb-lanes header")).to_have_count(3)
+    expect(board.get_by_role("button", name="只看跟进")).to_have_attribute("aria-pressed", "true")
+    assert lanes.evaluate("e => e.scrollWidth <= e.clientWidth")
+    page.set_viewport_size({"width": 375, "height": 812})
+    expect(tabs.first).to_have_attribute("aria-pressed", "true")
+    assert board.locator(".kb-controls").evaluate("e => e.scrollWidth <= e.clientWidth")
+    board.get_by_role("combobox", name="移动「验证移列」").select_option("in_progress")
+    expect(tabs.nth(1)).to_have_attribute("aria-pressed", "true")
+    expect(board.locator('[data-path="demo.md"]')).to_be_in_viewport(ratio=0.95)
+    assert page.evaluate("kanban.edits.length") == 1
+
+
+def check_kanban_batch(page):
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.goto("http://reader.test/index.html?kanban&batch&view=kanban#personal")
+    board = page.locator(".kanban-sheet")
+    select = board.get_by_role("button", name="多选卡片", exact=True)
+    cards = board.locator(".kb-open")
+    demo = cards.filter(has_text="验证移列")
+    expect(cards).to_have_count(3)
+    select.click()
+    demo.click()
+    expect(demo).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Escape")
+    expect(select).to_be_visible()
+    expect(page.locator('.walk-card[data-note-path="demo.md"]')).not_to_be_attached()
+    assert page.evaluate("kanban.batches.length + kanban.edits.length") == 0
+
+    # Only the two visible tasks should move. Direct todo -> done is forbidden.
+    search = board.get_by_role("searchbox")
+    search.fill("核对")
+    expect(cards).to_have_count(2)
+    select.click()
+    for title in ["核对构建", "核对文档"]:
+        card = cards.filter(has_text=title)
+        expect(card).to_have_attribute("aria-pressed", "false")
+        card.click()
+        expect(card).to_have_attribute("aria-pressed", "true")
+    target = board.get_by_role("combobox", name="批量移至")
+    expect(target.locator('option[value="done"]:enabled')).to_have_count(0)
+    target.select_option("in_progress")
+    assert page.evaluate("kanban.batches.length + kanban.edits.length") == 0
+    board.get_by_role("button", name="确认移动").click()
+    expect(board.locator('[data-value="in_progress"] .kb-open')).to_have_count(2)
+    board.get_by_role("button", name="撤销移列").click()
+    expect(board.locator('[data-value="in_progress"] .kb-open')).to_have_count(0)
+    expect(board.locator('[data-value="todo"] .kb-open').filter(has_text="核对")).to_have_count(2)
+
+    # Undo must use the new hash returned for each note.
+    forward, undo = page.evaluate("kanban.batches")
+    for request, source, dest, version in [(forward, "todo", "in_progress", 1), (undo, "in_progress", "todo", 2)]:
+        assert request["root"] == "fixture-kanban"
+        assert request["note"]["field"] == "status"
+        assert sorted(request["note"]["moves"], key=lambda move: move["path"]) == [
+            {"path": path, "entity": "task", "from": source, "to": dest, "expected_hash": f"{path}-v{version}"}
+            for path in ["build.md", "docs.md"]
+        ]
+
+    # The phone layout must also let the user cancel without writing.
+    search.clear()
+    page.set_viewport_size({"width": 375, "height": 812})
+    expect(board.get_by_role("group", name="切换看板列")).to_be_visible()
+    expect(select).to_be_in_viewport()
+    select.click()
+    demo.click()
+    expect(demo).to_have_attribute("aria-pressed", "true")
+    board.get_by_role("button", name="取消多选").click()
+    expect(select).to_be_visible()
+    assert page.evaluate("kanban.batches.length") == 2
+    assert page.evaluate("kanban.edits") == []
+    assert page.evaluate("personalWrites") == []
+
+
 def check_kanban_assistant(page):
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto("http://reader.test/index.html?kanban&assistant#personal")
@@ -181,6 +301,197 @@ def check_kanban_assistant(page):
         {"path": "/api/personal/tracking/stop", "body": {**identity, "agent_id": "devbox/t8"}}
     ]
     assert page.evaluate("kanban.edits") == []
+
+
+def check_kanban_tracking_filter(page):
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.goto("http://reader.test/index.html?kanban&tracking#personal")
+    page.get_by_role("button", name="打开默认看板").click()
+    board = page.locator(".kanban-sheet")
+    cards = board.locator(".kb-open")
+    toggle = board.get_by_role("button", name="只看跟进", exact=True)
+    search = board.get_by_role("searchbox")
+    expect(cards).to_have_count(3)
+    # Count notes in this view, not sessions or links to other views.
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    expect(toggle).to_contain_text("2")
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    expect(cards).to_have_count(2)
+    expect(cards.filter(has_text="整理文档")).not_to_be_attached()
+
+    # These IDs share the same shortened label. One is a secondary link.
+    search.fill("@devbox/review-alpha-12345")
+    expect(cards).to_have_count(1)
+    expect(cards).to_have_attribute("data-path", "demo.md")
+    search.fill("整理文档")
+    expect(cards).to_have_count(0)
+    board.get_by_role("button", name="清除筛选").click()
+    expect(search).to_have_value("")
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    expect(cards).to_have_count(3)
+    search.fill("@devbox/review-bravo-12345")
+    expect(cards).to_have_count(1)
+    expect(cards).to_have_attribute("data-path", "build.md")
+    search.clear()
+
+    # The active filter must remain dismissible after the last link disappears.
+    toggle.click()
+    page.evaluate("kanban.links.length = 0")
+    board.get_by_role("button", name="刷新看板").click()
+    expect(cards).to_have_count(0)
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    toggle.click()
+    expect(cards).to_have_count(3)
+    expect(toggle).not_to_be_attached()
+    assert page.evaluate("personalWrites") == []
+    assert page.evaluate("kanban.edits") == []
+
+
+def check_kanban_review(page):
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.goto("http://reader.test/index.html?kanban&review&view=kanban#personal")
+    board = page.locator(".kanban-sheet")
+    build = board.locator('.kb-item:has(.kb-open[data-path="build.md"]) button.kb-progress')
+    docs = board.locator('.kb-item:has(.kb-open[data-path="docs.md"]) button.kb-progress')
+    review = page.get_by_role("dialog", name="任务跟进")
+    follow = review.get_by_role("button", name="继续跟进", disabled=False)
+    accept = review.get_by_role("button", name="验收并完成", disabled=False)
+    identity = {"root": "fixture-kanban", "machine": "devbox"}
+    first = {**identity, "path": "build.md", "agent_id": "devbox/t8", "created_ms": 1700000000000}
+    second = {**identity, "path": "build.md", "agent_id": "devbox/t9", "created_ms": 1700000000001}
+    final = {**identity, "path": "docs.md", "agent_id": "devbox/t10", "created_ms": 1700000000002}
+
+    # Opening the board only reads link summaries. Inspect one session at a time.
+    expect(build).to_be_visible()
+    expect(docs).to_be_visible()
+    assert page.evaluate("kanban.inspections") == []
+    assert not page.evaluate("requests.some(p => p.startsWith('/api/personal/execution'))")
+    build.click()
+    expect(review).to_contain_text("签名验证需要访问本地钥匙串")
+    expect(accept).to_have_count(0)
+    assert page.evaluate("kanban.inspections") == [first]
+    expect(review.get_by_role("list", name="执行记录").locator("li")).to_have_count(2)
+    sessions = review.get_by_role("combobox", name="跟进会话")
+    expect(sessions).to_have_value("devbox/t8")
+    sessions.select_option("devbox/t9")
+    expect(review).to_contain_text("三个平台的校验和均一致")
+    expect(review).not_to_contain_text("签名验证需要访问本地钥匙串")
+    expect(accept).to_have_count(0)
+    expect(review).to_contain_text("还有其他会话未完成")
+    assert page.evaluate("kanban.inspections.at(-1)") == second
+
+    follow.click()
+    expect(review).not_to_be_visible()
+    panel = page.locator(".personal-panel")
+    expect(panel.get_by_role("button", name="更换会话 devbox/t9")).to_be_visible()
+    field = panel.locator(".personal-composer textarea")
+    expect(field).to_have_value("")
+    expect(panel.locator(".personal-context")).not_to_be_attached()
+    field.press("Escape")
+    expect(panel).not_to_be_attached()
+
+    # A completed turn remains in progress on the board until explicitly accepted.
+    docs.click()
+    expect(review).to_contain_text("已补齐安装步骤并验证全部示例命令")
+    assert page.evaluate("kanban.inspections.at(-1)") == final
+    assert page.evaluate("personalWrites.length + kanban.edits.length + kanban.batches.length") == 0
+    # Closing during the second read must prevent a late response moving the card.
+    page.evaluate("kanban.pauseRead = true")
+    accept.click()
+    page.wait_for_function("!!kanban.resumeRead")
+    page.keyboard.press("Escape")
+    expect(docs).to_be_focused()
+    page.evaluate("() => { kanban.pauseRead = false; kanban.resumeRead() }")
+    docs.click()
+    expect(review).to_contain_text("已补齐安装步骤并验证全部示例命令")
+    assert page.evaluate("kanban.batches.length") == 0
+    # If a new turn ended since inspection, let the user read it before accepting.
+    page.evaluate("""() => {
+        const data = kanban.executions['devbox/t10']
+        data.turn++
+        data.detail = '已补充离线安装说明'
+    }""")
+    accept.click()
+    expect(review).to_contain_text("会话有新进展")
+    expect(review).to_contain_text("已补充离线安装说明")
+    assert page.evaluate("kanban.batches.length") == 0
+    accept.click()
+    assert page.evaluate("kanban.inspections.slice(-2)") == [final, final]
+    expect(board.locator('[data-value="done"] .kb-open[data-path="docs.md"]')).to_be_visible()
+    expect(board.locator('[data-value="in_progress"] .kb-open[data-path="build.md"]')).to_be_visible()
+    assert page.evaluate("kanban.batches") == [{"root": "fixture-kanban", "note": {"field": "status", "moves": [
+        {"path": "docs.md", "entity": "task", "from": "in_progress", "to": "done", "expected_hash": "docs.md-v1"},
+    ]}}]
+    assert page.evaluate("personalWrites.length + kanban.edits.length") == 0
+
+    # Reject both a stale link (HTTP 409) and an ID reused by another session (HTTP 200).
+    for invalidate in ["kanban.inspectionConflict = true", """() => {
+        const data = kanban.executions['devbox/t10']
+        data.agent.created_ms = ++data.created_ms
+    }"""]:
+        page.reload()
+        expect(docs).to_be_visible()
+        page.evaluate(invalidate)
+        docs.click()
+        expect(review.get_by_role("alert")).to_be_visible()
+        expect(review).not_to_contain_text("已补齐安装步骤并验证全部示例命令")
+        expect(accept).to_have_count(0)
+        expect(follow).to_have_count(0)
+        assert page.evaluate("kanban.inspections.at(-1)") == final
+        assert page.evaluate("personalWrites.length + kanban.edits.length + kanban.batches.length") == 0
+
+
+def check_kanban_assignment(page):
+    page.set_viewport_size({"width": 320, "height": 640})
+    page.goto("http://reader.test/index.html?kanban&review&view=kanban&compact#personal")
+    board = page.locator(".kanban-sheet")
+    toggle = board.get_by_role("button", name="只看跟进")
+    toggle.click()
+    stage = board.get_by_role("combobox", name="跟进状态")
+    stage.select_option("attention")
+    expect(board.locator(".kb-open")).to_have_count(1)
+    expect(board.locator(".kb-progress")).to_contain_text("等待授权")
+    stage.select_option("done")
+    expect(board.locator(".kb-open")).to_have_count(2)
+    expect(board.locator(".kb-progress").first).to_contain_text("@devbox/t9")
+    board.get_by_role("searchbox").fill("@devbox/t8")
+    expect(board.locator(".kb-open")).to_have_count(0)
+    board.get_by_role("button", name="清除筛选").click()
+    expect(stage).not_to_be_attached()
+    assert not page.evaluate("requests.some(p => p.startsWith('/api/personal/agents'))")
+    assert not page.evaluate("kanban.inspections.length")
+
+    board.locator(".kb-tabs button").first.click()
+    assign = board.locator(".kb-assign")
+    picker = page.get_by_role("dialog", name="分派任务")
+    field = page.locator(".personal-composer textarea")
+    for address, previous, text in [("t9", "", "请核对这次构建"), ("t8", "", "检查签名"), ("t9", "请核对这次构建", "")]:
+        assign.click()
+        search = picker.get_by_role("searchbox")
+        expect(search).to_be_focused()
+        search.fill(address)
+        expect(picker.locator(".personal-skill-option")).to_have_count(1)
+        search.press("ArrowDown")
+        expect(picker.locator(".personal-skill-option")).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(picker).not_to_be_attached()
+        expect(field).to_have_value(previous)
+        expect(page.locator(".board-follow")).to_contain_text("本次仅发送正文")
+        expect(page.locator(".board-follow input")).not_to_be_attached()
+        if text:
+            field.fill(text)
+            field.press("Escape")
+            expect(field).not_to_be_attached()
+    assert page.evaluate("personalWrites.length + kanban.batches.length + kanban.edits.length") == 0
+    page.locator(".personal-send").click()
+    page.wait_for_function("!!kanban.finish")
+    chat, = page.evaluate("personalWrites")
+    assert chat["path"] == "/api/personal/chat"
+    body = chat["body"]
+    assert len(body.pop("request_id")) == 32
+    assert body == {"message": "请核对这次构建", "agent_id": "devbox/t9", "exclude_context": True,
+                    "board_recipient": {"root": "fixture-kanban", "machine": "devbox", "created_ms": 1700000000001}}
 
 
 def check_kanban_tracking_after_close(page):
@@ -1195,7 +1506,12 @@ def check(page, url):
     page.mouse.wheel(0, 100)
     page.wait_for_function("document.querySelector('.card-body-scroll').scrollTop > 0")
     check_kanban_assistant(page)
+    check_kanban_tracking_filter(page)
+    check_kanban_review(page)
+    check_kanban_assignment(page)
     check_kanban(page)
+    check_compact_kanban(page)
+    check_kanban_batch(page)
     check_personal(page)
     check_kanban_tracking_after_close(page)
     assert not errors, errors

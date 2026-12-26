@@ -46,18 +46,23 @@ export function readStorage<T>(key: string, fallback: T, session = false): T {
 }
 
 async function failure(res: Response) {
+  const error = (message: string) => Object.assign(Error(message), {status: res.status})
   try {
     const d = await res.json()
-    if (d.issues?.length) return d.issues.map((i: {path: string; line: number; message: string}) => `${i.path} · ${i.line} · ${i.message}`).join('\n')
-    if (typeof d.error === 'string') return d.error
-    if (typeof d.message === 'string') return d.message
+    if (d.issues?.length) return error(d.issues.map((i: {path: string; line: number; message: string}) => `${i.path} · ${i.line} · ${i.message}`).join('\n'))
+    if (typeof d.error === 'string') {
+      const problem = error(d.error)
+      if (res.status === 409 && typeof d.path === 'string') return Object.assign(problem, {path: d.path})
+      return problem
+    }
+    if (typeof d.message === 'string') return error(d.message)
   } catch {}
-  return tr('请求失败（HTTP {0}）', res.status)
+  return error(tr('请求失败（HTTP {0}）', res.status))
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(WUWEI_API_ORIGIN + path, options)
-  if (!res.ok) throw Object.assign(Error(await failure(res)), {status: res.status})
+  if (!res.ok) throw await failure(res)
   const text = await res.text()
   return (text ? JSON.parse(text) : undefined) as T
 }
@@ -157,6 +162,8 @@ export const reviewVault = (root: string) => canvasRpc<VaultReview>('review', ro
 export const workspaceInfo = (root: string, s: AbortSignal) => canvasRpc<Workspace>('workspace', root, {}, () => Library.workspace.with({signal: s})(root), s)
 export const boardItems = (root: string, req: import('./mygo').BoardRequest, signal: AbortSignal) =>
   canvasRpc<import('./mygo').BoardItem[]>('board', root, req, () => Library.boardItems.with({signal})(root, req), signal)
+export const moveBoardCards = (root: string, req: import('./mygo').BoardMoveRequest) =>
+  canvasRpc<import('./mygo').BatchEditResult>('board-move', root, req, () => Library.moveBoardCards(root, req))
 export const viewPaths = (root: string, view: ViewRequest, s: AbortSignal) => canvasRpc<string[]>('view-paths', root, view, () => Library.viewPaths.with({signal: s})(root, view), s)
 export const saveSharedView = (root: string, view: ViewRule) =>
   native ? Library.saveSharedView(root, view) : webPost<ViewRule[]>('views', {root, view})
@@ -470,8 +477,12 @@ export const getPersonalChat = (signal?: AbortSignal) => request<PersonalChatHis
 export const getPersonalOverview = (signal?: AbortSignal) => request<PersonalOverview>('/api/personal/overview', {signal})
 export const getBoardTracking = (root: string, signal?: AbortSignal) =>
   webPost<{links: BoardTracking[]}>('personal/tracking', {root}, signal)
+const trackedSession = (root: string, {path, agent_id, machine, created_ms}: BoardTracking) =>
+  ({root, path, agent_id, machine, created_ms})
+export const getBoardExecution = (root: string, link: BoardTracking, signal?: AbortSignal) =>
+  webPost<PersonalExecution>('personal/tracking/execution', trackedSession(root, link), signal)
 export const stopBoardTracking = (root: string, link: BoardTracking) =>
-  webPost<{ok: boolean}>('personal/tracking/stop', {root, path: link.path, agent_id: link.agent_id, machine: link.machine, created_ms: link.created_ms})
+  webPost<{ok: boolean}>('personal/tracking/stop', trackedSession(root, link))
 export const getHerdrSessions = (signal?: AbortSignal) =>
   request<{agents: PersonalChatAgent[]}>('/api/personal/agents?herdr=1&links=1', {signal})
 export const getPersonalExecution = (id: string, signal?: AbortSignal) =>

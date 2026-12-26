@@ -80,6 +80,7 @@ type rawEvidence struct {
 type docNode struct {
 	Node
 	content      string
+	contentHash  string
 	lowerPath    string
 	lowerTitle   string
 	lowerAliases []string
@@ -447,7 +448,7 @@ func (g *graphSnap) finalize(eagerTrigrams bool) {
 	}
 }
 func scanDocs(ctx context.Context, tx *sql.Tx, paths string) ([]docNode, error) {
-	q := "SELECT path, title, entity, aliases, tags, properties, content, headings FROM notes"
+	q := "SELECT path, title, entity, aliases, tags, properties, content, content_hash, headings FROM notes"
 	var args []any
 	if paths != "" {
 		q += " WHERE path IN (SELECT value FROM json_each(?))"
@@ -461,11 +462,11 @@ func scanDocs(ctx context.Context, tx *sql.Tx, paths string) ([]docNode, error) 
 	defer rows.Close()
 	var docs []docNode
 	for rows.Next() {
-		var path, title, entity, aliases, tags, props, content, headings string
-		if err := rows.Scan(&path, &title, &entity, &aliases, &tags, &props, &content, &headings); err != nil {
+		var path, title, entity, aliases, tags, props, content, hash, headings string
+		if err := rows.Scan(&path, &title, &entity, &aliases, &tags, &props, &content, &hash, &headings); err != nil {
 			return nil, err
 		}
-		d := docNode{Node: Node{Path: path, Title: title, Entity: unique.Make(entity).Value()}, content: content}
+		d := docNode{Node: Node{Path: path, Title: title, Entity: unique.Make(entity).Value()}, content: content, contentHash: hash}
 		if aliases != "[]" {
 			if err := json.Unmarshal([]byte(aliases), &d.aliases); err != nil {
 				return nil, err

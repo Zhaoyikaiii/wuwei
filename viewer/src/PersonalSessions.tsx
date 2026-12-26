@@ -1,6 +1,6 @@
 import {createContext, useContext} from 'react'
 import {useQuery} from '@tanstack/react-query'
-import {getHerdrSessions, type PersonalChatAgent} from './api'
+import {getHerdrSessions, type PersonalChatAgent, type PersonalExecution} from './api'
 import {tr} from './i18n'
 
 type SessionContext = {
@@ -19,6 +19,13 @@ const agentState: Record<string, {label: Parameters<typeof tr>[0]; tone: Tone}> 
 
 export function sessionState(state: string) {
   return agentState[state] ?? {label: '状态未知' as const, tone: 'idle' as const}
+}
+
+// A short address can be reused after a restart. Check the selected
+// instance before showing activity or offering controls for that address.
+export function matchesSession(data: PersonalExecution, id: string, machine: string, created: number) {
+  return data.agent.id === id && data.agent.machine === machine && data.created_ms === created &&
+    (data.agent.created_ms == null || data.agent.created_ms === created)
 }
 
 // Support both a leading address and a mention after an existing draft.
