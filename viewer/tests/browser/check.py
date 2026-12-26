@@ -109,6 +109,15 @@ def check_kanban(page):
     assert picker.locator(".qv-tabs-wrap").bounding_box()["width"] > 200
     assert page.evaluate("personalWrites") == []
 
+    page.goto("http://reader.test/index.html?kanban&view=kanban#personal")
+    expect(board).to_have_accessible_name("看板 · Tasks")
+    expect(board.locator(".kb-open")).to_be_in_viewport()
+    board.get_by_role("button", name="关闭看板").click()
+    expect(board).not_to_be_attached()
+    page.set_viewport_size({"width": 1280, "height": 800})
+    expect(board).not_to_be_attached()
+    assert page.evaluate("personalWrites") == []
+
 
 def check_kanban_assistant(page):
     page.set_viewport_size({"width": 1280, "height": 800})

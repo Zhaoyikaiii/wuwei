@@ -91,6 +91,7 @@ export function useWorkspace(
       setPrefs(next)
     }
     return {
+      workspaceReady: info !== empty,
       canvasOpen, root, groupId, revision, changedPaths: paths, info, created, setCreated, schema, nodes, prefs, savePrefs, clean, file, job, dismiss: () => setJob(null),
       newNote, supersedeNote, saveAINote, openSchema, openSettings, create, missing, issue, setIssue, refresh: () => refresh(), searchTag, drafts, approvals,
     }

@@ -376,6 +376,21 @@ export default function App() {
   const openDefaultBoard = () => {
     if (kanban.preferred) openBoard(kanban.preferred)
   }
+  // A bookmark is a one-time navigation request. Refreshing the index,
+  // dismissing the board or switching groups must not bring it back.
+  const openedFromLink = useRef(false)
+  const openLinkedBoard = useEffectEvent(() => {
+    if (openedFromLink.current) return
+    openedFromLink.current = true
+    if (kanban.preferred) openDefaultBoard()
+    else desk.setIssue(tr('暂无可用的看板视图'))
+  })
+  useEffect(() => {
+    if (native || location.pathname === '/personal' || openedFromLink.current || !walk.root || !desk.workspaceReady || loading) return
+    if (new URLSearchParams(location.search).get('view') !== 'kanban') return
+    const frame = requestAnimationFrame(openLinkedBoard)
+    return () => cancelAnimationFrame(frame)
+  }, [walk.root, desk.workspaceReady, loading])
   const addCard = useCallback((path: string) => {
     setMenu(null); setWorkflowsFocused(false); clearPeekTimer(); setHoverPeek(false); open(path); closeDrawer()
   }, [open, closeDrawer, clearPeekTimer])
