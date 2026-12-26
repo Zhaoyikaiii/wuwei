@@ -9,19 +9,13 @@
 <script type="module">
   // Each card owns one Rune viewport. Only the host application reads vault files.
   import init, {Reader} from './reader.js'
-  async function bytes(name) {
-    const response = await fetch(name)
-    if (!response.ok) throw Error(name + ' · ' + response.status)
-    return new Uint8Array(await response.arrayBuffer())
-  }
   window.pdfHeading = (title, depth, page, top) => ({title, depth, page, top})
   window.pdfThumbnail = (width, height, rgba) => new ImageData(new Uint8ClampedArray(rgba), width, height)
   // The borrowed WASM slice is valid only during this call.
   window.pdfPageMatches = (ranges, before, match, after) => ({ranges: ranges.slice(), before, match, after})
-  window.openPdf = async (data, page, report, selection, edit, area, excerpt, links, position) => {
-    const [, fonts, cmaps] = await Promise.all([
-      init(), bytes('standard-fonts.bin'), bytes('cmaps.brotli'),
-    ])
+  window.openPdf = async (data, page, report, selection, edit, area, excerpt, links, position, runtime) => {
+    const {module, fonts, cmaps} = await runtime()
+    await init({module_or_path: module})
     window.reportPdfView = report
     window.reportPdfSelection = selection
     window.editPdfMark = edit

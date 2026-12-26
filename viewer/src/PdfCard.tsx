@@ -15,6 +15,7 @@ import {PdfExcerpts, PdfNavigation, type PdfMode, type PdfNavigator} from './Pdf
 import {MarkButtons, MarkPanel, useAnnotations} from './Annotations'
 import {PdfRecognition, usePdfLayers, type Scan} from './PdfRecognition'
 import {pngCrop} from './pdfImage'
+import {loadPdfRuntime} from './pdfRuntime'
 
 const actions = ['highlight', 'note', 'terminal', 'append', 'choose', 'translate'] as const
 const autoAppend = actions.length
@@ -39,7 +40,7 @@ interface ReaderWindow extends Window {
     fitWidth: boolean, left: number, top: number, back: boolean, forward: boolean) => void,
     selection: (text: string, lines: Float32Array, action: number, context: string, error: string) => void, edit: (index: number) => void,
     area: (rect: Float32Array, text: string) => void, excerpt: (found: boolean) => void,
-    links: (indices: Uint32Array, mark?: number) => void, position?: Partial<PdfPosition>): Promise<Reader>
+    links: (indices: Uint32Array, mark?: number) => void, position: Partial<PdfPosition>, runtime: typeof loadPdfRuntime): Promise<Reader>
 }
 interface Props {groupId: string; viewKey?: string; duplicate?: (page: number) => void; path: string; page?: number; onPage: (path: string, page: number) => void; active: boolean; onActivate: () => void}
 
@@ -291,7 +292,7 @@ function PdfReader({positionKey, groupId, path, viewKey = path, duplicate, page:
     // Apply a pending page before useWalk persists the workspace on exit.
     window.addEventListener('pagehide', () => flushSync(flush), {capture:true, signal})
     window.addEventListener('wuwei:flush-reading', flush, {signal})
-    // The frame takes focus on startup. Activate the card only on actual input.
+    // Mounting a background reader must not activate its card.
     frame.addEventListener('pointerdown', activate, {capture: true, signal})
     frame.addEventListener('keydown', activate, {capture: true, signal})
     async function load(host: ReaderWindow) {
@@ -335,7 +336,7 @@ function PdfReader({positionKey, groupId, path, viewKey = path, duplicate, page:
         if (!signal.aborted) capture(quote, lines, action, context, message)
       }, index => { if (!signal.aborted) edit(index) }, (...args) => { if (!signal.aborted) region(...args) },
       found => { if (!signal.aborted) setMissed(!found) },
-      (indices, mark) => { if (!signal.aborted) hit(indices, mark) }, position)
+      (indices, mark) => { if (!signal.aborted) hit(indices, mark) }, position, loadPdfRuntime)
       if (signal.aborted) return
       setReader(handle)
       if (current.current.page !== initial) handle.jump(current.current.page)

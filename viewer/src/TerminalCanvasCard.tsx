@@ -8,7 +8,8 @@ import {Icon} from './Icon'
 import type {HerdrTerminal} from './api'
 import {useDesk} from './desk'
 import {noteLimits, type Rect} from './boardGeometry'
-import {CardResizeHandles, findGroupTabAt, findNoteCardAt, useCardDrag} from './WalkLayer'
+import {CardResizeHandles, useCardDrag} from './WalkLayer'
+import {findCardDropTarget} from './cardDrag.ts'
 import type {CanvasTerminalCard} from './useCanvasTerminals'
 import {groupLabel} from './groupState'
 import type {Group} from './useWalk'
@@ -50,17 +51,9 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
   const cardRef = useRef<HTMLElement>(null)
   const [menu, setMenu] = useState<MenuPoint | null>(null)
   const drop = useMemo(() => (onMoveToGroup || onAttachToTabGroup ? {
-    find: (x: number, y: number) => {
-      if (onMoveToGroup) {
-        const tab = findGroupTabAt(x, y)
-        if (tab) return {el: tab, attr: 'data-drop-target'}
-      }
-      if (onAttachToTabGroup) {
-        const noteCard = findNoteCardAt(x, y, cardRef.current)
-        if (noteCard && noteCard.dataset.tabGroup) return {el: noteCard, attr: 'data-tab-drop-target'}
-      }
-      return null
-    },
+    find: (x: number, y: number) => findCardDropTarget(x, y, cardRef.current, {
+      groups: !!onMoveToGroup, cards: !!onAttachToTabGroup,
+    }),
     commit: (el: HTMLElement) => {
       if (el.dataset.groupId && onMoveToGroup) {
         onMoveToGroup(el.dataset.groupId)

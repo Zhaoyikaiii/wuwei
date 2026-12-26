@@ -6,7 +6,7 @@ function snapshot() {
   const memory = (performance as Performance & {memory?: {usedJSHeapSize: number}}).memory
   return {
     cards: document.querySelectorAll('.walk-plane .card-content').length,
-    terminals: document.querySelectorAll('.herdr-screen .xterm').length,
+    terminals: document.querySelectorAll('.herdr-grid[data-mounted]').length,
     heap: memory && (memory.usedJSHeapSize / 1048576).toFixed(1),
   }
 }

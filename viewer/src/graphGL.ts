@@ -8,6 +8,11 @@ export function graphBuffers(g: Geometry) {
   return {data: new Float32Array((g.ends.length / 2 + g.count) * stride), highlighted: new Uint8Array(g.count)}
 }
 
+function writeEdge(data: Float32Array, j: number, p: Projection, a: number, b: number) {
+  data[j] = p.x[a]; data[j + 1] = p.y[a]; data[j + 2] = p.x[b]; data[j + 3] = p.y[b]
+  data[j + 4] = p.r[a]; data[j + 5] = p.r[b]
+}
+
 // 按底层边、底层点、焦点边、邻居和焦点排布，避免透明层重复叠色。
 export function packGraph(buffers: ReturnType<typeof graphBuffers>, g: Geometry, p: Projection, focus: number) {
   const {data, highlighted} = buffers
@@ -22,8 +27,7 @@ export function packGraph(buffers: ReturnType<typeof graphBuffers>, g: Geometry,
   let edge = 0, node = backgroundEdges, incident = background, neighbor = background + edges - backgroundEdges
   for (let k = 0; k < g.ends.length; k += 2) {
     const a = g.ends[k], b = g.ends[k + 1], j = (a === focus || b === focus ? incident++ : edge++) * stride
-    data[j] = p.x[a]; data[j + 1] = p.y[a]; data[j + 2] = p.x[b]; data[j + 3] = p.y[b]
-    data[j + 4] = p.r[a]; data[j + 5] = p.r[b]
+    writeEdge(data, j, p, a, b)
   }
   for (let k = g.count - 1; k >= 0; k--) {
     const i = g.byDegree[k], j = (i === focus ? total - 1 : highlighted[i] ? neighbor++ : node++) * stride
@@ -194,7 +198,7 @@ function programFor(gl: WebGL2RenderingContext, vertex: string, fragment: string
 
 interface DrawOptions {
   showGraph: boolean; gridOpacity: number; focus: number; labels: boolean
-  dragging: boolean; moving: boolean; resizing: boolean
+  dragging: boolean; moving: boolean; resizing: boolean; panning?: boolean
 }
 
 // GPU 保留整张图集，CPU 只暂存当前行新增的连续矩形。
@@ -293,8 +297,8 @@ function labelAtlas(gl: WebGL2RenderingContext, g: Geometry) {
   return {draw, dispose}
 }
 
-function resizeSurface(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext, p: Projection, dpr: number, resizing: boolean) {
-  const w = Math.round(p.width * dpr), h = Math.round(p.height * dpr)
+function resizeSurface(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext, cssWidth: number, cssHeight: number, dpr: number, resizing: boolean) {
+  const w = Math.round(cssWidth * dpr), h = Math.round(cssHeight * dpr)
   const size = (current: number, target: number) => {
     if (!resizing) return target
     return target <= current ? current : Math.ceil(target / 256) * 256
@@ -344,9 +348,10 @@ function createGraphGL(canvas: HTMLCanvasElement, g: Geometry) {
     gl.vertexAttribPointer(2, 2, gl.FLOAT, false, bytes, start * bytes + 16)
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, end - start)
   }
-  const draw = (p: Projection, cam: Camera, palette: ThemePalette, {focus, labels, showGraph, gridOpacity, resizing}: DrawOptions) => {
+  const draw = (p: Projection, cam: Camera, palette: ThemePalette, {focus, labels, showGraph, gridOpacity, resizing}: DrawOptions, pad: number) => {
     const dpr = pixelRatio()
-    resizeSurface(canvas, gl, p, dpr, resizing)
+    const w = p.width + 2 * pad, h = p.height + 2 * pad
+    resizeSurface(canvas, gl, w, h, dpr, resizing)
     gl.clear(gl.COLOR_BUFFER_BIT)
     if (theme !== palette) {
       const values = packColors(palette)
@@ -361,7 +366,7 @@ function createGraphGL(canvas: HTMLCanvasElement, g: Geometry) {
       // 全屏三角形只读 gl_VertexID，不依赖图谱实例缓冲是否已填充。
       gl.bindVertexArray(null)
       gl.useProgram(grid)
-      gl.uniform4f(view, p.width / 2, -p.height / 2, cam.x % gap, cam.y % gap)
+      gl.uniform4f(view, w / 2, -h / 2, cam.x % gap, cam.y % gap)
       gl.uniform3f(dots, gap, dpr, gridOpacity)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     }
@@ -370,12 +375,25 @@ function createGraphGL(canvas: HTMLCanvasElement, g: Geometry) {
     gl.useProgram(program)
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
     if (last !== p || revision !== p.revision || selected !== focus) {
-      ranges = packGraph(buffers, g, p, focus)
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, buffers.data)
+      const {data} = buffers
+      if (last === p && selected === focus && focus >= 0 && focus === p.movedNode && revision >= p.movedSince) {
+        // incident 与打包时的边顺序一致。连同中间的邻居一次上传，避免为每条边调用 WebGL。
+        const start = ranges.background * stride, node = (ranges.total - 1) * stride
+        let j = start
+        for (const k of g.incident[focus]) {
+          writeEdge(data, j, p, g.ends[k], g.ends[k + 1])
+          j += stride
+        }
+        data[node] = p.x[focus]; data[node + 1] = p.y[focus]
+        gl.bufferSubData(gl.ARRAY_BUFFER, start * data.BYTES_PER_ELEMENT, data, start, node + 2 - start)
+      } else {
+        ranges = packGraph(buffers, g, p, focus)
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, data)
+      }
       last = p; revision = p.revision; selected = focus
     }
     gl.uniform1i(highlight, palette.accentOnFocus ? nodeColors.length + 2 : focus < 0 ? 0 : g.colors[focus])
-    gl.uniform2f(viewport, p.width, p.height)
+    gl.uniform2f(viewport, w, h)
     gl.uniform3f(camera, cam.x, cam.y, cam.zoom)
     gl.uniform1f(ratio, dpr)
     gl.uniform1f(lineWidth, edgeWidth(g.count, cam.zoom))
@@ -384,8 +402,11 @@ function createGraphGL(canvas: HTMLCanvasElement, g: Geometry) {
     batch(backgroundEdges, background, false, false)
     batch(background, incident, true, true)
     batch(incident, total, false, true)
-    if (labels || focus >= 0) atlas.draw(p, cam, focus, labels, palette, dpr)
-    else p.labels.length = 0
+    if (labels || focus >= 0) {
+      // 文字仍按实际视口排版，避免开始平移时改变标签密度和位置。
+      if (pad) gl.viewport(Math.round(pad * dpr), Math.round(pad * dpr), Math.round(p.width * dpr), Math.round(p.height * dpr))
+      atlas.draw(p, cam, focus, labels, palette, dpr)
+    } else p.labels.length = 0
   }
   const dispose = () => {
     gl.deleteVertexArray(shapes)
@@ -403,11 +424,39 @@ export function graphRenderer(surface: HTMLCanvasElement, overlay: HTMLCanvasEle
   const cache = new GraphCache()
   let gpu: ReturnType<typeof createGraphGL> | undefined
   let dots: HTMLDivElement | undefined, gap: number | undefined
+  // 平移时多画一圈，边界内只移动合成层。指针层和缩略图仍使用真实视口。
+  let pan: {
+    p: Projection; revision: number; palette: ThemePalette; options: DrawOptions; dpr: number
+    width: number; height: number; origin: Camera; dx: number; dy: number
+  } | undefined
+  function resetPan() {
+    if (!pan) return
+    surface.style.transform = ''
+    pan = undefined
+  }
+  function drawPan(p: Projection, cam: Camera, palette: ThemePalette, options: DrawOptions) {
+    const dpr = pixelRatio(), pad = Math.round(Math.min(128, p.width / 6, p.height / 6) * dpr) / dpr
+    if (!pan || pan.p !== p || pan.revision !== p.revision || pan.palette !== palette || pan.dpr !== dpr ||
+      pan.width !== p.width || pan.height !== p.height ||
+      pan.origin.zoom !== cam.zoom || Math.abs(cam.x - pan.origin.x) > pad || Math.abs(cam.y - pan.origin.y) > pad ||
+      pan.options.focus !== options.focus || pan.options.labels !== options.labels ||
+      pan.options.gridOpacity !== options.gridOpacity || pan.options.showGraph !== options.showGraph) {
+      gpu!.draw(p, cam, palette, options, pad)
+      pan = {p, revision: p.revision, palette, options: {...options}, dpr, width: p.width, height: p.height, origin: {...cam}, dx: 0, dy: 0}
+    }
+    const dx = cam.x - pan.origin.x, dy = cam.y - pan.origin.y
+    for (const label of p.labels) {
+      label.x += dx - pan.dx
+      label.y += dy - pan.dy
+    }
+    pan.dx = dx; pan.dy = dy
+    surface.style.transform = `translate3d(${dx - pad}px,${dy - pad}px,0)`
+  }
   function removeGrid() {
     dots?.remove()
     dots = undefined; gap = undefined
   }
-  surface.addEventListener('webglcontextlost', e => { e.preventDefault(); gpu = null; redraw() }, {signal})
+  surface.addEventListener('webglcontextlost', e => { e.preventDefault(); resetPan(); gpu = null; redraw() }, {signal})
   surface.addEventListener('webglcontextrestored', () => { gpu = undefined; cache.clear(); removeGrid(); redraw() }, {signal})
   return {
     get fallback() { return gpu === null },
@@ -417,6 +466,7 @@ export function graphRenderer(surface: HTMLCanvasElement, overlay: HTMLCanvasEle
         p.labels.length = 0
         if (overlay.width) { overlay.width = 0; cache.clear() }
         if (!gridOpacity) {
+          resetPan()
           if (surface.width) surface.width = 0
           removeGrid()
           return
@@ -425,7 +475,9 @@ export function graphRenderer(surface: HTMLCanvasElement, overlay: HTMLCanvasEle
       if (gpu === undefined) gpu = createGraphGL(surface, g)
       if (gpu) {
         if (overlay.width) overlay.width = 0
-        return gpu.draw(p, cam, palette, options)
+        if (options.panning && !dragging && !options.resizing) return drawPan(p, cam, palette, options)
+        resetPan()
+        return gpu.draw(p, cam, palette, options, 0)
       }
       if (gridOpacity) {
         if (!dots) {
@@ -438,6 +490,6 @@ export function graphRenderer(surface: HTMLCanvasElement, overlay: HTMLCanvasEle
       } else removeGrid()
       if (showGraph) paint(overlay, g, p, cam, focus, labels, palette, dragging ? undefined : cache, moving)
     },
-    dispose() { removeGrid(); cache.clear(); gpu?.dispose() },
+    dispose() { resetPan(); removeGrid(); cache.clear(); gpu?.dispose() },
   }
 }

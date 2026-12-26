@@ -29,7 +29,9 @@ test('拖动和缩放每帧只写入最后一次输入，松手不丢失帧间�
   ]) {
     for (const end of ['松手', '首帧前松手', '卸载', '首帧前卸载', '单击']) {
       const el = {style: {}, dataset: {}, parentElement: {append: el => guides.add(el)}, offsetWidth: 400, getBoundingClientRect: () => ({width: 200})}
-      const live = [], d = beginCardDrag(el, rect, limits, pointer(8, 10), resize, next => live.push(next))
+      const live = [], hits = []
+      const d = beginCardDrag(el, rect, limits, pointer(8, 10), resize, next => live.push(next),
+        (x, y) => hits.push([x, y, el.style.transform]))
       const label = name + end
       if (end === '单击') {
         d.move(pointer(8, 10))
@@ -39,6 +41,7 @@ test('拖动和缩放每帧只写入最后一次输入，松手不丢失帧间�
       }
       d.move(pointer(10, 8)); d.move(pointer(14, 6)); d.move(pointer(20, 4))
       assert.deepEqual([el.style, el.dataset, live, pending.size], [{}, {}, [], 1], label)
+      assert.deepEqual(hits, [], label)
       const painted = !end.startsWith('首帧前')
       if (painted) {
         tick()
@@ -68,6 +71,8 @@ test('拖动和缩放每帧只写入最后一次输入，松手不丢失帧间�
       assert.equal(guides.size, 0, label)
       assert.deepEqual(el.dataset, {}, label)
       assert.deepEqual(live, painted ? [preview, null] : [], label)
+      // 每帧仅在写入样式前检测最后一个落点，取消和调整尺寸不检测。
+      assert.deepEqual(hits, painted && !resize ? [[20, 4, undefined]] : [], label)
     }
   }
 

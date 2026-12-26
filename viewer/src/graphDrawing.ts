@@ -55,19 +55,68 @@ export function project(layout: GlobalLayout, width: number, height: number) {
     const d = layout.degree[i]
     r[i] = count < 24 ? Math.min(14, 6 + Math.sqrt(d) * 1.6) : d ? Math.min(13, unit * (1.01 + 1.14 * Math.log1p(d))) : unit * 1.45
   }
-  return {width, height, ax, ay, x, y, r, revision: 0, labels: [] as Label[]}
+  return {width, height, ax, ay, x, y, r, revision: 0, movedNode: -1, movedSince: 0, labels: [] as Label[]}
 }
 export type Projection = ReturnType<typeof project>
 
-const radius = (r: number, zoom: number) => Math.max(0.8, Math.min(25, r * Math.sqrt(zoom)))
+export function moveNode(p: Projection, id: number, dx: number, dy: number) {
+  // 两帧之间可能收到多次移动，甚至切换节点。记录从哪个版本起只有这个节点变化。
+  if (p.movedNode !== id) { p.movedNode = id; p.movedSince = p.revision }
+  p.x[id] += dx; p.y[id] += dy; p.revision++
+}
+
+const maxRadius = 25
+const radius = (r: number, zoom: number) => Math.max(0.8, Math.min(maxRadius, r * Math.sqrt(zoom)))
+
+// 按投影坐标分格，平移和缩放共用。拖动期间不做命中检测，等下一次查询再更新索引。
+const hitCell = 40
+const hitGrids = new WeakMap<Projection, {revision: number; rows: Map<number, Map<number, number[]>>; candidates: number[]}>()
+function hitGrid(p: Projection) {
+  const cached = hitGrids.get(p)
+  if (cached?.revision === p.revision) return cached
+  const rows = new Map<number, Map<number, number[]>>()
+  for (let i = 0; i < p.x.length; i++) {
+    const x = Math.floor(p.x[i] / hitCell), y = Math.floor(p.y[i] / hitCell)
+    let row = rows.get(y)
+    if (!row) rows.set(y, row = new Map())
+    const cell = row.get(x)
+    if (cell) cell.push(i)
+    else row.set(x, [i])
+  }
+  const grid = {revision: p.revision, rows, candidates: [] as number[]}
+  hitGrids.set(p, grid)
+  return grid
+}
+
+function nearby(p: Projection, cx: number, cy: number, reach: number) {
+  // 小图和极低缩放下直接扫描，避免索引本身的开销。
+  if (p.x.length < 2048 || reach > hitCell * 4) return
+  const {rows, candidates} = hitGrid(p)
+  candidates.length = 0
+  const left = Math.floor((cx - reach) / hitCell), right = Math.floor((cx + reach) / hitCell)
+  const top = Math.floor((cy - reach) / hitCell), bottom = Math.floor((cy + reach) / hitCell)
+  for (let y = 0; y <= bottom - top; y++) {
+    const row = rows.get(top + y)
+    if (!row) continue
+    for (let x = 0; x <= right - left; x++) {
+      const cell = row.get(left + x)
+      if (cell) for (const i of cell) candidates.push(i)
+    }
+  }
+  return candidates
+}
 
 export function hit(p: Projection, cam: Camera, mouse: Point, slop: number) {
   for (const box of p.labels) if (Math.abs(mouse.x - box.x) <= box.pad && Math.abs(mouse.y - box.y) <= 10) return box.id
+  const ox = p.width / 2 + cam.x, oy = p.height / 2 + cam.y, zoom = cam.zoom
+  const ids = nearby(p, (mouse.x - ox) / zoom, (mouse.y - oy) / zoom, (maxRadius + slop) / zoom)
+  const count = ids ? ids.length : p.x.length
   let best = -1, distance = Infinity
-  for (let i = 0; i < p.x.length; i++) {
-    const dx = p.width / 2 + cam.x + p.x[i] * cam.zoom - mouse.x, dy = p.height / 2 + cam.y + p.y[i] * cam.zoom - mouse.y
-    const r = radius(p.r[i], cam.zoom) + slop, d = dx * dx + dy * dy
-    if (d <= r * r && d < distance) { best = i; distance = d }
+  for (let j = 0; j < count; j++) {
+    const i = ids ? ids[j] : j
+    const dx = ox + p.x[i] * zoom - mouse.x, dy = oy + p.y[i] * zoom - mouse.y
+    const r = radius(p.r[i], zoom) + slop, d = dx * dx + dy * dy
+    if (d <= r * r && (d < distance || (d === distance && i < best))) { best = i; distance = d }
   }
   return best
 }
@@ -88,8 +137,9 @@ function nodePaths() {
 }
 
 function circle(path: Path2D, x: number, y: number, size: number) {
-  // A square with half-side radii adds a closed circle without joining adjacent dots.
-  path.roundRect(x - size, y - size, 2 * size, 2 * size, size)
+  // WKWebView 填充数千个同色 roundRect 会阻塞拖动首帧。每个圆单独起笔，避免描边连到前一个点。
+  path.moveTo(x + size, y)
+  path.arc(x, y, size, 0, 2 * Math.PI)
 }
 
 export const gridGap = (zoom: number) => 24 * zoom / 2 ** Math.floor(Math.log2(zoom))

@@ -1,4 +1,4 @@
-import {useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
+import {useEffect, useRef, useState, type RefObject} from 'react'
 import {MarkButtons, MarkPanel, useAnnotations} from './Annotations'
 import {findQuote, markColor} from './annotationModel'
 import {tr} from './i18n'
@@ -105,9 +105,10 @@ export function NoteAnnotations({path, panel, active}: {path: string; panel: Ref
     return () => document.removeEventListener('selectionchange', select)
   }, [panel])
 
-  useLayoutEffect(() => {
-    if (!marks.length) return
-    const root = panel.current!
+  // 拖入标签区会重新挂载笔记。缓存的标注可能先于后面的正文面板就绪。
+  useEffect(() => {
+    if (!marks.length || !panel.current) return
+    const root = panel.current
     const active = ranges.current
     function clear() {
       for (const [m, r] of active) {

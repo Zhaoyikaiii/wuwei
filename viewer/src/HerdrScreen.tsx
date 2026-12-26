@@ -2,6 +2,7 @@ import {tr} from './i18n.ts'
 import {useEffect, useRef, useState, type ReactNode} from 'react'
 import {useNearCanvas} from './useNearCanvas'
 import type {Terminal} from '@xterm/xterm'
+import terminalCss from '@xterm/xterm/css/xterm.css' with {type: 'text'}
 import {terminalRetryDelay} from './workspaceTerminal'
 import {agentApi, copyText, errorText, type HerdrTerminal} from './api'
 import {eventToStroke, expandSequence, formatCombo, resolveShortcut, stepSequence} from './commands'
@@ -28,12 +29,30 @@ export function focusCanvasFromTerminal(notePath?: string) {
   }
 }
 
+// xterm 打开、缩放和测量字宽时会反复注入样式。将样式限制在各自终端内，避免整张画布重新排版。
+function terminalHost(grid: HTMLElement) {
+  const root = grid.shadowRoot ?? grid.attachShadow({mode: 'open'})
+  const style = document.createElement('style'), host = document.createElement('div')
+  style.textContent = terminalCss + `
+    *,*::before,*::after{box-sizing:border-box}
+    textarea{font:inherit;color:inherit}
+    .xterm-scrollable-element>.scrollbar{display:none!important}
+    .xterm .xterm-viewport{background:var(--terminal-viewport-bg,${darkTerminal.background})}
+  `
+  root.replaceChildren(style, host)
+  return host
+}
+
+function terminalInput(scope: string) {
+  return document.querySelector(scope + ' .herdr-grid[data-mounted]')?.shadowRoot?.querySelector<HTMLTextAreaElement>('.xterm-helper-textarea')
+}
+
 export function focusActiveTerminal(): boolean {
   const xtermInput =
-    document.querySelector<HTMLElement>('.agent-panel:not([hidden]) .herdr-screen .xterm-helper-textarea') ||
-    document.querySelector<HTMLElement>('.terminal-card[data-active=true] .herdr-screen .xterm-helper-textarea') ||
-    document.querySelector<HTMLElement>('.terminal-card .herdr-screen .xterm-helper-textarea') ||
-    document.querySelector<HTMLElement>('.herdr-screen .xterm-helper-textarea')
+    terminalInput('.agent-panel:not([hidden])') ||
+    terminalInput('.terminal-card[data-active=true]') ||
+    terminalInput('.terminal-card') ||
+    terminalInput('.herdr-screen')
   if (xtermInput) {
     xtermInput.focus()
     return true
@@ -48,7 +67,7 @@ export function focusActiveTerminal(): boolean {
 
 export function focusCanvasTerminalById(id: string): boolean {
   const esc = CSS.escape(id)
-  const xtermInput = document.querySelector<HTMLElement>(`[data-terminal-id="${esc}"] .herdr-screen .xterm-helper-textarea`)
+  const xtermInput = terminalInput(`[data-terminal-id="${esc}"]`)
   if (xtermInput) {
     xtermInput.focus()
     return true
@@ -210,8 +229,9 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
   const autoFocusRef = useRef(autoFocus); autoFocusRef.current = autoFocus
 
   // 后台只释放屏幕订阅和渲染器，不结束 Herdr 进程。保留正在阅读的滚动历史和选区。
-  const near = useNearCanvas(viewport)
   const [suspended, suspend] = useState(true)
+  // 快速经过时跳过后台终端的首次排版。已连接或正在激活的终端照常响应。
+  const near = useNearCanvas(viewport, true, suspended && !autoFocus)
   useEffect(() => {
     const box = viewport.current!
     let timer: number | undefined
@@ -451,7 +471,8 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
         return true
       })
       for (const code of [8, 52]) term.parser.registerOscHandler(code, () => true)
-      term.open(grid)
+      term.open(terminalHost(grid))
+      grid.dataset.mounted = 'true'
       if (sidebar) {
         const refreshTheme = () => { term.options.theme = theme() }
         const appearance = new MutationObserver(refreshTheme)
@@ -526,7 +547,9 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
       clearTimeout(stable)
       close()
       view.current?.dispose(); view.current = null
-      t?.dispose(); terminal.current = null; grid.replaceChildren()
+      t?.dispose(); terminal.current = null
+      delete grid.dataset.mounted
+      grid.shadowRoot?.replaceChildren()
     }
   }, [id, generation, retry, suspended])
 

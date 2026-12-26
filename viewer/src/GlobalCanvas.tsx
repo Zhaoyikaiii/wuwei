@@ -4,7 +4,7 @@ import {layoutSteps} from './globalLayout'
 import {milestone} from './performanceStats'
 import {CanvasViews, type Drawing} from './canvasViews'
 import {native} from './api'
-import {geometry, initial, project, hit, pixelRatio, drawMini, miniFrame, readPalette, type Point, type Camera} from './graphDrawing.ts'
+import {geometry, initial, project, moveNode, hit, pixelRatio, drawMini, miniFrame, readPalette, type Point, type Camera} from './graphDrawing.ts'
 import {graphRenderer} from './graphGL.ts'
 import type {GlobalData} from './globalTypes'
 import {Icon} from './Icon'
@@ -50,7 +50,7 @@ const preview: Drawing = {graph: geometry([], []), edges: [], result: {
   xy: new Float32Array(), degree: new Uint32Array(), bounds: [0, 0, 0, 0],
 }}
 function planeTransform(c: Camera, width = 0, height = 0, moving = false) {
-  const dpr = window.devicePixelRatio || 1
+  const dpr = moving ? 1 : window.devicePixelRatio || 1
   const snap = (v: number, size: number) => {
     if (moving) return v
     const half = size / 2
@@ -79,6 +79,11 @@ function createSnapshot({root, allGroups: groups}: Board['walk']) {
 }
 
 export default function GlobalCanvas(props: Props) {
+  // 缩略图和导航状态只在画布内部变化，避免摘录上下文触发所有已打开的笔记和 PDF 重绘。
+  return <ExcerptProvider board={props.board}><CanvasViewport {...props} /></ExcerptProvider>
+}
+
+function CanvasViewport(props: Props) {
   const {nodes, edges, center, showGraph = true, labels, minimap, grid = true} = props
   const plane = useRef<HTMLDivElement>(null), zoomBtn = useRef<HTMLButtonElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null), surface = useRef<HTMLCanvasElement>(null)
@@ -130,12 +135,9 @@ export default function GlobalCanvas(props: Props) {
   }, [revealMinimap])
   const onCardInteract = useCallback((active: boolean) => {
     cardDragging.current = active
-    if (active) {
-      notifyNavigation(true)
-      controller.current?.update()
-    } else {
-      revealMinimap(false)
-    }
+    // 拖动预览只改变卡片和连线，松手后由 walk.visible 更新缩略图。
+    if (active) notifyNavigation(true)
+    else revealMinimap(false)
   }, [notifyNavigation, revealMinimap])
   useEffect(() => () => window.clearTimeout(minimapTimer.current), [])
 
@@ -214,25 +216,27 @@ export default function GlobalCanvas(props: Props) {
     let pinned = saved?.pinned ?? (restored ? pin() : -1), space = false, destination: Camera | null = null, wheelZooming = false
     let timer: ReturnType<typeof setTimeout>, settleTimer: ReturnType<typeof setTimeout> | undefined, resizeTimer: number | undefined
     let drag: {start: Point; id: number; moved: boolean} | null = null, pinchScale = 1
+    let settlingPan = false
     const points = new Map<number, Point>(), moved = saved?.moved ?? new Set<number>()
 
+    const cardPlane = plane.current!
     let lastTransform = ''
     const moving = () => !!(animation || settleTimer || (drag?.moved && drag.id < 0))
     const applyPlane = () => {
       const inMotion = moving()
-      // 即使最后一帧坐标不变，也要释放合成层，让文字按最终比例重新栅格化。
-      plot.toggleAttribute('data-camera-moving', inMotion && live.current.hasVisibleCards)
-      if (!plane.current || !live.current.hasVisibleCards) return
+      // 只切换卡片层自身的样式。祖先选择器会让 WebKit 遍历所有卡片。
+      cardPlane.toggleAttribute('data-camera-moving', inMotion && live.current.hasVisibleCards)
+      if (!live.current.hasVisibleCards) return
       const transform = planeTransform(cam, p.width, p.height, inMotion)
       if (lastTransform === transform) return
-      plane.current.style.transform = transform
+      cardPlane.style.transform = transform
       lastTransform = transform
     }
     const stop = () => {
       cancelAnimationFrame(animation)
       animation = 0; destination = null; wheelZooming = false
       clearTimeout(settleTimer)
-      settleTimer = undefined
+      settleTimer = undefined; settlingPan = false
     }
     const persist = () => { clearTimeout(timer); views.remember(id, destination ?? cam); save() }
     const schedule = () => { clearTimeout(timer); timer = setTimeout(persist, 350) }
@@ -258,6 +262,7 @@ export default function GlobalCanvas(props: Props) {
         // 阅读时悬停只提亮图谱，抵消共用画布从 .42 到 .76 的透明度变化。
         gridOpacity: !grid ? 0 : hasVisibleCards && hovered ? 0.42 / 0.76 : 1,
         dragging: !!drag?.moved && drag.id >= 0, moving: moving(), resizing: resizeTimer !== undefined,
+        panning: settlingPan || (!!drag?.moved && drag.id < 0 && points.size === 1),
       })
       applyPlane()
       if (plot.dataset.hovered !== String(hovered)) plot.dataset.hovered = String(hovered)
@@ -271,12 +276,16 @@ export default function GlobalCanvas(props: Props) {
       if (!animate || !live.current.motion) {
         const zoomed = next.zoom !== cam.zoom
         cam = next
-        // Snap the card plane and settle the Canvas2D fallback after the last delta.
-        if (!drag || zoomed) settleTimer = setTimeout(() => {
-          settleTimer = undefined
-          if (renderer.fallback && live.current.showGraph) draw()
-          else applyPlane()
-        }, 120)
+        // 触控板和缩略图的连续平移没有画布 pointerup，停稳后恢复原尺寸。
+        if (!drag || zoomed) {
+          settlingPan = !animate && !zoomed
+          settleTimer = setTimeout(() => {
+            settleTimer = undefined
+            if (settlingPan || (renderer.fallback && live.current.showGraph)) draw()
+            else applyPlane()
+            settlingPan = false
+          }, 120)
+        }
         draw(); return
       }
       cancelAnimationFrame(frame); frame = 0
@@ -418,12 +427,15 @@ export default function GlobalCanvas(props: Props) {
     }, opt)
     function pointerDown(e: PointerEvent) {
       if (e.button > 1) return
+      const redraw = hover >= 0 || moving()
       el.focus({preventScroll: true}); stop(); el.setPointerCapture(e.pointerId)
       const start = local(e)
       points.set(e.pointerId, start)
       if (points.size > 1) notifyNavigation(true)
       drag = {start, id: !live.current.showGraph || space || e.button === 1 || live.current.mode === 'hand' ? -1 : hit(p, cam, start, e.pointerType === 'touch' ? 10 : 4), moved: points.size > 1}
-      hover = -1; cursor(); draw()
+      if (hover !== drag.id || points.size > 1) hover = -1
+      cursor()
+      if (redraw) draw()
     }
     el.addEventListener('pointerdown', pointerDown, opt)
     el.addEventListener('pointermove', (e) => {
@@ -446,8 +458,8 @@ export default function GlobalCanvas(props: Props) {
         if (before > 0) scale(after / before, {x: (prev.x + other.x) / 2, y: (prev.y + other.y) / 2})
         cam.x += dx / 2; cam.y += dy / 2; drag.id = -1
       } else if (drag.id >= 0) {
-        p.x[drag.id] += dx / cam.zoom; p.y[drag.id] += dy / cam.zoom
-        p.revision++; moved.add(drag.id); hover = drag.id
+        moveNode(p, drag.id, dx / cam.zoom, dy / cam.zoom)
+        moved.add(drag.id); hover = drag.id
       } else { cam.x += dx; cam.y += dy; schedule() }
       cursor(); draw()
     }, opt)
@@ -463,6 +475,7 @@ export default function GlobalCanvas(props: Props) {
     el.addEventListener('pointerleave', leave, opt)
     el.addEventListener('pointerup', up, opt)
     el.addEventListener('pointercancel', up, opt)
+    el.addEventListener('lostpointercapture', up, opt)
     plot.addEventListener('wheel', (e) => {
       if (e.defaultPrevented) return
       if (!e.ctrlKey && !e.metaKey) {
@@ -537,7 +550,7 @@ export default function GlobalCanvas(props: Props) {
       persist()
       if (scene) scene.view = {p, cam: destination ?? cam, moved, lastJump, docked, pinned}
       else views.defer(id, lastJump)
-      plot.removeAttribute('data-camera-moving')
+      cardPlane.removeAttribute('data-camera-moving')
       delete plot.dataset.space; delete plot.dataset.hovered; controller.current = null
       evs.abort(); ro.disconnect(); theme.disconnect(); cancelAnimationFrame(frame)
       if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
@@ -550,7 +563,6 @@ export default function GlobalCanvas(props: Props) {
   )
   const hasDockedCards = !!(walk.docked.length || props.board.terminals?.docked.length)
   return (
-    <ExcerptProvider board={props.board}>
     <div className="global-plot" {...pdfImport.drop} data-graph={showGraph} data-reading={hasVisibleCards} data-overview={overview} data-mode={mode} data-busy={busy} aria-busy={busy}
       onPointerDownCapture={e => {
         // A hand drag pans the canvas without activating or editing the note.
@@ -601,6 +613,5 @@ export default function GlobalCanvas(props: Props) {
         <canvas ref={mini} aria-label={tr('图谱导航缩略图')} title={tr('点击或拖动，快速定位')} />
       </div>
     </div>
-    </ExcerptProvider>
   )
 }

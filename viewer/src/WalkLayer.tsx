@@ -9,8 +9,8 @@ import {selectedAnchor} from './NoteAnnotations'
 import {PdfCard} from './PdfCard'
 import {Icon} from './Icon'
 import {nodeColor, nodeTypeLabel, type GlobalNode} from './globalTypes'
-import {connector, noteLimits, type Rect} from './boardGeometry'
-import {beginCardDrag, resizeCorners, type CardLimits, type ResizeCorner} from './cardDrag.ts'
+import {noteLimits, wireRouter, type Rect} from './boardGeometry'
+import {beginCardDrag, findCardDropTarget, highlightDrop, resizeCorners, type CardDropTarget, type CardLimits, type ResizeCorner} from './cardDrag.ts'
 import {tilingArea} from './boardViewport'
 import {resolveShortcut, toAriaKeyShortcuts, withShortcutHint} from './commands'
 import {useView} from './store'
@@ -32,38 +32,9 @@ export interface Board {
   moveTerminalToGroup?: (address: string, targetGroupId: string, sourceGroupId?: string) => void
 }
 
-export interface CardDropTarget {
-  el: HTMLElement
-  attr: string
-}
-
 export interface CardDropSpec {
   find: (clientX: number, clientY: number) => CardDropTarget | null
   commit: (el: HTMLElement) => void
-}
-
-export function findGroupTabAt(clientX: number, clientY: number): HTMLElement | null {
-  for (const el of document.elementsFromPoint(clientX, clientY)) {
-    const tab = (el as HTMLElement).closest?.<HTMLElement>('.group-tab[data-group-id]')
-    if (tab && tab.dataset.current !== 'true') return tab
-  }
-  return null
-}
-
-export function findNoteCardAt(clientX: number, clientY: number, excludeEl?: HTMLElement | null): HTMLElement | null {
-  for (const el of document.elementsFromPoint(clientX, clientY)) {
-    const card = (el as HTMLElement).closest?.<HTMLElement>('.walk-card[data-note-path]')
-    if (card && card !== excludeEl && !card.hidden && !card.closest('[hidden]')) return card
-  }
-  return null
-}
-
-export function findCombinableCardAt(clientX: number, clientY: number, excludeEl?: HTMLElement | null): HTMLElement | null {
-  for (const el of document.elementsFromPoint(clientX, clientY)) {
-    const card = (el as HTMLElement).closest?.<HTMLElement>('.walk-card[data-note-path],.walk-card.terminal-card[data-terminal-id]')
-    if (card && card !== excludeEl && !card.hidden && !card.closest('[hidden]')) return card
-  }
-  return null
 }
 
 function boardPointFromClient(clientX: number, clientY: number): {x: number; y: number} | null {
@@ -91,9 +62,7 @@ export function useCardDrag(
   const resizing = useRef(false)
   const hovered = useRef<CardDropTarget | null>(null)
   const clearHover = () => {
-    if (!hovered.current) return
-    hovered.current.el.removeAttribute(hovered.current.attr)
-    hovered.current = null
+    hovered.current = highlightDrop(hovered.current, null)
   }
   useLayoutEffect(() => () => { clearHover(); drag.current?.cancel(); drag.current = null }, [])
   function down(e: PointerEvent<HTMLDivElement>, resize: boolean | ResizeCorner = false) {
@@ -102,27 +71,20 @@ export function useCardDrag(
     if (resize) e.stopPropagation()
     e.currentTarget.setPointerCapture(e.pointerId)
     resizing.current = !!resize
-    drag.current = beginCardDrag(cardRef.current!, rect, limits, e, resize, onLive)
+    drag.current = beginCardDrag(cardRef.current!, rect, limits, e, resize, onLive, (x, y) => {
+      if (drop) hovered.current = highlightDrop(hovered.current, drop.find(x, y))
+    })
   }
   function onPointerMove(e: PointerEvent<HTMLDivElement>) {
     if (drag.current?.pointerId !== e.pointerId) return
     drag.current.move(e)
-    if (!resizing.current && drop) {
-      const next = drop.find(e.clientX, e.clientY)
-      if (hovered.current?.el !== next?.el || hovered.current?.attr !== next?.attr) {
-        clearHover()
-        if (next) {
-          next.el.setAttribute(next.attr, 'true')
-          hovered.current = next
-        }
-      }
-    }
   }
   function finish(e: PointerEvent<HTMLDivElement>) {
     const d = drag.current
     if (d?.pointerId !== e.pointerId) return
     drag.current = null
-    const target = !resizing.current && drop ? (drop.find(e.clientX, e.clientY) ?? hovered.current) : null
+    // The final move may still be waiting for its animation frame.
+    const target = e.type === 'pointerup' && !resizing.current && drop ? drop.find(e.clientX, e.clientY) : null
     clearHover()
     if (e.type !== 'pointerup') return d.cancel()
     if (target && drop) {
@@ -180,13 +142,17 @@ function TabStrip({walk, groupId, groupItems, sheetTabGroup, cards, search, card
     startX: number
     startY: number
     active: boolean
+    x: number
+    y: number
+    frame?: number
     ghost: HTMLDivElement | null
     hovered: CardDropTarget | null
   } | null>(null)
   const clearTabDrag = () => {
     const d = tabDrag.current
     if (!d) return
-    if (d.hovered) d.hovered.el.removeAttribute(d.hovered.attr)
+    if (d.frame !== undefined) cancelAnimationFrame(d.frame)
+    highlightDrop(d.hovered, null)
     d.ghost?.remove()
     tabDrag.current = null
   }
@@ -209,7 +175,10 @@ function TabStrip({walk, groupId, groupItems, sheetTabGroup, cards, search, card
   function onTabPointerDown(e: PointerEvent<HTMLButtonElement>, kind: 'note' | 'terminal', itemId: string, title: string, address?: string) {
     if (e.button !== 0 || tabDrag.current) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    tabDrag.current = {pointerId: e.pointerId, kind, id: itemId, address, title, startX: e.clientX, startY: e.clientY, active: false, ghost: null, hovered: null}
+    tabDrag.current = {
+      pointerId: e.pointerId, kind, id: itemId, address, title, startX: e.clientX, startY: e.clientY,
+      x: e.clientX, y: e.clientY, active: false, ghost: null, hovered: null,
+    }
   }
 
   const rebindRemainingIfSolo = (removingPath: string) => {
@@ -223,42 +192,35 @@ function TabStrip({walk, groupId, groupItems, sheetTabGroup, cards, search, card
     if (nextGroup !== sheetTabGroup) terminals.rebindTabGroup(sheetTabGroup, nextGroup)
   }
 
-  function findTabTarget(x: number, y: number, kind: 'note' | 'terminal'): CardDropTarget | null {
-    const tab = findGroupTabAt(x, y)
-    if (tab) return {el: tab, attr: 'data-drop-target'}
-    const targetCard = kind === 'note' ? findCombinableCardAt(x, y, sheetRef.current) : findNoteCardAt(x, y, sheetRef.current)
-    if (targetCard) return {el: targetCard, attr: 'data-tab-drop-target'}
-    return null
-  }
-
   function onTabPointerMove(e: PointerEvent<HTMLButtonElement>) {
     const d = tabDrag.current
     if (!d || d.pointerId !== e.pointerId) return
     if (!d.active) {
       if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 6) return
       d.active = true
-      const ghost = document.createElement('div')
-      ghost.className = 'tab-drag-ghost'
-      ghost.textContent = d.title
-      document.body.append(ghost)
-      d.ghost = ghost
     }
-    if (d.ghost) {
-      d.ghost.style.transform = `translate3d(${Math.round(e.clientX + 12)}px,${Math.round(e.clientY + 12)}px,0)`
-    }
-    const next = findTabTarget(e.clientX, e.clientY, d.kind)
-    if (d.hovered?.el !== next?.el || d.hovered?.attr !== next?.attr) {
-      if (d.hovered) d.hovered.el.removeAttribute(d.hovered.attr)
-      if (next) next.el.setAttribute(next.attr, 'true')
-      d.hovered = next
-    }
+    d.x = e.clientX
+    d.y = e.clientY
+    d.frame ??= requestAnimationFrame(() => {
+      d.frame = undefined
+      const next = findCardDropTarget(d.x, d.y, sheetRef.current, {terminals: d.kind === 'note'})
+      d.hovered = highlightDrop(d.hovered, next)
+      if (!d.ghost) {
+        d.ghost = document.createElement('div')
+        d.ghost.className = 'tab-drag-ghost'
+        d.ghost.textContent = d.title
+        document.body.append(d.ghost)
+      }
+      d.ghost.style.transform = `translate3d(${Math.round(d.x + 12)}px,${Math.round(d.y + 12)}px,0)`
+    })
   }
 
   function onTabPointerEnd(e: PointerEvent<HTMLButtonElement>) {
     const d = tabDrag.current
     if (!d || d.pointerId !== e.pointerId) return
     const {active, kind, id: itemId, address} = d
-    const target = active ? (findTabTarget(e.clientX, e.clientY, kind) ?? d.hovered) : null
+    const target = active && e.type === 'pointerup'
+      ? findCardDropTarget(e.clientX, e.clientY, sheetRef.current, {terminals: kind === 'note'}) : null
     clearTabDrag()
     if (!active || e.type !== 'pointerup') return
     if (target) {
@@ -390,16 +352,17 @@ type TabBodyProps = Pick<SheetProps, 'walk' | 'links' | 'revision' | 'cards' | '
 const TabBody = memo(function TabBody({walk, groupId, links, revision, cards, search, active, onFocusNote, path, pdfPage, selected, id, index}: TabBodyProps) {
   useLanguage()
   const body = useRef<HTMLDivElement>(null)
-  const near = useNearCanvas(body, selected && !active)
+  const pdf = isPdf(path)
+  const [visited, setVisited] = useState(selected && active)
+  const near = useNearCanvas(body, selected && !active && !(pdf && visited), pdf)
   const visible = selected && (active || near)
-  const [visited, setVisited] = useState(visible)
   if (visible && !visited) setVisited(true)
   const note = cards.get(path)
   const open = useCallback((to: string) => walk.open(to, path), [walk.open, path])
   return (
     <div ref={body} className="card-tab-body" hidden={!selected} role={id ? 'tabpanel' : undefined}
       id={id && id + '-panel-' + index} aria-labelledby={id && id + '-tab-' + index}>
-      {(visible || visited) && (isPdf(path) ? <PdfCard groupId={groupId} path={pdfPath(path)} viewKey={path} page={pdfPage}
+      {(visible || visited) && (pdf ? <PdfCard groupId={groupId} path={pdfPath(path)} viewKey={path} page={pdfPage}
         duplicate={n => walk.duplicatePdf(path,n)} onPage={(_, n) => walk.setPdfPage(path,n)}
         active={active} onActivate={() => { onFocusNote?.(); if (!active) walk.activate(path) }} />
         : note ? <CardContent groupId={groupId} note={note} cards={cards} links={links} revision={revision} visible={visible} active={active} open={open} />
@@ -427,13 +390,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
   }, [attachedTerminals, activeTerminalId, focused])
   const tabPaths = useMemo(() => tabs.map((t) => t.path), [tabs])
   const drop = useMemo<CardDropSpec>(() => ({
-    find: (x, y) => {
-      const tab = findGroupTabAt(x, y)
-      if (tab) return {el: tab, attr: 'data-drop-target'}
-      const targetCard = findCombinableCardAt(x, y, sheetRef.current)
-      if (targetCard) return {el: targetCard, attr: 'data-tab-drop-target'}
-      return null
-    },
+    find: (x, y) => findCardDropTarget(x, y, sheetRef.current, {terminals: true}),
     commit: (el) => {
       if (el.dataset.groupId) {
         const targetGroupId = el.dataset.groupId
@@ -617,26 +574,16 @@ export const WalkLayer = memo(function WalkLayer({board, plane, overview = false
   board: Board; plane: RefObject<HTMLDivElement | null>; overview?: boolean; onCardInteract?: (active: boolean) => void
 }) {
   const {groups, visible, canvasHops, active} = board.walk
-  const visibleRef = useRef(visible)
   const liveTerminals = useMemo(() => new Map((board.agents?.herdr?.terminals || []).map((t) => [t.address, t])), [board.agents?.herdr?.terminals])
   const liveRects = useRef(new Map<string, Rect>()), wireEls = useRef(new Map<SVGPathElement, {from: string; to: string}>())
-  const route = useCallback(() => {
-    if (!wireEls.current.size) return
-    // 非端点的卡片也会改变平铺列之间的走线路径。
-    const rects = new Map(visibleRef.current.map(c => [c.path, liveRects.current.get(c.path) ?? c]))
-    const obstacles = [...rects.values()]
-    for (const [el, {from, to}] of wireEls.current) {
-      const d = connector(rects.get(from)!, rects.get(to)!, obstacles)
-      if (el.getAttribute('d') !== d) el.setAttribute('d', d)
-    }
-  }, [])
+  const route = useRef<((path: string) => void) | undefined>(undefined)
   const onLive = useCallback((path: string, rect: Rect | null) => {
     const wasActive = liveRects.current.size > 0
     if (rect) liveRects.current.set(path, rect); else liveRects.current.delete(path)
     const isActive = liveRects.current.size > 0
-    if (isActive !== wasActive || isActive) onCardInteract?.(isActive)
-    route()
-  }, [route, onCardInteract])
+    if (isActive !== wasActive) onCardInteract?.(isActive)
+    route.current?.(path)
+  }, [onCardInteract])
   const wires = useMemo(() => {
     const edges = new Map<string, {from: string; to: string; both: boolean}>()
     for (const {from, to} of canvasHops) {
@@ -649,7 +596,11 @@ export const WalkLayer = memo(function WalkLayer({board, plane, overview = false
       return () => { wireEls.current.delete(el) }
     }}))
   }, [canvasHops])
-  useLayoutEffect(() => { visibleRef.current = visible; route() }, [visible, wires, route])
+  useLayoutEffect(() => {
+    route.current = wireEls.current.size ? wireRouter(visible, wireEls.current, liveRects.current, (el, d) => {
+      if (el.getAttribute('d') !== d) el.setAttribute('d', d)
+    }) : undefined
+  }, [visible, wires])
 
   return (
     <div ref={plane} className="walk-plane">

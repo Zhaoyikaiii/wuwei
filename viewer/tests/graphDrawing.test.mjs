@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {drawMini, geometry, GraphCache, graphView, hit, initial, layoutLabels, paint, positionGrid, project} from '../src/graphDrawing.ts'
+import {drawMini, geometry, GraphCache, graphView, hit, initial, layoutLabels, moveNode, paint, positionGrid, project} from '../src/graphDrawing.ts'
 import {graphRenderer} from '../src/graphGL.ts'
 
 const palette = {bg: 'paper', ink: 'ink', wire: 'wire', accent: 'accent', accentOnFocus: true,
@@ -9,6 +9,12 @@ const palette = {bg: 'paper', ink: 'ink', wire: 'wire', accent: 'accent', accent
 // 记录真正提交的绘制批次，区分路径里的图元数量和 fill / stroke 调用次数。
 class Path {
   shapes = []
+  moveTo(x, y) { this.start = [x, y] }
+  arc(x, y, r, from, to) {
+    assert.deepEqual(this.start, [x + r, y], '每个圆独立起笔')
+    this.start = undefined
+    this.shapes.push([x, y, r, from, to])
+  }
   roundRect(...rect) { this.shapes.push(rect) }
 }
 
@@ -46,6 +52,42 @@ function graph(count, pairs = []) {
 function projection(count) {
   return project({bounds: [0, 0, 0, 0], degree: new Uint32Array(count), xy: new Float32Array(2 * count)}, 200, 100)
 }
+
+test('大图命中保持标签优先、同距按节点顺序，移动后可在原视口外再次选中', () => {
+  const p = projection(6000), cam = initial(), center = {x:100, y:50}
+  p.x.fill(5000); p.r.fill(5)
+  p.x.set([3, -3])
+  assert.equal(hit(p, cam, center, 0), 0)
+  p.labels.push({...center, pad:20, id:18})
+  assert.equal(hit(p, cam, center, 0), 18)
+  p.labels.length = 0
+  moveNode(p, 0, -1203, -480)
+  assert.equal(hit(p, cam, center, 0), 1)
+  assert.equal(hit(p, {zoom:2, x:2400, y:960}, center, 0), 0)
+})
+
+test('空间索引在不同缩放、偏移和触控容差下与逐点命中一致', () => {
+  const p = projection(6000)
+  for (let i = 0; i < p.x.length; i++) {
+    p.x[i] = (i * 239 % 1601) - 800
+    p.y[i] = (i * 43 % 997) - 500
+    p.r[i] = i % 14 + 0.5
+  }
+  for (const zoom of [0.015, 0.25, 1, 2.75, 24]) {
+    const cam = {zoom, x:11.5, y:-17}
+    for (let j = 0; j < 80; j++) {
+      const mouse = {x:j * 37 % 200, y:j * 13 % 100}, slop = j % 2 ? 4 : 10
+      let expected = -1, nearest = Infinity
+      for (let i = 0; i < p.x.length; i++) {
+        const dx = 100 + cam.x + p.x[i] * zoom - mouse.x, dy = 50 + cam.y + p.y[i] * zoom - mouse.y
+        const r = Math.max(0.8, Math.min(25, p.r[i] * Math.sqrt(zoom))) + slop
+        const d = dx * dx + dy * dy
+        if (d <= r * r && d < nearest) { expected = i; nearest = d }
+      }
+      assert.equal(hit(p, cam, mouse, slop), expected)
+    }
+  }
+})
 
 test('只剔除整条落在视口外的边，保留穿过画面和贴着缓冲区的边', () => {
   const g = graph(2, [[0, 1]])
@@ -210,8 +252,8 @@ test('大图按颜色合并节点、光晕和描边，半径保持不变', () =>
     assert.equal(draws.length, 10 + (halo ? 10 : 0) + (outline ? 1 : 0))
     const dots = draws.filter(d => d.alpha === 1 && !d.width)
     assert.equal(dots.flatMap(d => d.shapes).length, n - 1)
-    assert.deepEqual(dots[0].shapes[0], [100 - radius, 50 - radius, 2 * radius, 2 * radius, radius])
-    if (halo) assert.equal(draws[0].shapes[0][4], radius + 3)
+    assert.deepEqual(dots[0].shapes[0], [100, 50, radius, 0, 2 * Math.PI])
+    if (halo) assert.equal(draws[0].shapes[0][2], radius + 3)
     if (outline) assert.equal(draws.at(-1).width, Math.min(1.45, radius * 0.19))
   }
 })
@@ -390,8 +432,8 @@ test('缩略图按颜色和连通性批量填充，连续变形只重投影小�
     assert.equal(base.clears - clears, Number(rebuild), name)
     assert.equal(el.ctx.draws.length, manual && live ? 3 : 2, name)
     if (manual && live) {
-      const [left, , , , radius] = el.ctx.draws[0].shapes[0]
-      assert.equal(left + radius, p.x[0] * Math.min(136 / w, 84 / 900), name)
+      const [x] = el.ctx.draws[0].shapes[0]
+      assert.equal(x, p.x[0] * Math.min(136 / w, 84 / 900), name)
     }
   }
 })

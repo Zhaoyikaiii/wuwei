@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {geometry, initial, project} from '../src/graphDrawing.ts'
+import {geometry, hit, initial, moveNode, project} from '../src/graphDrawing.ts'
 import {graphBuffers, graphRenderer, packColors, packGraph} from '../src/graphGL.ts'
 
 function fixture(count) {
@@ -96,7 +96,7 @@ test('GPU 平移缩放不上传顶点，换主题仅上传色表，丢失上下�
     ['放大越过旧底图上限', 24, -1, palette, () => {}, 0, 0, normal],
     ['悬停', 2, 1, palette, () => {}, 1, 0, focused],
     ['换配色', 2, 1, silver, () => {}, 0, 1, focused],
-    ['拖动', 2, 1, silver, () => { p.x[1]++; p.revision++ }, 1, 0, focused],
+    ['拖动', 2, 1, silver, () => moveNode(p, 1, 1, 0), 1, 0, focused],
     ['移出', 1, -1, silver, () => {}, 1, 0, normal],
     ['丢失', 1, -1, silver, () => {
       const event = new Event('webglcontextlost', {cancelable: true})
@@ -145,6 +145,34 @@ function stage(t, count) {
   return {g, p, surface, draw, log: name => calls.filter(c => c[0] === name).map(c => c.slice(1))}
 }
 
+test('拖动只上传焦点所在的尾段，合并帧、换点和孤点的结果与完整打包一致', t => {
+  const {g, p, draw, log} = stage(t, 6000)
+  const gpu = new Float32Array(graphBuffers(g).data.length)
+  function check(focus, floats = gpu.length) {
+    draw(initial(), {focus, dragging: true})
+    const uploads = log('bufferSubData')
+    assert.equal(uploads.length, 1)
+    const [, byteOffset, data, start = 0, count = data.length - start] = uploads[0]
+    assert.equal(count, floats)
+    gpu.set(data.subarray(start, start + count), byteOffset / gpu.BYTES_PER_ELEMENT)
+    const expected = graphBuffers(g)
+    packGraph(expected, g, p, focus)
+    assert.deepEqual(gpu, expected.data)
+  }
+  check(1)
+  for (let i = 0; i < 4; i++) moveNode(p, 1, 3, -2)
+  check(1, (5 + 2) * 6 + 2) // 五条关联边（包括自环和重边）、两个邻居、焦点坐标
+  moveNode(p, 2, 5, 1)
+  moveNode(p, 1, -1, 2)
+  check(1)
+  moveNode(p, 4, 2, 3)
+  check(4)
+  moveNode(p, 4, -1, 3)
+  check(4, 2)
+  moveNode(p, 3, 0, -7)
+  check(4)
+})
+
 test('单个全屏三角形绘制点阵，关闭图谱仍跟随相机，悬停时保持阅读态亮度', t => {
   const {p, draw, log} = stage(t, 25)
   p.x[0] = 0
@@ -156,6 +184,54 @@ test('单个全屏三角形绘制点阵，关闭图谱仍跟随相机，悬停�
     assert.equal(p.labels.length, Number(showGraph))
     assert.equal(log('draw').length, showGraph ? 3 : 0)
   }
+})
+
+test('连续平移在预绘范围内不重画，文字命中跟随画布，松手恢复真实视口', t => {
+  const {p, surface, draw, log} = stage(t, 25)
+  p.x[0] = 0
+  const cam = initial(), pan = {moving: true, panning: true, labels: true}
+  draw(cam, pan)
+  const {x, y} = p.labels[0]
+  const pad = (surface.width / 2 - p.width) / 2
+  assert.ok(pad > 60)
+  assert.deepEqual(log('viewport').at(-1), [pad * 2, pad * 2, 1600, 1200])
+  for (let i = 1; i <= 60; i++) {
+    cam.x = -i
+    cam.y = i / 2
+    draw(cam, pan)
+    assert.equal(log('clear').length + log('draw').length + log('bufferSubData').length, 0)
+    assert.equal(surface.style.transform, `translate3d(${cam.x - pad}px,${cam.y - pad}px,0)`)
+    assert.equal(hit(p, cam, {x: x + cam.x, y: y + cam.y}, 0), 0)
+  }
+  cam.x = -pad - 1
+  draw(cam, pan)
+  assert.equal(log('clear').length, 1)
+  assert.equal(log('width').length, 0)
+  assert.equal(surface.style.transform, `translate3d(${-pad}px,${-pad}px,0)`)
+  draw(cam, {labels: true})
+  assert.equal(surface.style.transform, '')
+  assert.deepEqual([surface.width, surface.height], [1600, 1200])
+  assert.deepEqual([p.labels[0].x, p.labels[0].y], [x + cam.x, y + cam.y])
+})
+
+test('平移期间图谱、视口、显示选项和主题变化立即生效，丢失上下文清理位移', t => {
+  const {p, surface, draw, log} = stage(t, 25)
+  const cam = initial(), pan = {panning: true, moving: true}
+  draw(cam, pan)
+  for (const change of [
+    () => { p.revision++ }, () => { p.width++ }, () => { cam.zoom = 2 },
+    () => { globalThis.window.devicePixelRatio = 1.5 }, () => { pan.focus = 1 },
+    () => { pan.labels = true }, () => { pan.gridOpacity = 0.5 }, () => { pan.showGraph = false },
+  ]) {
+    change()
+    draw(cam, pan)
+    assert.equal(log('clear').length, 1)
+  }
+  draw(cam, pan, {...palette})
+  assert.equal(log('uniform4fv').length, 2)
+  assert.ok(surface.style.transform)
+  surface.dispatchEvent(new Event('webglcontextlost', {cancelable: true}))
+  assert.equal(surface.style.transform, '')
 })
 
 test('图集按文字和焦点去重，平移缩放只提交标签实例，换色或换屏重画', t => {

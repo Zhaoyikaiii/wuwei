@@ -7,7 +7,6 @@ import {Desktop} from './mygo'
 import {connectDesktopLanguage, desktopLanguageChanged, getLocale} from './i18n.ts'
 import App from './App'
 import 'katex/dist/katex.min.css'
-import '@xterm/xterm/css/xterm.css'
 import './style.css'
 
 async function start() {

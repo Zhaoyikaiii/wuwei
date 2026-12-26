@@ -10,6 +10,7 @@ import {useWalk} from '../../src/useWalk'
 import {Search} from '../../src/Search'
 import {registerPdf, requestWorkspacePdf} from '../../src/workspaceSearch'
 import {useCanvasTerminals} from '../../src/useCanvasTerminals'
+import {HerdrScreen, focusActiveTerminal, focusCanvasTerminalById} from '../../src/HerdrScreen'
 import {TileControls} from '../../src/TileControls'
 import {PdfTranslation} from '../../src/PdfTranslation'
 import {PdfCard} from '../../src/PdfCard'
@@ -56,6 +57,20 @@ const live = {available:true, terminals:[{address:'ssh:1', machine:'ssh', group_
 function TestTerminal() {
   const terminals = useCanvasTerminals('demo','retry',live,'demo\0retry',()=>[],()=>({x:0,y:0}))
   return <div id="terminal">{terminals.items[0]?.status}</div>
+}
+
+function TestScreen() {
+  const [generation, replace] = useState(1)
+  window.focusTerminal = focusActiveTerminal
+  window.focusById = focusCanvasTerminalById
+  return <div className="global-plot" style={{inset:0}}>
+    <div className="walk-plane" style={{left:0,top:0,transform:'translateX(200vw)'}}>
+      <article className="walk-card terminal-card" data-terminal-id="test" data-active="true" style={{width:460,height:320}}>
+        <HerdrScreen id="test" generation={generation} save={()=>{}} autoFocus={false} />
+      </article>
+    </div>
+    <button style={{position:'absolute',top:350}} onClick={()=>replace(generation+1)}>Reconnect</button>
+  </div>
 }
 
 function TestPages() {
@@ -163,7 +178,7 @@ if (location.hash === '#merge') {
 } else if (location.hash === '#selection') {
   localStorage.setItem('wuwei.walk.v1.selection', JSON.stringify({items:[
     {path:'book.pdf',x:-452,y:-200,w:440,h:400}, {path:'demo.md',x:12,y:-200,w:440,h:400},
-  ],hops:[],history:['demo.md'],index:0}))
+  ],hops:[{from:'book.pdf',to:'demo.md'}],history:['demo.md'],index:0}))
   app = <TestCanvas />
 } else if (location.hash === '#scroll') {
   localStorage.setItem('wuwei.walk.v1.scroll',JSON.stringify({items:[{path:'demo.md',x:-220,y:-200,w:440,h:400}],
@@ -182,6 +197,8 @@ if (location.hash === '#merge') {
   registerPdf('demo','search','book.pdf',{pages:2, text:n => n === 2 ? 'Kubernetes\nruns applications' : ''})
   localStorage.setItem('wuwei.mark.path.["demo","demo.md"]', '1')
   app = <TestSearch />
+} else if (location.hash === '#screen') {
+  app = <TestScreen />
 } else if (location.hash === '#retry') {
   localStorage.setItem('wuwei.canvas-terms.v2.demo.retry',JSON.stringify([{terminal:'ssh:1',machine:'ssh'}]))
   app = <TestTerminal />

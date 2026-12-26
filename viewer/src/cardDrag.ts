@@ -7,6 +7,40 @@ type Pointer = Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerId'>
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 
+export interface CardDropTarget {
+  el: HTMLElement
+  attr: 'data-drop-target' | 'data-tab-drop-target'
+}
+
+export function findCardDropTarget(x: number, y: number, source: HTMLElement | null,
+  {groups = true, cards = true, terminals = false} = {}): CardDropTarget | null {
+  // 一次命中测试同时查工作组和下层卡片。工作组始终优先。
+  const hits = document.elementsFromPoint(x, y)
+  if (groups) {
+    for (const el of hits) {
+      const tab = el.closest<HTMLElement>('.group-tab[data-group-id]')
+      if (tab && tab.dataset.current !== 'true') return {el: tab, attr: 'data-drop-target'}
+    }
+  }
+  if (cards) {
+    const selector = terminals
+      ? '.walk-card[data-note-path],.walk-card.terminal-card[data-terminal-id]'
+      : '.walk-card[data-note-path][data-tab-group]'
+    for (const el of hits) {
+      const card = el.closest<HTMLElement>(selector)
+      if (card && card !== source && !card.closest('[hidden]')) return {el: card, attr: 'data-tab-drop-target'}
+    }
+  }
+  return null
+}
+
+export function highlightDrop(previous: CardDropTarget | null, next: CardDropTarget | null) {
+  if (previous?.el === next?.el && previous?.attr === next?.attr) return previous
+  if (previous) previous.el.removeAttribute(previous.attr)
+  if (next) next.el.setAttribute(next.attr, 'true')
+  return next
+}
+
 export function beginCardDrag(
   el: HTMLElement,
   rect: Rect,
@@ -14,6 +48,7 @@ export function beginCardDrag(
   start: Pointer,
   resize: boolean | ResizeCorner,
   onLive?: (next: Rect | null) => void,
+  onHover?: (x: number, y: number) => void,
 ) {
   const corner: ResizeCorner | null = resize === true ? 'se' : resize || null
   const scale = el.getBoundingClientRect().width / el.offsetWidth
@@ -21,6 +56,7 @@ export function beginCardDrag(
   const fromW = corner === 'nw' || corner === 'sw'
   const fromN = corner === 'nw' || corner === 'ne'
   let current = base, painted = base, frame: number | undefined
+  let pointer = start
   let guide: HTMLDivElement | undefined
 
   function preview() {
@@ -38,6 +74,8 @@ export function beginCardDrag(
       guide.style.height = current.h + 'px'
       guide.dataset.size = `${current.w} × ${current.h}`
     } else {
+      // 在移动卡片之前读取落点，避免先写样式再强制浏览器计算布局。
+      onHover?.(pointer.clientX, pointer.clientY)
       if (painted === base) el.dataset.dragging = 'true'
       el.style.transform = `translate3d(${current.x}px,${current.y}px,0)`
     }
@@ -46,6 +84,7 @@ export function beginCardDrag(
   }
 
   function move(e: Pointer) {
+    pointer = e
     const dx = (e.clientX - start.clientX) / scale, dy = (e.clientY - start.clientY) / scale
     let next: Rect
     if (corner) {

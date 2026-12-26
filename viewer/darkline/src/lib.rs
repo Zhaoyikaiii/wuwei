@@ -339,7 +339,9 @@ impl Reader {
             }),
             ..AppSpec::new("Darkline", (width, height), State::default, render)
         };
-        let app = App::new(spec).with_state(State {
+        // A reader can mount while the host canvas is capturing a drag. Taking
+        // focus here blurs the parent window and cancels the gesture.
+        let app = App::new(spec).preserve_host_focus(true).with_state(State {
             pdf,
             lines: Vec::new(),
             links: Vec::new(),

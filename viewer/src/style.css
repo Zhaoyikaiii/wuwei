@@ -535,7 +535,7 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 
 /* Walk Plane & Craft-Style Slim Canvas Cards */
 .walk-plane{position:absolute;left:50%;top:50%;width:0;height:0;z-index:2;transform-origin:0 0;pointer-events:none;isolation:isolate}
-.global-plot[data-camera-moving] .walk-plane{will-change:transform}
+.walk-plane[data-camera-moving]{will-change:transform}
 .walk-wires{position:absolute;inset:0;width:1px;height:1px;overflow:visible;pointer-events:none}
 .walk-edge{stroke:var(--accent);opacity:.44;stroke-width:1.75;fill:none}.walk-edge[data-active=true]{opacity:.95;stroke-width:2.2}
 .walk-card{display:flex;flex-direction:column;position:absolute;top:0;left:0;pointer-events:auto;border-radius:var(--r-md);overflow:hidden;contain:layout paint style;color:var(--ink);background:var(--paper);box-shadow:var(--float)}
@@ -573,10 +573,12 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .card-tab:not(:hover,:focus-within,[data-selected=true]) .icon-button{visibility:hidden}
 .card-tab .close-tab:enabled:hover{color:var(--danger)}
 .card-tab-body{display:flex;flex:1;flex-direction:column;min-height:0}
-.pdf-card{position:relative;display:flex;flex:1;min-width:0;min-height:0;flex-direction:column;container-type:inline-size}
+.pdf-card{--pdf-controls-height:36px;position:relative;display:flex;flex:1;min-width:0;min-height:0;flex-direction:column;container-type:inline-size}
 .pdf-excerpt-miss{position:absolute;z-index:2;top:48px;left:50%;transform:translateX(-50%);background:var(--raised);color:var(--text);padding:6px 12px;border-radius:var(--r-md);box-shadow:var(--float);pointer-events:none;font-size:13px}
 .pdf-card iframe{flex:1;width:100%;min-height:0;border:0}
-.pdf-controls{display:flex;flex:none;align-items:center;justify-content:safe center;gap:2px;height:36px;border-bottom:1px solid var(--line);color:var(--muted);font:12px var(--mono);font-variant-numeric:tabular-nums;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
+/* 首绘前预留工具栏高度，避免页数返回后再次调整阅读器视口。 */
+.pdf-status+.pdf-spread{margin-top:var(--pdf-controls-height)}
+.pdf-controls{display:flex;flex:none;align-items:center;justify-content:safe center;gap:2px;height:var(--pdf-controls-height);border-bottom:1px solid var(--line);color:var(--muted);font:12px var(--mono);font-variant-numeric:tabular-nums;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
 .pdf-controls .icon-button{width:26px}
 .pdf-actions .pdf-history-compact{display:none}
 @container (width < 456px){
@@ -968,7 +970,6 @@ body:has(>.translation-bubble)>.mark-tools{display:none}
 .herdr-viewport::-webkit-scrollbar-thumb{border-radius:7px;background:#69737e;border:2px solid #12151a}
 .herdr-viewport::-webkit-scrollbar-corner{background:#12151a}
 .herdr-size{position:relative;overflow:clip}.herdr-grid{position:absolute;top:0;left:0;width:max-content;transform-origin:top left}
-.herdr-grid .xterm-scrollable-element>.scrollbar{display:none!important}
 .herdr-screen[data-control=true]~.agent-composer,.herdr-screen[data-control=true]~.agent-notices .herdr-blocked{display:none}
 .terminal-preview{flex:none;background:var(--raised);color:var(--text);border-top:1px solid var(--line)}
 .terminal-preview p{max-height:86px;overflow:auto;overflow-wrap:anywhere;font-size:13px;line-height:1.5;padding:8px 12px;user-select:text}
@@ -984,7 +985,7 @@ body:has(>.translation-bubble)>.mark-tools{display:none}
 .herdr-info .herdr-control{color:#d6dbe3;border:1px solid #ffffff20}
 .library .herdr-screen{background:transparent;color:var(--ink);text-shadow:none}
 .library .herdr-viewport{color-scheme:inherit}
-.library .herdr-grid .xterm-viewport{background:transparent}
+.library .herdr-grid{--terminal-viewport-bg:transparent}
 .library .herdr-viewport::-webkit-scrollbar-corner{background:transparent}
 .library .herdr-viewport::-webkit-scrollbar-thumb{border-color:transparent;background-clip:padding-box}
 .library .herdr-info{color:var(--muted);border-color:var(--line)}

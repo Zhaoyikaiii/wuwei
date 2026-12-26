@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {bounds, canvasPoint, connector, noteLimits, place, tileLayout} from '../src/boardGeometry.ts'
+import {bounds, canvasPoint, connector, noteLimits, place, tileLayout, wireRouter} from '../src/boardGeometry.ts'
 import {cardCamera, readingArea, tilingArea} from '../src/boardViewport.ts'
 
 function tile(count, width, height, hops = [], sizes = [], active) {
@@ -42,6 +42,57 @@ test('connect facing side centers in either direction after dragging', () => {
   b.y = -120
   assert.equal(connector(a, b), 'M 60 0 C 60 -30 80 -30 80 -60')
   assert.equal(connector(b, a), 'M 80 -60 C 80 -30 60 -30 60 0')
+})
+
+test('移动、缩放和取消预览时，跨列、同列绕线和画布边界与全量重算一致', () => {
+  const cards = [
+    {path:'a', x:0, y:0, w:300, h:240},
+    {path:'b', x:456, y:0, w:300, h:240},
+    {path:'c', x:0, y:600, w:300, h:240},
+    {path:'obstacle', x:0, y:300, w:400, h:240},
+    {path:'outer', x:200, y:900, w:300, h:240},
+  ]
+  const wires = new Map([['h', {from:'b', to:'a'}], ['v', {from:'a', to:'c'}]])
+  const live = new Map(), paths = new Map()
+  const build = () => wireRouter(cards, wires, live, (key, d) => paths.set(key, d))
+  let update = build()
+  function change(path, patch) {
+    if (patch) live.set(path, {...cards.find(c => c.path === path), ...patch})
+    else live.delete(path)
+    update(path)
+    const rects = cards.map(c => live.get(c.path) ?? c)
+    assert.equal(paths.get('h'), connector(rects[1], rects[0], rects))
+    assert.equal(paths.get('v'), connector(rects[0], rects[2], rects))
+  }
+  assert.match(paths.get('h'), /400 120 H 300/)
+  assert.match(paths.get('v'), /C -8 /)
+  change('outer', {x:-100})
+  assert.match(paths.get('v'), /C -28 /)
+  change('obstacle', {w:320})
+  change('obstacle', {y:900})
+  change('obstacle', {x:42})
+  change('a', {x:42})
+  change('c', {x:42})
+  update = build()
+  change('obstacle', {x:58})
+  change('c')
+  change('a')
+  change('obstacle')
+  change('outer')
+})
+
+test('连续拖动不再逐帧遍历并重画无关连线', () => {
+  const cards = Array.from({length:100}, (_, i) => ({path:String(i), x:i * 500, y:0, w:300, h:240}))
+  const wires = new Map(cards.map(({path}, i) => [i, {from:path, to:cards[(i + 1) % cards.length].path}]))
+  const live = new Map(), drawn = []
+  const update = wireRouter(cards, wires, live, key => drawn.push(key))
+  assert.equal(drawn.length, wires.size)
+  for (let x = 1; x <= 60; x++) {
+    drawn.length = 0
+    live.set('0', {...cards[0], x})
+    update('0')
+    assert.deepEqual(drawn, [0, 99])
+  }
 })
 
 test('bounds include every outer edge and handle an empty board', () => {

@@ -360,6 +360,47 @@ export function connector(a: Rect, b: Rect, cards: readonly Rect[] = []): string
   return `M ${ax} ${start} C ${ax} ${mid} ${bx} ${mid} ${bx} ${end}`
 }
 
+// 布局变化时重建索引。预览期间只改动对应卡片的矩形，保持其他连线不动。
+export function wireRouter<T>(cards: readonly (Rect & {path: string})[], wires: ReadonlyMap<T, {from: string; to: string}>,
+  live: ReadonlyMap<string, Rect>, paint: (key: T, d: string) => void) {
+  const index = new Map(cards.map((card, i) => [card.path, i]))
+  const rects = cards.map(card => live.get(card.path) ?? card)
+  type Wire = {key: T; a: number; b: number}
+  const incident = cards.map((): Wire[] => []), columns = new Map<number, Wire[]>(), vertical: Wire[] = []
+  const draw = ({key, a, b}: Wire) => paint(key, connector(rects[a], rects[b], rects))
+  for (const [key, {from, to}] of wires) {
+    const a = index.get(from)!, b = index.get(to)!, wire = {key, a, b}
+    incident[a].push(wire); incident[b].push(wire)
+    // connector 只检查左端点所在列的障碍。同列绕线还会受画布左右边界影响。
+    const x = Math.min(cards[a].x, cards[b].x)
+    if (!columns.has(x)) columns.set(x, [])
+    columns.get(x)!.push(wire)
+    if (cards[a].x === cards[b].x) vertical.push(wire)
+    draw(wire)
+  }
+  let box = vertical.length ? bounds(rects) : undefined
+  return (path: string) => {
+    const i = index.get(path)
+    if (i === undefined) return
+    const before = rects[i], after = live.get(path) ?? cards[i]
+    if (before === after) return
+    rects[i] = after
+    const dirty = new Set(incident[i])
+    // 多指同时移动时，其他活动端点也可能偏离索引中的原始列。
+    for (const active of live.keys()) {
+      if (active !== path) for (const wire of incident[index.get(active)!] ?? []) dirty.add(wire)
+    }
+    for (const wire of columns.get(before.x) ?? []) dirty.add(wire)
+    if (before.x !== after.x) for (const wire of columns.get(after.x) ?? []) dirty.add(wire)
+    if (box && (before.x !== after.x || before.w !== after.w)) {
+      const next = bounds(rects)
+      if (box.x !== next.x || box.w !== next.w) for (const wire of vertical) dirty.add(wire)
+      box = next
+    }
+    dirty.forEach(draw)
+  }
+}
+
 export function bounds(cards: readonly Rect[]): Rect {
   if (!cards.length) return {x: 0, y: 0, w: 0, h: 0}
   let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity

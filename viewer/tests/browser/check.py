@@ -63,6 +63,18 @@ def check(page, url):
         return {session_id:'session',generation:1}
       }
       if (method === 'Agent.Close') return
+      if (method === 'Agent.WatchHerdr') {
+        const {action, generation, data, cols, rows} = args[0]
+        if (action === 'open') return {cols, rows}
+        if (action === 'input') window.typed = (window.typed || '') + atob(data)
+        if (action === 'close') window.closedGeneration = generation
+        if (action === 'read') {
+          if (window.sent === generation) return new Promise(()=>{})
+          window.sent = generation
+          return {data:btoa('ready-' + generation)}
+        }
+        return {}
+      }
       throw Error(method)
     }}""")
     errors = []
@@ -281,6 +293,33 @@ def check(page, url):
     page.goto(f"{url}?session#retry")
     expect(page.locator("#terminal")).to_have_text("ready", timeout=6500)
     assert page.evaluate("window.connections") == ["ssh:1", "ssh:1"]
+    # Exercise xterm's real rendering, focus helpers and input across a reconnect.
+    page.goto(f"{url}?terminal#screen")
+    # A passing background terminal should not open a stream until the plane stops.
+    assert page.locator(".walk-plane").evaluate("""async plane => {
+        plane.toggleAttribute('data-camera-moving', true)
+        for (let i=0; i<10; i++) {
+          plane.style.transform = 'translateX(' + i*10 + 'px)'
+          await new Promise(requestAnimationFrame)
+        }
+        const deferred = !plane.querySelector('.herdr-grid[data-mounted]') && !window.sent
+        plane.removeAttribute('data-camera-moving')
+        return deferred
+    }""")
+    rows = page.locator(".xterm-rows")
+    expect(rows).to_contain_text("ready-1")
+    expect(page.locator(".xterm-screen")).to_be_visible()
+    expect(page.locator(".xterm-helper-textarea")).to_have_css("opacity", "0")
+    assert page.evaluate("window.focusTerminal()")
+    keyboard.press("a")
+    page.wait_for_function("window.typed === 'a'")
+    page.get_by_text("Reconnect").click()
+    expect(rows).to_contain_text("ready-2")
+    assert page.evaluate("window.closedGeneration === 1 && window.focusById('test')")
+    keyboard.press("b")
+    page.wait_for_function("window.typed === 'ab'")
+    expect(page.locator(".herdr-grid[data-mounted]")).to_have_count(1)
+    expect(page.locator(".xterm-helper-textarea")).to_have_count(1)
     # 平铺时笔记和终端都能锁定宽度。收起、关闭、恢复以及调整窗口尺寸都应触发补位。
     page.goto(f"{url}?layout#tiles")
     page.wait_for_function("window.terms?.visible.length === 1")
@@ -337,6 +376,8 @@ def check(page, url):
         expect(button.locator("svg")).to_have_count(1)
     original = page.viewport_size
     frame = page.locator(".pdf-window iframe")
+    # The first page count reveals the toolbar without resizing the reader.
+    assert frame.evaluate("el => el.contentWindow.initialHeight > 0 && el.contentWindow.innerHeight === el.contentWindow.initialHeight")
     # Recheck search membership, but only re-read changed Markdown.
     assert page.evaluate("[greps,batches]") == [1,1]
     page.evaluate("changeNote('unrelated.md')")
@@ -704,6 +745,31 @@ def check(page, url):
     expect(bubble.locator(".auxiliary-result")).to_have_text("公开译文")
     assert page.evaluate("window.publicArgs") == ["selection","de","fr","default,high_priority"]
     assert page.evaluate("window.calls") == ["Assistant.TranslatePublic"] * 2
+    # Drag a note over the PDF, merge on release, then drag its tab back out.
+    keyboard.press("Escape")
+    title = page.locator('[data-note-path="demo.md"] .card-handle h2')
+    pdf = page.locator('[data-note-path="book.pdf"]')
+    wire = page.locator(".walk-edge")
+    original = wire.get_attribute("d")
+    assert original
+    start, target = title.bounding_box(), pdf.bounding_box()
+    title.hover()
+    page.mouse.down()
+    page.mouse.move(target["x"] + 40, target["y"] + 100, steps=5)
+    expect(pdf).to_have_attribute("data-tab-drop-target", "true")
+    expect(wire).not_to_have_attribute("d", original)
+    page.mouse.up()
+    tabs = page.locator('.card-tab-strip [role="tab"]')
+    expect(tabs).to_have_count(2)
+    expect(wire).to_have_count(0)
+    tabs.filter(has_text="Reading").hover()
+    page.mouse.down()
+    page.mouse.move(start["x"], start["y"], steps=5)
+    expect(page.locator(".tab-drag-ghost")).to_be_visible()
+    page.mouse.up()
+    expect(page.locator(".walk-card:visible")).to_have_count(2)
+    expect(page.locator('.walk-edge[d^="M "]')).to_have_count(1)
+    expect(page.locator(".tab-drag-ghost, [data-tab-drop-target], [data-dragging]")).to_have_count(0)
     # On a reading card, the hand tool must still pan on drag, but wheel
     # gestures belong to the note even at either end of its scroll range.
     page.goto(f"{url}?canvas#scroll")
@@ -723,10 +789,18 @@ def check(page, url):
     rect = note.bounding_box()
     page.mouse.down()
     page.mouse.move(rect["x"] + rect["width"]/2 + 60, rect["y"] + rect["height"]/2, steps=5)
+    page.wait_for_function("document.querySelector('.walk-plane').hasAttribute('data-camera-moving')")
     page.mouse.up()
     page.wait_for_function("x => document.querySelector('.card-body-scroll').getBoundingClientRect().x > x + 40", arg=rect["x"])
+    page.wait_for_function("!document.querySelector('.global-gl').style.transform && !document.querySelector('.walk-plane').hasAttribute('data-camera-moving')")
     click("选择节点")
     page.mouse.move(80, 210)
+    # Horizontal trackpad panning must settle even without a pointerup.
+    left = note.bounding_box()["x"]
+    page.mouse.wheel(60, 0)
+    page.wait_for_function("x => document.querySelector('.card-body-scroll').getBoundingClientRect().x < x - 40", arg=left)
+    page.wait_for_function("!document.querySelector('.global-gl').style.transform && !document.querySelector('.walk-plane').hasAttribute('data-camera-moving')")
+    expect(zoom).to_have_text(initial)
     page.mouse.wheel(0, 180)
     expect(zoom).not_to_have_text(initial)
     # A wheel transaction may still be addressed to the stage when the
@@ -739,7 +813,7 @@ def check(page, url):
         return document.querySelector('.zoom-value').textContent
     }""")
     assert note.evaluate("el => el.scrollTop") == 80
-    page.wait_for_function("!document.querySelector('.global-plot').hasAttribute('data-camera-moving')")
+    page.wait_for_function("!document.querySelector('.walk-plane').hasAttribute('data-camera-moving')")
     expect(zoom).to_have_text(frozen)
     # A modifier is an explicit zoom request even when over the note.
     note.evaluate("""el => {
@@ -770,6 +844,7 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
         let pos=0
         const stack=[[initial,0]]
         const show = (page,top=0) => report(page,3,1,false,page,page,true,0,top,pos>0,pos<stack.length-1)
+        window.initialHeight = innerHeight
         show(initial)
         parent.overlays = []
         parent.scrollPdf = (...pages) => pages.forEach(p => {
