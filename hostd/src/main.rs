@@ -84,10 +84,9 @@ const HC_DISPATCH: &str = "WUWEI_HOSTD_HC_DISPATCH";
 
 #[cfg(feature = "embedded-herdr")]
 fn dispatch_herdr() {
-    // Herdr can fork here on macOS. Do this before clap, Tokio or any other threads.
-    if herdr_core::platform::daemon_startup() {
-        process::exit(herdr_core::cli::main())
-    }
+    // cli::main performs the platform startup itself, before creating threads.
+    // Calling it twice consumes macOS's holder re-exec marker on the first
+    // pass and makes the second pass exec another holder indefinitely.
     if env::var_os(HC_DISPATCH).is_some() {
         // SAFETY: single-threaded startup. Do not pass this marker on to hosted programs.
         unsafe {
@@ -97,7 +96,15 @@ fn dispatch_herdr() {
     }
     if matches!(
         env::args_os().nth(1).as_deref().and_then(|s| s.to_str()),
-        Some("serve" | "hold" | "__resume" | "connect" | "--hc-dump-login-env")
+        Some(
+            "serve"
+                | "hold"
+                | "__resume"
+                | "connect"
+                | "--hc-dump-login-env"
+                | "--hc-launchd"
+                | "--hc-install-bundle"
+        )
     ) {
         process::exit(herdr_core::cli::main())
     }
