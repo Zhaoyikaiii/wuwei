@@ -324,3 +324,54 @@ func TestPersonalTrackingWithSeparateLocalTurn(t *testing.T) {
 		t.Fatalf("local turn leaked into chat: %+v", tools)
 	}
 }
+
+func TestTrackingPublishesEachLinkBeforeNextLookup(t *testing.T) {
+	h := lookupLibrary(t)
+	turn, agent, link := trackingTurn(t, h)
+	link.SyncStatus = ""
+	links := map[string]personal.AgentLink{"a": link, "b": link}
+	if err := personal.SaveAgentLinks(turn.dir, links); err != nil {
+		t.Fatal(err)
+	}
+	first := ""
+	err := turn.refreshLinks(h, links, func(id string) (agentSummary, bool) {
+		if first != "" {
+			saved := trackingLink(t, turn, first)
+			if saved.Last == "" || !strings.Contains(trackingFile(t, turn, link.Path), saved.Last) {
+				t.Fatal("prior note edit not checkpointed", saved)
+			}
+		} else {
+			first = id
+		}
+		agent.ID = id
+		return agent, true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTrackingRequiresCreatedAndUsesCompletionThreshold(t *testing.T) {
+	h := lookupLibrary(t)
+	turn, agent, link := trackingTurn(t, h)
+	before := trackingFile(t, turn, link.Path)
+	link.Created = 0
+	if err := turn.updateAgentNote(t.Context(), h, agent, &link); err == nil || trackingFile(t, turn, link.Path) != before {
+		t.Fatal("accepted wildcard tracking identity")
+	}
+	link.Created = agent.Created
+	link.MinTurn = 1
+	if err := turn.updateAgentNote(t.Context(), h, agent, &link); err != nil || link.SyncStatus != "in_progress" || !strings.Contains(link.Last, "第 1 轮") {
+		t.Fatal(link, err)
+	}
+	for _, state := range []string{"permission", "blocked", "done", "idle", "error"} {
+		agent.State = state
+		if got := agent.forTurn(1); (got.State == "pending") != (state != "permission" && state != "blocked") {
+			t.Fatal(state, got)
+		}
+	}
+	agent.State, agent.Turn = "done", 1
+	if !turnSucceeded(agent.forTurn(1)) {
+		t.Fatal("missed completed turn")
+	}
+}

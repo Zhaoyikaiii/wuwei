@@ -95,7 +95,7 @@ func TestProjectTurnFenceAndRebind(t *testing.T) {
 					case 1:
 						a.Turn = expected - 1
 					case 2:
-						a.Turn = expected
+						a.Turn = expected - 1
 						a.Status = &hostv1.AgentStatus{State: "working"}
 					case 3:
 						a.Turn = expected
@@ -220,7 +220,7 @@ func TestProjectPrerequisitesAtBriefingAndWrite(t *testing.T) {
 	move := index.BoardMoveRequest{Field: "status", Review: true, Moves: []index.BoardMove{{Path: note.Path, Entity: "task", ExpectedHash: note.ContentHash, From: "in_progress", To: "done"}}}
 	blocked := func() {
 		t.Helper()
-		if _, err := moveBoardCards(h.current, t.Context(), move); !errors.Is(err, errProjectChanged) {
+		if _, err := h.moveBoardCards(h.current, t.Context(), move); !errors.Is(err, errProjectChanged) {
 			t.Fatalf("expected prerequisite conflict: %v", err)
 		}
 	}
@@ -237,7 +237,11 @@ func TestProjectPrerequisitesAtBriefingAndWrite(t *testing.T) {
 	writeLibraryFile(t, root, "first.md", "---\nkind: task\nstatus: todo\n---\n# Reopened")
 	blocked()
 	writeLibraryFile(t, root, "first.md", done)
-	if _, err := moveBoardCards(h.current, t.Context(), move); err != nil {
+	if _, err := h.moveBoardCards(h.current, t.Context(), move); !errors.Is(err, errTrackingChanged) {
+		t.Fatalf("review without session versions: %v", err)
+	}
+	move.Review = false
+	if _, err := h.moveBoardCards(h.current, t.Context(), move); err != nil {
 		t.Fatal(err)
 	}
 }

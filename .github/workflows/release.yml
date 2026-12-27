@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Optional desktop version for a branch dry run (e.g. v0.2.0). Tag builds use their Git tag."
+        description: "Optional desktop version for a branch dry run (e.g. v0.4.0). Tag builds use their Git tag."
         type: string
         required: false
         default: ""
@@ -329,11 +329,16 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: [hostd, wuwei, desktop]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && !github.event.deleted
     permissions:
       contents: write
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/releases
+
       - uses: actions/download-artifact@v8
         with:
           pattern: hostd-*
@@ -363,11 +368,17 @@ jobs:
           ls -lh
 
       - name: Create GitHub Release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          notes_file="docs/releases/$GITHUB_REF_NAME.md"
+          notes=(--generate-notes)
+          if [[ -f "$notes_file" && ! -L "$notes_file" ]]; then
+            notes=(--notes-file "$notes_file")
+          fi
           gh release create "$GITHUB_REF_NAME" publish/* \
             --verify-tag \
             --title "Wuwei $GITHUB_REF_NAME" \
-            --generate-notes
+            "${notes[@]}"

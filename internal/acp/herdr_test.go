@@ -583,12 +583,16 @@ func TestHerdrRPCCloseDuringStreamSend(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Fill the stream, then block the real read loop on one more send.
+			c.stdin = herdrTestWriteFunc(func(p []byte) (int, error) { return len(p), nil })
+			// The reader must reach EOF despite a saturated viewer.
 			frame := []byte{1, 0, 0, 0, herdrFrameData, 0, 0, 0, 0}
 			frames := bytes.Repeat(frame, cap(st.events))
 			frame[4] = kind
 			go c.readLoop(bufio.NewReader(bytes.NewReader(append(frames, frame...))))
 			synctest.Wait()
+			if !c.closed {
+				t.Fatal("saturated viewer blocked the reader")
+			}
 			if len(st.events) != cap(st.events) {
 				t.Fatal("reader did not fill the stream")
 			}
@@ -675,7 +679,7 @@ func TestHerdrStreamWriteTimeout(t *testing.T) {
 				defer reader.Close()
 				c := &herdrRPC{stdin: writer, pending: make(map[int64]chan herdrRPCResponse), done: make(chan struct{})}
 				defer c.Close()
-				stream := &herdrStream{client: c, channel: 1, closed: make(chan struct{})}
+				stream := &herdrStream{client: c, channel: 1}
 				done := make(chan struct{})
 				go func() {
 					tc.write(stream)
@@ -2156,5 +2160,90 @@ func TestHerdrInboxInput(t *testing.T) {
 	current.Status = json.RawMessage(`{"state":"blocked","kind":"permission","msg":"Which branch?"}`)
 	if send("main") == nil || send("", "y", "enter") == nil || len(writes) != 1 {
 		t.Fatal("answered a replacement prompt", writes)
+	}
+}
+
+func TestHerdrAbandonedAttach(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := &herdrRPC{
+			pending: make(map[int64]chan herdrRPCResponse), done: make(chan struct{}),
+			early: make(map[uint32][]herdrChannelEvent), channels: make(map[uint32]*herdrStream),
+		}
+		var writes bytes.Buffer
+		c.stdin = herdrTestWriteFunc(writes.Write)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			_, err := c.attachTerminal(ctx, "t1", 0, 0, 0, true)
+			done <- err
+		}()
+		synctest.Wait()
+		if writes.Len() == 0 {
+			t.Fatal("attach not sent")
+		}
+		for id := uint32(1); id <= 1000; id++ {
+			c.handleStreamFrame(id, herdrFrameData, []byte("early"))
+		}
+		if len(c.early) > herdrMaxEarlyFrames {
+			t.Fatal("unbounded early buffer")
+		}
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		writes.Reset()
+		c.handleRPC([]byte(`{"id":1,"result":{"channel":42}}`))
+		synctest.Wait()
+		c.handleStreamFrame(42, herdrFrameData, []byte("late"))
+		if !bytes.HasPrefix(writes.Bytes(), []byte{42, 0, 0, 0, herdrFrameClose}) || len(c.pending)+len(c.early)+len(c.channels) != 0 || c.closed {
+			t.Fatalf("abandoned channel not released: %q", writes.Bytes())
+		}
+	})
+}
+
+func TestHerdrObserverDropsFullQueue(t *testing.T) {
+	var writes bytes.Buffer
+	c := &herdrRPC{channels: make(map[uint32]*herdrStream), stdin: herdrTestWriteFunc(writes.Write)}
+	st, err := c.registerChannel(7, herdrTermSnap{Cols: 80, Rows: 24})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.handleStreamFrame(7, herdrFrameData, []byte("data"))
+	w := herdrObserver{ctx: t.Context(), frames: make(chan HerdrFrame, 1)}
+	w.relay(st, nil)
+	if w.err == nil || len(c.channels) != 0 || !bytes.HasPrefix(writes.Bytes(), []byte{7, 0, 0, 0, herdrFrameClose}) {
+		t.Fatal("viewer not detached")
+	}
+}
+
+func TestHerdrInboxRequiresIdentityAndFullPrompt(t *testing.T) {
+	bin, _ := setupHerdrTestEnv(t, t.TempDir())
+	m := NewManager(Options{})
+	defer m.CloseAll()
+	prefix := strings.Repeat("界", 200)
+	term := herdrTermSnap{Address: "t1", PID: 1, CreatedMS: 2, Status: json.RawMessage(`{"state":"permission","msg":"` + prefix + `one"}`)}
+	list := herdrListResult{Terminals: []herdrTermSnap{term}}
+	item := inboxItems("", list)[0]
+	if item.Message != prefix+"one" {
+		t.Fatal("lost permission suffix")
+	}
+	installHerdrTestResponder(m, bin, func(method string, params json.RawMessage) (any, error) {
+		if method != "terminal.list" {
+			t.Fatalf("sent %s", method)
+		}
+		return list, nil
+	})
+	for _, id := range []HerdrInstance{{PID: 1}, {CreatedMS: 2}, {PID: -1, CreatedMS: 2}, {PID: 1, CreatedMS: 2}} {
+		expected := HerdrInboxInput{HerdrInstance: id, Status: "permission", Message: item.Message}
+		list.Terminals[0].PID, list.Terminals[0].CreatedMS = id.PID, id.CreatedMS
+		if id.PID == 1 && id.CreatedMS != 0 {
+			list.Terminals[0].Status = json.RawMessage(`{"state":"permission","msg":"` + prefix + `two"}`)
+		}
+		for _, keys := range [][]string{{"y", "enter"}, {"enter"}} {
+			if err := m.SendInboxInput(t.Context(), term.Address, expected, "", keys); !errors.Is(err, errInboxChanged) {
+				t.Fatal(id, err)
+			}
+		}
 	}
 }

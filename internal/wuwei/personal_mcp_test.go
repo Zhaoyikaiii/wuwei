@@ -29,6 +29,7 @@ func TestPersonalToolPathsHonorIgnored(t *testing.T) {
 	for _, args := range []map[string]any{
 		{"path": "private/a.md"},
 		{"destination": "private/a.md"},
+		{"source": "private/a.md"},
 		{"paths": []any{"ok.md", "private/a.md"}},
 		{"edits": []any{map[string]any{"path": "ok.md"}, map[string]any{"path": "private/a.md"}}},
 	} {
@@ -52,5 +53,24 @@ func TestPersonalToolPathsHonorIgnored(t *testing.T) {
 func TestParseChatReplyIgnoresTrailingText(t *testing.T) {
 	if r := parseChatReply("{\"reply\":\"Hi\"}\nHope this helps"); r.Reply != "Hi" {
 		t.Fatal(r)
+	}
+}
+
+func TestPersonalMCPMoveSkipsHiddenBacklinks(t *testing.T) {
+	h := testLibrary(t, map[string]string{"source.md": "# Source", "open.md": "[[source]]", "private.md": "[[source]]"}, "", false)
+	turn := &personalTurn{root: h.activeRoot(), ctx: t.Context(), cfg: personal.Config{IgnoredPaths: []string{"private.md"}}, lookupAllowed: true}
+	client := personalMCP{host: h, turn: turn}
+	defer client.close()
+	if _, err := client.call(t.Context(), personalToolCall{"create_related_note", map[string]any{"source": "private.md", "path": "other.md"}}); err == nil || !strings.Contains(err.Error(), "可用范围") {
+		t.Fatal(err)
+	}
+	if _, err := client.call(t.Context(), personalToolCall{"read_note", map[string]any{"path": "source.md"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.call(t.Context(), personalToolCall{"move_note", map[string]any{"path": "source.md", "destination": "target.md"}}); err != nil {
+		t.Fatal(err)
+	}
+	if trackingFile(t, turn, "private.md") != "[[source]]" || !strings.Contains(trackingFile(t, turn, "open.md"), "target") {
+		t.Fatal("wrong backlinks updated")
 	}
 }

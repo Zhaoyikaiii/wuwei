@@ -31,9 +31,13 @@ var errChatVaultChanged = errors.New("当前知识库已切换，请刷新后重
 
 // Older clients omit root. An explicit empty root pins a conversation
 // started without a vault. Handlers hold personalRuntime.mu or switchMu.
+func matchesExpectedRoot(root string, expected *string) bool {
+	return expected == nil || *expected == root || *expected != "" && root != "" && sameRoot(*expected, root)
+}
+
 func (h *libraryHost) chatRoot(expected *string) (string, error) {
 	root := h.activeRoot()
-	if expected != nil && *expected != root && (*expected == "" || root == "" || !sameRoot(*expected, root)) {
+	if !matchesExpectedRoot(root, expected) {
 		return "", errChatVaultChanged
 	}
 	return root, nil
@@ -99,12 +103,19 @@ func chatStorageError(w http.ResponseWriter, err error) {
 }
 
 func (h *libraryHost) personalChatHistory(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Root *string `json:"root"`
+	}
+	if r.Method == http.MethodDelete && r.ContentLength != 0 && !agentBody.decode(w, r, &body) {
+		return
+	}
+	expected := chatQueryRoot(r)
 	rt := &h.personalRuntime
 	rt.mu.Lock()
-	root, err := h.chatRoot(chatQueryRoot(r))
-	if err != nil {
+	root, err := h.chatRoot(expected)
+	if err != nil || !matchesExpectedRoot(root, body.Root) {
 		rt.mu.Unlock()
-		chatStorageError(w, err)
+		chatStorageError(w, errChatVaultChanged)
 		return
 	}
 	dir := h.personalChatDir(root)
@@ -112,6 +123,11 @@ func (h *libraryHost) personalChatHistory(w http.ResponseWriter, r *http.Request
 	// Legacy transcripts remain individually readable and removable, but are
 	// never implicitly combined or sent to the continuous chat's provider.
 	if r.Method == http.MethodDelete {
+		if (r.PathValue("id") != "" || r.URL.Query().Has("thread_id")) && expected == nil && body.Root == nil {
+			rt.mu.Unlock()
+			chatStorageError(w, errChatVaultChanged)
+			return
+		}
 		err := personal.DeleteChatThread(dir, id)
 		if err == nil && id == personal.DefaultThread {
 			delete(rt.detached, dir)
@@ -153,6 +169,8 @@ var errChatRequestConflict = errors.New("发送编号已被其他消息使用，
 type personalChatRequest struct {
 	personalInput
 	Root           *string             `json:"root,omitempty"`
+	Machine        *string             `json:"machine,omitempty"`
+	Created        *uint64             `json:"created_ms,omitempty"`
 	BoardFollow    *boardFollowRequest `json:"board_follow,omitempty"`
 	BoardRecipient *boardRecipient     `json:"board_recipient,omitempty"`
 	RequestID      string              `json:"request_id,omitempty"`
@@ -654,6 +672,13 @@ func (h *libraryHost) personalChat(w http.ResponseWriter, r *http.Request, cfg p
 		apiError(w, http.StatusBadRequest, err)
 		return
 	}
+	if req.Machine != nil || req.Created != nil {
+		if req.AgentID == "" || req.Machine == nil || strings.TrimSpace(*req.Machine) == "" ||
+			req.Created == nil || *req.Created == 0 || req.BoardFollow != nil || req.BoardRecipient != nil {
+			apiError(w, http.StatusBadRequest, errors.New("无法确认会话身份，请重新选择"))
+			return
+		}
+	}
 	pin, err := resolveChatSkill(&req, defaults, root)
 	if err != nil {
 		apiError(w, http.StatusBadRequest, err)
@@ -689,7 +714,7 @@ func (h *libraryHost) personalChat(w http.ResponseWriter, r *http.Request, cfg p
 	}
 	// Capture the selection at submission. Only the filtered note path is
 	// persisted, even if the user changes focus while this turn is queued.
-	vault, selection := h.personalAmbient(root, cfg.IgnoredPaths, req.personalInput)
+	vault, selection := h.personalAmbient(root, cfg, req.personalInput)
 	if req.VaultOnly && !req.ExcludeContext {
 		// No focused note in the viewer. Do not fall back to an old workspace.
 		vault, selection = personalVault{Name: vault.Name}, ""
@@ -717,6 +742,8 @@ func (h *libraryHost) personalChat(w http.ResponseWriter, r *http.Request, cfg p
 		turn.user.HandoffFrom, turn.user.HandoffVersion = req.BoardFollow.HandoffFrom, req.BoardFollow.HandoffVersion
 	} else if req.BoardRecipient != nil {
 		turn.user.BoardMachine, turn.user.BoardCreated = req.BoardRecipient.Machine, req.BoardRecipient.Created
+	} else if req.Machine != nil {
+		turn.user.BoardMachine, turn.user.BoardCreated = *req.Machine, *req.Created
 	}
 	result, err := h.enqueuePersonal(turn)
 	if err != nil {

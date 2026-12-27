@@ -197,7 +197,9 @@ SECRET = re.compile(
     |\b(?:bearer|basic)\s+[\w.+/=-]+
     |\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA)[\w.-]{4,}
     |\beyJ[\w-]+\.[\w-]+\.[\w-]+
-    |://[^/\s:@]+:[^/\s@]+@
+    |://[^/\s:@]*:[^/\s@]+@
+    |(?<!\S)(?:--(?:user|cookie)(?:=|\s+)|-[ub]\s*)
+      (?:"(?:\\.|[^"\\])*(?:"|\Z)|'[^']*(?:'|\Z)|[^\s]+)
     """)
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|[\x00-\x08\x0b-\x1f\x7f]")
 
@@ -214,7 +216,8 @@ def scrub(value):
     if isinstance(value, dict):
         return {redact(k): MASK if SENSITIVE.search(k) else scrub(v) for k, v in value.items()}
     if isinstance(value, list):
-        return [MASK if i and isinstance(value[i - 1], str) and SENSITIVE.search(value[i - 1])
+        return [MASK if i and isinstance(value[i - 1], str) and (
+                    SENSITIVE.search(value[i - 1]) or value[i - 1] in ("-u", "--user", "-b", "--cookie"))
                 else scrub(v) for i, v in enumerate(value)]
     return redact(value) if isinstance(value, str) else value
 
@@ -265,28 +268,47 @@ def argument_preview(args):
     text = stringify(args)
     if len(text) <= limit:
         return text
-    if not isinstance(args, dict):
+    if not isinstance(args, (dict, list)):
         return clip(text, limit)
-    preview = {}
-    remaining = limit - 2  # braces
-    for key, value in args.items():
-        remaining -= len(json.dumps(key, ensure_ascii=False)) + 1 + bool(preview)
+    is_list = isinstance(args, list)
+    preview = [] if is_list else {}
+    remaining = limit - 2  # braces or brackets
+    for key, value in (enumerate(args) if is_list else args.items()):
+        remaining -= bool(preview)
+        if not is_list:
+            remaining -= len(json.dumps(key, ensure_ascii=False)) + 1
         size = len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
         if size <= remaining:
-            preview[key] = value
+            if is_list:
+                preview.append(value)
+            else:
+                preview[key] = value
             remaining -= size
             continue
         if remaining >= 3:
             prefix = value[:remaining - 3] if isinstance(value, str) else ""
             while len(json.dumps(prefix, ensure_ascii=False)) + 1 > remaining:
                 prefix = prefix[:len(prefix) // 2]
-            preview[key] = prefix + "…"
+            if is_list:
+                preview.append(prefix + "…")
+            else:
+                preview[key] = prefix + "…"
         break
     return stringify(preview)
 
 
 def arguments(name, raw, provider):
+    # Stdin may be a literal, a malformed JSON fragment or a JS expression.
+    # Never display it, even when the provider truncated the field.
+    if re.search(r"(?:^|[.:_])(?:write_stdin|send_input|send_keys|send_command_input)$", name, re.I):
+        return name, MASK
     args = decode(raw)
+    if name == "exec":
+        sensitive = re.search(r"\b(write_stdin|send_input|send_keys|send_command_input)\b", stringify(args), re.I)
+        if sensitive:
+            return sensitive[1], MASK
+    if isinstance(args, str) and args.lstrip().startswith(("{", "[")):
+        return "", MASK
     if isinstance(args, dict):
         fields = ("cmd", "command", "CommandLine", "Path", "Target", "Replacement")
         if provider == "agy":
@@ -296,11 +318,6 @@ def arguments(name, raw, provider):
                 if key in args:
                     args[key] = decode(args[key], string=True)
     args = scrub(args)
-    if name == "write_stdin" and isinstance(args, dict) and args.get("chars"):
-        args["chars"] = MASK
-    if name == "exec" and isinstance(args, str) and re.search(r"\bwrite_stdin\b", args):
-        # A JS wrapper can build stdin from arbitrary expressions.
-        return "write_stdin", MASK
     summary = ""
     if isinstance(args, dict):
         paths = ("file_path", "filePath", "path", "Path", "AbsolutePath", "TargetFile")
@@ -404,26 +421,33 @@ def finish(call, at, event, output):
         call["output"] = clip(text, 600)
 
 
-def records(path):
+def records(path, codex_id):
     with path.open("rb") as f:
         size = f.seek(0, os.SEEK_END)
         start = max(0, size - 8 * 1024 * 1024)
-        if start:
-            # Keep the session_meta identity check for long Codex rollouts.
+        if start and codex_id:
             f.seek(0)
             header = f.readline(256 * 1024)
-        f.seek(start)
+            try:
+                meta = json.loads(header)
+            except (ValueError, RecursionError):
+                raise ValueError("ambiguous")
+            if (not header.endswith(b"\n") or not isinstance(meta, dict) or meta.get("type") != "session_meta"
+                    or not isinstance(meta.get("payload"), dict) or meta["payload"].get("id") != codex_id):
+                raise ValueError("ambiguous")
+        f.seek(max(0, start - 1))
+        partial = start and f.read(1) != b"\n"
         lines = f.read(size - start).split(b"\n")
-    if start:
-        lines[0] = header if header.endswith(b"\n") else b""
-    for index, line in enumerate(lines):
+    if partial:
+        lines[0] = b""
+    for line in lines:
         if not line:
             continue
         try:
             event = json.loads(line)
         except (ValueError, RecursionError):
             continue  # partial write
-        if isinstance(event, dict) and (not start or index or event.get("type") == "session_meta"):
+        if isinstance(event, dict):
             yield event
 
 
@@ -447,12 +471,12 @@ def collect(path, req, sid, markers):
         if len(calls) > 40:
             del calls[next(iter(calls))]
 
-    for e in records(path):
+    for e in records(path, sid if provider == "codex" else None):
         kind = e.get("type")
         at = timestamp(e.get("timestamp") or e.get("created_at"))
         if provider == "codex":
             p = e.get("payload") or {}
-            if kind == "session_meta" and p.get("id", sid) != sid:
+            if kind == "session_meta" and (not isinstance(p, dict) or p.get("id") != sid):
                 raise ValueError("ambiguous")
             if kind not in ("response_item", "event_msg") or not isinstance(p, dict):
                 continue

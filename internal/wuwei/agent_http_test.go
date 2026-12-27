@@ -288,7 +288,7 @@ func TestAgentHTTPRoutesDynamicMCPAndSSEStream(t *testing.T) {
 	call(http.MethodPost, "/api/agent/herdr/unbind", `{"terminal":"workspace/t13"}`, nil)
 	// This unbound remote terminal has no card or generation. The inbox
 	// viewer gets a private read-only stream at its existing dimensions.
-	watch, _ := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/agent/herdr/watch?terminal=workspace%2Ft13&pid=0&created_ms=0", nil)
+	watch, _ := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/agent/herdr/watch?terminal=workspace%2Ft13&pid=313&created_ms=1234", nil)
 	watch.Host = "127.0.0.1:4317"
 	stream, err := clientHTTP.Do(watch)
 	if err != nil {
@@ -309,7 +309,7 @@ func TestAgentHTTPRoutesDynamicMCPAndSSEStream(t *testing.T) {
 		_, _ = reader.ReadString('\n')
 	}
 	stream.Body.Close()
-	call(http.MethodPost, "/api/agent/herdr/keys", `{"terminal":"workspace/t13","instance":{"turn":1,"status":"working"},"text":"Hello CLI"}`, nil)
+	call(http.MethodPost, "/api/agent/herdr/keys", `{"terminal":"workspace/t13","instance":{"pid":313,"created_ms":1234,"turn":1,"status":"working"},"text":"Hello CLI"}`, nil)
 	var spawned acp.HerdrTerminal
 	call(http.MethodPost, "/api/agent/herdr/spawn", `{"machine":"workspace","cwd":"/data/workspace/app","group_id":"g1"}`, &spawned)
 	if spawned.Address != "workspace/t9" || spawned.Machine != "workspace" {

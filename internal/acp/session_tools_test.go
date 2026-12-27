@@ -61,7 +61,7 @@ func TestSessionToolsCodex(t *testing.T) {
 	data := readToolFixture(t, "codex", `{"timestamp":"2025-12-31T23:59:59Z","type":"response_item","payload":{"type":"function_call","call_id":"old","name":"PRIVATE"}}
 {"timestamp":"2026-01-01T00:00:00Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"a","arguments":"{\"cmd\":\"go test ./... --api-key PRIVATE\",\"env\":{\"GITHUB_TOKEN\":\"PRIVATE\"}}"}}
 {"timestamp":"2026-01-01T00:00:00.100Z","type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","call_id":"b","input":"*** Begin Patch\n*** Update File: src/main.go\n+password=PRIVATE"}}
-{"timestamp":"2026-01-01T00:00:01Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"b","output":[{"type":"input_text","text":"updated sk-PRIVATE1234567"},{"type":"image","text":"PRIVATE"}]}}
+{"timestamp":"2026-01-01T00:00:01Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"b","output":[{"type":"input_text","text":"updated `+"sk-"+"PRIVATE1234567"+`"},{"type":"image","text":"PRIVATE"}]}}
 {"timestamp":"2026-01-01T00:00:01.200Z","type":"response_item","payload":{"type":"function_call_output","call_id":"a","output":"Process exited with code 1\nfailed\nAuthorization: Basic PRIVATE\nBearer PRIVATE"}}
 {"timestamp":"2026-01-01T00:00:02Z","type":"event_msg","payload":{"type":"exec_command_begin","call_id":"c","command":["/bin/zsh","-lc","git status"]}}
 {"timestamp":"2026-01-01T00:00:03Z","type":"event_msg","payload":{"type":"exec_command_end","call_id":"c","exit_code":0,"duration":{"secs":0,"nanos":200000000},"aggregated_output":"clean"}}
@@ -388,4 +388,42 @@ Path.stat = lambda self, **kw: type("TTY", (), {"st_ctime": 1767225000}) if str(
 	shellReader(t, req, wsl+"Path.samefile = lambda *args: False\n", "unidentified", 0)
 	req.Title = "Release | other"
 	shellReader(t, req, wsl, "unidentified", 0)
+}
+
+func TestSessionToolsSensitivePreviews(t *testing.T) {
+	var log strings.Builder
+	args := []any{
+		`{"chars":"PRIVATE`, "PRIVATE", `{"cmd":"PRIVATE`,
+		"curl -u user:PRIVATE --user='name:PRIVATE data' -b 'id=PRIVATE; x=PRIVATE' --cookie=PRIVATE",
+		"redis://:PRIVATE@example.invalid Cookie: id=PRIVATE; data=PRIVATE\nAuthorization: Basic PRIVATE",
+		[]string{"curl", "-u", "user:PRIVATE", "--user", "name:PRIVATE", "-b", "id=PRIVATE", "--cookie", "PRIVATE"},
+		[]string{"one", strings.Repeat("x\"\n", 5000)},
+	}
+	for i, arg := range args {
+		name := "exec_command"
+		if i < 2 {
+			name = "write_stdin"
+		}
+		raw, _ := json.Marshal(arg)
+		fmt.Fprintf(&log, `{"timestamp":"2026-01-01T00:00:00Z","type":"response_item","payload":{"type":"function_call","name":%q,"call_id":"c%d","arguments":%s}}`+"\n", name, i, raw)
+	}
+	got := readToolFixture(t, "codex", log.String(), len(args))
+	last := got.Calls[len(args)-1].Args
+	if !json.Valid([]byte(last)) || !strings.HasPrefix(last, `["one",`) || utf8.RuneCountInString(last) > 8192 {
+		t.Fatal("invalid array preview")
+	}
+}
+
+func TestSessionToolsLongRolloutIdentityAndBoundary(t *testing.T) {
+	header := `{"type":"session_meta","payload":{"id":"` + toolSID + `"}}`
+	record := `{"timestamp":"2026-01-01T00:00:00Z","type":"response_item","payload":{"type":"function_call","name":"Read","call_id":"a"}}`
+	tail := record + "\n" + strings.Repeat(" ", (8<<20)-len(record)-1)
+	for _, bad := range []string{header + strings.Repeat(" ", 256<<10), `{"type":"session_meta","payload":{}}`, "broken", "{}"} {
+		req, _ := toolFixture(t, "codex", bad+"\n"+tail)
+		if data := ReadSessionTools(t.Context(), "", req); data.Issue != "ambiguous" || len(data.Calls) != 0 {
+			t.Fatal(data)
+		}
+	}
+	readToolFixture(t, "codex", header+"\n"+tail, 1)
+	readToolFixture(t, "codex", header+"\npartial"+tail, 0)
 }

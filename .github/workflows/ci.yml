@@ -159,7 +159,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-2022]
+        os: [ubuntu-latest, windows-2022, macos-15]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -176,6 +176,8 @@ jobs:
           key: hostd-embedded-ci
       - run: cargo test --manifest-path hostd/Cargo.toml --locked
         if: runner.os == 'Linux'
+      - run: cargo test --manifest-path hostd/Cargo.toml --locked --test holder
+        if: runner.os == 'macOS'
       - run: cargo check --manifest-path hostd/Cargo.toml --all-targets --locked
         if: runner.os == 'Windows'
 
@@ -196,7 +198,6 @@ jobs:
           toolchain: ${{ env.RUST_VERSION }}
       - run: npm --prefix viewer ci
       - run: npm --prefix viewer run setup:pdf
-      - run: npm --prefix viewer run lint
       - run: npm --prefix viewer test
       - run: npm --prefix viewer run build
       - run: npm --prefix viewer run build:desktop

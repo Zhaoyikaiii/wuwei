@@ -72,3 +72,27 @@ func TestPersonalMentionOrdinaryText(t *testing.T) {
 		}
 	}
 }
+
+func TestPersonalMentionRejectsStaleRecipient(t *testing.T) {
+	h := lookupLibrary(t)
+	call := personalTestAPI(t, h)
+	for _, req := range []map[string]any{
+		{"message": "@board/example hello", "machine": "devbox"},
+		{"message": "@board/example hello", "created_ms": 124},
+		{"message": "@board/example hello", "machine": "devbox", "created_ms": 0},
+	} {
+		call("chat", req, 400, nil)
+	}
+	host := installMockHost(t)
+	for _, command := range []string{"hello", "/pause", "/logs", "/status"} {
+		for _, pin := range []map[string]any{{"machine": "wrong", "created_ms": 124}, {"machine": "devbox", "created_ms": 125}} {
+			pin["message"] = "@board/example " + command
+			var out chatResult
+			awaitChat(t, call, pin, &out)
+			host.check(t, &hostv1.GetAgentRequest{AgentId: "board/example"})
+			if len(host.requests) != 0 || out.Assistant.Status != "error" {
+				t.Fatal(command, out.Assistant)
+			}
+		}
+	}
+}

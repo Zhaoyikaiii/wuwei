@@ -2,12 +2,15 @@ package index
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -122,9 +125,35 @@ func (s *Store) pdfReferenceNotes(ctx context.Context, rules *Schema, paths []st
 	return res, tx.Commit()
 }
 
-func pdfVersion(info fs.FileInfo) string {
+// On filesystems without a reliable change timestamp, a same-size edit
+// with a restored mtime must invalidate both the page index and chunk reads.
+func pdfVersion(v fileVersion, f io.ReaderAt) (string, error) {
+	version := fmt.Sprintf("%d/%d/%d", v.size, v.mtimeNsec, v.ctimeNsec)
+	if v.ctimeNsec != 0 {
+		return version, nil
+	}
+	h := sha256.New()
+	n, err := io.Copy(h, io.NewSectionReader(f, 0, v.size+1))
+	if err != nil {
+		return "", err
+	}
+	if n != v.size {
+		return "", ErrInvalidEdit
+	}
+	return fmt.Sprintf("%s/%x", version, h.Sum(nil)), nil
+}
+
+func pdfPathVersion(dir *os.Root, p string, info fs.FileInfo) (string, error) {
 	v := versionOf(info)
-	return fmt.Sprintf("%d/%d/%d", v.size, v.mtimeNsec, v.ctimeNsec)
+	if v.ctimeNsec != 0 {
+		return pdfVersion(v, nil)
+	}
+	f, err := dir.Open(filepath.FromSlash(p))
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	return pdfVersion(v, f)
 }
 
 func matchesPDF(dir *os.Root, rules *Schema, p, version string) bool {
@@ -132,7 +161,11 @@ func matchesPDF(dir *os.Root, rules *Schema, p, version string) bool {
 		return false
 	}
 	info, ok, err := regularNoteInfo(dir, p)
-	return err == nil && ok && info.Size() <= 128<<20 && pdfVersion(info) == version
+	if err != nil || !ok || info.Size() > 128<<20 {
+		return false
+	}
+	current, err := pdfPathVersion(dir, p, info)
+	return err == nil && current == version
 }
 
 func (s *Store) scanPDFs(ctx context.Context, dir *os.Root, rules *Schema) ([]PDFJob, error) {
@@ -164,7 +197,8 @@ func (s *Store) scanPDFs(ctx context.Context, dir *os.Root, rules *Schema) ([]PD
 			return err
 		}
 		if info.Mode().IsRegular() && info.Size() > 0 && info.Size() <= 128<<20 {
-			files[p] = pdfVersion(info)
+			files[p], err = pdfPathVersion(dir, p, info)
+			return err
 		}
 		return nil
 	})
@@ -234,7 +268,7 @@ func (s *Store) writePDFPages(ctx context.Context, dir *os.Root, rules *Schema, 
 	if n, err := row.RowsAffected(); err != nil || n != 1 {
 		return ErrInvalidEdit
 	}
-	stmt, err := tx.PrepareContext(ctx, "INSERT INTO pdf_pages(path,page,body) VALUES(?,?,?) ON CONFLICT(path,page) DO NOTHING")
+	stmt, err := tx.PrepareContext(ctx, "INSERT INTO pdf_pages(path,page,body) VALUES(?,?,?)")
 	if err != nil {
 		return err
 	}
@@ -247,7 +281,17 @@ func (s *Store) writePDFPages(ctx context.Context, dir *os.Root, rules *Schema, 
 		if text == "" {
 			continue
 		}
+		// FTS has insert/delete triggers. Explicitly remove any early
+		// OCR layer before inserting native text in the same transaction.
+		if err := deleteOCRPage(ctx, tx, req.Path, req.From+i); err != nil {
+			return err
+		}
 		if _, err := stmt.ExecContext(ctx, req.Path, req.From+i, text); err != nil {
+			return err
+		}
+	}
+	if req.Complete {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM pdf_pages WHERE path=? AND page>? AND ocr<>''", req.Path, req.From+len(req.Pages)-1); err != nil {
 			return err
 		}
 	}

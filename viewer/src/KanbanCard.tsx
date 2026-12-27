@@ -13,7 +13,7 @@ import {tr} from './i18n'
 import {boardColumns, boardDefaults, boardEdit, boardFields, boardFolder, boardParents, canMove, defaultBoard} from './kanban'
 import {readingArea} from './boardViewport'
 import {propertyRuleFor} from './queryBuilder'
-import type {BoardItem, BoardMoveRequest, ViewRule} from './mygo'
+import type {BoardItem, BoardMoveRequest, BoardReviewSession, ViewRule} from './mygo'
 import {noteSize, type Rect} from './boardGeometry'
 import type {GlobalData} from './globalTypes'
 import type {Walk} from './useWalk'
@@ -155,7 +155,7 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
     return matched
   }, [allLinks, stage])
   const [parent, setParent] = useState('')
-  const [moving, setMoving] = useState<BoardItem>()
+  const [moving, setMoving] = useState<BoardItem & {field: string}>()
   const saving = useRef(false)
   const focusAfterMove = useRef('')
   const [over, setOver] = useState('')
@@ -222,7 +222,8 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
       : <AddToLane lane={lane} create={view.entity ? create : undefined} disabled={disabled} />
     return {...lane, action}
   })
-  const dragging = !selecting && !disabled && moving && visible.find(i => i.path === moving.path && i.value === moving.value && i.entity === moving.entity)
+  const dragging = !selecting && !disabled && moving && moving.field === field && visible.find(i =>
+    i.path === moving.path && i.value === moving.value && i.entity === moving.entity && i.content_hash === moving.content_hash)
   function resetDrag() { setMoving(undefined); setOver('') }
   useLayoutEffect(() => {
     if (busy || query.isFetching || !focusAfterMove.current) return
@@ -304,11 +305,15 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
     document.addEventListener('pointerdown', outside, true)
     return () => document.removeEventListener('pointerdown', outside, true)
   }, [])
-  async function move(item: BoardItem, next: string, accepting = false) {
+  async function move(item: BoardItem, next: string, accepting?: BoardReviewSession[]) {
     resetDrag()
     if (selecting || disabled || saving.current || !moves.get(item)?.some(c => c.value === next)) return
     if (item.content_hash && mode.eligible.has(item.path)) {
-      return commitMoves({field, review: accepting || undefined, moves: [{path: item.path, entity: item.entity, from: item.value, to: next, expected_hash: item.content_hash}]})
+      return commitMoves({
+        field,
+        ...(accepting?.length ? {review: true, review_sessions: accepting} : {}),
+        moves: [{path: item.path, entity: item.entity, from: item.value, to: next, expected_hash: item.content_hash}],
+      })
     }
     saving.current = true
     setIssue(''); setNotice(''); setUndo(undefined); setBusy(true)
@@ -393,7 +398,7 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
       current={!disabled && !!reviewed && reviewed.entity === review.item.entity && reviewed.value === review.item.value &&
         reviewed.content_hash === review.item.content_hash && field === review.field}
       close={() => setReview(undefined)} openNote={() => openNote(review.item.path)}
-      finish={canFinish ? () => void move(reviewed, 'done', true) : undefined}
+      finish={canFinish ? sessions => void move(reviewed, 'done', sessions) : undefined}
       reversible={!!reviewed && canMove(propertyRuleFor(desk.schema, field, reviewed.entity, reviewed.path), 'done', reviewed.value)} />}
   <article ref={root} className="walk-card kanban-sheet" style={frame.style} data-active={raised} hidden={docked} tabIndex={-1}
     aria-label={tr('看板 · {0}', view.name)} onPointerDownCapture={() => raise(true)} onFocusCapture={() => raise(true)}
@@ -490,7 +495,7 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
                 onDragStart={e => {
                   if (selecting || disabled || !targets.length) { e.preventDefault(); return }
                   e.stopPropagation(); e.dataTransfer.setData(dragType, item.path); e.dataTransfer.effectAllowed = 'move'
-                  setMoving(item)
+                  setMoving({...item, field})
                 }} onDragEnd={resetDrag}>
                 <button className="kb-open" data-path={item.path} tabIndex={tabIndex} aria-pressed={selected} disabled={selecting && (disabled || !eligible)}
                   title={selecting ? item.path : hint + '\n' + item.path} onClick={() => selecting ? mode.toggle([item]) : openNote(item.path)}>

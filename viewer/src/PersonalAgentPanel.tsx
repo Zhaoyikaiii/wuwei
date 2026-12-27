@@ -120,7 +120,7 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
   function chooseSession(target?: PersonalChatAgent, text?: string) {
     if (send.error) send.reset()
     setBoardIssue('')
-    setDraft(current => ({...current, text: text ?? current.text, target, skill: undefined,
+    setDraft(current => ({...current, text: text ?? current.text, target: target && {...target}, skill: undefined,
       board: current.board && {...current.board, follow: false, sync: false}}))
     composer.current?.focus({preventScroll: true})
   }
@@ -176,15 +176,18 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
         if (hasPendingNote?.(board.path)) return setBoardIssue(tr('请先在源卡片中处理未保存的修改或冲突'))
       } catch (e) { return setBoardIssue(errorText(e)) }
     }
-    const recipient = board && vaultRoot && target?.herdr && target.created_ms && target.machine
-      ? {root: vaultRoot, machine: target.machine, created_ms: target.created_ms} : undefined
-    if (target && recipient) {
-      const latest = cache.getQueryData<PersonalExecution>(executionKey(target.id))
-      if (latest && (!matchesSession(latest, target.id, recipient.machine, recipient.created_ms) ||
-          ['removed', 'finished'].includes(latest.agent.state))) {
+    const identity = target?.herdr && target.created_ms && target.created_ms > 0 &&
+      Number.isSafeInteger(target.created_ms) && target.machine.trim()
+      ? {machine: target.machine, created_ms: target.created_ms} : undefined
+    if (target && !identity) return setBoardIssue(tr('无法确认跟进目标，请重新选择会话。'))
+    if (target && identity) {
+      const {data: latest, error} = cache.getQueryState<PersonalExecution>(executionKey(target.id)) ?? {}
+      if (error || (latest && (!matchesSession(latest, target.id, identity.machine, identity.created_ms) ||
+          ['removed', 'finished'].includes(latest.agent.state)))) {
         return setBoardIssue(tr('会话状态已变化，请取消后重新选择。'))
       }
     }
+    const recipient = board && vaultRoot && identity ? {root: vaultRoot, ...identity} : undefined
     if (board?.follow && (!recipient || !accessible || target?.id !== draft.target?.id)) {
       return setBoardIssue(tr('无法确认跟进目标，请重新选择会话。'))
     }
@@ -192,10 +195,13 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
       ...recipient, path: board.path,
       sync_status: board.sync ? board.status : undefined,
     } : undefined
-    const req = target ? {message, agent_id: target.id, exclude_context: true, board_follow, board_recipient: board_follow ? undefined : recipient} : {message, tier, skill_id: skill?.id, review_for: skill || board ? undefined : batch?.id, ...(attached
+    const req = target ? {message, agent_id: target.id, exclude_context: true,
+      ...(board_follow ? {board_follow} : recipient ? {board_recipient: recipient} : identity),
+    } : {message, tier, skill_id: skill?.id, review_for: skill || board ? undefined : batch?.id, ...(attached
       ? {group_id: groupId, active_note: activeNote, selection}
       : vaultOnly ? {vault_only: true, group_id: groupId || undefined} : {exclude_context: true})}
-    const submission = prepareSubmission(draft, {...req, root: vaultRoot})
+    const original = target && !draft.target ? {...draft, target, text: message} : draft
+    const submission = prepareSubmission(original, {...req, root: vaultRoot})
     setDraft({text: ''})
     send.mutate(submission, {
       onSuccess: result => {
@@ -318,7 +324,7 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
             {draft.board && vaultRoot && <BoardFollowControls key={draft.board.path} root={vaultRoot} board={draft.board} target={draft.target}
               choose={chooseSession} update={board => { setBoardIssue(''); setDraft({...draft, board}) }}
               disabled={disabled || !!voice.preview} accessible={!!accessible} />}
-            {draft.board && boardIssue && <div role="alert">{boardIssue}</div>}
+            {boardIssue && <div role="alert">{boardIssue}</div>}
             <PersonalComposer composer={composer} voice={voice} text={draft.text} change={text => setDraft({...draft, text})}
               tier={draft.tier} setTier={tier => setDraft({...draft, tier})}
               send={submit} openSettings={setSettings} stop={stopActive} historyAction={historyAction}

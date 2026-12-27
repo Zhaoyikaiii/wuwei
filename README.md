@@ -57,11 +57,14 @@ For a manual install, download the `wuwei-desktop-` archive for your system from
 
 The [PDF reader](docs/reference.md#pdf-contents-and-search) opens password-free PDFs up to 128 MiB. Dropping a file copies it to the attachment folder, with a limit of 32 MiB per file. A box selection embeds a PNG, any available text and a link to the original area. Use **More PDF actions** to open a second view. On desktop, you can also recognize scanned text locally or convert a formula to LaTeX with a vision-capable auxiliary model.
 
+**Save important OCR corrections in a note.** The [OCR text layer](docs/reference.md#recognize-scanned-text-and-formulas) lives only in the local index. Replacing the PDF or clearing the index cache removes it.
+
 ## Working with your notes
 
 - **Writing and tabs.** Existing notes open in **Read** mode. Choose **Edit** to change a paragraph in place or **Source** to edit the full Markdown file. Turn on typewriter scrolling to center the current line. Choose **Set as tab area** to keep [multiple tab areas](docs/reference.md#tabbed-reading-container) in one group.
 - **Search and shared views.** Press `⌘K` or `Ctrl+K` to [find notes, PDF names and text across the vault, annotations, terminals and groups](docs/reference.md#search-the-workspace). [Save as shared view](docs/reference.md#save-and-share-a-view) stores note filters in `.wuwei/views.yaml`.
 - **Resume your work.** Save a layout snapshot or [sync groups, tasks and reading positions](docs/reference.md#switching-devices-and-closing-a-vault) through Git. Terminal sessions stay on their host machines. Check their status in the [Herdr inbox](docs/reference.md#herdr-inbox).
+- **Follow a task.** Open the [personal assistant](docs/reference.md#personal-assistant) from a [Kanban card](docs/reference.md#kanban-in-quick-views), assign work in [Project overview](docs/reference.md#project-overview) and follow live tool calls in the [mobile Herdr console](docs/reference.md#mobile-herdr-console).
 - **Translation and summaries.** On desktop, translate selections or [whole PDF pages](docs/reference.md#translate-pdf-pages). Configure **Settings → Auxiliary model** per vault for polishing and summaries. Check the receiving service before sending text. MyMemory may retain text, so only send public content.
 - **AI clients.** Under **Settings → Agent → MCP**, choose a machine and client, then click **Connect Wuwei**. You can also [configure MCP manually](docs/reference.md#mcp) to query shared views and check edits against `schema.yaml`.
 
@@ -81,5 +84,7 @@ just web examples/CS329Z
 ```
 
 Open the [local web viewer](http://127.0.0.1:5173/). To [build and launch the desktop app](docs/reference.md#build-the-desktop-app), put Go's binary directory on your `PATH` and replace the last line with `just run`. In PowerShell, use `$env:RUSTUP_TOOLCHAIN = "1.100.1"` in place of `export`.
+
+Desktop releases include `wuwei-hostd`. To build it with embedded Herdr from source, install Zig 0.16.0 and run `just build-hostd-release` after `just setup`.
 
 Run `just fmt` to format Go code, `just lint` for static checks, `just lint-complexity` for advisory warnings and `just test` for tests. Run the [browser regression suite](viewer/README.md#前端检查) separately.

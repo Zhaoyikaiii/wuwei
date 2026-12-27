@@ -9,9 +9,17 @@ import (
 )
 
 type BoardMoveRequest struct {
-	Field  string      `json:"field"`
-	Moves  []BoardMove `json:"moves"`
-	Review bool        `json:"review,omitempty"`
+	Field          string               `json:"field"`
+	Moves          []BoardMove          `json:"moves"`
+	Review         bool                 `json:"review,omitempty"`
+	ReviewSessions []BoardReviewSession `json:"review_sessions,omitempty"`
+}
+
+type BoardReviewSession struct {
+	ID      string `json:"agent_id"`
+	Machine string `json:"machine"`
+	Created uint64 `json:"created_ms"`
+	Turn    uint64 `json:"turn"`
 }
 
 type BoardMove struct {
@@ -25,6 +33,15 @@ type BoardMove struct {
 // MoveBoardCards prepares all edits from the same snapshot. BatchEdit verifies
 // the on-disk versions again and stages the changes together.
 func (s *Store) MoveBoardCards(ctx context.Context, root string, req BoardMoveRequest) (BatchEditResult, error) {
+	return s.MoveBoardCardsChecked(ctx, root, req, nil)
+}
+
+// Recheck the reviewed sessions after acquiring the writer and validating
+// the drafts. An unguarded caller cannot accidentally accept a review.
+func (s *Store) MoveBoardCardsChecked(ctx context.Context, root string, req BoardMoveRequest, beforePublish func() error) (BatchEditResult, error) {
+	if req.Review != (beforePublish != nil) || req.Review != (len(req.ReviewSessions) > 0) {
+		return BatchEditResult{}, ErrInvalidEdit
+	}
 	field := normalizeKey(req.Field)
 	if field == "kind" || !fieldName.MatchString(field) || len(req.Moves) == 0 {
 		return BatchEditResult{}, fmt.Errorf("%w: expected a board field and at least one move", ErrInvalidEdit)
@@ -78,10 +95,21 @@ func (s *Store) MoveBoardCards(ctx context.Context, root string, req BoardMoveRe
 	if err != nil {
 		return BatchEditResult{}, err
 	}
-	res, err := s.BatchEdit(ctx, root, batch)
-	if conflict, ok := errors.AsType[*EditConflict](err); ok {
-		// A board only needs the conflicting path and hash, not the note body.
-		return BatchEditResult{}, &HashConflict{Path: conflict.Path, ContentHash: conflict.ContentHash}
+	res, err := s.batchEdit(ctx, root, batch, beforePublish)
+	return res, boardMoveError(err)
+}
+
+// Redact note bodies without losing any joined rollback and recovery errors.
+func boardMoveError(err error) error {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		var parts []error
+		for _, part := range joined.Unwrap() {
+			parts = append(parts, boardMoveError(part))
+		}
+		return errors.Join(parts...)
 	}
-	return res, err
+	if conflict, ok := err.(*EditConflict); ok {
+		return &HashConflict{Path: conflict.Path, ContentHash: conflict.ContentHash}
+	}
+	return err
 }

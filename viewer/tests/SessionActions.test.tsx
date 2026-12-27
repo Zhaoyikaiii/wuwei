@@ -5,7 +5,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, test, vi} from 'vitest'
 import type {PersonalExecution, SessionControls, SessionRequest} from '../src/api'
 import {setLanguage} from '../src/i18n'
-import {ExecutionBar} from '../src/PersonalExecution'
+import {ExecutionBar, useExecutionBar} from '../src/PersonalExecution'
 import {PersonalSessions} from '../src/PersonalSessions'
 import {SessionActions} from '../src/SessionActions'
 
@@ -212,10 +212,13 @@ test('closes details on session changes and follows a fork only on request, keep
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   HTMLDialogElement.prototype.close = function () { this.open = false }
   const choose = vi.fn()
+  function Bar({inline}: {inline: typeof agent}) {
+    return <ExecutionBar bar={useExecutionBar(inline)} input="草稿" show={vi.fn()} disabled={false} />
+  }
   async function bar(inline: typeof agent) {
     await act(async () => root.render(<QueryClientProvider client={client}>
       <PersonalSessions value={{choose}}>
-        <ExecutionBar inline={inline} input="草稿" show={vi.fn()} disabled={false} />
+        <Bar inline={inline} />
       </PersonalSessions>
     </QueryClientProvider>))
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)) })

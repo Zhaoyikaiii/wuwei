@@ -1191,3 +1191,53 @@ func TestPersonalChatReportsPhases(t *testing.T) {
 		t.Fatal(idle.personalState)
 	}
 }
+
+func TestPersonalRunAndLegacyDeleteVaultGuards(t *testing.T) {
+	h := lookupLibrary(t)
+	call := personalTestAPI(t, h)
+	root := h.activeRoot()
+	dir := h.personalChatDir(root)
+	if _, _, err := personal.AppendChatThread(dir, "legacy", personal.ChatMessage{Role: "user", Content: "protected"}); err != nil {
+		t.Fatal(err)
+	}
+	remove := func(query, body string, code int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodDelete, "http://127.0.0.1:4317/api/personal/threads/legacy"+query, strings.NewReader(body))
+		req.Header.Set("X-Wuwei-Request", "1")
+		rec := httptest.NewRecorder()
+		h.handler("4317", "").ServeHTTP(rec, req)
+		if rec.Code != code {
+			t.Fatal(query, rec.Code, rec.Body)
+		}
+	}
+	for _, stale := range []string{t.TempDir(), ""} {
+		query := "?root=" + url.QueryEscape(stale)
+		call("run-skill", map[string]string{"root": stale, "skill_id": "unknown"}, 409, nil)
+		call("run-skill"+query, map[string]string{"skill_id": "unknown"}, 409, nil)
+		remove(query, "", 409)
+	}
+	remove("", "", 409)
+	remove("", `{"root":""}`, 409)
+	if !strings.Contains(call("chat?thread_id=legacy", nil, 200, nil), "protected") {
+		t.Fatal("deleted a thread from the wrong vault")
+	}
+	remove("?root="+url.QueryEscape(root), "", 200)
+	call("run-skill", map[string]string{"root": root, "skill_id": "unknown"}, 404, nil)
+}
+
+func TestPersonalAmbientHidesNestedMemory(t *testing.T) {
+	h := lookupLibrary(t)
+	root := h.activeRoot()
+	cfg := personal.Config{MemoryRoot: filepath.Join(root, "memory")}
+	if err := SaveWorkspaceState(h.data, WorkspaceStateSnapshot{Root: root, Groups: []WorkspaceGroupSnapshot{
+		{ID: "group", Selected: true, ActiveNote: "memory/profile.md", Cards: []WorkspaceCardSnapshot{{Path: "memory/profile.md"}, {Path: "Plan.md"}}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"", "memory/profile.md", `memory\profile.md`} {
+		vault, selected := h.personalAmbient(root, cfg, personalInput{ActiveNote: name, Selection: "secret"})
+		if !vault.hiddenFocus || selected != "" || vault.ActiveNote != "" || len(vault.OpenNotes) != 1 || vault.OpenNotes[0] != "Plan.md" {
+			t.Fatal(name, vault, selected)
+		}
+	}
+}

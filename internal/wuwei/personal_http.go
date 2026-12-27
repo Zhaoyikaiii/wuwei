@@ -156,10 +156,11 @@ type personalVault struct {
 
 // Only include paths from the requested (or currently selected) group.
 // Never copy a workspace snapshot, terminal metadata or other groups wholesale.
-func (h *libraryHost) personalVault(root, groupID string, ignored []string) personalVault {
+func (h *libraryHost) personalVault(root, groupID string, cfg personal.Config) personalVault {
 	if root == "" {
 		return personalVault{}
 	}
+	scope := personalTurn{root: root, cfg: cfg}
 	v := personalVault{Root: root, Name: filepath.Base(root), GroupID: groupID}
 	snap, err := ReadWorkspaceState(h.workspaceStateDir(), root)
 	if err != nil || !snap.Available {
@@ -170,9 +171,9 @@ func (h *libraryHost) personalVault(root, groupID string, ignored []string) pers
 			continue
 		}
 		v.GroupID = group.ID
-		v.hiddenFocus = group.ActiveNote != "" && personal.IsIgnored(group.ActiveNote, ignored)
+		v.hiddenFocus = group.ActiveNote != "" && scope.hidden(group.ActiveNote)
 		for _, card := range group.Cards {
-			if card.Minimized || personal.IsIgnored(card.Path, ignored) {
+			if card.Minimized || scope.hidden(card.Path) {
 				continue
 			}
 			if len(v.OpenNotes) < 12 {
@@ -200,7 +201,7 @@ func (h *libraryHost) personalContext(w http.ResponseWriter, r *http.Request, cf
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"memory_root": cfg.MemoryRoot, "initialized": personal.Initialized(cfg.MemoryRoot),
-		"profile": profile, "inbox": inbox, "active_vault": h.personalVault(h.activeRoot(), r.URL.Query().Get("group_id"), cfg.IgnoredPaths),
+		"profile": profile, "inbox": inbox, "active_vault": h.personalVault(h.activeRoot(), r.URL.Query().Get("group_id"), cfg),
 	})
 }
 

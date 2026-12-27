@@ -42,16 +42,20 @@ export function usePersonalCanvas(walk: Walk, terminals: Rect[]) {
     walk.restoreCamera.current = {id: group.id, cam}
   }
 
-  function size(note: boolean) {
+  function size(note: boolean, message?: PersonalChatMessage) {
     const plot = document.querySelector('.global-plot')
     const area = plot && readingArea(plot, 400)
     const w = Math.max(276, Math.min(400, area?.width ?? 400))
-    const h = Math.max(note ? 224 : 144, Math.min(note ? 470 : 360, area?.height ?? 360))
+    const compact = !note && !!message && !message.agents?.length && !message.tasks?.length &&
+      !message.sources?.length && !message.drafts?.length && !message.error &&
+      !message.content.includes('\n') && message.content.length <= 80
+    const cap = note ? 470 : compact ? 144 : 360
+    const h = Math.max(note ? 224 : 144, Math.min(cap, area?.height ?? cap))
     return {w, h}
   }
 
-  function nextFrame(note: boolean) {
-    const {w, h} = size(note)
+  function nextFrame(note: boolean, message?: PersonalChatMessage) {
+    const {w, h} = size(note, message)
     const peers = [...walk.visible, ...terminals, ...items]
     const view = walk.viewportCenter.current
     let rect = placeInView(peers, w, h, view)
@@ -79,7 +83,7 @@ export function usePersonalCanvas(walk: Walk, terminals: Rect[]) {
       raise(current, dropped ?? current)
       return
     }
-    const reply = {...(dropped ?? nextFrame(false)), id: message.id, message, group: group.id}
+    const reply = {...(dropped ?? nextFrame(false, message)), id: message.id, message, group: group.id}
     set(s => ({...s, cards: [...s.cards, reply]}))
   }
 
@@ -97,7 +101,7 @@ export function usePersonalCanvas(walk: Walk, terminals: Rect[]) {
     const camera = walk.camera.current?.cam
     if (!camera) return placeReply(message)
     const box = plot.getBoundingClientRect()
-    const {w, h} = items.find(c => c.id === message.id) ?? size(false)
+    const {w, h} = items.find(c => c.id === message.id) ?? size(false, message)
     const center = canvasPoint(camera, e.clientX - box.left - box.width / 2, e.clientY - box.top - box.height / 2)
     placeReply(message, {x: center.x - w / 2, y: center.y - h / 2, w, h})
   }
@@ -130,7 +134,7 @@ function ReplyCard({reply, raise, remove, saved}: {reply: Reply; raise: (rect?: 
     </div>
     <div className="personal-reply-body" tabIndex={0}>
       <Markdown text={message.content} />
-      {(!!message.sources?.length || !!message.tasks?.length) && <PersonalActivity message={message} />}
+      <PersonalActivity message={message} />
     </div>
     <CardResizeHandles frame={frame} />
   </article>

@@ -1,4 +1,4 @@
-import {createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode} from 'react'
+import {createContext, useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode} from 'react'
 import {flushSync} from 'react-dom'
 import {SessionActions} from './SessionActions'
 import {useQuery} from '@tanstack/react-query'
@@ -24,7 +24,8 @@ export function useDesktopLayout() {
 // particular session is open.
 function withRecentEvents(previous: PersonalExecution | undefined, next: PersonalExecution) {
   if (!previous || !next.created_ms || previous.created_ms !== next.created_ms ||
-      previous.agent.id !== next.agent.id || !previous.events.length || next.events_unavailable) return next
+      previous.agent.id !== next.agent.id || previous.agent.machine !== next.agent.machine ||
+      previous.pid !== next.pid || !previous.events.length || next.events_unavailable) return next
   const events = previous.events.slice()
   const since = events[events.length - 1].at
   let status = events.slice().reverse().find(e => e.kind === 'status')
@@ -42,15 +43,18 @@ function withRecentEvents(previous: PersonalExecution | undefined, next: Persona
 
 export const executionKey = (id: string) => ['personal', 'agents', 'execution', id]
 
-export function useExecution(id: string, replies = false) {
+export const mobileExecutionKey = (id: string, session: string) => [...executionKey(id), 'replies', session]
+
+export function useExecution(id: string, mobile?: {session: string; live: boolean}) {
+  const replies = !!mobile
   return useQuery({
-    queryKey: replies ? [...executionKey(id), 'replies'] : executionKey(id),
+    queryKey: mobile ? mobileExecutionKey(id, mobile.session) : executionKey(id),
     queryFn: async ({signal, queryKey, client}) => {
       const next = await getPersonalExecution(id, signal, replies)
       if (next.agent.id !== id) throw new Error(tr('无法刷新会话状态'))
       return withRecentEvents(client.getQueryData<PersonalExecution>(queryKey), next)
     },
-    enabled: !!id, retry: false, gcTime: 0, staleTime: 1000,
+    enabled: !!id && (!mobile || mobile.live), retry: false, gcTime: 0, staleTime: mobile ? 0 : 1000,
     refetchInterval: q => {
       if (q.state.error) return 8000
       const state = q.state.data?.agent.state
@@ -121,16 +125,8 @@ function ExecutionDetail({query, follow}: {query: ExecQuery; follow?: (id: strin
   </div>
 }
 
-type ExecutionProps = {
-  inline?: PersonalChatAgent
-  input?: string
-  show: () => void
-  disabled: boolean
-}
-
-export function ExecutionBar({inline, input, show, disabled}: ExecutionProps) {
+export function useExecutionBar(inline?: PersonalChatAgent) {
   const {target, choose} = useContext(PersonalSessions)!
-  const [expanded, setExpanded] = useState('')
   const selected = target ?? inline
   const receipt = useContext(Receipt)
   const latest = receipt?.request
@@ -138,11 +134,36 @@ export function ExecutionBar({inline, input, show, disabled}: ExecutionProps) {
   const same = !!receipt && id === latest?.agent_id
   const inspected = useExecution(same ? '' : id)
   const query = same ? receipt.query : inspected
+  const data = query.data
+  const replaced = !!(selected && data && ((selected.machine && selected.machine !== data.agent.machine) ||
+    (selected.created_ms && !matchesSession(data, id, selected.machine, selected.created_ms))))
+  // History tags and fork results contain just an address. Resolve once,
+  // then keep that identity in the draft, including across panel dismissal.
+  useLayoutEffect(() => {
+    if (target && !target.created_ms && !replaced && !query.isError && data?.agent.herdr &&
+        data.created_ms && data.agent.machine && matchesSession(data, id, data.agent.machine, data.created_ms)) {
+      choose({...data.agent, created_ms: data.created_ms})
+    }
+  }, [target, replaced, query.isError, data, id, choose])
+  const blocked = !!selected && (replaced || query.isError || !selected.created_ms || !selected.machine ||
+    ['removed', 'finished'].includes(data?.agent.state ?? selected.state))
+  return {selected, inline, choose, receipt, latest, id, same, query, replaced, blocked}
+}
+
+type ExecutionProps = {
+  bar: ReturnType<typeof useExecutionBar>
+  input?: string
+  show: () => void
+  disabled: boolean
+}
+
+export function ExecutionBar({bar, input, show, disabled}: ExecutionProps) {
+  const {selected, inline, choose, receipt, latest, id, same, query, replaced} = bar
+  const [expanded, setExpanded] = useState('')
   useEffect(() => {
     if (expanded && expanded !== id) setExpanded('')
   }, [expanded, id])
   if (!id) return null
-  const replaced = !!(selected?.created_ms && query.data && !matchesSession(query.data, id, selected.machine, selected.created_ms))
   const snapshot = !query.isError && !replaced ? query.data : undefined
   const agent = snapshot?.agent ?? selected ?? sessionRef(id)
   const delivery = !selected ? latest?.status : undefined
@@ -156,7 +177,7 @@ export function ExecutionBar({inline, input, show, disabled}: ExecutionProps) {
       <button type="button" className="personal-session-focus" aria-label={selected ? tr('更换会话 {0}', id) : tr('发给会话 {0}', id)}
         title={[id, description].filter(Boolean).join(' · ')} disabled={disabled || (!selected && blocked)}
         aria-haspopup={selected ? 'listbox' : undefined}
-        onClick={() => selected ? show() : choose(agent)}>
+        onClick={() => selected ? show() : choose({...agent, created_ms: snapshot?.created_ms ?? agent.created_ms})}>
         <span>{selected ? tr('发给') : tr('跟进')}</span><code title={id}>{visibleAddress(id)}</code>
         {selected && <Icon name="down" />}<small>{description}</small>
       </button>
@@ -184,7 +205,7 @@ export function ExecutionBar({inline, input, show, disabled}: ExecutionProps) {
         // Dismiss the modal before choose() returns focus to the composer.
         // Changing the recipient is explicit and never sends the draft.
         flushSync(() => setExpanded(''))
-        if (same) receipt.hide()
+        if (same) receipt?.hide()
         choose(sessionRef(destination), inline ? input : undefined)
       }} />
     </Modal>}

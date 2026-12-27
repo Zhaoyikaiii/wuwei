@@ -62,9 +62,10 @@ type toolKey struct {
 }
 
 type toolEntry struct {
-	ready chan struct{}
-	until time.Time
-	data  acp.SessionTools
+	ready     chan struct{}
+	cancelled bool
+	until     time.Time
+	data      acp.SessionTools
 }
 
 type toolCache struct {
@@ -125,36 +126,45 @@ func (c *toolCache) read(ctx context.Context, a *hostv1.AgentInstance, info agen
 // Share in-flight reads between the composer, detail panel and mobile polls.
 // A reused address, new turn or changed binding always starts a fresh read.
 func (c *toolCache) get(ctx context.Context, key toolKey, load func() acp.SessionTools) acp.SessionTools {
-	c.mu.Lock()
-	now := time.Now()
-	if c.entries == nil {
-		c.entries = make(map[toolKey]*toolEntry)
-	}
-	for k, e := range c.entries {
-		if !e.until.IsZero() && !now.Before(e.until) {
-			delete(c.entries, k)
+	for ctx.Err() == nil {
+		c.mu.Lock()
+		now := time.Now()
+		if c.entries == nil {
+			c.entries = make(map[toolKey]*toolEntry)
 		}
-	}
-	if e := c.entries[key]; e != nil {
+		for k, e := range c.entries {
+			if !e.until.IsZero() && !now.Before(e.until) {
+				delete(c.entries, k)
+			}
+		}
+		if e := c.entries[key]; e != nil {
+			c.mu.Unlock()
+			select {
+			case <-e.ready:
+				if e.cancelled {
+					continue
+				}
+				return e.data
+			case <-ctx.Done():
+				return acp.SessionTools{Issue: "reader"}
+			}
+		}
+		e := &toolEntry{ready: make(chan struct{})}
+		c.entries[key] = e
 		c.mu.Unlock()
-		select {
-		case <-e.ready:
-			return e.data
-		case <-ctx.Done():
-			return acp.SessionTools{Issue: "reader"}
-		}
-	}
-	e := &toolEntry{ready: make(chan struct{})}
-	c.entries[key] = e
-	c.mu.Unlock()
 
-	e.data = load()
-	c.mu.Lock()
-	if ctx.Err() != nil {
-		delete(c.entries, key)
+		e.data = load()
+		c.mu.Lock()
+		// The host only reports the shell PID. The reader checks its foreground
+		// process before and after reading, so share only in-flight shell reads.
+		e.cancelled = ctx.Err() != nil
+		if e.cancelled || toolShell(key.req.Provider) {
+			delete(c.entries, key)
+		}
+		e.until = time.Now().Add(3 * time.Second)
+		close(e.ready)
+		c.mu.Unlock()
+		return e.data
 	}
-	e.until = time.Now().Add(3 * time.Second)
-	close(e.ready)
-	c.mu.Unlock()
-	return e.data
+	return acp.SessionTools{Issue: "reader"}
 }

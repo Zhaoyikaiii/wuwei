@@ -47,7 +47,7 @@ beforeEach(async () => {
     if (path === '/api/library') vault = JSON.parse(String(init.body)).root
     const responses: Record<string, unknown> = {
       '/api/status': {root: vault, vectors: {}, revision: 1}, '/api/library': {root: vault},
-      '/api/graph': {nodes: [], edges: []},
+      '/api/graph': {nodes: [], edges: []}, '/api/canvas/view-paths': [],
       '/api/canvas/workspace': {aliases: {}, folders: [], tags: [], relations: [], views: [{name: 'Board', entity: 'task'}],
         schema: JSON.stringify({entities: [{entity: 'task', match: {}, properties: {status: {type: 'enum', values: ['todo', 'done']}}}]})},
       '/api/personal/tracking': {tasks: [], projects: {}, links: []},
@@ -96,6 +96,22 @@ test.each(['kanban', 'tasks'])('opening a vault honors the %s link', async view 
   await openVault()
   if (view === 'kanban') expect(board().dataset.active).toBe('true')
   else expect(document.querySelector('dialog.project-hub[open]')).not.toBeNull()
+})
+
+test('file search leaves Tab and Shift+Tab available for focus navigation', async () => {
+  await openVault()
+  await press('KeyK', true)
+  await act(async () => document.querySelector<HTMLButtonElement>('.search-modal [role=tab]')!.click())
+  const input = document.querySelector('.search-field input')!
+  const views = document.querySelectorAll('.search-quick-views button')
+  expect(views.length).toBeGreaterThan(1)
+  for (const shiftKey of [false,true]) {
+    const tab = new KeyboardEvent('keydown', {key:'Tab', shiftKey, bubbles:true, cancelable:true})
+    await act(async () => { input.dispatchEvent(tab) })
+    expect(tab.defaultPrevented).toBe(false)
+  }
+  await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowDown', altKey:true, bubbles:true})) })
+  expect(views[1].getAttribute('aria-pressed')).toBe('true')
 })
 
 test.each(['Escape', 'Close'])('%s dismisses Search and aborts a stalled query', async action => {

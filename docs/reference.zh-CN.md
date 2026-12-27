@@ -272,6 +272,12 @@ just web examples/CS329Z
 
 打开 [本地 Viewer](http://127.0.0.1:5173/)。启动命令会同时运行 HTTP API 和 Viewer。画布操作、端口设置和 Windows 启动方式见 [Viewer 指南](../viewer/README.md)。
 
+### 手机 Herdr 控制台
+
+用手机打开已能访问的网页版知识库。窗口宽度不超过 640 像素时自动进入手机版，也可在任意宽度下打开 `/?view=herdr` 或 `/?view=mobile`，用 `/?view=inbox` 查看通知。`just web` 默认只监听本机回环地址，这些入口不会开启远程访问。
+
+选择会话，在「动态」中查看回复、展开实时工具调用。「终端」只读显示实时输出，输入框和快捷键会向所选会话发送操作。未确认送达时，先核对终端再重试。查看 Codex、Claude Code 和 agy 的工具详情需要会话所在机器安装 Python 3 并能读取对应的 CLI 日志。
+
 ## 快速开始
 
 [Stanford CS329Z · Engineering AI Agents 示例库](../examples/CS329Z/README.md) 包含 15 篇 Markdown 笔记、176 张配图和 [6 个共享学习视图](../examples/CS329Z/.wuwei/views.yaml)。在桌面版点击「体验 CS329Z 示例库」，等待索引完成。
@@ -291,7 +297,7 @@ CGO_ENABLED=0 go build -o bin/wuwei .
 
 Windows 上用 `go build -o bin/wuwei.exe .` 构建，再运行 `.\bin\wuwei.exe -root examples\CS329Z`。要检索自己的笔记，把 `examples/CS329Z` 换成本机 Markdown 文件夹路径。服务默认监听 `127.0.0.1:4317`。
 
-打开库后，通过 `GET /api/status` 确认 `indexing: false`，且 `error` 为空或未返回。所有 POST 和 PUT 请求均需携带 `X-Wuwei-Request: 1`。
+打开库后，通过 `GET /api/status` 确认 `indexing: false`，且 `error` 为空或未返回。所有 POST、PUT 和 DELETE 请求均需携带 `X-Wuwei-Request: 1`。
 
 ```sh
 curl -s http://127.0.0.1:4317/api/status
@@ -827,10 +833,11 @@ flowchart TD
 | `GET /api/agent/providers`、`GET /api/agent/proxy`、`GET /api/agent/config` | 查看本机 Agent、代理和配置。用 `POST /api/agent/config` 保存配置。 |
 | `POST /api/agent/start`、`prompt`、`cancel`、`close` | 共用 `/api/agent/` 前缀，分别用于启动会话、提问、取消本轮和关闭会话。提问返回 `202`，可按 `card_id` 和 `turn_id` 匹配流式事件。 |
 | `POST /api/agent/policy`、`POST /api/agent/permission` | 设置会话权限策略或回应 ACP 授权请求。 |
-| `GET /api/agent/herdr`、`POST /api/agent/herdr/focus`、`POST /api/agent/herdr/keys` | 列出活跃终端、聚焦或预览终端、发送按键。启动会话时用 `terminal` 指定要连接的终端地址。 |
-| `GET /api/agent/herdr/inbox`、`GET /api/personal/execution?id=…&replies=1` | 列出各机器的终端并读取指定会话的执行动态。可选的 `replies=1` 会带上主机上报的近期助手回复。 |
-| `GET /api/agent/herdr/watch` | 使用收件箱中选定会话的 `terminal` 地址、`pid` 和 `created_ms`，缺失的数值填零。独立的只读 SSE 流传递尺寸和 Base64 数据帧。关闭流即停止观察。 |
-| `POST /api/agent/herdr/keys` | 从收件箱操作时，传入 `terminal` 地址、`instance` 快照（`pid`、`created_ms`、`turn`、`status`、`group_id`、`vault`、`kind`、`message`）及 `text` 或 `keys`。服务端重新核对当前终端后，粘贴并提交原文或发送快捷键。 |
+| `GET /api/agent/herdr`、`POST /api/agent/herdr/focus` | 列出活跃终端、聚焦或预览终端。启动会话时用 `terminal` 指定要连接的终端地址。 |
+| `GET /api/agent/herdr/inbox` | 列出各机器的终端。保留选中行的快照，供观察和发送输入时使用。 |
+| `GET /api/personal/execution?id=…&replies=1` | 读取会话动态。可选的 `replies=1` 会带上主机上报的近期助手回复。`tools` 列出最近最多 40 次工具调用的状态、时间及脱敏后的参数和输出预览。`tools_issue` 说明详情不可用的原因（`unidentified`、`ambiguous`、`missing` 或 `reader`）。 |
+| `GET /api/agent/herdr/watch` | 将收件箱选中行的 `terminal.address`、`terminal.pid` 和 `created_ms` 分别作为 `terminal`、`pid` 和 `created_ms` 传入，缺失的数值填零。只读 SSE 流先发送含 `cols` 和 `rows` 的 JSON 帧，随后用 `data` 传递 Base64 数据。收到 `ended` 或断开时关闭流，重新连接前刷新会话。 |
+| `POST /api/agent/herdr/keys` | 从收件箱操作时，传入 `terminal` 地址和 `instance` 快照（`pid`、`created_ms`、`turn`、`status`、`group_id`、`vault`、`kind`、`message`）。另传非空白的 `text`（必须带 `instance`，按原文粘贴并回车提交）或 `keys` 数组（如 `["esc"]`），二选一。终端实例或提示已变化时，请刷新并核对后再试。 |
 | `POST /api/agent/herdr/watch` | 传入 `card_id`、`generation`、每次连接唯一的 `watch_id` 和 `action`。先 `open`，再依次 `read`，最后 `close`。按返回的 `cols` 和 `rows` 创建终端，依次写入 Base64 解码后的 `data`。空帧继续读，`ended` 表示结束。共享事件流只传递 Herdr 会话状态。默认只读。尺寸帧带有 `can_control: true` 时，可用新的 ID 和 `control: true`、`cols`、`rows` 重新 `open` 接管同一终端。接管期间可按顺序发送 `input`（Base64 编码的 `data`，解码后每次最多 32 KiB）和 `resize`（`cols`、`rows`）。`close` 仅断开连接。 |
 | `POST /api/reindex` | 将索引与磁盘重新核对，返回 `202`。 |
 | `GET /api/graph` | 返回图节点和满足过滤条件的有向边。指定 `center` 可查询局部图，`hops` 支持 0–6，`limit` 为 1–5,000 个节点，含中心节点。 |

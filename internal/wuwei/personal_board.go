@@ -69,6 +69,9 @@ func (b *boardFollowRequest) validate(root string, cfg personal.Config, req pers
 }
 
 func (t *personalTurn) boardAgent(ctx context.Context, h *libraryHost) (agentSummary, error) {
+	if t.user.BoardCreated == 0 || t.user.BoardMachine == "" {
+		return agentSummary{}, errTrackingChanged
+	}
 	client, err := h.ensureAgent().HostClient(ctx)
 	if err != nil {
 		return agentSummary{}, errHostUnavailable
@@ -199,6 +202,8 @@ func (t *personalTurn) sendBoardTask(h *libraryHost, reply *chatReply) error {
 	}
 
 	tracked := h.personalRuntime.beginTool(t, "host_track")
+	// MinTurn is the first completion we can credit. A non-waiting send
+	// can still return the old counter, or omit it altogether.
 	link.MinTurn = max(link.MinTurn, reply.Actions[0].sentTurn, target.Turn+1)
 	// An existing link must stop crediting its old turn even if the next
 	// GetAgent or the note write fails after the host accepted this prompt.

@@ -14,14 +14,16 @@ import {reverseMoves, writeBoardMoves} from './KanbanSelection'
 import {trackingLabel} from './KanbanTask'
 import type {BoardMoveRequest} from './mygo'
 import {PermissionTerminal} from './PermissionTerminal'
-import {ProjectAssign, type AssignmentDraft, type Handoff} from './ProjectAssign'
+import {ProjectAssign, type Handoff} from './ProjectAssign'
 import {DelayTask, localTime, ProjectControls, useProjects, type ProjectTab} from './ProjectControls'
-import {ProjectPlan, type PlanDraft} from './ProjectPlan'
+import {ProjectPlan} from './ProjectPlan'
 import {ProjectRecap} from './ProjectRecap'
 import {coversInbox, delayTask, observeTasks, projectItems, readTaskLog, taskLogKey, type TaskLog, type WorkItem} from './projectTasks'
 import {propertyRuleFor} from './queryBuilder'
 import {Modal} from './Search'
 import {TaskPermission} from './TaskPermission'
+import {useProjectDrafts} from './WorkspaceDrafts'
+export type {Draft} from './WorkspaceDrafts'
 
 type Actions = {openNote:(path:string)=>void; follow:FollowTask}
 type Inbox = ReturnType<typeof useHerdrInbox>
@@ -30,34 +32,10 @@ const initial = (root:string) => ({root, log:readTaskLog(root),
   tab:new URLSearchParams(location.search).get('view') === 'tasks' ? tabs[0] : undefined as ProjectTab | undefined,
   alert:0, project:''})
 
-// Keep edits and late responses in the hub, scoped to the form that started them.
-export type Draft<T> = {
-  draft:T
-  update:(change:Partial<T> | ((current:T)=>Partial<T>))=>void
-  discard:()=>void
-}
-function useDrafts<T extends object>(empty:T) {
-  const [drafts,setDrafts] = useState<Record<string,T>>({})
-  return (key:string):Draft<T> => ({
-    draft:drafts[key] ?? empty,
-    update:change=>setDrafts(all=>{
-      const current = all[key] ?? empty
-      return {...all,[key]:{...current,...(typeof change==='function' ? change(current) : change)}}
-    }),
-    discard:()=>setDrafts(all=>{
-      const next = {...all}
-      delete next[key]
-      return next
-    }),
-  })
-}
-
 export function ProjectHub({children, inbox, inline, ...actions}: Actions & {children?:ReactNode; inbox:Inbox; inline?:boolean}) {
   const desk = useDesk()
   const {root,workspaceReady,revision} = desk
   const [state, set] = useState(()=>initial(root))
-  const plans = useDrafts<PlanDraft>({goal:'',steps:[],issue:''})
-  const assignments = useDrafts<AssignmentDraft>({sync:true})
   if (root !== state.root) set(initial(root))
   const {log, alert} = state
   const tab = state.tab ?? (inline ? tabs[0] : undefined)
@@ -120,7 +98,7 @@ export function ProjectHub({children, inbox, inline, ...actions}: Actions & {chi
   const controls = enabled ? {log,count:unread.length,tab,show,managed,
     later:(path:string,until?:number)=>save(delayTask(log,path,until))} : undefined
   const overview = enabled && tab && <Overview key={root} inline={inline} tab={tab} show={show} rows={rows} byPath={byPath} {...actions}
-    plans={plans} assignments={assignments} filter={state.project} setProject={project=>set(s=>({...s,project}))}
+    filter={state.project} setProject={project=>set(s=>({...s,project}))}
     projects={valid ? data!.projects : {}} loading={query.isLoading} error={!valid && !query.isLoading}
     refresh={()=>void refetch()} read={read} quiet={()=>save({...log,quiet:!log.quiet})} />
   return <ProjectControls value={controls}>
@@ -133,14 +111,14 @@ export function ProjectHub({children, inbox, inline, ...actions}: Actions & {chi
 
 type Props = Actions & {
   inline?:boolean
-  plans:(key:string)=>Draft<PlanDraft>; assignments:(key:string)=>Draft<AssignmentDraft>
   filter:string; setProject:(project:string)=>void
   tab:ProjectTab; show:(tab?:ProjectTab)=>void; rows:WorkItem[]; byPath:Map<string,WorkItem>
   projects:Record<string,string>; error:boolean; loading:boolean; refresh:()=>void
   read:(paths:Set<string>)=>void; quiet:()=>void
 }
 function Overview({inline,tab,show,rows,byPath,projects,loading,error,refresh,read,quiet,openNote,follow,
-  filter,setProject,plans,assignments}:Props) {
+  filter,setProject}:Props) {
+  const {plans, assignments} = useProjectDrafts()
   const {log,count} = useProjects()!
   const desk = useDesk()
   const cache = useQueryClient()
@@ -258,7 +236,7 @@ function Overview({inline,tab,show,rows,byPath,projects,loading,error,refresh,re
     {review && <KanbanReview root={desk.root} review={review} close={()=>setReview(undefined)}
       current={!!selected && selected.item.content_hash===review.item.content_hash && selected.item.value===review.item.value}
       links={selected?.links ?? []} open={(note,agent)=>{close();follow(note,agent)}} openNote={()=>open(review.item.path)}
-      finish={finish && (()=>move.mutate({request:finish}))} reversible={canMove(propertyRuleFor(desk.schema,'status','task',review.item.path),'done',review.item.value)} />}
+      finish={finish && (sessions=>move.mutate({request:{...finish, review_sessions:sessions}}))} reversible={canMove(propertyRuleFor(desk.schema,'status','task',review.item.path),'done',review.item.value)} />}
   </>
 }
 

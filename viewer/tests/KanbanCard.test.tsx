@@ -408,7 +408,8 @@ test('closing a board during the read cancels the move before writing', async ()
   expect(write).not.toHaveBeenCalled()
 })
 
-test('a drop cannot target a changed row at the same path', async () => {
+test.each(['column', 'hash'])('a drop cannot target a changed %s at the same path', async change => {
+  rows = [{...first, content_hash: 'A1'}, second, last]
   await mount()
   await click('.kb-controls [aria-pressed]')
   await settle()
@@ -423,11 +424,13 @@ test('a drop cannot target a changed row at the same path', async () => {
   const target = el('.kb-lanes [data-value=done]')
   await dispatch(target, 'dragover')
   expect(target.dataset.over).toBe('true')
-  rows = [{...first, value: 'in_progress'}, second, last]
+  const value = change === 'column' ? 'in_progress' : 'todo'
+  rows = [{...first, value, content_hash: change === 'hash' ? 'A2' : 'A1'}, second, last]
   await click('[aria-label="刷新看板"]')
   await settle()
-  expect(el(firstCard).closest('section')?.dataset.value).toBe('in_progress')
+  expect(el(firstCard).closest('section')?.dataset.value).toBe(value)
   await dispatch(target, 'drop')
+  expect(api.moveBoardCards).not.toHaveBeenCalled()
   expect(read).not.toHaveBeenCalled()
   expect(write).not.toHaveBeenCalled()
 })

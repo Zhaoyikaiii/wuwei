@@ -186,7 +186,7 @@ func (t *personalTurn) hidden(name string) bool {
 		return true
 	}
 	if t.cfg.MemoryRoot != "" {
-		rel, err := filepath.Rel(t.cfg.MemoryRoot, filepath.Join(t.root, filepath.FromSlash(name)))
+		rel, err := filepath.Rel(t.cfg.MemoryRoot, filepath.Join(t.root, filepath.FromSlash(strings.ReplaceAll(name, "\\", "/"))))
 		return err == nil && filepath.IsLocal(rel)
 	}
 	return false
@@ -225,7 +225,7 @@ func closedTask(status string) bool {
 // taskViews lists unscoped open-status task views.
 func (t *personalTurn) taskViews(a *application) (personalSchema, error) {
 	out := personalSchema{Views: []taskView{}}
-	if personal.IsIgnored(index.ViewsFilename, t.cfg.IgnoredPaths) || personal.IsIgnored(index.LegacyViewsFilename, t.cfg.IgnoredPaths) {
+	if t.hidden(index.ViewsFilename) || t.hidden(index.LegacyViewsFilename) {
 		return out, nil
 	}
 	views, err := index.SharedViews(a.root)

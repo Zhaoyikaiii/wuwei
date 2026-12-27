@@ -153,7 +153,7 @@ export function PersonalBriefing({config, openNote, follow}: BriefingProps) {
       current={!!selected && selected.item.content_hash === review.item.content_hash && selected.item.value === review.item.value}
       links={selected?.links ?? []} open={(note, agent) => { close(); follow(note, agent) }}
       openNote={() => openNote(review.item.path)}
-      finish={finish && (() => move.mutate(finish))}
+      finish={finish && (sessions => move.mutate({...finish, review_sessions: sessions}))}
       reversible={canMove(propertyRuleFor(desk.schema, 'status', 'task', review.item.path), 'done', review.item.value)} />}
   </>
 }

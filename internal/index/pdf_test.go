@@ -120,11 +120,11 @@ func TestPDFScanLayer(t *testing.T) {
 		}
 		return result
 	}
-	info, err := os.Stat(filepath.Join(root, "scan.pdf"))
+	chunk, err := ReadPDFChunk(t.Context(), root, "scan.pdf", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := PDFIndexRequest{Action: "save-ocr", Path: "scan.pdf", Version: pdfVersion(info), From: 1, Lines: []pdfocr.Line{{Text: "Visible OCR", X1: 1, Y1: 0.2}}}
+	req := PDFIndexRequest{Action: "save-ocr", Path: "scan.pdf", Version: chunk.Version, From: 1, Lines: []pdfocr.Line{{Text: "Visible OCR", X1: 1, Y1: 0.2}}}
 	run(req)
 	job := run(PDFIndexRequest{Action: "scan"}).Jobs[0]
 	read := PDFIndexRequest{Action: "read-ocr", Path: job.Path, Version: job.Version}
@@ -165,5 +165,79 @@ func TestPDFScanLayer(t *testing.T) {
 	write(t, root, job.Path, "%PDF-1.7\nreplacement")
 	if _, err := s.PDFIndex(t.Context(), root, read); err == nil {
 		t.Fatal("stale OCR")
+	}
+}
+
+func TestNativePDFReplacesEarlyOCRAndPrunesExtraPages(t *testing.T) {
+	s, root := fixture(t)
+	write(t, root, "mix.pdf", "%PDF-1.7\nfixture")
+	run := func(req PDFIndexRequest) PDFIndexResult {
+		t.Helper()
+		out, err := s.PDFIndex(t.Context(), root, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	job := run(PDFIndexRequest{Action: "scan"}).Jobs[0]
+	for i, text := range []string{"superseded", "retained", "outofrange"} {
+		run(PDFIndexRequest{Action: "save-ocr", Path: job.Path, Version: job.Version, From: i + 1, Lines: []pdfocr.Line{{Text: text, X1: 1, Y1: 1}}})
+	}
+	run(PDFIndexRequest{Action: "write", Path: job.Path, Version: job.Version, From: 1, Pages: []string{"native", " "}, Complete: true})
+	layers := run(PDFIndexRequest{Action: "read-ocr", Path: job.Path, Version: job.Version}).Layers
+	if len(layers) != 1 || layers[0].Page != 2 || len(run(PDFIndexRequest{Action: "scan"}).Jobs) != 0 {
+		t.Fatal(layers)
+	}
+	for term, count := range map[string]int{"native": 1, "retained": 1, "superseded": 0, "outofrange": 0} {
+		var n int
+		if err := s.db.QueryRow("SELECT count(*) FROM pdf_fts WHERE pdf_fts MATCH ?", term).Scan(&n); err != nil || n != count {
+			t.Fatal(term, n, err)
+		}
+	}
+}
+
+func TestPDFContentVersionWithoutCTime(t *testing.T) {
+	v := fileVersion{size: 4, mtimeNsec: 100}
+	a, err := pdfVersion(v, strings.NewReader("AAAA"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := pdfVersion(v, strings.NewReader("AAAB"))
+	if err != nil || a == b {
+		t.Fatalf("same metadata reused: %q %q %v", a, b, err)
+	}
+	if _, err := pdfVersion(v, strings.NewReader("AAA")); err == nil {
+		t.Fatal("accepted a changing PDF")
+	}
+	s, root := fixture(t)
+	write(t, root, "book.pdf", "%PDF-1.7\nAAAA")
+	first, err := ReadPDFChunk(t.Context(), root, "book.pdf", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "book.pdf")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "book.pdf", "%PDF-1.7\nAAAB")
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	second, err := ReadPDFChunk(t.Context(), root, "book.pdf", 1)
+	if err != nil || second.Version == first.Version {
+		t.Fatal(first, second, err)
+	}
+	scan, err := s.PDFIndex(t.Context(), root, PDFIndexRequest{Action: "scan"})
+	if err != nil || len(scan.Jobs) != 1 || scan.Jobs[0].Version != second.Version {
+		t.Fatal(scan, err)
+	}
+}
+
+func TestSQLiteFileURI(t *testing.T) {
+	for path, want := range map[string]string{"C:/a b/index#1.sqlite": "file:///C:/a%20b/index%231.sqlite", "/tmp/a?#": "file:///tmp/a%3F%23"} {
+		if got := SQLiteFileURI(path); got != want {
+			t.Errorf("%q got %q", path, got)
+		}
 	}
 }

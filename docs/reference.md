@@ -144,6 +144,10 @@ Use the magnifier at the bottom of Settings to find a page. When recording a sho
 - **Cards, Dock, and workspace groups.** Move spatially across note cards and canvas terminals with `Shift+Arrow` (or `h`/`l` between adjacent cards/tabs), cycle open notes and terminals with `Ctrl+Tab` or `Alt+Tab`, tile visible cards and canvas terminals with `SPC f m`, toggle fullscreen with `Ctrl+Enter` (`⌘Enter`), resize with `Ctrl++`/`Ctrl+-`, minimize/restore via the Dock with `Ctrl+↓`/`Ctrl+↑` (`g m` focuses the Dock), close with `Ctrl+W` (`SPC b d`), and switch workspace groups with `Alt+1`–`9`.
 - **Paths and schema map.** Use bottom-left breadcrumbs or `SPC y p` (copy absolute path), `SPC y r` (copy relative path), and `SPC f o` (reveal in Finder / Explorer). Press `SPC s m` to open the non-modal visual Schema ER diagram and rule inspector—even vaults without `schema.yaml` display an inferred folder graph.
 
+### Personal assistant
+
+Press `⌘⇧Y` or `Ctrl+Shift+Y` on the canvas to ask about the current note or selection. Open **Today’s briefing** to review task updates, or use `@` to draft a message for a Herdr session. Check the recipient and text before sending. The web viewer also offers a full-screen chat at `/personal`.
+
 ### Kanban in Quick Views
 
 Click the board icon on the canvas toolbar or press `G B`. Wuwei opens the board pinned to this workgroup, then falls back to the first configured board, a task view without a status filter, or the first view with an enum property.
@@ -276,6 +280,12 @@ just web examples/CS329Z
 
 Open [the local viewer](http://127.0.0.1:5173/). The start command launches the HTTP API and viewer together. See the [Viewer guide](../viewer/README.md) for controls, port overrides, and separate startup on Windows.
 
+### Mobile Herdr console
+
+Open a vault in a web viewer your phone can already reach. The phone layout opens automatically at widths up to 640 px. Use `/?view=herdr` or `/?view=mobile` to open it at any width, or `/?view=inbox` for alerts. `just web` listens on loopback by default. These links do not enable remote access.
+
+Select a session to follow replies and expand live tool calls in **Activity**. **Terminal** streams read-only output. The composer and shortcuts send real input to the selected session. If delivery is uncertain, check the terminal before retrying. Tool details for Codex, Claude Code and agy require Python 3 and readable CLI logs on the session host.
+
 ## Getting started
 
 The [Stanford CS329Z · Engineering AI Agents demo](../examples/CS329Z/README.md) includes 15 Markdown notes, 176 figures and [six shared learning views](../examples/CS329Z/.wuwei/views.yaml). On desktop, choose **Try the CS329Z demo** and wait for indexing to finish.
@@ -295,7 +305,7 @@ CGO_ENABLED=0 go build -o bin/wuwei .
 
 On Windows, build with `go build -o bin/wuwei.exe .` and run `.\bin\wuwei.exe -root examples\CS329Z`. Replace `examples/CS329Z` with your own Markdown folder when ready. The server listens on `127.0.0.1:4317` by default.
 
-After opening a vault, check `GET /api/status` for `indexing: false` and an empty or absent `error`. All POST and PUT requests require `X-Wuwei-Request: 1`.
+After opening a vault, check `GET /api/status` for `indexing: false` and an empty or absent `error`. All POST, PUT and DELETE requests require `X-Wuwei-Request: 1`.
 
 ```sh
 curl -s http://127.0.0.1:4317/api/status
@@ -840,10 +850,11 @@ URL-encode query parameters such as paths. A request that encounters a SQLite lo
 | `GET /api/agent/providers`, `GET /api/agent/proxy`, `GET /api/agent/config` | Inspect local agents, proxy details and settings. Use `POST /api/agent/config` to save settings. |
 | `POST /api/agent/start`, `prompt`, `cancel`, `close` | Start a session, send a prompt, cancel a turn or close the session. All paths use the `/api/agent/` prefix. A prompt returns `202`. Match streamed events by `card_id` and `turn_id`. |
 | `POST /api/agent/policy`, `POST /api/agent/permission` | Set a session’s permission policy or answer an ACP permission request. |
-| `GET /api/agent/herdr`, `POST /api/agent/herdr/focus`, `POST /api/agent/herdr/keys` | List live terminals, focus or peek at a terminal, or send keys. Pass a terminal address as `terminal` to the start endpoint to attach. |
-| `GET /api/agent/herdr/inbox`, `GET /api/personal/execution?id=…&replies=1` | List Herdr terminals across machines and read a session's structured activity. The optional `replies=1` includes recent assistant text when the host reports it. |
-| `GET /api/agent/herdr/watch` | Pass `terminal`, `pid`, and `created_ms` from the selected inbox row, using zero for missing numeric fields. This private, read-only SSE stream sends dimensions and Base64 data frames. Close the stream to detach. |
-| `POST /api/agent/herdr/keys` | For inbox input send `terminal`, an `instance` snapshot (`pid`, `created_ms`, `turn`, `status`, `group_id`, `vault`, `kind`, `message`) and either `text` to paste and submit or `keys` for a shortcut. The server checks the current terminal before dispatch. |
+| `GET /api/agent/herdr`, `POST /api/agent/herdr/focus` | List live terminals, focus or peek at a terminal. Pass its address as `terminal` to the start endpoint to attach. |
+| `GET /api/agent/herdr/inbox` | List terminals across machines. Keep the selected row for streaming and input. |
+| `GET /api/personal/execution?id=…&replies=1` | Read session activity. Optional `replies=1` includes recent assistant text when available. `tools` lists up to 40 recent calls with status, timing and redacted argument and output previews. `tools_issue` explains unavailable details (`unidentified`, `ambiguous`, `missing` or `reader`). |
+| `GET /api/agent/herdr/watch` | Pass the inbox row’s `terminal.address` as `terminal`, `terminal.pid` as `pid` and the row’s `created_ms`. Use zero for missing numbers. This read-only SSE stream sends JSON frames with `cols` and `rows`, then Base64 `data`. On `ended` or disconnect, close the stream and refresh the row before reconnecting. |
+| `POST /api/agent/herdr/keys` | For inbox input, send the `terminal` address and an `instance` snapshot (`pid`, `created_ms`, `turn`, `status`, `group_id`, `vault`, `kind`, `message`). Supply either nonblank `text` (pasted as written and submitted with Enter, requires `instance`) or a `keys` array such as `["esc"]`. If the instance or prompt has changed, refresh and review it before retrying. |
 | `POST /api/agent/herdr/watch` | Send `card_id`, `generation`, a unique `watch_id`, and `action`. Use `open`, sequential `read` calls, then `close`. Initialize the terminal using `cols` and `rows`. Decode each `data` field from Base64 and write the bytes in order. Continue on empty frames until `ended`. The shared event stream carries session status only. The default is read-only. If the size frame includes `can_control: true`, call `open` with a new ID, `control: true`, `cols`, and `rows` for interactive access to the same terminal. During an interactive attach, send `input` (Base64 `data`, up to 32 KiB decoded per call) and `resize` (`cols`, `rows`) in order. Closing the connection leaves the terminal running. |
 | `POST /api/reindex` | Reconcile the vault with the filesystem. Returns `202`. |
 | `GET /api/graph` | Read all graph nodes and matching directed edges. With `center`, returns a bounded subgraph. `hops` accepts 0–6, and `limit` accepts 1–5,000 nodes including the center. |

@@ -147,10 +147,19 @@ func trackedColumn(state string) string {
 // second marker, note link or a new YAML/Markdown block.
 var trackingMarkup = strings.NewReplacer("<", "&lt;", ">", "&gt;", "[", "&#91;", "]", "&#93;", "#", "&#35;")
 
-// A successful send can precede publication of the next turn. Never credit
-// the previous turn's summary, permission request or completion to this task.
+// Herdr counts completed turns. While a prompt is running the counter is
+// still one below its completion threshold, including during a prompt for input.
+func activeTurn(state string) bool {
+	switch state {
+	case "working", "blocked", "permission", "auth", "question", "needs_login":
+		return true
+	}
+	return false
+}
+
 func (a agentSummary) forTurn(minTurn uint64) agentSummary {
-	if a.Turn < minTurn && a.State != "finished" && a.State != "removed" {
+	if a.Turn < minTurn && a.State != "finished" && a.State != "removed" &&
+		!(a.Turn == minTurn-1 && activeTurn(a.State)) {
 		a.State, a.Detail, a.Progress, a.ExitCode, a.Turn = "pending", "", 0, nil, 0
 	}
 	return a
@@ -173,8 +182,12 @@ func agentProgress(a agentSummary, link personal.AgentLink) personal.AgentLink {
 	if detail := executionText(a.Detail); detail != "" {
 		status += " · " + detail
 	}
-	if a.Turn > 0 {
-		status += fmt.Sprintf(" · 第 %d 轮", a.Turn)
+	turn := a.Turn
+	if activeTurn(a.State) {
+		turn++
+	}
+	if turn > 0 {
+		status += fmt.Sprintf(" · 第 %d 轮", turn)
 	}
 	next.Last = trackingLine(a.ID, next.Task, status, next.Machine)
 	return next
@@ -251,7 +264,7 @@ func (t *personalTurn) syncTaskColumn(note indexedNote, content string, next per
 // A single guarded edit updates both the column and the progress line. The
 // saved column is a precondition, not a request to restore it after a user edit.
 func (t *personalTurn) updateAgentNote(ctx context.Context, h *libraryHost, a agentSummary, link *personal.AgentLink) error {
-	if a.ID == "" || a.Machine != link.Machine || (link.Created != 0 && link.Created != a.Created) {
+	if a.ID == "" || a.Machine == "" || a.Machine != link.Machine || link.Created == 0 || link.Created != a.Created {
 		return errors.New("原会话已更换")
 	}
 	if a.vaultRoot != "" && !sameRoot(a.vaultRoot, t.root) {
@@ -330,37 +343,50 @@ func (h *libraryHost) refreshAgentNotes(app *application) error {
 	if err != nil {
 		return err
 	}
-	t := &personalTurn{root: app.root, cfg: cfg, ctx: ctx, lookupAllowed: true}
+	t := &personalTurn{root: app.root, dir: dir, cfg: cfg, ctx: ctx, lookupAllowed: true}
 	if err = t.check(h); err != nil {
 		return err
 	}
 	client, hostErr := h.ensureAgent().HostClient(ctx)
-	var problems []error
 	if hostErr != nil {
-		problems = append(problems, errHostUnavailable)
+		return errors.Join(errHostUnavailable, t.refreshLinks(h, links, nil))
 	}
-	changed := false
+	return t.refreshLinks(h, links, func(id string) (agentSummary, bool) {
+		agent, err := client.GetAgent(ctx, id)
+		if err != nil || agent == nil || agent.AgentId != id {
+			return agentSummary{}, false
+		}
+		return personalAgent(agent)
+	})
+}
+
+// Called with linksMu held. A nil lookup marks all links stale.
+func (t *personalTurn) refreshLinks(h *libraryHost, links map[string]personal.AgentLink, lookup func(string) (agentSummary, bool)) error {
+	var problems []error
 	for id, link := range links {
+		if t.ctx.Err() != nil {
+			break
+		}
 		prev := link
 		// A missing host, replaced session or failed write cannot confirm
 		// the previous progress. Keep the last good value, marked stale.
 		link.Stale = true
-		if hostErr == nil {
-			agent, getErr := client.GetAgent(ctx, id)
-			if getErr == nil && agent != nil && agent.AgentId == id {
-				a, _ := personalAgent(agent)
-				if err = t.updateAgentNote(ctx, h, a, &link); err != nil {
+		if lookup != nil {
+			if a, ok := lookup(id); ok {
+				if err := t.updateAgentNote(t.ctx, h, a, &link); err != nil {
 					problems = append(problems, err)
 				}
 			}
 		}
 		if link != prev {
 			links[id] = link
-			changed = true
+			// The next refresh compares Last against the exact published
+			// line. Save it even if cancellation raced this successful edit.
+			if err := personal.SaveAgentLinks(t.dir, links); err != nil {
+				problems = append(problems, err)
+				break
+			}
 		}
-	}
-	if changed && app.ctx.Err() == nil {
-		problems = append(problems, personal.SaveAgentLinks(dir, links))
 	}
 	return errors.Join(problems...)
 }

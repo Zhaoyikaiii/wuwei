@@ -3,6 +3,25 @@ import {readStorage} from './api'
 import {tr} from './i18n'
 import type {InboxEvent} from './inboxModel'
 
+const openInbox = 'wuwei:open-inbox'
+
+// Keep listening while the canvas is visible, including after a resize.
+export function useInboxNavigation() {
+  const [request, setRequest] = useState(0)
+  useEffect(() => {
+    if (!window.isSecureContext) return
+    const open = () => setRequest(n => n + 1)
+    const receive = (event: MessageEvent) => { if (event.data === openInbox) open() }
+    navigator.serviceWorker?.addEventListener('message', receive)
+    window.addEventListener(openInbox, open)
+    return () => {
+      navigator.serviceWorker?.removeEventListener('message', receive)
+      window.removeEventListener(openInbox, open)
+    }
+  }, [])
+  return request
+}
+
 // Android requires persistent notifications. The worker only handles taps,
 // and has no fetch handler, cache, or background polling.
 async function showAlert(event: InboxEvent, count: number, vault: string) {
@@ -25,7 +44,7 @@ async function showAlert(event: InboxEvent, count: number, vault: string) {
     } catch { /* Some browsers support only page notifications. */ }
   }
   const alert = new Notification(title, options)
-  alert.onclick = () => { window.focus(); alert.close() }
+  alert.onclick = () => { window.focus(); alert.close(); window.dispatchEvent(new Event(openInbox)) }
 }
 
 export function useMobileNotifications(root: string, vault: string, events: InboxEvent[]) {

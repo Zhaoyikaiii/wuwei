@@ -220,7 +220,16 @@ func sessionEvents(events []*hostv1.HostEvent, id string, created uint64, boardM
 	return compressed[max(0, len(compressed)-12):]
 }
 
-var executionSecret = regexp.MustCompile(`(?i)(?:\b(?:[a-z0-9]+[_-])*(?:authorization|proxy-authorization|api[-_]?key|access[-_]?token|client[-_]?secret|passwd|password|secret[-_]?key|token)\b["']?[ \t]*[:=][ \t]*(?:bearer[ \t]+)?(?:"[^"\n]+"|'[^'\n]+'|[^\s"',;]{4,}["']?)|bearer\s+[\w._+/=-]{10,}|\b(?:sk-(?:proj-)?|gh[pousr]_|github_pat_|xox[baprs]-)[a-z0-9_-]{15,})`)
+const executionValue = `(?:"(?:\\.|[^"\\])*(?:"|$)|'[^']*(?:'|$)|\S+)`
+
+var executionSecret = regexp.MustCompile(`(?i)` +
+	`\b(?:authorization|proxy-authorization|cookie|set-cookie)["']?\s*[:=]\s*[^\r\n]+` +
+	`|\b(?:[a-z0-9]+[_-])*(?:api[-_]?key|access[-_]?token|client[-_]?secret|passwd|password|secret[-_]?key|token)\b["']?\s*(?:[:=]\s*|\s+)(?:(?:basic|bearer)\s+)?` + executionValue +
+	`|\b(?:bearer|basic)\s+[\w._+/=-]+` +
+	`|\b(?:sk-(?:proj-)?|gh[pousr]_|github_pat_|xox[baprs]-)[a-z0-9_-]{4,}` +
+	`|://[^/\s:@]*:[^/\s@]+@` +
+	`|(?:^|[\s"'])(?:--(?:user|cookie)(?:=|\s+|["'],\s*)|-[ub](?:["'],\s*|\s*))` + executionValue +
+	`|(?s:^.*(?:\b(?:write_stdin|send_input|send_keys|send_command_input)\b.|\bchars["']?\s*:).*$)`)
 
 func redactExecutionSecrets(s string) string {
 	return executionSecret.ReplaceAllString(s, "•••")

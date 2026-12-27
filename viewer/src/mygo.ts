@@ -154,10 +154,18 @@ export interface BoardMove {
   expected_hash: string;
 }
 
+export interface BoardReviewSession {
+  agent_id: string;
+  machine: string;
+  created_ms: number;
+  turn: number;
+}
+
 export interface BoardMoveRequest {
   field: string;
   moves: BoardMove[];
   review?: boolean;
+  review_sessions?: BoardReviewSession[];
 }
 
 export interface BoardRequest {

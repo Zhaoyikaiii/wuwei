@@ -318,6 +318,10 @@ func (s *Store) CreateNote(ctx context.Context, root string, req CreateRequest) 
 	})
 }
 func (s *Store) BatchEdit(ctx context.Context, root string, req BatchEditRequest) (BatchEditResult, error) {
+	return s.batchEdit(ctx, root, req, nil)
+}
+
+func (s *Store) batchEdit(ctx context.Context, root string, req BatchEditRequest, beforePublish func() error) (BatchEditResult, error) {
 	if len(req.Operations) == 0 {
 		return BatchEditResult{}, fmt.Errorf("%w: operations must not be empty", ErrInvalidEdit)
 	}
@@ -433,7 +437,7 @@ func (s *Store) BatchEdit(ctx context.Context, root string, req BatchEditRequest
 			writes = append(writes, noteWrite{path: p.op.Path, expected: p.expected, content: p.proposed, proposed: p.op.Content})
 		}
 	}
-	if err := publishWrites(ctx, dir, writes, ctx.Err); err != nil {
+	if err := publishCheckedWrites(ctx, dir, writes, beforePublish, ctx.Err); err != nil {
 		return BatchEditResult{}, err
 	}
 	for _, p := range ops {
@@ -527,19 +531,28 @@ func (s *Store) ArchiveNote(ctx context.Context, root string, req ArchiveRequest
 		return ArchiveResult{}, err
 	}
 	req.ExpectedHash = h
-	return s.relocateMode(ctx, root, req, false, false, true)
+	return s.relocateMode(ctx, root, req, false, false, true, nil)
 }
 func (s *Store) RenameNote(ctx context.Context, root string, req ArchiveRequest) (ArchiveResult, error) {
 	return s.MoveNote(ctx, root, req)
 }
 func (s *Store) MoveNote(ctx context.Context, root string, req ArchiveRequest) (ArchiveResult, error) {
-	return s.relocateMode(ctx, root, req, false, false, false)
+	return s.MoveNoteFiltered(ctx, root, req, nil)
+}
+
+// MoveNoteFiltered keeps hidden notes in link resolution but never rewrites
+// them. The filter is supplied by the caller, never by MCP arguments.
+func (s *Store) MoveNoteFiltered(ctx context.Context, root string, req ArchiveRequest, hidden func(string) bool) (ArchiveResult, error) {
+	if hidden != nil && (hidden(req.Path) || hidden(req.Destination)) {
+		return ArchiveResult{}, ErrInvalidEdit
+	}
+	return s.relocateMode(ctx, root, req, false, false, false, hidden)
 }
 func (s *Store) RenameFolder(ctx context.Context, root, from, to string) (ArchiveResult, error) {
-	return s.relocateMode(ctx, root, ArchiveRequest{Path: from, Destination: to}, true, false, false)
+	return s.relocateMode(ctx, root, ArchiveRequest{Path: from, Destination: to}, true, false, false, nil)
 }
 func (s *Store) TrashNote(ctx context.Context, root, name, hash string) (ArchiveResult, error) {
-	return s.relocateMode(ctx, root, ArchiveRequest{Path: name, ExpectedHash: hash, Destination: ".trash/" + rand.Text() + "/" + name}, false, true, false)
+	return s.relocateMode(ctx, root, ArchiveRequest{Path: name, ExpectedHash: hash, Destination: ".trash/" + rand.Text() + "/" + name}, false, true, false, nil)
 }
 func (s *Store) moveSingleFile(ctx context.Context, dir *os.Root, from, to, expected string) error {
 	src, dst := filepath.FromSlash(from), filepath.FromSlash(to)
@@ -573,7 +586,7 @@ func (s *Store) moveSingleFile(ctx context.Context, dir *os.Root, from, to, expe
 	}
 	return nil
 }
-func (s *Store) relocateMode(ctx context.Context, root string, req ArchiveRequest, folder, trash, archiveOnly bool) (ArchiveResult, error) {
+func (s *Store) relocateMode(ctx context.Context, root string, req ArchiveRequest, folder, trash, archiveOnly bool, hidden func(string) bool) (ArchiveResult, error) {
 	from, to := req.Path, req.Destination
 	if !archiveOnly && (!validEntry(from) || !validEntry(to) || strings.HasPrefix(to, from+"/") || strings.ContainsAny(to, "#[]|") || (!folder && (!markdownPath(from) || !markdownPath(to)))) {
 		return ArchiveResult{}, ErrInvalidEdit
@@ -678,6 +691,9 @@ func (s *Store) relocateMode(ctx context.Context, root string, req ArchiveReques
 				if err := ctx.Err(); err != nil {
 					return res, err
 				}
+				if hidden != nil && hidden(p) {
+					continue
+				}
 				content, err := rewriteTargets(dir, rules, n, before, after, move)
 				if err != nil {
 					return res, fmt.Errorf("%s: %w", p, err)
@@ -694,6 +710,9 @@ func (s *Store) relocateMode(ctx context.Context, root string, req ArchiveReques
 			final := noteDestinations(next)
 			var issues []LintIssue
 			for _, p := range slices.Sorted(maps.Keys(notes)) {
+				if hidden != nil && hidden(p) {
+					continue
+				}
 				updated, j := next[move(p)].note.Links, 0
 				for _, l := range notes[p].note.Links {
 					if l.Kind == "outline" {
@@ -772,7 +791,11 @@ type noteWrite struct {
 
 // Stage the entire set before publishing. The caller holds the database writer
 // lock, but external editors can still replace a path or save it in place.
-func publishWrites(ctx context.Context, dir *os.Root, writes []noteWrite, finish func() error) (err error) {
+func publishWrites(ctx context.Context, dir *os.Root, writes []noteWrite, finish func() error) error {
+	return publishCheckedWrites(ctx, dir, writes, nil, finish)
+}
+
+func publishCheckedWrites(ctx context.Context, dir *os.Root, writes []noteWrite, beforePublish, finish func() error) (err error) {
 	type staged struct {
 		noteWrite
 		local, temp, backup string
@@ -851,6 +874,11 @@ func publishWrites(ctx context.Context, dir *os.Root, writes []noteWrite, finish
 			return err
 		}
 		if f.identity, err = dir.Lstat(f.temp); err != nil {
+			return err
+		}
+	}
+	if beforePublish != nil {
+		if err := beforePublish(); err != nil {
 			return err
 		}
 	}
@@ -1380,8 +1408,15 @@ func readAsset(ctx context.Context, root, origin, raw string, wiki bool, mode as
 			return hex.EncodeToString(h.Sum(nil)), nil
 		}
 		if part != nil {
+			info, err = f.Stat()
+			if err != nil || info.Size() > maxBytes || !info.Mode().IsRegular() {
+				return "", cmp.Or(err, ErrInvalidEdit)
+			}
 			part.Size = info.Size()
-			part.Version = pdfVersion(info)
+			part.Version, err = pdfVersion(versionOf(info), f)
+			if err != nil {
+				return "", err
+			}
 			part.Modified = info.ModTime().UnixMilli()
 			if part.Offset >= part.Size {
 				return "", ErrInvalidEdit

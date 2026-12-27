@@ -39,9 +39,15 @@ for (const output of Object.values(result.metafile.outputs)) {
 }
 const sections = [...packages].map((dir) => {
   const {name, version, license} = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+  const id = name + '@' + version
   const files = readdirSync(dir).filter((f) => /^(licen[cs]e|notice|copying)(\.|$)/i.test(f)).sort()
-  if (files.length) return name + '@' + version + '\n\n' + files.map((f) => readFileSync(join(dir, f), 'utf8').trimEnd()).join('\n\n')
-  if (license) return name + '@' + version + '\n\nLicense: ' + license + ' (no LICENSE file shipped in package)'
-  throw new Error('Missing license for ' + name)
+  const notices = files.map((f) => readFileSync(join(dir, f), 'utf8').trimEnd())
+  if (!files.some((f, i) => !/^notice/i.test(f) && notices[i])) {
+    if (name !== 'use-composed-ref' || version !== '1.4.0' || license !== 'MIT') {
+      throw new Error('Missing license file for ' + id)
+    }
+    notices.unshift(readFileSync(new URL('./THIRD-PARTY-NOTICES-EXTRA.txt', import.meta.url), 'utf8').trimEnd())
+  }
+  return id + '\n\n' + notices.join('\n\n')
 }).sort()
 writeFileSync(join(assets, 'THIRD-PARTY-LICENSES.txt'), 'Third-party licenses for Wuwei Local Web\n\n' + sections.join('\n\n' + '='.repeat(72) + '\n\n') + '\n')

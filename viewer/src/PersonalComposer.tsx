@@ -1,6 +1,6 @@
 import {useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject} from 'react'
 import {matchSkills, PersonalSkills, skillLabel, skillPrefix, SkillTitle} from './PersonalSkills'
-import {ExecutionBar} from './PersonalExecution'
+import {ExecutionBar, useExecutionBar} from './PersonalExecution'
 import {PersonalSessions, sessionPrefix, SessionTitle, useSessionList} from './PersonalSessions'
 import {copyText, type PersonalChatAgent, type PersonalSkill, type PersonalChatHistory, type PersonalConfig, type PersonalTier} from './api'
 import {Icon} from './Icon'
@@ -48,6 +48,12 @@ export function PersonalComposer({tier, setTier, composer, voice, text, change, 
   const sessionMode = browsing ? picker === 'session' : !!mention
   const roster = useSessionList(sessionMode, search ?? mention?.key ?? '')
   const inline = mention && !mention.editing ? roster.sessions.find(a => a.id === mention.key) : undefined
+  const bar = useExecutionBar(inline)
+  // A complete typed address is a selection too. Do not resolve it again
+  // against a newer roster while the user continues writing the message.
+  useLayoutEffect(() => {
+    if (inline && !waiting && !composing) address(inline, mention?.input)
+  }, [inline, mention?.input, waiting, composing, address])
   const picking = !preview && (browsing || (!dismissed && !composing && (!!prefix?.editing || !!mention && !inline)))
   const skills = !sessionMode && (picking || prefix) ? matchSkills(catalog.data?.skills ?? [], search ?? prefix?.key ?? '') : []
   const options = sessionMode ? roster.sessions : skills
@@ -187,7 +193,7 @@ export function PersonalComposer({tier, setTier, composer, voice, text, change, 
       return
     }
     if (picking && option) return pin(option)
-    if (!message || disabled || browsing) return
+    if (!message || disabled || browsing || bar.blocked) return
     if (mention) {
       if (inline && mention.input) return send(mention.input, undefined, undefined, inline)
       if (inline) return pin(inline)
@@ -331,7 +337,7 @@ export function PersonalComposer({tier, setTier, composer, voice, text, change, 
   const defaultMode = skillMode ? tr('技能默认') : config?.default_tier === 'fast' ? tr('快速') : tr('深度')
   const modeName = !tier ? defaultMode : tier === 'fast' ? tr('快速') : tr('深度')
   return <>
-    <ExecutionBar inline={inline} input={mention?.input} show={showSessions} disabled={!!preview} />
+    <ExecutionBar bar={bar} input={mention?.input} show={showSessions} disabled={!!preview} />
     <form className="personal-composer" onSubmit={e => { e.preventDefault(); submit() }}
     onBlur={e => {
       if (!e.currentTarget.contains(e.relatedTarget)) {
@@ -435,7 +441,7 @@ export function PersonalComposer({tier, setTier, composer, voice, text, change, 
       {chat.state === 'working' && <button type="button" className="personal-stop" aria-label={stopLabel} title={stopLabel} onClick={stop}>
         <Icon name={chat.error ? 'refresh' : 'stop'} />
       </button>}
-      {(chat.state !== 'working' || !!text.trim()) && <button className="primary-button personal-send" aria-label={tr('发送')} title={tr('发送')} disabled={disabled || !text.trim()}>
+      {(chat.state !== 'working' || !!text.trim()) && <button className="primary-button personal-send" aria-label={tr('发送')} title={tr('发送')} disabled={disabled || bar.blocked || !text.trim()}>
         <Icon name="arrowUp" />
       </button>}
     </div>}

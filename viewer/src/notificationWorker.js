@@ -3,9 +3,15 @@ self.addEventListener('notificationclick', event => {
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({type: 'window', includeUncontrolled: true})
     const url = new URL('../?view=inbox', self.location.href)
-    const page = windows.find(client => new URL(client.url).pathname === url.pathname)
+    const eligible = windows.filter(client => {
+      const target = new URL(client.url)
+      return target.pathname === url.pathname && target.searchParams.get('view') !== 'kanban' && client.frameType !== 'nested'
+    })
+    const page = eligible.find(client => ['inbox', 'herdr', 'mobile'].includes(new URL(client.url).searchParams.get('view'))) ?? eligible[0]
     if (!page) return self.clients.openWindow(url.href)
-    page.postMessage('wuwei:open-inbox')
-    return page.focus()
+    try {
+      page.postMessage('wuwei:open-inbox')
+      return await page.focus()
+    } catch { return self.clients.openWindow(url.href) }
   })())
 })

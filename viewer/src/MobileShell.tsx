@@ -1,8 +1,8 @@
 import {Activity, useEffect, useMemo, useState, type ReactNode} from 'react'
 import {useQuery} from '@tanstack/react-query'
-import {post, type HerdrTerminal, type PersonalChatAgent} from './api'
+import {queryVault, readVaultNote, type HerdrTerminal, type PersonalChatAgent} from './api'
 import {isLiveTerminal} from './agentLabels'
-import {Desk, readNote, useDesk} from './desk'
+import {Desk, useDesk} from './desk'
 import {groupLabel, type Group} from './groupState'
 import {machineLabel} from './HerdrHub'
 import {Icon} from './Icon'
@@ -11,7 +11,7 @@ import type {useHerdrInbox} from './Inbox'
 import {inboxKey, inboxMachine, markInboxRead, type InboxRow, type InboxStatus} from './inboxModel'
 import {MobileSession} from './MobileSession'
 import {useMobileNotifications} from './mobileNotifications'
-import type {HerdrInboxItem, QueryResult} from './mygo'
+import type {HerdrInboxItem} from './mygo'
 import {sessionState} from './PersonalSessions'
 import {localTime} from './ProjectControls'
 import {ProjectHub} from './ProjectHub'
@@ -22,7 +22,7 @@ import type {MCPTunnelsController} from './useMCPTunnels'
 import {readVisits, recordVisits, visitsKey} from './workspaceHistory'
 
 const canvasKey = 'wuwei.mobile.canvas'
-export function useMobileView(root: string) {
+export function useMobileView(root: string, inboxRequest: number) {
   const media = useMemo(() => matchMedia('(max-width: 640px)'), [])
   const [narrow, setNarrow] = useState(media.matches)
   useEffect(() => {
@@ -30,11 +30,14 @@ export function useMobileView(root: string) {
     media.addEventListener('change', resize)
     return () => media.removeEventListener('change', resize)
   }, [media])
+  const view = inboxRequest ? 'inbox' : new URLSearchParams(location.search).get('view')
+  const linked = view === 'mobile' || view === 'herdr' || view === 'inbox'
   const [desktop, setDesktop] = useState(() => {
+    if (linked) return false
     try { return sessionStorage.getItem(canvasKey) === '1' } catch { return false }
   })
-  const view = new URLSearchParams(location.search).get('view')
-  const available = !!root && (narrow || view === 'mobile' || view === 'herdr' || view === 'inbox')
+  useEffect(() => { if (inboxRequest) setDesktop(false) }, [inboxRequest])
+  const available = !!root && (linked || (narrow && location.pathname !== '/personal' && view !== 'kanban'))
   function switchView() {
     setDesktop(!desktop)
     try {
@@ -144,15 +147,6 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
     if (statusOpen) void mcp.refresh()
     if (tab === '笔记' || !desk.workspaceReady) desk.refresh()
   }
-  useEffect(() => {
-    function receive(event: MessageEvent) {
-      if (event.data !== 'wuwei:open-inbox') return
-      setStatusOpen(false); select(undefined); openNote(''); setMachine('*'); setHistory(true); setTab('会话')
-    }
-    if (!window.isSecureContext || !navigator.serviceWorker) return
-    navigator.serviceWorker.addEventListener('message', receive)
-    return () => navigator.serviceWorker?.removeEventListener('message', receive)
-  }, [])
   function inspect(row: InboxRow) {
     const key = inboxKey(row.terminal)
     if (log.events.some(e => !e.read && e.key === key)) updateLog(markInboxRead(log, e => e.key === key))
@@ -161,6 +155,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
   const match = selected && byKey.get(inboxKey(selected.row.terminal))
   const current = match && match.created_ms === selected?.row.created_ms && match.terminal.vault === selected?.row.terminal.vault
     ? match : undefined
+  const session = selected && JSON.stringify([desk.root, selected.row.terminal.vault, inboxKey(selected.row.terminal), selected.row.created_ms])
   return <main className="mobile-shell">
     <header className="mobile-header">
       <strong>{vault}</strong>
@@ -267,7 +262,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
         {retryPull && <button type="button" className="text-button" onClick={retryPull}>{tr('拉取失败 · 重试')}</button>}
       </div>
     </Detail>}
-    {selected && <MobileSession key={inboxKey(selected.row.terminal) + selected.row.created_ms} selected={selected.row} target={selected.target}
+    {selected && session && <MobileSession key={session} session={session} selected={selected.row} target={selected.target}
       current={current} title={nameOf((current ?? selected.row).terminal)}
       connected={!!current && !offline && inboxMachine(current.terminal.machine, known, current.machine_state).online} refresh={refresh} inbox={inbox}
       machine={machineLabel(selected.row.terminal, local)} group={names.get(selected.row.terminal.group_id || '')} close={() => select(undefined)} />}
@@ -284,7 +279,7 @@ function NoteList({search, setSearch, open}: {search: string; setSearch: (text: 
   }, [search])
   const query = useQuery({
     queryKey: ['mobile-notes', root, revision, q], gcTime: 0, retry: false,
-    queryFn: ({signal}) => post<QueryResult>('query', {q, mode: q ? 'keyword' : 'graph_only', limit: 40}, signal),
+    queryFn: ({signal}) => queryVault(root, {q, mode: q ? 'keyword' : 'graph_only', limit: 40}, signal),
     enabled: q === search.trim(),
   })
   const recent = new Map<string, number>()
@@ -322,7 +317,7 @@ function NoteReader({initial, close, search}: {initial: string; close: () => voi
   const path = stack[stack.length - 1]
   const query = useQuery({
     queryKey: ['mobile-note', desk.root, path, desk.revision], gcTime: 0, retry: false,
-    queryFn: ({signal}) => readNote(path, signal),
+    queryFn: ({signal}) => readVaultNote(desk.root, path, signal),
   })
   const doc = query.data
   useEffect(() => {

@@ -208,7 +208,7 @@ cat "$REMOTE_HOME/response"
 		if err := os.WriteFile(filepath.Join(root, "response"), []byte(tc.response), 0600); err != nil {
 			t.Fatal(err)
 		}
-		a.Turn++
+		// The foreground process can change without advancing the shell turn.
 		var out executionSnapshot
 		call("execution?id=ykmac-mini%2Ft32&replies=1&pid=99&title=ignored", nil, 200, &out)
 		if out.Agent.Provider != tc.provider || len(out.Tools) != tc.count || out.ToolsIssue != "" ||
@@ -335,5 +335,53 @@ func TestPersonalExecutionRemoteNamedCodex(t *testing.T) {
 	add("00000000-1111-2222-3333-444444444445")
 	if got := read(); got.Issue != "ambiguous" || len(got.Calls) > 0 {
 		t.Fatal(got)
+	}
+}
+
+func TestExecutionSecretForms(t *testing.T) {
+	for _, s := range []string{
+		"curl -u user:PRIVATE", "curl --user 'name:PRIVATE data'", "curl --user=user:PRIVATE",
+		"redis://:PRIVATE@example.invalid", "curl -b 'id=PRIVATE; foo=PRIVATE'", "curl --cookie=id=PRIVATE",
+		`password="PRIVATE with space`, "Cookie: id=PRIVATE; data=PRIVATE", "Authorization: Basic PRIVATE", "Basic PRIVATE",
+		`["curl","-u","name:PRIVATE"]`, `write_stdin({"chars":"PRIVATE`, `{"chars":"PRIVATE`, "token=Bearer PRIVATE",
+		"const value='PRIVATE'; tools.write_stdin({chars:value})",
+	} {
+		if got := redactExecutionSecrets(s); strings.Contains(got, "PRIVATE") {
+			t.Errorf("unsafe preview %q", got)
+		}
+	}
+}
+
+func TestToolCacheCancelledOwner(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var cache toolCache
+		key := toolKey{address: "t1"}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go cache.get(ctx, key, func() acp.SessionTools {
+			<-ctx.Done()
+			return acp.SessionTools{Issue: "reader"}
+		})
+		synctest.Wait()
+		got := make(chan acp.SessionTools, 1)
+		go func() {
+			got <- cache.get(t.Context(), key, func() acp.SessionTools { return acp.SessionTools{Provider: "codex"} })
+		}()
+		synctest.Wait()
+		cancel()
+		if result := <-got; result.Provider != "codex" {
+			t.Fatal(result)
+		}
+	})
+}
+
+func TestToolCacheRechecksShellWithoutTurnChange(t *testing.T) {
+	var cache toolCache
+	key := toolKey{address: "box/t1", req: acp.SessionToolRequest{PID: 42, Provider: "zsh"}}
+	for _, provider := range []string{"codex", "agy", ""} {
+		result := cache.get(t.Context(), key, func() acp.SessionTools { return acp.SessionTools{Provider: provider} })
+		if result.Provider != provider {
+			t.Fatalf("reused foreground provider %q, want %q", result.Provider, provider)
+		}
 	}
 }

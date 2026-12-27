@@ -237,8 +237,12 @@ function kanbanFixture(responses, history, agent) {
     for (const n of [11,12]) responses['/api/personal/agents'].agents.push({...agent,id:'devbox/t'+n,created_ms:agent.created_ms+n,state:'idle',title:'开发 '+n})
     responses['/api/agent/herdr/inbox'] = [{current_vault:true,terminal:{group_id:'test',address:'devbox/t8',turn:2,state:'live'}}]
     if (params.has('firstApproval')) {
-      responses['/api/agent/herdr'] = {available:true,terminals:[],machines:[]}
-      Object.assign(responses['/api/agent/herdr/inbox'][0].terminal,{title:'签名授权',status:'blocked'})
+      const execution = executions['devbox/t8']
+      const inbox = responses['/api/agent/herdr/inbox'][0]
+      execution.pid = 34
+      responses['/api/agent/herdr'] = {available:true,terminals:[],machines:[{name:agent.machine,state:'connected'}]}
+      Object.assign(inbox,{created_ms:execution.created_ms,kind:'permission',message:execution.detail})
+      Object.assign(inbox.terminal,{title:'签名授权',status:'blocked',pid:execution.pid,machine:agent.machine})
     }
   }
   const batches = [], created = [], attached = []
@@ -304,7 +308,10 @@ function kanbanFixture(responses, history, agent) {
           const result = executions[row.agent_id]
           return result.agent.state !== 'done' || result.exit_code
         })
-        return Response.json({...data, verified: !pending, pending: pending?.agent_id})
+        const review_sessions = pending ? undefined : peers.map(row => ({
+          agent_id: row.agent_id, machine: row.machine, created_ms: row.created_ms, turn: executions[row.agent_id].turn || 1,
+        }))
+        return Response.json({...data, verified: !pending, pending: pending?.agent_id, review_sessions})
       }
       if (window.kanban.pauseRead) return new Promise(resolve => {
         window.kanban.resumeRead = () => resolve(respond())

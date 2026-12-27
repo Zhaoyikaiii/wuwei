@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	"wuwei.local/app/internal/index"
 	"wuwei.local/app/internal/personal"
 )
 
@@ -190,6 +191,7 @@ func TestBoardReviewChecksEveryTrackedSession(t *testing.T) {
 				Source: hostv1.AgentSource_AGENT_SOURCE_MANAGED_HERDR}
 			switch r.AgentId {
 			case req.ID:
+				a.Turn = 5
 			case "board/peer":
 				a.CreatedMs = peer.Created
 				a.Turn = peer.MinTurn
@@ -197,6 +199,8 @@ func TestBoardReviewChecksEveryTrackedSession(t *testing.T) {
 				switch mode := scenario.Load().(string); mode {
 				case "previous":
 					a.Turn--
+				case "advanced":
+					a.Turn++
 				case "working", "permission", "error":
 					a.Status.State = mode
 				case "exit":
@@ -243,6 +247,7 @@ func TestBoardReviewChecksEveryTrackedSession(t *testing.T) {
 	}
 	links["board/peer"] = peer
 	save()
+	var verified []index.BoardReviewSession
 	for _, mode := range []string{"previous", "working", "permission", "error", "exit", "offline", "restarted", "done", "added"} {
 		scenario.Store(mode)
 		code := 200
@@ -252,14 +257,86 @@ func TestBoardReviewChecksEveryTrackedSession(t *testing.T) {
 		case "restarted", "added":
 			code = 409
 		}
-		var got struct {
-			Verified bool   `json:"verified"`
-			Pending  string `json:"pending"`
-		}
+		var got boardExecution
 		raw := call("tracking/execution", body, code, &got)
+		if got.Verified && (len(got.ReviewSessions) != 2 || got.ReviewSessions[0].Turn != peer.MinTurn || got.ReviewSessions[1].Turn != 5) {
+			t.Fatal("missing reviewed turn versions", raw)
+		}
+		if got.Verified {
+			verified = got.ReviewSessions
+		}
 		if strings.Contains(raw, "private") || got.Verified != (mode == "done") ||
 			code == 200 && !got.Verified && got.Pending != "board/peer" {
 			t.Fatalf("%s: %s", mode, raw)
+		}
+	}
+
+	// Acceptance must re-read every current turn, even for a task whose
+	// note and session identities have stayed exactly the same.
+	save()
+	note, err := h.current.store.Note(t.Context(), req.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	move := index.BoardMoveRequest{Field: "status", Review: true, ReviewSessions: verified, Moves: []index.BoardMove{
+		{Path: req.Path, Entity: "task", ExpectedHash: note.ContentHash, From: "todo", To: "done"},
+	}}
+	for _, mode := range []string{"advanced", "working", "restarted", "added", "done"} {
+		save()
+		scenario.Store(mode)
+		_, err := h.moveBoardCards(h.current, t.Context(), move)
+		if (err == nil) != (mode == "done") {
+			t.Fatalf("move after %s: %v", mode, err)
+		}
+	}
+}
+
+func TestVerifyBoardReviewRejectsStalePeers(t *testing.T) {
+	const path = "task.md"
+	links := map[string]personal.AgentLink{"a": {Path: path, Machine: "box", Created: 10}, "b": {Path: path, Machine: "box", Created: 20, MinTurn: 2}}
+	versions := []index.BoardReviewSession{{ID: "a", Machine: "box", Created: 10, Turn: 1}, {ID: "b", Machine: "box", Created: 20, Turn: 2}}
+	for _, change := range []string{"same", "turn", "working", "failure", "identity", "machine", "missing", "extra", "stale", "pending", "untracked", "duplicate"} {
+		copyLinks := map[string]personal.AgentLink{"a": links["a"], "b": links["b"]}
+		v := append([]index.BoardReviewSession(nil), versions...)
+		b := copyLinks["b"]
+		switch change {
+		case "extra":
+			copyLinks["c"] = b
+		case "missing":
+			v = v[:1]
+		case "duplicate":
+			v[1] = v[0]
+		case "stale":
+			b.Stale = true
+			copyLinks["b"] = b
+		case "pending":
+			b.MinTurn++
+			copyLinks["b"] = b
+		case "untracked":
+			delete(copyLinks, "b")
+		}
+		err := verifyBoardReview("/vault", path, v, copyLinks, func(id string) (*hostv1.AgentInstance, error) {
+			a := &hostv1.AgentInstance{AgentId: id, Machine: "box", CreatedMs: links[id].Created, State: "done", Turn: 1, Source: hostv1.AgentSource_AGENT_SOURCE_MANAGED_HERDR}
+			if id == "b" {
+				a.Turn = 2
+				switch change {
+				case "turn":
+					a.Turn++
+				case "working":
+					a.State = "working"
+				case "failure":
+					a.HasExitCode = true
+					a.ExitCode = 1
+				case "identity":
+					a.CreatedMs++
+				case "machine":
+					a.Machine = "other"
+				}
+			}
+			return a, nil
+		})
+		if (err == nil) != (change == "same") {
+			t.Fatal(change, err)
 		}
 	}
 }

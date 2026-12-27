@@ -8,6 +8,7 @@ import {Desk, useWorkspace} from '../src/desk'
 import {setLanguage} from '../src/i18n'
 import {ProjectButton} from '../src/ProjectControls'
 import {ProjectHub} from '../src/ProjectHub'
+import {WorkspaceDrafts} from '../src/WorkspaceDrafts'
 
 let client:QueryClient, root:Root, feed:api.ProjectFeed
 const inbox = {rows:[],log:{muted:[]}} as unknown as ComponentProps<typeof ProjectHub>['inbox']
@@ -33,7 +34,7 @@ const change = (selector:string,value:string) => act(async () => {
 })
 const project = (path:string) => change('[aria-label="筛选项目"]',path)
 async function open(vault='first') {
-  await act(async () => root.render(<QueryClientProvider client={client}><Fixture vault={vault} /></QueryClientProvider>))
+  await act(async () => root.render(<QueryClientProvider client={client}><WorkspaceDrafts><Fixture vault={vault} /></WorkspaceDrafts></QueryClientProvider>))
   await settle()
   await click('项目总览')
 }
@@ -142,6 +143,7 @@ test('stale assignments keep edits, and late receipts lock submitted tasks acros
   await click('批量分派')
   await settle()
   expect(document.querySelectorAll('.project-receipt')).toHaveLength(2)
+  expect(api.getPersonalChat).toHaveBeenCalledWith(expect.any(AbortSignal),'first')
   expect(el('.project-assign').textContent).toContain('正在发送到 Herdr')
   expect(el('.project-assign textarea')).toBeNull()
   expect(send).toHaveBeenCalledTimes(2)

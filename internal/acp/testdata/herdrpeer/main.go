@@ -224,7 +224,7 @@ func (p *peer) handleRPC(payload []byte) {
 			"machines":        ms,
 			"terminals": append(spawned, []map[string]any{
 				{"address": "t5", "agent": "codex", "title": "Vault Codex", "cwd": filepath.Join(p.vault, "sub"), "where": "wuwei / 1", "state": "live", "status": "idle", "turn": 3, "cols": 100, "rows": 32, "labels": l5},
-				{"address": "workspace/t13", "agent": "agy", "title": "Linux Agent", "cwd": "/data/workspace/app", "state": "live", "status": "working", "turn": 1, "cols": 120, "rows": 40, "labels": l13},
+				{"address": "workspace/t13", "pid": 313, "created_ms": 1234, "agent": "agy", "title": "Linux Agent", "cwd": "/data/workspace/app", "state": "live", "status": "working", "turn": 1, "cols": 120, "rows": 40, "labels": l13},
 			}...),
 		}, "")
 	case "terminal.label":
@@ -350,10 +350,12 @@ func (p *peer) handleRPC(payload []byte) {
 			"resize_notifications": true,
 			"automatic_input":      true,
 			"terminal": map[string]any{
-				"address": in.Terminal,
-				"state":   "live",
-				"cols":    cols,
-				"rows":    rows,
+				"address":    in.Terminal,
+				"pid":        313,
+				"created_ms": 1234,
+				"state":      "live",
+				"cols":       cols,
+				"rows":       rows,
 			},
 		}, "")
 		if in.Observe {

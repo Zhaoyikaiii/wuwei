@@ -144,3 +144,35 @@ func TestBoardMoveRejectsIncompleteSnapshot(t *testing.T) {
 		t.Fatalf("incomplete snapshot was used for a write: %+v %v", res, err)
 	}
 }
+
+func TestBoardMovePreservesRollbackError(t *testing.T) {
+	recovery := errors.New("rollback failed, original saved at backup")
+	err := boardMoveError(errors.Join(&EditConflict{Path: "A.md", ContentHash: "hash"}, recovery))
+	conflict, ok := errors.AsType[*HashConflict](err)
+	if !ok || conflict.Path != "A.md" || !errors.Is(err, recovery) || !strings.Contains(err.Error(), "backup") {
+		t.Fatal(err)
+	}
+	if _, ok := errors.AsType[*EditConflict](err); ok {
+		t.Fatal("exposed note body")
+	}
+}
+
+func TestReviewedBoardMoveRequiresFinalCheck(t *testing.T) {
+	s, root := fixture(t)
+	write(t, root, schemaFilename, "properties: {status: {type: enum, values: [active, done]}}")
+	const note = "---\nstatus: active\n---\n# A\n"
+	write(t, root, "A.md", note)
+	syncNow(t, s, root)
+	req := BoardMoveRequest{Field: "status", Review: true, ReviewSessions: []BoardReviewSession{{ID: "one", Machine: "box", Created: 1, Turn: 2}},
+		Moves: []BoardMove{{Path: "A.md", Entity: "note", From: "active", To: "done", ExpectedHash: digest([]byte(note))}}}
+	if _, err := s.MoveBoardCards(t.Context(), root, req); !errors.Is(err, ErrInvalidEdit) {
+		t.Fatal(err)
+	}
+	stale := errors.New("stale review")
+	if _, err := s.MoveBoardCardsChecked(t.Context(), root, req, func() error { return stale }); !errors.Is(err, stale) || readTestNote(t, root, "A.md") != note {
+		t.Fatal(err)
+	}
+	if _, err := s.MoveBoardCardsChecked(t.Context(), root, req, func() error { return nil }); err != nil || !strings.Contains(readTestNote(t, root, "A.md"), "status: done") {
+		t.Fatal(err)
+	}
+}

@@ -443,6 +443,11 @@ func (h *libraryHost) mcpInfo() *acp.MCPInfo {
 func (h *libraryHost) ensureAgent() *acp.Manager {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
+	return h.ensureAgentLocked()
+}
+
+// The web and desktop board handlers already hold h.mu for the active vault.
+func (h *libraryHost) ensureAgentLocked() *acp.Manager {
 	h.agentMu.Lock()
 	defer h.agentMu.Unlock()
 	if h.agent == nil {
@@ -644,9 +649,9 @@ func (h *libraryHost) events(w http.ResponseWriter, r *http.Request) {
 	serveSSE(w, r, a.ctx, sseFrame("status", snapshot), updates, 15*time.Second)
 }
 
-func serveSSE(w http.ResponseWriter, r *http.Request, ctx context.Context, initial string, updates <-chan string, interval time.Duration) {
+func sseWriter(w http.ResponseWriter) func(string) error {
 	rc := http.NewResponseController(w)
-	send := func(frame string) error {
+	return func(frame string) error {
 		_ = rc.SetWriteDeadline(time.Now().Add(5 * time.Second))
 		defer rc.SetWriteDeadline(time.Time{})
 		if _, err := io.WriteString(w, frame); err != nil {
@@ -654,6 +659,10 @@ func serveSSE(w http.ResponseWriter, r *http.Request, ctx context.Context, initi
 		}
 		return rc.Flush()
 	}
+}
+
+func serveSSE(w http.ResponseWriter, r *http.Request, ctx context.Context, initial string, updates <-chan string, interval time.Duration) {
+	send := sseWriter(w)
 	if send(initial) != nil {
 		return
 	}
@@ -746,7 +755,7 @@ func (h *libraryHost) watchInboxTerminal(w http.ResponseWriter, r *http.Request)
 	q := r.URL.Query()
 	pid, pidErr := strconv.Atoi(q.Get("pid"))
 	created, createdErr := strconv.ParseUint(q.Get("created_ms"), 10, 64)
-	if q.Get("terminal") == "" || pidErr != nil || pid < 0 || createdErr != nil {
+	if q.Get("terminal") == "" || pidErr != nil || pid <= 0 || createdErr != nil || created == 0 {
 		apiError(w, http.StatusBadRequest, errors.New("缺少终端身份"))
 		return
 	}
@@ -757,7 +766,7 @@ func (h *libraryHost) watchInboxTerminal(w http.ResponseWriter, r *http.Request)
 	}
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("X-Accel-Buffering", "no")
-	controller := http.NewResponseController(w)
+	send := sseWriter(w)
 	ticker := time.NewTicker(12 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -765,17 +774,17 @@ func (h *libraryHost) watchInboxTerminal(w http.ResponseWriter, r *http.Request)
 		case <-r.Context().Done():
 			return
 		case <-ticker.C:
-			_, err = io.WriteString(w, ": keepalive\n\n")
+			err = send(": keepalive\n\n")
 		case frame, ok := <-frames:
 			frame.CanControl = false
 			frame.Ended = !ok
 			data, _ := json.Marshal(frame)
-			_, err = fmt.Fprintf(w, "data: %s\n\n", data)
+			err = send("data: " + string(data) + "\n\n")
 			if !ok {
 				return
 			}
 		}
-		if err != nil || controller.Flush() != nil {
+		if err != nil {
 			return
 		}
 	}
@@ -824,7 +833,7 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	mux.HandleFunc("POST /api/canvas/board", h.using(post(canvasOperation(func(a *application, ctx context.Context, req index.BoardRequest) ([]index.BoardItem, error) {
 		return a.store.BoardItems(ctx, a.root, req)
 	}), noteBody, http.StatusOK)))
-	mux.HandleFunc("POST /api/canvas/board-move", h.using(post(canvasOperation(moveBoardCards), noteBody, http.StatusOK)))
+	mux.HandleFunc("POST /api/canvas/board-move", h.using(post(canvasOperation(h.moveBoardCards), noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/canvas/view-paths", h.using(post(canvasOperation(func(a *application, ctx context.Context, req index.ViewRequest) ([]string, error) {
 		return a.store.ViewPaths(ctx, a.root, req)
 	}), noteBody, http.StatusOK)))
@@ -849,7 +858,13 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	mux.HandleFunc("POST /api/note", h.using(post(writeNote((*index.Store).EditNote), noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/note/create", h.using(post(writeNote((*index.Store).CreateNote), noteBody, http.StatusCreated)))
 	mux.HandleFunc("POST /api/note/archive", h.using(post(archiveNote, noteBody, http.StatusOK)))
-	mux.HandleFunc("POST /api/query", h.using(post(query, requestBody{64 << 10, "查询请求格式错误", false}, http.StatusOK)))
+	mux.HandleFunc("POST /api/query", h.using(func(a *application, w http.ResponseWriter, r *http.Request) {
+		if q := r.URL.Query(); q.Has("root") && !sameRoot(a.root, q.Get("root")) {
+			apiError(w, http.StatusConflict, errors.New("当前知识库已切换，请刷新后重试"))
+			return
+		}
+		post(query, requestBody{64 << 10, "查询请求格式错误", false}, http.StatusOK)(a, w, r)
+	}))
 	mux.HandleFunc("POST /api/context", h.using(post(packContext, requestBody{64 << 10, "上下文请求格式错误", true}, http.StatusOK)))
 	mux.HandleFunc("POST /api/reindex", h.using(func(a *application, w http.ResponseWriter, _ *http.Request) {
 		a.startIndex()
@@ -1292,6 +1307,10 @@ type badParameter string
 func (e badParameter) Error() string { return string(e) }
 
 func (a *application) read(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/note" && r.URL.Query().Has("root") && !sameRoot(a.root, r.URL.Query().Get("root")) {
+		apiError(w, http.StatusConflict, errors.New("当前知识库已切换，请刷新后重试"))
+		return
+	}
 	data, err := a.get(r.Context(), r.URL.Path, r.URL.Query())
 	if err != nil {
 		reportError(w, err)
@@ -1403,7 +1422,7 @@ func reportError(w http.ResponseWriter, err error) {
 		apiError(w, http.StatusBadRequest, err)
 	case errors.Is(err, sql.ErrNoRows):
 		apiError(w, http.StatusNotFound, errors.New("索引中找不到这篇笔记"))
-	case errors.Is(err, errIndexing), errors.Is(err, errProjectChanged), errors.Is(err, index.ErrNoteExists), errors.Is(err, semantic.ErrUnavailable), errors.Is(err, semantic.ErrNotReady):
+	case errors.Is(err, errIndexing), errors.Is(err, errTrackingChanged), errors.Is(err, errProjectChanged), errors.Is(err, index.ErrNoteExists), errors.Is(err, semantic.ErrUnavailable), errors.Is(err, semantic.ErrNotReady):
 		apiError(w, http.StatusConflict, err)
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		apiError(w, http.StatusRequestTimeout, err)
@@ -1474,7 +1493,7 @@ func noteProblem(err error) (int, any) {
 		return http.StatusConflict, struct {
 			Error string `json:"error"`
 			*index.HashConflict
-		}{hash.Error(), hash}
+		}{err.Error(), hash}
 	}
 	if lint, ok := errors.AsType[*index.LintError](err); ok {
 		return http.StatusUnprocessableEntity, lintResult{lint.Issues}
@@ -1571,7 +1590,7 @@ func batchEdit(a *application, ctx context.Context, req index.BatchEditRequest) 
 	return writeBatch(a, ctx, req, (*index.Store).BatchEdit, false)
 }
 
-func moveBoardCards(a *application, ctx context.Context, req index.BoardMoveRequest) (index.BatchEditResult, error) {
+func (h *libraryHost) moveBoardCards(a *application, ctx context.Context, req index.BoardMoveRequest) (index.BatchEditResult, error) {
 	// Recheck prerequisites after waiting for pending index writes. Regular
 	// manual moves and undo still follow the board's transition rules.
 	return writeBatch(a, ctx, req, func(store *index.Store, ctx context.Context, root string, req index.BoardMoveRequest) (index.BatchEditResult, error) {
@@ -1579,9 +1598,23 @@ func moveBoardCards(a *application, ctx context.Context, req index.BoardMoveRequ
 			if len(req.Moves) != 1 || req.Field != "status" || req.Moves[0].Entity != "task" || req.Moves[0].To != "done" {
 				return index.BatchEditResult{}, index.ErrInvalidEdit
 			}
-			if err := a.checkProjectTask(ctx, req.Moves[0].Path, req.Moves[0].ExpectedHash); err != nil {
+			move := req.Moves[0]
+			if err := a.checkProjectTask(ctx, move.Path, move.ExpectedHash); err != nil {
 				return index.BatchEditResult{}, err
 			}
+			// A dispatch or refresh may already hold these locks and need
+			// h.mu. Fail closed instead of reversing that lock order.
+			if len(req.ReviewSessions) == 0 || !h.switchMu.TryLock() {
+				return index.BatchEditResult{}, errTrackingChanged
+			}
+			defer h.switchMu.Unlock()
+			if !h.linksMu.TryLock() {
+				return index.BatchEditResult{}, errTrackingChanged
+			}
+			defer h.linksMu.Unlock()
+			return store.MoveBoardCardsChecked(ctx, root, req, func() error {
+				return h.checkBoardReview(ctx, root, move.Path, req.ReviewSessions)
+			})
 		}
 		return store.MoveBoardCards(ctx, root, req)
 	}, true)
@@ -1619,7 +1652,11 @@ func archiveNote(a *application, ctx context.Context, req index.ArchiveRequest) 
 }
 
 func moveNote(a *application, ctx context.Context, req index.ArchiveRequest) (index.ArchiveResult, error) {
-	res, err := a.store.MoveNote(ctx, a.root, req)
+	return moveNoteFiltered(a, ctx, req, nil)
+}
+
+func moveNoteFiltered(a *application, ctx context.Context, req index.ArchiveRequest, hidden func(string) bool) (index.ArchiveResult, error) {
+	res, err := a.store.MoveNoteFiltered(ctx, a.root, req, hidden)
 	if err == nil && res.Path != "" {
 		err = a.relocateAnnotations(res)
 		a.scheduleIndex(nil)
@@ -1896,7 +1933,7 @@ func (l *Library) BoardItems(ctx context.Context, root string, req index.BoardRe
 }
 func (l *Library) MoveBoardCards(ctx context.Context, root string, req index.BoardMoveRequest) (index.BatchEditResult, error) {
 	return workspaceCall(l, ctx, root, func(a *application, ctx context.Context) (index.BatchEditResult, error) {
-		return moveBoardCards(a, ctx, req)
+		return l.host.moveBoardCards(a, ctx, req)
 	})
 }
 func (l *Library) ViewPaths(ctx context.Context, root string, view index.ViewRequest) ([]string, error) {

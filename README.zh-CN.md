@@ -57,11 +57,14 @@ brew upgrade --cask Zhaoyikaiii/wuwei/wuwei
 
 [PDF 阅读器](docs/reference.zh-CN.md#pdf-目录与搜索)支持最大 128 MiB 的无密码 PDF。拖入的文件会复制到附件目录，单个上限 32 MiB。框选图表会把 PNG 图片、可提取的文字和原页链接一起写进笔记。在「更多 PDF 操作」中可以打开第二张卡片对照阅读。桌面版还可以识别扫描页文字，或用支持图片的辅助模型将公式转成 LaTeX。
 
+**重要的 OCR 校对结果请另存到笔记。** [识别后的文字层](docs/reference.zh-CN.md#扫描页与公式识别)只保存在本机索引中，替换 PDF 或清除索引缓存后会丢失。
+
 ## 在画布上工作
 
 - **写作与标签区**　已有笔记默认以「阅读」打开。切到「编辑」后可点击段落原地修改 Markdown，切到「源码」可编辑全文。打开「打字机滚动」让当前行保持居中。用「设为标签区」在同一工作组中建立多个[标签区](docs/reference.zh-CN.md#标签阅读区)。
 - **搜索与共享视图**　按 `⌘K` 或 `Ctrl+K` [查找笔记、全库 PDF 文件名与正文、批注、终端和工作组](docs/reference.zh-CN.md#搜索工作区)。[保存为共享视图](docs/reference.zh-CN.md#保存和共享)会将笔记筛选条件写入 `.wuwei/views.yaml`。
 - **接续工作**　保存布局快照，或通过 Git [同步工作组、任务和阅读位置](docs/reference.zh-CN.md#换机和关闭同步)。终端会话留在各自的设备上，可在 [Herdr 收件箱](docs/reference.zh-CN.md#herdr-收件箱)查看状态。
+- **跟进任务**　从[看板](docs/reference.zh-CN.md#快捷视图看板)卡片打开[个人助手](viewer/README.md#个人助手)，在[项目总览](docs/reference.zh-CN.md#项目总览)分派任务，用[手机 Herdr 控制台](docs/reference.zh-CN.md#手机-herdr-控制台)实时查看工具调用。
 - **翻译与摘要**　桌面版支持划词和[整页翻译](docs/reference.zh-CN.md#pdf-整页翻译)。在「设置 → 辅助模型」中为当前库配置模型，即可润色和生成摘要。发送文本前请核对所选服务。MyMemory 可能长期保留选文，请只发送公开内容。
 - **接入 AI 客户端**　在「设置 → Agent → MCP」选择机器和客户端，点击「接入 Wuwei」。也可[手动配置 MCP](docs/reference.zh-CN.md#mcp)，让客户端查询共享视图并按 `schema.yaml` 校验修改。
 
@@ -81,5 +84,7 @@ just web examples/CS329Z
 ```
 
 打开[本地网页版](http://127.0.0.1:5173/)。要[构建并启动桌面版](docs/reference.zh-CN.md#构建桌面版)，将最后一行换成 `just run`，并确保 Go 的可执行文件目录在 `PATH` 中。PowerShell 中用 `$env:RUSTUP_TOOLCHAIN = "1.100.1"` 代替 `export`。
+
+桌面发行包已包含 `wuwei-hostd`。要从源码构建内嵌 Herdr 的版本，请安装 Zig 0.16.0，在 `just setup` 后运行 `just build-hostd-release`。
 
 用 `just fmt` 格式化 Go 代码，`just lint` 做静态检查，`just lint-complexity` 查看复杂度提醒，`just test` 运行测试。[浏览器回归测试](viewer/README.md#前端检查)需单独运行。

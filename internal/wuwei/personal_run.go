@@ -25,9 +25,10 @@ type personalInput struct {
 
 type personalRunRequest struct {
 	personalInput
-	SkillID   string `json:"skill_id"`
-	Input     string `json:"input"`
-	SaveDraft *bool  `json:"save_draft"`
+	Root      *string `json:"root,omitempty"`
+	SkillID   string  `json:"skill_id"`
+	Input     string  `json:"input"`
+	SaveDraft *bool   `json:"save_draft"`
 }
 
 type personalRunResult struct {
@@ -50,22 +51,23 @@ func (h *libraryHost) personalReferences(cfg personal.Config, root string, req p
 	if err != nil {
 		return personalReferences{}, err
 	}
-	vault, selection := h.personalAmbient(root, cfg.IgnoredPaths, req)
+	vault, selection := h.personalAmbient(root, cfg, req)
 	return personalReferences{Profile: profile, Vault: vault, Selection: selection}, nil
 }
 
-func (h *libraryHost) personalAmbient(root string, ignored []string, req personalInput) (personalVault, string) {
+func (h *libraryHost) personalAmbient(root string, cfg personal.Config, req personalInput) (personalVault, string) {
 	var vault personalVault
 	if req.ExcludeContext {
 		// An empty group ID normally restores the selected group from disk.
 		// Opting out must also suppress that fallback and any stale selection.
 		req.Selection = ""
 	} else {
-		vault = h.personalVault(root, req.GroupID, ignored)
+		vault = h.personalVault(root, req.GroupID, cfg)
 		vault.Root = "" // Do not send absolute local paths to the provider.
 		if req.ActiveNote != "" {
 			vault.ActiveNote = path.Clean(strings.ReplaceAll(req.ActiveNote, "\\", "/"))
-			vault.hiddenFocus = personal.IsIgnored(vault.ActiveNote, ignored)
+			scope := personalTurn{root: root, cfg: cfg}
+			vault.hiddenFocus = scope.hidden(vault.ActiveNote)
 		}
 		if vault.hiddenFocus {
 			vault.ActiveNote, req.Selection = "", ""
@@ -112,6 +114,10 @@ func (h *libraryHost) personalRunSkill(w http.ResponseWriter, r *http.Request, c
 	}
 	ctx, root, cancel := h.personalRunContext(r.Context())
 	defer cancel()
+	if !matchesExpectedRoot(root, req.Root) || !matchesExpectedRoot(root, chatQueryRoot(r)) {
+		chatStorageError(w, errChatVaultChanged)
+		return
+	}
 	model := h.personalModel(root)
 	catalog, err := discoverPersonal(cfg.WithDefaults(model.settings.Configured), root)
 	if err != nil {

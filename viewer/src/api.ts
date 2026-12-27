@@ -103,8 +103,31 @@ export function api<T>(path: string, signal?: AbortSignal): Promise<T> {
   return Promise.reject(new Error(tr('不支持的读取请求')))
 }
 
+// Older hosts accept a root query parameter but don't enforce or echo it.
+// Check the active vault around those reads without changing the app's binding.
+async function vaultRead<T>(root: string, signal: AbortSignal | undefined, read: () => Promise<T>) {
+  const check = async () => {
+    const status = native ? await Library.status.with({signal})() as Status : await request<Status>('/api/status', {signal, cache:'no-store'})
+    if (status.root !== root) throw Error(tr('无法读取笔记'))
+  }
+  await check()
+  const result = await read()
+  const source = (result as {root?:string}).root
+  if (source !== undefined && source !== root) throw Error(tr('无法读取笔记'))
+  await check()
+  signal?.throwIfAborted()
+  return result
+}
+
+export const readVaultNote = (root: string, path: string, signal?: AbortSignal) => vaultRead(root, signal, () =>
+  native ? Library.note.with({signal})(path) as Promise<Document>
+    : request<Document>('/api/note?' + new URLSearchParams({path, root}), {signal, cache:'no-store'}))
+
 export const post = <T = unknown>(action: 'reindex' | 'vectors' | 'query', data: QueryRequest = {}, signal?: AbortSignal): Promise<T> =>
   !native ? webPost<T>(action, data, signal) : ((action === 'query' ? Library.query.with({signal})(data) : Library[action].with({signal})()) as Promise<T>)
+
+export const queryVault = (root: string, data: QueryRequest, signal: AbortSignal) => vaultRead(root, signal, () =>
+  native ? Library.query.with({signal})(data) : webPost<import('./mygo').QueryResult>('query?' + new URLSearchParams({root}), data, signal))
 
 export async function openFolder(root: string, signal?: AbortSignal) {
   if (native) return Desktop.chooseFolder.with({signal})()
@@ -193,6 +216,16 @@ export const lintDocument = (root: string, note: LintRequest, s: AbortSignal) =>
 export const uploadAsset = (root: string, folder: string, name: string, data: string) => canvasRpc<string>('upload', root, {folder, name, data}, () => Library.saveAsset(root, folder, name, data))
 export const readAsset = (root: string, origin: string, target: string, wiki: boolean, s: AbortSignal) => canvasRpc<string>('asset', root, {origin, target, wiki}, () => Library.readAsset.with({signal: s})(root, origin, target, wiki), s)
 
+// Copy the wire fields once. The text next to a permission shortcut and
+// the instance submitted by it must refer to the very same observation.
+export function inboxSnapshot({terminal: t, created_ms, kind, message}: HerdrInboxItem) {
+  if (!t.pid || !Number.isSafeInteger(t.pid) || t.pid < 0 ||
+      !created_ms || !Number.isSafeInteger(created_ms) || created_ms < 0) return
+  return Object.freeze({terminal: t.address, instance: Object.freeze({
+    pid: t.pid, created_ms, turn: t.turn, status: t.status, group_id: t.group_id, vault: t.vault, kind, message,
+  })})
+}
+
 export const agentApi = {
   capabilityCatalog: (kind: 'mcp' | 'skill', machine = '') => {
     if (native) return Agent.capabilityCatalog(kind, machine)
@@ -238,7 +271,7 @@ export const agentApi = {
     ? Agent.sessionReports.with({signal})({group_id, highlights})
     : webPost<import('./mygo').SessionReport[]>('agent/session-reports', {group_id, highlights}, signal),
   usage: (signal?: AbortSignal) => (native ? Agent.usage.with({signal})() : request<AgentUsageSnapshot>('/api/agent/usage', {signal})),
-  inbox: (signal?: AbortSignal) => native ? Agent.herdrInbox.with({signal})() : request<HerdrInboxItem[]>('/api/agent/herdr/inbox', {signal}),
+  inbox: (signal?: AbortSignal) => native ? Agent.herdrInbox.with({signal})() : request<HerdrInboxItem[]>('/api/agent/herdr/inbox', {signal, cache: 'no-store'}),
   externalHerdr: (root: string, group = '') => (native ? Agent.externalHerdr(root, group) : request<HerdrTerminal[]>('/api/agent/herdr/external?' + new URLSearchParams({root, group}))),
   bindHerdr: (req: BindHerdrRequest) => (native ? Agent.bindHerdr(req) : webPost<HerdrTerminal>('agent/herdr/bind', req)),
   unbindHerdr: async (terminal: string) => {
@@ -265,12 +298,8 @@ export const agentApi = {
     }
     return close
   },
-  sendInboxInput: ({terminal: t, created_ms, kind, message}: HerdrInboxItem, input: {text: string} | {keys: string[]}) =>
-    webPost<{ok: boolean}>('agent/herdr/keys', {
-      terminal: t.address,
-      instance: {pid: t.pid ?? 0, created_ms, turn: t.turn, status: t.status, group_id: t.group_id, vault: t.vault, kind, message},
-      ...input,
-    }),
+  sendInboxInput: (snapshot: NonNullable<ReturnType<typeof inboxSnapshot>>, input: {text: string} | {keys: string[]}) =>
+    webPost<{ok: boolean}>('agent/herdr/keys', {...snapshot, ...input}),
   spawnHerdr: async (req: SpawnHerdrRequest) => {
     await workspaceSync
     return native ? Agent.spawnHerdr(req) : webPost<HerdrTerminal>('agent/herdr/spawn', req)
@@ -362,6 +391,8 @@ export interface BoardTracking extends Pick<BoardFollow, 'path' | 'machine' | 'c
 }
 export interface PersonalChatRequest extends PersonalInput {
   root?: string
+  machine?: string
+  created_ms?: number
   request_id: string; message: string; agent_id?: string; skill_id?: string; review_for?: string; mode?: string; vault_only?: boolean
   board_follow?: BoardFollow
   board_recipient?: Pick<BoardFollow, 'root' | 'machine' | 'created_ms'>
@@ -472,6 +503,7 @@ export interface BoardReport {
 }
 export interface BoardExecution extends PersonalExecution {
   verified?: boolean; pending?: string; waiting?: boolean; report?: BoardReport; handoff_version?: string
+  review_sessions?: import('./mygo').BoardReviewSession[]
 }
 export interface PersonalChatState {
   state: 'idle' | 'working'

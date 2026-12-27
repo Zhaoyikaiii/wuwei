@@ -367,3 +367,22 @@ func TestCanvasAPIGuardsVaultAndIndexesBothFiles(t *testing.T) {
 		t.Fatal(asset)
 	}
 }
+
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadlines []time.Time
+}
+
+func (w *deadlineRecorder) SetWriteDeadline(d time.Time) error {
+	w.deadlines = append(w.deadlines, d)
+	return nil
+}
+
+func TestSSEFrameDeadline(t *testing.T) {
+	w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	start := time.Now()
+	if err := sseWriter(w)("data: frame\n\n"); err != nil || !w.Flushed || len(w.deadlines) != 2 ||
+		w.deadlines[0].Before(start.Add(5*time.Second)) || w.deadlines[0].After(time.Now().Add(5*time.Second)) || !w.deadlines[1].IsZero() {
+		t.Fatal(w.deadlines, err)
+	}
+}

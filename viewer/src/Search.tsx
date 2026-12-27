@@ -433,9 +433,9 @@ export function Search({
   const navigate = (e: KeyboardEvent<HTMLInputElement>) => {
     if (composing || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
     const mod = e.ctrlKey || e.metaKey
-    if (e.key === 'Tab' && !mod && !e.altKey && fileOnly && fileViewTabs.length > 1) {
+    if (fileOnly && fileViewTabs.length > 1 && e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault()
-      setFileViewIdx((idx) => stepFileViewIndex(idx, fileViewTabs.length, e.shiftKey))
+      setFileViewIdx((idx) => stepFileViewIndex(idx, fileViewTabs.length, e.key === 'ArrowUp'))
     }
     else if (e.key === 'Enter' && entries[active]) { e.preventDefault(); runEntry(entries[active]) }
     else if (entries.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || (mod && (e.key === 'j' || e.key === 'k' || e.key === 'n' || e.key === 'p')))) {
@@ -708,7 +708,7 @@ export function Search({
           {!commandOnly && !fileOnly && fallback && term ? tr(' 仅全文匹配') : ''}
         </span>
         {!commandOnly && partial && <button className="coverage" onClick={openIndex} title={tr('语义检索仅覆盖已生成向量的文本块，点击查看索引')}>{tr('向量覆盖 {0}%', Math.min(99, Math.round((100 * vectors.indexed) / vectors.total)))}</button>}
-        {fileOnly && fileViewTabs.length > 1 && <span><kbd>Tab</kbd>{tr(' 切换视图')}</span>}
+        {fileOnly && fileViewTabs.length > 1 && <span><kbd>Alt</kbd><kbd>↑</kbd><kbd>↓</kbd>{tr(' 切换视图')}</span>}
         <span><kbd>↑</kbd><kbd>↓</kbd>{tr(' 选择')}</span><span><kbd>↩</kbd>{entries[active]?.type === 'command' ? tr(' 执行') : tr(' 打开')}</span><span><kbd>esc</kbd>{tr(' 关闭')}</span>
       </div>
     </Modal>

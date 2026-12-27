@@ -45,14 +45,16 @@ func turnReport(events []*hostv1.HostEvent, agent agentSummary, cwd, root string
 		if event.GetAgentId() != agent.ID || event.GetMachine() != agent.Machine || event.GetTimestampMs() < agent.Created {
 			continue
 		}
-		if turn := event.GetStatusChanged().GetTurn(); turn != 0 {
-			if turn != agent.Turn {
-				r.Scoped = false
-				calls = nil
-				clear(byID)
-			} else {
+		if change := event.GetStatusChanged(); change != nil {
+			// Working at N (including zero) precedes completion at N+1.
+			// Never collect tools from the next prompt after completion.
+			if change.Turn >= agent.Turn {
+				break
+			}
+			if change.Turn == agent.Turn-1 && executionState(change.Status) == "working" {
 				r.Scoped = true
 			}
+			continue
 		}
 		tool := event.GetTool()
 		if !r.Scoped || tool == nil || tool.ToolName == "" || !slices.Contains([]string{"started", "completed", "failed"}, tool.Phase) {

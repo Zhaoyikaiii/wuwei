@@ -11,7 +11,7 @@ import {Modal} from './Search'
 import {TaskPermission} from './TaskPermission'
 import {TaskReport} from './TaskReport'
 import {tr} from './i18n'
-import type {BoardItem} from './mygo'
+import type {BoardItem, BoardReviewSession} from './mygo'
 import type {BoardNote} from './personalDrafts'
 
 export type TaskReview = {item: BoardItem; field: string; link?: BoardTracking}
@@ -19,7 +19,7 @@ export type FollowTask = (note: BoardNote, agent: PersonalChatAgent) => void
 type ReviewProps = {
   root: string; review: TaskReview; close: () => void; openNote: () => void
   links: BoardTracking[]; open: FollowTask
-  current: boolean; finish?: () => void; reversible: boolean
+  current: boolean; finish?: (sessions: BoardReviewSession[]) => void; reversible: boolean
 }
 
 export function KanbanReview({root, review, links, open, current, close: dismiss, openNote, finish, reversible}: ReviewProps) {
@@ -62,7 +62,7 @@ export function KanbanReview({root, review, links, open, current, close: dismiss
           root={root} link={match} current={current} choose={choose} reversible={reversible} picker={picker} title={note.title}
           reviewable={item.entity === 'task' && field === 'status' && item.value !== 'done'}
           links={links}
-          finish={finish && (() => { close(); finish() })}
+          finish={finish && (sessions => { close(); finish(sessions) })}
           openNote={() => { close(); openNote() }} /> :
           <div className="kb-review-hint">{picker}<p role="alert">{tr('跟进记录或会话已变化，请刷新看板')}</p>
             {current && <button type="button" className="text-button" onClick={() => { close(); openNote() }}>{tr('查看笔记')}</button>}
@@ -152,8 +152,8 @@ function Inspection({root, link, picker, title, current, choose, finish, reversi
       return
     }
     // A successful read is not enough. Require the host to confirm the
-    // complete set, even on old servers or if another read was in flight.
-    if (latest.verified && !latest.pending) finish()
+    // complete set and echo its exact session versions back on move.
+    if (latest.verified && !latest.pending && latest.review_sessions?.length) finish(latest.review_sessions)
     else if (!latest.pending) setChanged(true)
   }
   return <>

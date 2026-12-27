@@ -23,9 +23,11 @@ import {tileCanvas} from './TileControls'
 import {useWalk} from './useWalk'
 import type {Placement} from './walkState'
 import {ProjectHub} from './ProjectHub'
+import {WorkspaceDrafts} from './WorkspaceDrafts'
 import {ProjectButton} from './ProjectControls'
 import {HerdrInbox, useHerdrInbox} from './Inbox'
 import {MobileShell, mobileStatus, useMobileView} from './MobileShell'
+import {useInboxNavigation} from './mobileNotifications'
 import {readVisits, visitsKey} from './workspaceHistory'
 import {quickSnapshot, WorkspaceHistory, type HistoryTab} from './HistoryDialog'
 import {GroupBar, GroupDialog, type GroupAction} from './Groups'
@@ -96,6 +98,10 @@ function MapArea(props: React.ComponentProps<'section'>) {
 }
 
 export default function App() {
+  return <WorkspaceDrafts><Workspace /></WorkspaceDrafts>
+}
+
+function Workspace() {
   const {locale} = useLanguage()
   const [data, setData] = useState<GlobalData>(empty), [status, setStatus] = useState<Status | null>(null)
   const [loading, setLoading] = useState(true), [loadError, setLoadError] = useState('')
@@ -110,7 +116,8 @@ export default function App() {
   const [markTarget, setMarkTarget] = useState<MarkTarget>()
   useEffect(() => setMarkTarget(undefined), [status?.root])
   const walk = useWalk(status?.root || ''), {group, groups, setScope, selectGroup} = walk
-  const {mobile, canvas, switchView, view} = useMobileView(walk.root)
+  const inboxRequest = useInboxNavigation()
+  const {mobile, canvas, switchView, view} = useMobileView(walk.root, inboxRequest)
   const {folder, query, kind, relation, connected, trail} = group.scope, center = trail.at(-1)?.path ?? null
   const [menu, setMenu] = useState<'filter' | 'notes' | null>(null), [groupAction, setGroupAction] = useState<GroupAction | null>(null)
   const hasFilter = !!(query || kind || relation || connected)
@@ -1663,7 +1670,7 @@ export default function App() {
   const board = {walk, cards, kanban: panel, links, revision, search, local, create: (point?: {x: number; y: number}) => desk.newNote(folder, {point}), organize, agents, terminals: canvasTerminals, moveTerminalToGroup, replies}
 
   if (mobile) return <Desk value={desk}>
-    <MobileShell key={walk.root} view={view} vault={vaultLabel} groups={walk.allGroups} agents={agents} inbox={inbox}
+    <MobileShell key={JSON.stringify([walk.root, inboxRequest])} view={view} vault={vaultLabel} groups={walk.allGroups} agents={agents} inbox={inbox}
       onCanvas={switchView} mcp={mcpTunnels} issue={indexIssue || desk.issue || gitSync.outcome?.error}
       retryPull={gitBarQuery.error || portable.pull.error
         ? () => void (gitBarQuery.error ? gitBarQuery.refetch() : portable.pull.refetch()) : undefined} />

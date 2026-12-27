@@ -43,6 +43,82 @@ verify_sha256() {
   fi
 }
 
+check_app() {
+  for part in "$1" "$1/Contents" "$1/Contents/MacOS" "$1/Contents/MacOS/Wuwei"; do
+    [ ! -L "$part" ] || fail "refusing a symlink at $part"
+  done
+  [ -f "$1/Contents/MacOS/Wuwei" ] && [ -x "$1/Contents/MacOS/Wuwei" ] ||
+    fail "expected a Wuwei application bundle at $1"
+}
+
+check_install_dir() {
+  if [ "$platform" = "darwin-arm64" ]; then
+    if [ -e "$app_dst" ] || [ -L "$app_dst" ]; then
+      check_app "$app_dst"
+      return
+    fi
+    # The default Applications folder is shared with other apps.
+    [ -n "${WUWEI_INSTALL_DIR:-}" ] || return 0
+  else
+    [ ! "$install_dir" -ef "$HOME/.local/bin" ] || fail "choose a desktop install directory outside ~/.local/bin"
+    # The CLI bundle also contains wuwei and wuwei-hostd.
+    if [ -f "$install_dir/wuwei" ] && [ -x "$install_dir/wuwei" ] &&
+       [ -f "$install_dir/wuwei.desktop" ] && [ ! -L "$install_dir/wuwei" ] &&
+       [ ! -L "$install_dir/wuwei.desktop" ]; then
+      return
+    fi
+  fi
+  entries=$(ls -Aq "$install_dir") || fail "cannot inspect $install_dir"
+  [ -z "$entries" ] || fail "choose an empty directory or an existing Wuwei desktop installation: $install_dir"
+}
+
+link_desktop() {
+  bin_dir="$HOME/.local/bin"
+  mkdir -p "$bin_dir"
+  link="$bin_dir/wuwei"
+  if [ ! -e "$link" ] && [ ! -L "$link" ]; then
+    ln -s "$1" "$link"
+  elif [ ! -L "$link" ] || [ ! "$link" -ef "$1" ]; then
+    say "Kept the existing $link. To launch Wuwei Desktop, run '$1'."
+  fi
+}
+
+install_launcher() {
+  desktop_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+  desktop_file="$desktop_dir/wuwei.desktop"
+  # Don't put unescaped field codes or control characters into an Exec line.
+  case "$install_dir" in
+    *[[:cntrl:]]*|*'%'*|*'"'*|*'\'*|*'$'*|*'`'*)
+      say "Skipped launcher because the install path needs special escaping."
+      return ;;
+  esac
+  mkdir -p "$desktop_dir"
+  if [ -L "$desktop_file" ] || [ -e "$desktop_file" ]; then
+    if [ -L "$desktop_file" ] || [ ! -f "$desktop_file" ] ||
+       ! grep -Fxq -e "Exec=$install_dir/wuwei %U" -e "Exec=\"$install_dir/wuwei\" %U" "$desktop_file"; then
+      say "Kept the existing launcher at $desktop_file."
+      return
+    fi
+  fi
+  WUWEI_DIR="$install_dir" awk '
+    /^Exec=/ { print "Exec=\"" ENVIRON["WUWEI_DIR"] "/wuwei\" %U"; next }
+    /^Icon=/ { print "Icon=" ENVIRON["WUWEI_DIR"] "/wuwei.png"; next }
+    { print }
+  ' "$install_dir/wuwei.desktop" > "$tmp_dir/wuwei.desktop"
+  mv -f "$tmp_dir/wuwei.desktop" "$desktop_file"
+}
+
+cleanup() {
+  # Restore the previous bundle if the second rename failed or was interrupted.
+  if [ -d "$tmp_dir/previous.app" ] && [ ! -e "$app_dst" ]; then
+    mv "$tmp_dir/previous.app" "$app_dst" || {
+      say "Could not restore Wuwei.app. The backup is in $tmp_dir/previous.app"
+      return
+    }
+  fi
+  rm -rf "$tmp_dir"
+}
+
 main() {
   need_cmd curl
   need_cmd tar
@@ -55,10 +131,12 @@ main() {
     Darwin:arm64|Darwin:aarch64)
       platform="darwin-arm64"
       asset="wuwei-desktop-darwin-arm64.tar.gz"
+      install_dir="${WUWEI_INSTALL_DIR:-$HOME/Applications}"
       ;;
     Linux:x86_64|Linux:amd64)
       platform="linux-x86_64"
       asset="wuwei-desktop-linux-x86_64.tar.gz"
+      install_dir="${WUWEI_INSTALL_DIR:-$HOME/.local/share/wuwei}"
       ;;
     *)
       fail "prebuilt desktop binaries are currently available for macOS (Apple Silicon), Linux (x86_64), and Windows (x86_64). Detected: $os ($arch). See https://github.com/$REPO#build-from-source--development to build from source."
@@ -77,8 +155,24 @@ main() {
     base_url="https://github.com/$REPO/releases/download/$tag"
   fi
 
-  tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/wuwei-install.XXXXXX")"
-  trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
+  case "$install_dir" in
+    *[[:cntrl:]]*) fail "invalid control character in WUWEI_INSTALL_DIR" ;;
+    /*) ;;
+    *) install_dir="$PWD/$install_dir" ;;
+  esac
+  while [ "${install_dir%/}" != "$install_dir" ]; do install_dir=${install_dir%/}; done
+  [ -n "$install_dir" ] && [ ! -L "$install_dir" ] || fail "invalid WUWEI_INSTALL_DIR"
+  mkdir -p "$install_dir"
+  install_dir=$(CDPATH='' cd -P "$install_dir" && pwd -P)
+  [ "$install_dir" != / ] && [ ! "$install_dir" -ef "$HOME" ] || fail "choose a dedicated install directory"
+  app_dst="$install_dir/Wuwei.app"
+  check_install_dir
+
+  stage_parent=$(dirname "$install_dir")
+  if [ "$platform" = "darwin-arm64" ]; then stage_parent=$install_dir; fi
+  tmp_dir=$(mktemp -d "$stage_parent/.wuwei-install.XXXXXX")
+  trap cleanup EXIT
+  trap 'exit 1' HUP INT TERM
 
   archive_path="$tmp_dir/$asset"
   sums_path="$tmp_dir/SHA256SUMS.txt"
@@ -95,17 +189,13 @@ main() {
   tar -xzf "$archive_path" -C "$extract_dir"
 
   if [ "$platform" = "darwin-arm64" ]; then
-    install_root="${WUWEI_INSTALL_DIR:-$HOME/Applications}"
-    app_dst="$install_root/Wuwei.app"
-    [ -d "$extract_dir/Wuwei.app" ] || fail "Wuwei.app was not found in $asset"
-
-    mkdir -p "$install_root"
-    rm -rf "$app_dst"
+    check_app "$extract_dir/Wuwei.app"
+    if [ -e "$app_dst" ] || [ -L "$app_dst" ]; then
+      check_app "$app_dst"
+      mv "$app_dst" "$tmp_dir/previous.app"
+    fi
     mv "$extract_dir/Wuwei.app" "$app_dst"
-
-    bin_dir="$HOME/.local/bin"
-    mkdir -p "$bin_dir"
-    ln -sf "$app_dst/Contents/MacOS/Wuwei" "$bin_dir/wuwei"
+    link_desktop "$app_dst/Contents/MacOS/Wuwei"
 
     say "Installed to $app_dst"
     if [ "$NO_LAUNCH" != "1" ]; then
@@ -113,34 +203,36 @@ main() {
       open "$app_dst"
     fi
   else
-    install_dir="${WUWEI_INSTALL_DIR:-$HOME/.local/share/wuwei}"
-    [ -x "$extract_dir/linux-amd64/wuwei" ] || fail "linux-amd64/wuwei was not found in $asset"
+    check_install_dir
+    src="$extract_dir/linux-amd64"
+    for dir in "$src" "$src/hostd-dist" "$install_dir" "$install_dir/hostd-dist"; do
+      [ ! -L "$dir" ] || fail "refusing a symlink at $dir"
+    done
+    # Preflight the complete release before replacing any existing file.
+    set -- "$src/wuwei" "$src/wuwei-hostd" "$src/wuwei.desktop" "$src/wuwei.png" \
+      "$src/LICENSE" "$src/THIRD-PARTY-NOTICES.md" "$src"/hostd-dist/wuwei-hostd-*
+    for file do
+      [ -f "$file" ] && [ ! -L "$file" ] || fail "missing or invalid release file: $file"
+      dst="$install_dir/${file#"$src"/}"
+      if [ -L "$dst" ] || { [ -e "$dst" ] && [ ! -f "$dst" ]; }; then
+        fail "refusing to replace $dst"
+      fi
+    done
+    chmod 755 "$src/wuwei" "$src/wuwei-hostd"
+    mkdir -p "$install_dir/hostd-dist"
+    for file do
+      mv -f "$file" "$install_dir/${file#"$src"/}"
+    done
+    link_desktop "$install_dir/wuwei"
+    install_launcher
 
-    rm -rf "$install_dir"
-    mkdir -p "$(dirname "$install_dir")"
-    mv "$extract_dir/linux-amd64" "$install_dir"
-    chmod 755 "$install_dir/wuwei" "$install_dir/wuwei-hostd"
-
-    bin_dir="$HOME/.local/bin"
-    mkdir -p "$bin_dir"
-    ln -sf "$install_dir/wuwei" "$bin_dir/wuwei"
-
-    if [ -f "$install_dir/wuwei.desktop" ]; then
-      desktop_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-      mkdir -p "$desktop_dir"
-      sed \
-        -e "s|^Exec=.*|Exec=$install_dir/wuwei %U|" \
-        -e "s|^Icon=.*|Icon=$install_dir/wuwei.png|" \
-        "$install_dir/wuwei.desktop" > "$desktop_dir/wuwei.desktop"
-    fi
-
-    say "Installed to $install_dir (command: $bin_dir/wuwei)"
+    say "Installed to $install_dir"
     if [ "$NO_LAUNCH" != "1" ]; then
       if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
         say "Launching Wuwei..."
         nohup "$install_dir/wuwei" >/dev/null 2>&1 &
       else
-        say "No GUI display detected. Run '$bin_dir/wuwei' from your desktop session to start Wuwei."
+        say "No GUI display detected. Run '$install_dir/wuwei' from your desktop session to start Wuwei."
       fi
     fi
   fi

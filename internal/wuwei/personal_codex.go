@@ -3,7 +3,6 @@ package wuwei
 import (
 	"context"
 	"database/sql"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	"wuwei.local/app/internal/index"
 	"wuwei.local/app/internal/personal"
 )
 
@@ -35,8 +35,7 @@ func openCodexIndex(name string) (*sql.DB, error) {
 	if !info.Mode().IsRegular() || !filepath.IsAbs(path) {
 		return nil, os.ErrInvalid
 	}
-	file := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=ro&_pragma=query_only(1)"}
-	return sql.Open("sqlite", file.String())
+	return sql.Open("sqlite", index.SQLiteFileURI(path)+"?mode=ro&_pragma=query_only(1)")
 }
 
 var sessionUUID = regexp.MustCompile("^[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}$")

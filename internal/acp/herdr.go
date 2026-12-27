@@ -519,13 +519,6 @@ type HerdrInboxItem struct {
 	ExitCode     *int          `json:"exit_code,omitempty"`
 }
 
-func inboxMessage(message string) string {
-	if r := []rune(message); len(r) > 200 {
-		return string(r[:200]) + "…"
-	}
-	return message
-}
-
 func inboxItems(root string, list herdrListResult) []HerdrInboxItem {
 	items := make([]HerdrInboxItem, 0, len(list.Terminals))
 	states := make(map[string]string, len(list.Machines))
@@ -544,7 +537,7 @@ func inboxItems(root string, list herdrListResult) []HerdrInboxItem {
 		items = append(items, HerdrInboxItem{
 			Terminal: term, CreatedMS: t.CreatedMS, CurrentVault: sameVaultPath(term.Vault, root),
 			MachineState: states[term.Machine],
-			Kind:         kind, Message: inboxMessage(message), ExitCode: t.ExitCode,
+			Kind:         kind, Message: message, ExitCode: t.ExitCode,
 		})
 	}
 	return items

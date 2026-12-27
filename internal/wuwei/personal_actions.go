@@ -68,7 +68,7 @@ func (t *personalTurn) direct(h *libraryHost, a chatAction) (chatReply, []person
 			view = "agents"
 		}
 		done := h.personalRuntime.beginTool(t, "host_"+a.Kind)
-		if t.user.BoardCreated != 0 {
+		if t.user.BoardMachine != "" || t.user.BoardCreated != 0 {
 			ctx, cancel := context.WithTimeout(t.ctx, 10*time.Second)
 			_, err := t.boardAgent(ctx, h)
 			cancel()
@@ -130,7 +130,7 @@ func (t *personalTurn) applyActions(h *libraryHost, reply *chatReply) error {
 		reply.hostSnapshot = true
 		if op.Kind != "track" && op.Kind != "untrack" {
 			done := h.personalRuntime.beginTool(t, "host_"+op.Kind)
-			if t.user.BoardCreated != 0 {
+			if t.user.BoardMachine != "" || t.user.BoardCreated != 0 {
 				_, err = t.boardAgent(ctx, h)
 			}
 			if err == nil {

@@ -30,9 +30,9 @@ func TestBoardReportFromSelectedTurn(t *testing.T) {
 	tool := func(name, phase, id, input string) *hostv1.HostEvent {
 		return add(&hostv1.ToolActivityEvent{ToolName: name, Phase: phase, ToolCallId: id, InputJson: input, OutputJson: "private output"}, 0)
 	}
-	add(nil, 2)
+	add(nil, 1)
 	tool("Edit", "completed", "", `{"file_path":"previous.md"}`)
-	add(nil, 3)
+	add(nil, 2)
 	tool("Write", "completed", "", `{"file_path":"wrong.md"}`).Machine = "other"
 	tool("Write", "completed", "", `{"file_path":"wrong.md"}`).AgentId += "2"
 	tool("Write", "completed", "", `{"file_path":"wrong.md"}`).TimestampMs = req.Created - 1
@@ -47,6 +47,8 @@ func TestBoardReportFromSelectedTurn(t *testing.T) {
 	tool("Bash", "completed", "", `{"command":"echo go test"}`)
 	tool("Bash", "completed", "", `{"command":"go test ./... || true"}`)
 	tool("Read", "started", "read", `{"file_path":"private-not-edited"}`)
+	add(nil, 3).GetStatusChanged().Status.State = "done"
+	tool("Edit", "completed", "", `{"file_path":"wrong.md"}`)
 	installMockHost(t, grpc.UnaryInterceptor(func(_ context.Context, in any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
 		switch in.(type) {
 		case *hostv1.GetAgentRequest:
@@ -123,5 +125,17 @@ func TestBoardReportDisplayPaths(t *testing.T) {
 		if got := reportPath(tc.name, tc.cwd, tc.root); got != tc.want {
 			t.Errorf("%q returned %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestBoardReportCreditsWorkingAtZero(t *testing.T) {
+	agent := agentSummary{ID: "a", Machine: "m", Created: 1, Turn: 1, State: "done"}
+	status := func(state string, turn uint64) *hostv1.HostEvent {
+		return &hostv1.HostEvent{AgentId: "a", Machine: "m", TimestampMs: 2, Payload: &hostv1.HostEvent_StatusChanged{StatusChanged: &hostv1.AgentStatusEvent{Turn: turn, Status: &hostv1.AgentStatus{State: state}}}}
+	}
+	tool := &hostv1.HostEvent{AgentId: "a", Machine: "m", TimestampMs: 2, Payload: &hostv1.HostEvent_Tool{Tool: &hostv1.ToolActivityEvent{ToolName: "Bash", Phase: "completed", InputJson: `{"command":"go test ./..."}`}}}
+	r := turnReport([]*hostv1.HostEvent{tool, status("working", 0), tool, status("done", 1), tool}, agent, "/work", "/vault")
+	if !r.Scoped || r.Completed != 1 || len(r.Tests) != 1 {
+		t.Fatal(r)
 	}
 }

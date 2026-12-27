@@ -175,6 +175,16 @@ type Store struct {
 	greps            map[string]*grepVault
 }
 
+// SQLiteFileURI encodes an absolute database path, including the leading
+// slash required before a Windows drive letter in a file URI.
+func SQLiteFileURI(name string) string {
+	p := filepath.ToSlash(name)
+	if len(p) > 2 && p[1:3] == ":/" {
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p}).String()
+}
+
 func Open(dbPath string) (*Store, error) {
 	var absPath string
 	dsn := fmt.Sprintf("file:wuweimem_%d?mode=memory&cache=shared", memSeq.Add(1))
@@ -187,9 +197,7 @@ func Open(dbPath string) (*Store, error) {
 			return nil, err
 		}
 		absPath = abs
-		p := filepath.ToSlash(abs)
-		p = iff(runtime.GOOS == "windows" && !strings.HasPrefix(p, "/"), "/"+p, p)
-		dsn = (&url.URL{Scheme: "file", Path: p}).String() + "?"
+		dsn = SQLiteFileURI(abs) + "?"
 	}
 	dsn += "&_pragma=busy_timeout(8000)&_pragma=foreign_keys(1)&_pragma=cache_size(-4000)&_pragma=synchronous(NORMAL)"
 	writer, err := sql.Open("sqlite", dsn+"&_txlock=immediate")

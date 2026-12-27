@@ -2,29 +2,44 @@ import {
   AssistantRuntimeProvider, ComposerPrimitive, MessagePrimitive, ThreadPrimitive, useExternalStoreRuntime,
   type AppendMessage, type ThreadAssistantMessagePart, type ThreadMessageLike,
 } from '@assistant-ui/react'
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
-import {agentApi, type PersonalChatAgent, type PersonalExecution} from './api'
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
+import {useQueryClient} from '@tanstack/react-query'
+import {agentApi, inboxSnapshot, type PersonalChatAgent, type PersonalExecution} from './api'
 import {isLiveTerminal} from './agentLabels'
 import {ConsoleMarkdown} from './ConsoleMarkdown'
 import {useDesk} from './desk'
 import {activityTime, bareStatus, ConsoleActivity, consoleParts, toolsNotice} from './HerdrActivity'
 import {Icon} from './Icon'
 import {tr} from './i18n'
-import type {useHerdrInbox} from './Inbox'
+import {inboxQueryKey, type useHerdrInbox} from './Inbox'
 import type {InboxRow} from './inboxModel'
 import {MobileTerminal} from './MobileTerminal'
-import {useExecution} from './PersonalExecution'
+import {mobileExecutionKey, useExecution} from './PersonalExecution'
 import {matchesSession, sessionState} from './PersonalSessions'
 import {Modal} from './Search'
+import {useSessionDraft} from './WorkspaceDrafts'
 
 type Props = {
-  selected: InboxRow; current?: InboxRow; target?: PersonalChatAgent; connected: boolean
+  session: string; selected: InboxRow; current?: InboxRow; target?: PersonalChatAgent; connected: boolean
   title: string; machine: string; group?: string; inbox: ReturnType<typeof useHerdrInbox>
   refresh: () => void; close: () => void
 }
 type Sent = {id: string; at: number; text: string; pending: boolean}
-type Delivery = {state: 'sending'} | {state: 'sent'; at: number} | {state: 'error'; key?: {keys: string[]; context: string}}
+type Keys = ['enter' | 'esc' | 'ctrl+c'] | ['y' | 'n', 'enter']
+type Delivery = {state: 'sending'} | {state: 'sent'; at: number} | {state: 'error'; key?: {keys: Keys; context: string}}
+export type SessionDraft = {text: string; sent: Sent[]; delivery?: Delivery; refreshing?: boolean}
 const offlineStates = new Set(['finished', 'removed', 'exited', 'disconnected', 'lost', 'offline'])
+
+// Execution normalizes blocked + permission to permission. Neither a
+// generic blocked state nor a free-text question is a yes/no prompt.
+function permissionSnapshot(snapshot: ReturnType<typeof inboxSnapshot>, data?: PersonalExecution) {
+  if (!snapshot || data?.agent.state !== 'permission') return
+  const {status, kind, message, turn, pid, created_ms} = snapshot.instance
+  const permission = status === 'permission' && (!kind || kind === 'permission') ||
+    status === 'blocked' && kind === 'permission'
+  return permission && message?.trim() && data.detail === message && data.turn === turn &&
+    data.pid === pid && data.created_ms === created_ms ? snapshot : undefined
+}
 
 function timeline(sent: Sent[], parts: ThreadAssistantMessagePart[], replies?: PersonalExecution['replies']) {
   const messages: ThreadMessageLike[] = sent.map(item => ({
@@ -105,7 +120,7 @@ function useKeyboardViewport() {
   return input
 }
 
-export function MobileSession({selected, current, title, target, machine, group, inbox, connected, refresh, close}: Props) {
+export function MobileSession({session, selected, current, title, target, machine, group, inbox, connected, refresh, close}: Props) {
   const {root} = useDesk()
   const [details, setDetails] = useState(false)
   const [terminal, setTerminal] = useState(false)
@@ -113,15 +128,19 @@ export function MobileSession({selected, current, title, target, machine, group,
   const end = useCallback(() => setEnded(true), [])
   const {terminal: t, status, current_vault, message, exit_code, kind} = current ?? selected
   const live = !!current && connected && isLiveTerminal(t) && exit_code == null && !offlineStates.has(t.status || '')
-  const query = useExecution(live ? t.address : '', true)
+  const cache = useQueryClient()
+  const query = useExecution(t.address, {session, live})
   const data = query.data
+  const snapshot = current && inboxSnapshot(current)
   const changed = !current || !!(data && (
     (t.machine && data.agent.machine !== t.machine) || (data.agent.group_id && data.agent.group_id !== t.group_id) ||
-    (t.pid && data.pid && t.pid !== data.pid) || (selected.created_ms && data.created_ms && selected.created_ms !== data.created_ms) ||
+    (data.pid != null && t.pid !== data.pid) || data.created_ms !== selected.created_ms ||
+    (data.agent.created_ms != null && data.agent.created_ms !== selected.created_ms) ||
     (target?.created_ms && !matchesSession(data, target.id, target.machine, target.created_ms))))
   const stopped = data && (!data.agent.herdr || data.exit_code != null || offlineStates.has(data.agent.state))
-  const available = live && !changed && !stopped && (!target?.created_ms || !!data && !query.isError)
-  const preview = available && !query.isError && data && (!t.turn || !data.turn || data.turn >= t.turn) ? data : undefined
+  // Pausing the same query leaves its last verified history visible offline.
+  const preview = !changed && snapshot && data && (!t.turn || !data.turn || data.turn >= t.turn) ? data : undefined
+  const available = !!preview && live && !stopped && !query.isError && !query.isPaused && !inbox.query.isError
   const state = preview?.agent.state || kind || t.status || status
   const waiting = available && !ended && state !== 'auth' && state !== 'needs_login' &&
     (sessionState(state).tone === 'blocked' || state === 'waiting' || state === 'attention')
@@ -129,54 +148,70 @@ export function MobileSession({selected, current, title, target, machine, group,
   const turn = preview?.turn ?? t.turn
   const {events, tools, replies} = preview ?? {}
   const provider = preview?.agent.provider
-  const active = !ended && (working || state === 'live')
-  const {parts, activeId, latest} = useMemo(() => consoleParts(events ?? [], tools ?? [], active, provider),
-    [events, tools, active, provider])
+  const active = available && !ended && (working || state === 'live')
+  const permission = state === 'permission' || kind === 'permission' || t.status === 'permission'
+  const verified = available && !ended ? permissionSnapshot(snapshot, preview) : undefined
+  const prompt = verified?.instance.message
+  const {parts, activeId, latest} = useMemo(() => {
+    const titles = new Set(replies?.map(reply => reply.text.trim()))
+    if (prompt) titles.add(prompt)
+    const rows = events?.filter(e => e.kind !== 'status' || !e.title || !titles.has(e.title.trim()))
+    return consoleParts(rows ?? [], tools ?? [], active, provider)
+  }, [events, tools, replies, prompt, active, provider])
   // Inbox messages can be the session's opening prompt, even hours later.
   const step = preview?.detail || (waiting ? message : '')
-  const detail = !bareStatus(step) && step !== replies?.at(-1)?.text && step !== events?.at(-1)?.title ? step : ''
+  const detail = !bareStatus(step) && step !== prompt && !replies?.some(r => r.text.trim() === step?.trim()) &&
+    !events?.some(e => e.title === step) ? step : ''
   const toolsIssue = toolsNotice(preview?.tools_issue)
-  const notice = changed ? tr('终端已变化，请刷新后重试') : inbox.query.isError ? tr('刷新失败，以下为上次结果')
+  const notice = changed ? tr('终端已变化，请刷新后重试') : inbox.query.isError || query.isError ? tr('刷新失败，以下为上次结果')
     : !live || stopped ? tr('会话已离线，保留历史供查看') : ended ? tr('终端已断开')
     : query.isPending ? tr('正在读取执行状态…') : !preview || preview.events_unavailable ? tr('暂时无法读取执行记录') : ''
   const input = useKeyboardViewport()
-  const [sent, setSent] = useState<Sent[]>([])
-  const [delivery, setDelivery] = useState<Delivery>()
+  const {draft: {sent, text, delivery, refreshing}, update} = useSessionDraft(session)
   const sending = useRef(false)
-  const locked = !available || ended || delivery?.state === 'sending'
+  const unverified = permission && !verified
+  const locked = !available || ended || !!refreshing || delivery?.state === 'sending'
+  const inputLocked = locked || unverified
   const messages = useMemo(() => timeline(sent, parts, replies), [sent, parts, replies])
-  // A retry must not apply a key (especially y + enter) to a different prompt.
-  const keyContext = JSON.stringify([turn, state, message, preview?.detail, events?.at(-1)])
+  const keyContext = JSON.stringify([snapshot, turn, state, preview?.detail, events?.at(-1)])
 
-  async function send(action: {text: string} | {keys: string[]}) {
-    if (!current || locked || sending.current) return
+  async function send(action: {text: string} | {keys: Keys}) {
+    const decision = 'keys' in action && action.keys.length === 2
+    const expected = decision ? verified : snapshot
+    if (!expected || locked || sending.current) return
+    if (unverified && ('text' in action || action.keys[0] !== 'ctrl+c')) return
+    const inboxKey = inboxQueryKey(root)
+    const executionKey = mobileExecutionKey(t.address, session)
+    // Query notifications can arrive after a poll has already updated the cache.
+    if (decision) {
+      const currentInbox = cache.getQueryState(inboxKey)
+      const execution = cache.getQueryState(executionKey)
+      if (currentInbox?.status !== 'success' || currentInbox.isInvalidated || currentInbox.data !== inbox.query.data ||
+          execution?.status !== 'success' || execution.isInvalidated || execution.data !== data) return
+    }
     sending.current = true
-    setDelivery({state: 'sending'})
     const item = 'text' in action ? {text: action.text, id: 'mobile-' + sent.length, at: Date.now(), pending: true} : undefined
-    if (item) setSent(rows => [...rows, item])
+    update({delivery: {state: 'sending'}, sent: item ? [...sent, item] : sent, text: item ? '' : text})
     try {
-      const result = await agentApi.sendInboxInput(current, action)
+      const result = await agentApi.sendInboxInput(expected, action)
       if (!result?.ok) throw Error(tr('发送失败，请重试。'))
-      if (item) setSent(rows => rows.map(row => row === item ? {...row, pending: false} : row))
-      setDelivery({state: 'sent', at: Date.now()})
+      update({sent: item ? [...sent, {...item, pending: false}] : sent, delivery: {state: 'sent', at: Date.now()}})
     } catch {
-      if (item) {
-        setSent(rows => rows.filter(row => row !== item))
-        if (input.current) runtime.thread.composer.setText(item.text)
-      }
-      setDelivery({state: 'error', key: 'keys' in action ? {keys: action.keys, context: keyContext} : undefined})
+      update({sent, text: item?.text ?? text, delivery: {state: 'error',
+        key: 'keys' in action ? {keys: action.keys, context: keyContext} : undefined}})
     } finally {
+      // Cancel overlapping polls and wait for both post-send reads, including
+      // after a close/reopen. A failed read keeps controls locked via isError.
+      update({refreshing: true})
+      await Promise.all([inboxKey, executionKey].map(queryKey => cache.invalidateQueries({queryKey, exact: true})))
+      update({refreshing: false})
       sending.current = false
-      if (input.current) {
-        void inbox.query.refetch({cancelRefetch: false})
-        void query.refetch({cancelRefetch: false})
-      }
     }
   }
   const onNew = (message: AppendMessage) => send({text: message.content.filter(c => c.type === 'text').map(c => c.text).join('\n')})
   const interrupt = () => send({keys: ['ctrl+c']})
   const runtime = useExternalStoreRuntime<ThreadMessageLike>({
-    messages, convertMessage: row => row, isDisabled: !available || ended, isSendDisabled: locked,
+    messages, convertMessage: row => row, isDisabled: !available || ended, isSendDisabled: inputLocked,
     isRunning: working, onNew, onCancel: interrupt,
     // During a run assistant-ui requires a queue adapter for Send. Herdr
     // accepts follow-ups directly. Keep no backlog to dispatch on reconnect.
@@ -184,6 +219,10 @@ export function MobileSession({selected, current, title, target, machine, group,
       items: [], steerItems: [], enqueue: onNew, steer: onNew, move() {}, edit() {}, remove() {},
     } : undefined,
   })
+  useLayoutEffect(() => {
+    const composer = runtime.thread.composer
+    if (composer.getState().text !== text) composer.setText(text)
+  }, [runtime, text])
   const label = sessionState(state).label
   const statusText = !live || stopped || ended ? tr('已断开') : changed ? tr('状态未知')
     : waiting && label === '状态未知' ? tr('等待确认') : working ? tr('运行中') : tr(label)
@@ -234,7 +273,7 @@ export function MobileSession({selected, current, title, target, machine, group,
           <ThreadPrimitive.Viewport className="mobile-scroll" aria-label={tr('动态')} role="log" scrollToBottomOnRunStart={false}>
             <SessionMessages activeId={activeId} terminal={showTerminal} />
             {toolsIssue && <p>{toolsIssue}</p>}
-            {!messages.length && !detail && !notice && !toolsIssue && <p>{tr('暂无执行记录，切换到「终端」查看实时输出。')}</p>}
+            {!messages.length && !detail && !prompt && !notice && !toolsIssue && <p>{tr('暂无执行记录，切换到「终端」查看实时输出。')}</p>}
             {detail && !changed && <div className="mobile-step"><ConsoleMarkdown text={detail} /></div>}
             {notice && <p role="status">{notice}</p>}
           </ThreadPrimitive.Viewport>}
@@ -242,21 +281,23 @@ export function MobileSession({selected, current, title, target, machine, group,
           {!terminal && latest && <ThreadPrimitive.ScrollToBottom className="console-latest" behavior="smooth" title={tr('回到最新消息')}>
             <span>{latest}</span>{activeId && <small>{tr('运行中')}</small>}<Icon name="down" />
           </ThreadPrimitive.ScrollToBottom>}
+          {prompt && <div className="mobile-prompt" key={prompt}>{prompt}</div>}
+          {unverified && available && !ended && <div className="mobile-prompt" role="status">{tr('授权请求尚未核实，请刷新后重试。')}</div>}
           <div className="mobile-keys">
-            <button type="button" disabled={locked} onClick={() => void send({keys: ['enter']})}>⏎ enter</button>
-            <button type="button" disabled={locked} onClick={() => void send({keys: ['esc']})}>esc</button>
+            <button type="button" disabled={inputLocked} onClick={() => void send({keys: ['enter']})}>⏎ enter</button>
+            <button type="button" disabled={inputLocked} onClick={() => void send({keys: ['esc']})}>esc</button>
             {working ? <ComposerPrimitive.Cancel disabled={locked} aria-label={tr('中断')} title="Ctrl+C">^C</ComposerPrimitive.Cancel> :
               <button type="button" disabled={locked} aria-label={tr('中断')} title="Ctrl+C" onClick={() => void interrupt()}>^C</button>}
-            {waiting && <>
-              <button type="button" disabled={locked} aria-label={tr('允许 (y)')} onClick={() => void send({keys: ['y','enter']})}>y</button>
-              <button type="button" disabled={locked} aria-label={tr('拒绝 (n)')} onClick={() => void send({keys: ['n','enter']})}>n</button>
+            {permission && <>
+              <button type="button" key={'y' + keyContext} disabled={locked || !verified} aria-label={tr('允许 (y)')} onClick={() => void send({keys: ['y','enter']})}>y</button>
+              <button type="button" key={'n' + keyContext} disabled={locked || !verified} aria-label={tr('拒绝 (n)')} onClick={() => void send({keys: ['n','enter']})}>n</button>
             </>}
             <div className="console-receipt" role={delivery?.state === 'error' ? 'alert' : 'status'}>
               {delivery?.state === 'sending' && tr('发送中…')}
               {delivery?.state === 'sent' && <>{tr('已发送')} <time>{activityTime(delivery.at).slice(0, 5)}</time></>}
-              {delivery?.state === 'error' && <span title={tr('未确认送达，请先核对终端再重试。')}>{tr('未确认送达')}</span>}
-              {retry && <ComposerPrimitive.Send disabled={locked}>{tr('重试')}</ComposerPrimitive.Send>}
-              {retryKeys && <button type="button" disabled={locked} onClick={() => void send({keys: retryKeys})}>
+              {delivery?.state === 'error' && <span>{tr('未确认送达，请先核对终端再重试。')}</span>}
+              {retry && <ComposerPrimitive.Send disabled={inputLocked}>{tr('重试')}</ComposerPrimitive.Send>}
+              {retryKeys && <button type="button" disabled={retryKeys[0] === 'ctrl+c' ? locked : inputLocked} onClick={() => void send({keys: retryKeys})}>
                 {tr('重试')} {retryKeys[0]}
               </button>}
             </div>
@@ -265,8 +306,8 @@ export function MobileSession({selected, current, title, target, machine, group,
             <ComposerPrimitive.Input ref={input} minRows={1} maxRows={4} submitMode="none" cancelOnEscape={false}
               readOnly={delivery?.state === 'sending'} aria-label={tr('发给会话 {0}', t.address)}
               placeholder={available && !ended ? tr('发给会话 {0}', t.address) : tr('会话已断开')}
-              onChange={() => { if (delivery?.state !== 'sending') setDelivery(undefined) }} />
-            <ComposerPrimitive.Send aria-label={tr(retry ? '重试' : '发送')} disabled={locked}><Icon name="arrowUp" /></ComposerPrimitive.Send>
+              onChange={e => { if (delivery?.state !== 'sending') update({text: e.target.value, delivery: undefined}) }} />
+            <ComposerPrimitive.Send aria-label={tr(retry ? '重试' : '发送')} disabled={inputLocked}><Icon name="arrowUp" /></ComposerPrimitive.Send>
           </ComposerPrimitive.Root>
         </footer>
       </ThreadPrimitive.Root>

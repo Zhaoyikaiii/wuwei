@@ -25,7 +25,9 @@ const (
 	herdrFrameAutoInput   uint8 = 6
 	herdrFrameSizeControl uint8 = 7
 
-	herdrMaxFrameSize = 16 << 20
+	herdrMaxFrameSize    = 16 << 20
+	herdrMaxEarlyFrames  = 256
+	herdrMaxPendingOpens = 256
 )
 
 type herdrRPCError struct {
@@ -65,7 +67,6 @@ type herdrStream struct {
 	channel  uint32
 	terminal herdrTermSnap
 	events   chan herdrChannelEvent
-	closed   chan struct{}
 	once     sync.Once
 }
 
@@ -105,9 +106,8 @@ func (s *herdrStream) AckCredit(n int) {
 
 func (s *herdrStream) Close() {
 	s.once.Do(func() {
-		close(s.closed)
-		s.client.unregisterChannel(s.channel)
-		_ = s.client.writeFrame(s.channel, herdrFrameClose, []byte(`"client_close"`))
+		s.client.unregisterChannel(s)
+		s.client.closeChannel(s.channel)
 	})
 }
 
@@ -125,10 +125,13 @@ type herdrRPC struct {
 	nextID   int64
 	pending  map[int64]chan herdrRPCResponse
 	channels map[uint32]*herdrStream
-	early    map[uint32][]herdrChannelEvent
-	closed   bool
-	closeErr error
-	done     chan struct{}
+	// Only buffer frames while an attach or subscription is being opened.
+	opening, earlyFrames, earlyBytes int
+	earlyOverflow                    bool
+	early                            map[uint32][]herdrChannelEvent
+	closed                           bool
+	closeErr                         error
+	done                             chan struct{}
 
 	// Retirement cancels pending dispatches, but their cleanup and any
 	// outstanding resumes still need this connection. Guarded by mu.
@@ -336,7 +339,9 @@ func (c *herdrRPC) shutdown(err error) {
 	c.mu.Unlock()
 
 	for _, ch := range pending {
-		ch <- herdrRPCResponse{Err: err}
+		if ch != nil {
+			ch <- herdrRPCResponse{Err: err}
+		}
 	}
 	// A synchronous Windows pipe close can wait for the current write.
 	// Terminate the reader first so that write can return.
@@ -474,10 +479,16 @@ func (c *herdrRPC) handleRPC(payload []byte) {
 		return
 	}
 	c.mu.Lock()
-	ch := c.pending[msg.ID]
+	ch, known := c.pending[msg.ID]
 	delete(c.pending, msg.ID)
 	c.mu.Unlock()
 	if ch == nil {
+		// A nil pending entry reserves the reply of a cancelled stream
+		// request. Never do a pipe write on the multiplexed reader.
+		var res struct{ Channel uint32 }
+		if known && msg.Error == nil && json.Unmarshal(msg.Result, &res) == nil && res.Channel != 0 {
+			go c.closeChannel(res.Channel)
+		}
 		return
 	}
 	if msg.Error != nil {
@@ -512,25 +523,53 @@ func (c *herdrRPC) handleStreamFrame(chID uint32, kind uint8, payload []byte) {
 	}
 	st := c.channels[chID]
 	if st == nil {
-		if len(c.early[chID]) < 256 {
-			c.early[chID] = append(c.early[chID], ev)
+		if c.opening > 0 {
+			if c.earlyFrames >= herdrMaxEarlyFrames || c.earlyBytes+len(ev.Data)+len(ev.Reason) > herdrMaxFrameSize {
+				c.earlyOverflow = true
+			} else {
+				c.early[chID] = append(c.early[chID], ev)
+				c.earlyFrames++
+				c.earlyBytes += len(ev.Data) + len(ev.Reason)
+			}
 		}
 		c.mu.Unlock()
 		return
 	}
-	if ev.Closed {
-		delete(c.channels, chID)
-	}
-	c.mu.Unlock()
-
+	// Losing a byte would corrupt a terminal display. Drop only the
+	// saturated stream and let its viewer reconnect for a fresh snapshot.
 	select {
 	case st.events <- ev:
-	case <-st.closed:
-	case <-c.done:
+		if !ev.Closed {
+			c.mu.Unlock()
+			return
+		}
+	default:
+		go st.Close()
 	}
-	if ev.Closed {
-		close(st.events)
+	delete(c.channels, chID)
+	close(st.events)
+	c.mu.Unlock()
+}
+
+// Stream data can race the RPC response and channel registration. Discard
+// all unmatched frames as soon as the last registration finishes.
+func (c *herdrRPC) openingStream() func() {
+	c.mu.Lock()
+	c.opening++
+	c.mu.Unlock()
+	return func() {
+		c.mu.Lock()
+		c.opening--
+		if c.opening == 0 {
+			clear(c.early)
+			c.earlyFrames, c.earlyBytes, c.earlyOverflow = 0, 0, false
+		}
+		c.mu.Unlock()
 	}
+}
+
+func (c *herdrRPC) closeChannel(id uint32) {
+	_ = c.writeFrame(id, herdrFrameClose, []byte(`"client_close"`))
 }
 
 func (c *herdrRPC) registerChannel(chID uint32, term herdrTermSnap) (*herdrStream, error) {
@@ -540,7 +579,16 @@ func (c *herdrRPC) registerChannel(chID uint32, term herdrTermSnap) (*herdrStrea
 		c.mu.Unlock()
 		return nil, err
 	}
+	if c.earlyOverflow {
+		c.mu.Unlock()
+		c.closeChannel(chID)
+		return nil, errors.New("herdr stream overflow before registration")
+	}
 	early := c.early[chID]
+	c.earlyFrames -= len(early)
+	for _, ev := range early {
+		c.earlyBytes -= len(ev.Data) + len(ev.Reason)
+	}
 	delete(c.early, chID)
 	bufSize := max(64, len(early)+16)
 	st := &herdrStream{
@@ -548,7 +596,6 @@ func (c *herdrRPC) registerChannel(chID uint32, term herdrTermSnap) (*herdrStrea
 		channel:  chID,
 		terminal: term,
 		events:   make(chan herdrChannelEvent, bufSize),
-		closed:   make(chan struct{}),
 	}
 	closedEarly := false
 	for _, ev := range early {
@@ -568,11 +615,10 @@ func (c *herdrRPC) registerChannel(chID uint32, term herdrTermSnap) (*herdrStrea
 	return st, nil
 }
 
-func (c *herdrRPC) unregisterChannel(chID uint32) {
+func (c *herdrRPC) unregisterChannel(st *herdrStream) {
 	c.mu.Lock()
-	if !c.closed {
-		delete(c.channels, chID)
-		delete(c.early, chID)
+	if c.channels[st.channel] == st {
+		delete(c.channels, st.channel)
 	}
 	c.mu.Unlock()
 }
@@ -593,6 +639,13 @@ func (c *herdrRPC) callWithDelivery(ctx context.Context, method string, params a
 		err := c.closeErr
 		c.mu.Unlock()
 		return false, err
+	}
+	streamRequest := method == "terminal.attach" || method == "events.subscribe"
+	// Also bound cancelled request IDs if the peer never replies. Other
+	// RPCs must remain usable even when no more viewers can be admitted.
+	if streamRequest && len(c.pending) >= herdrMaxPendingOpens {
+		c.mu.Unlock()
+		return false, errors.New("too many pending Herdr requests to open a stream")
 	}
 	c.nextID++
 	id := c.nextID
@@ -621,7 +674,11 @@ func (c *herdrRPC) callWithDelivery(ctx context.Context, method string, params a
 	if err != nil {
 		c.mu.Lock()
 		_, pending := c.pending[id]
-		delete(c.pending, id)
+		if sent && pending && streamRequest {
+			c.pending[id] = nil
+		} else {
+			delete(c.pending, id)
+		}
 		c.mu.Unlock()
 		if !sent || pending {
 			if ctx.Err() != nil {
@@ -717,11 +774,17 @@ func (c *herdrRPC) attachTerminal(ctx context.Context, terminal string, cols, ro
 		Channel  uint32        `json:"channel"`
 		Terminal herdrTermSnap `json:"terminal"`
 	}
+	defer c.openingStream()()
 	if err := c.call(ctx, "terminal.attach", params, &res); err != nil {
 		return nil, err
 	}
 	if res.Channel == 0 {
 		return nil, errors.New("herdr terminal.attach returned channel 0")
+	}
+	// Cancellation may race a response already claimed by handleRPC.
+	if err := ctx.Err(); err != nil {
+		go c.closeChannel(res.Channel)
+		return nil, err
 	}
 	return c.registerChannel(res.Channel, res.Terminal)
 }
@@ -785,6 +848,7 @@ func (c *herdrRPC) subscribeEvents(ctx context.Context) (*herdrStream, []herdrTe
 		Channel   *uint32         `json:"channel"`
 		Terminals []herdrTermSnap `json:"terminals"`
 	}
+	defer c.openingStream()()
 	if err := c.call(ctx, "events.subscribe", map[string]any{}, &res); err != nil {
 		return nil, nil, err
 	}

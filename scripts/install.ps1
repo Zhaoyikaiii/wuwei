@@ -10,6 +10,16 @@ function Fail-Wuwei {
   throw "Wuwei: $Message"
 }
 
+function Assert-WuweiPath {
+  param([string]$Path, [bool]$Directory)
+  if (Test-Path -LiteralPath $Path) {
+    $item = Get-Item -LiteralPath $Path -Force
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.PSIsContainer -ne $Directory) {
+      Fail-Wuwei "Refusing to replace a link or unexpected file type at $Path."
+    }
+  }
+}
+
 function Install-Wuwei {
   $repo = if ($env:WUWEI_REPO) { $env:WUWEI_REPO } else { 'Zhaoyikaiii/wuwei' }
   $version = if ($env:WUWEI_VERSION) { $env:WUWEI_VERSION } else { 'latest' }
@@ -17,7 +27,7 @@ function Install-Wuwei {
 
   $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
   if ($arch -ne 'X64') {
-    Fail-Wuwei "Prebuilt Windows desktop binaries currently support x64 only (detected: $arch). See https://github.com/$repo#build-from-source--development to build from source."
+    Fail-Wuwei "Prebuilt Windows desktop binaries currently support x64 only (detected: $arch). See https://github.com/$repo`#build-from-source--development to build from source."
   }
 
   $asset = 'wuwei-desktop-windows-x86_64.zip'
@@ -31,13 +41,23 @@ function Install-Wuwei {
   }
 
   $installDir = if ($env:WUWEI_INSTALL_DIR) {
-    $env:WUWEI_INSTALL_DIR
+    $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($env:WUWEI_INSTALL_DIR)
   } else {
     Join-Path $env:LOCALAPPDATA 'Wuwei'
   }
 
-  $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("wuwei-install-" + [System.Guid]::NewGuid().ToString('N'))
-  New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null
+  Assert-WuweiPath $installDir $true
+  $targetExe = Join-Path $installDir 'Wuwei.exe'
+  Assert-WuweiPath $targetExe $false
+  if ($env:WUWEI_INSTALL_DIR -and (Test-Path -LiteralPath $installDir) -and
+      -not (Test-Path -LiteralPath $targetExe -PathType Leaf) -and
+      (Get-ChildItem -LiteralPath $installDir -Force | Select-Object -First 1)) {
+    Fail-Wuwei "WUWEI_INSTALL_DIR must be empty or contain an existing Wuwei.exe: $installDir"
+  }
+
+  # Stage on the destination volume so each file can be replaced by rename.
+  $tempRoot = Join-Path $installDir ('.wuwei-install-' + [System.Guid]::NewGuid().ToString('N'))
+  [IO.Directory]::CreateDirectory($tempRoot) | Out-Null
 
   try {
     try {
@@ -82,11 +102,22 @@ function Install-Wuwei {
     [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $extractDir)
 
     $sourceDir = Join-Path $extractDir 'windows-amd64'
-    if (-not (Test-Path -LiteralPath (Join-Path $sourceDir 'Wuwei.exe'))) {
-      Fail-Wuwei "Wuwei.exe was not found in $asset."
+    # The default directory also holds desktop state and WebView2 profiles.
+    # Only update release files, never the directory or its other contents.
+    $distDir = Join-Path $installDir 'hostd-dist'
+    Assert-WuweiPath $distDir $true
+    $helpers = @(Get-ChildItem -LiteralPath (Join-Path $sourceDir 'hostd-dist') -File -Filter 'wuwei-hostd-*')
+    if (-not $helpers.Count) { Fail-Wuwei "Missing hostd-dist binaries in $asset." }
+    $files = @('wuwei-hostd.exe', 'LICENSE', 'THIRD-PARTY-NOTICES.md')
+    foreach ($helper in $helpers) { $files += Join-Path 'hostd-dist' $helper.Name }
+    $files += 'Wuwei.exe'
+    foreach ($file in $files) {
+      if (-not (Test-Path -LiteralPath (Join-Path $sourceDir $file) -PathType Leaf)) {
+        Fail-Wuwei "Missing $file in $asset."
+      }
+      Assert-WuweiPath (Join-Path $installDir $file) $false
     }
 
-    $targetExe = Join-Path $installDir 'Wuwei.exe'
     $running = Get-Process -Name 'Wuwei' -ErrorAction SilentlyContinue | Where-Object {
       try { $_.Path -eq $targetExe } catch { $false }
     }
@@ -94,11 +125,16 @@ function Install-Wuwei {
       Fail-Wuwei "Wuwei is currently running from $targetExe. Please close Wuwei and re-run this command."
     }
 
-    if (Test-Path -LiteralPath $installDir) {
-      Remove-Item -LiteralPath $installDir -Recurse -Force
+    [IO.Directory]::CreateDirectory($distDir) | Out-Null
+    foreach ($file in $files) {
+      $source = Join-Path $sourceDir $file
+      $target = Join-Path $installDir $file
+      if ([IO.File]::Exists($target)) {
+        [IO.File]::Replace($source, $target, (Join-Path $tempRoot ([IO.Path]::GetFileName($file))))
+      } else {
+        [IO.File]::Move($source, $target)
+      }
     }
-    New-Item -ItemType Directory -Force -Path $installDir | Out-Null
-    Copy-Item -Path (Join-Path $sourceDir '*') -Destination $installDir -Recurse -Force
 
     try {
       $programsDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'

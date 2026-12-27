@@ -122,14 +122,14 @@ beforeEach(async () => {
     if (path === '/api/personal/skills') return Response.json({skills})
     if (path === '/api/personal/tracking') return Response.json({links: []})
     if (path === '/api/personal/agents?herdr=1&links=1') return Response.json({agents: [
-      {id: 'devbox/t8', title: '界面回归', provider: 'codex', machine: 'devbox', workspace: 'Build', state: 'working', progress: 40, herdr: true},
-      {id: 't8', title: '读书记录', provider: 'agy', machine: 'local', directory: 'Notes', state: 'idle', herdr: true},
+      {id: 'devbox/t8', title: '界面回归', provider: 'codex', machine: 'devbox', created_ms: 100, workspace: 'Build', state: 'working', progress: 40, herdr: true},
+      {id: 't8', title: '读书记录', provider: 'agy', machine: 'local', created_ms: 100, directory: 'Notes', state: 'idle', herdr: true},
     ]})
     if (path === '/api/personal/agents?id=t8&links=1&herdr=1') return Response.json({agents: [
-      {id: 't8', title: '读书记录', provider: 'agy', machine: 'local', directory: 'Notes', state: 'idle', herdr: true},
+      {id: 't8', title: '读书记录', provider: 'agy', machine: 'local', created_ms: 100, directory: 'Notes', state: 'idle', herdr: true},
     ]})
     if (path.startsWith('/api/personal/execution?')) return preview(new URL(url).searchParams.get('id')!, {
-      agent: {id: new URL(url).searchParams.get('id'), provider: 'codex', machine: 'devbox', state: 'done'},
+      agent: {id: new URL(url).searchParams.get('id'), provider: 'codex', herdr: true, machine: path.endsWith('=t8') ? 'local' : 'devbox', state: 'done'},
     })
     if (path.startsWith('/api/personal/agents?')) return Response.json({agents: [{id: 'devbox/t8', provider: 'codex', machine: 'devbox', state: 'done', progress: 100, group_id: 'g', group_name: 'Review', linked_note: 'Dev/Tests.md', workspace: 'Build', directory: 'viewer'}]})
     if (path.startsWith('/api/personal/context')) return Response.json({
@@ -986,6 +986,29 @@ test('a reply becomes one sanitized card, survives closing the panel and is neve
   expect(control('放到画布')).toBeDefined()
 })
 
+test('a Herdr session reply keeps its session cards on the canvas and short replies stay compact', async () => {
+  await renderCanvas('/canvas-test', 'one')
+  await act(async () => {
+    PersonalEvents.latest.emit('message', {
+      id: 'herdr-summary', role: 'assistant', time: new Date().toISOString(), status: 'done',
+      content: 'Herdr 有 1 个会话。',
+      agents: [{id: 'mac/t1', name: 't1', state: 'working', kind: 'codex', machine: 'mac', herdr: true, created_ms: 1}],
+    })
+  })
+  await click('放到画布')
+  const card = document.querySelector<HTMLElement>('.walk-plane .personal-reply')!
+  expect(card.textContent).toContain('Herdr 有 1 个会话。')
+  expect(card.textContent).toContain('t1')
+  expect(parseFloat(card.style.height)).toBeGreaterThan(144)
+  await click('关闭卡片')
+  await act(async () => finishReply('Short answer.'))
+  const pinButtons = [...document.querySelectorAll<HTMLButtonElement>('button')].filter(b => b.getAttribute('aria-label') === '放到画布' || b.textContent?.trim() === '放到画布')
+  await act(async () => { pinButtons.at(-1)!.click() })
+  const shortCard = document.querySelector<HTMLElement>('.walk-plane .personal-reply')!
+  expect(shortCard.textContent).toContain('Short answer.')
+  expect(parseFloat(shortCard.style.height)).toBe(144)
+})
+
 test('clearing the timeline or switching vaults discards temporary replies', async () => {
   await renderCanvas('/canvas-test', 'one')
   await act(async () => finishReply('First reply'))
@@ -1372,7 +1395,7 @@ async function renderExecution(reply: (id: string) => Response | Promise<Respons
 }
 
 const preview = (id: string, extra = {}) => Response.json({
-  agent: {id, machine: 'devbox', provider: 'codex', state: 'working'}, observed_ms: Date.now(), created_ms: 100, turn: 8,
+  agent: {id, machine: 'devbox', provider: 'codex', state: 'working', herdr: true}, observed_ms: Date.now(), created_ms: 100, turn: 8,
   events: [], ...extra,
 })
 
@@ -1398,7 +1421,7 @@ test('a recovered Herdr draft keeps its recipient separate from the next note qu
   await change('输入消息', 'New question')
   await act(async () => release())
   await settle()
-  expect(write('chat')).toEqual({request_id: requestID, message: 'Fail', agent_id: 'devbox/t8', exclude_context: true})
+  expect(write('chat')).toEqual({machine: 'devbox', created_ms: 100, request_id: requestID, message: 'Fail', agent_id: 'devbox/t8', exclude_context: true})
   expect(control('移除会话')).toBeUndefined()
   await click('切换草稿')
   expect(input().value).toBe('Fail')
@@ -1417,7 +1440,7 @@ test('a recovered Herdr draft keeps its recipient separate from the next note qu
 test('only explicit recipients start tracking, with details on demand and a zero exit code', async () => {
   let tick = 1000
   await renderExecution(id => preview(id, tick === 3000 ? {
-    agent: {id, state: 'finished', provider: 'codex'}, exit_code: 0,
+    agent: {id, machine: 'devbox', state: 'finished', provider: 'codex'}, exit_code: 0,
     events: [{kind: 'status', state: 'finished', at: tick, turn: 8}],
   } : {detail: '编译项目', events: [{kind: 'status', state: 'working', at: tick, turn: 8}]}))
   expect(view().querySelector('.personal-execution-rail, .execution-line')).toBeNull()
@@ -1463,7 +1486,7 @@ test('reading a session preserves the draft and the receipt scopes events to thi
   await click('关闭')
   expect(input().value).toBe('只重试失败项')
   await click('发送')
-  expect(write('chat')).toEqual({request_id: requestID, message: '只重试失败项', agent_id: 'devbox/t8', exclude_context: true})
+  expect(write('chat')).toEqual({machine: 'devbox', created_ms: 100, request_id: requestID, message: '只重试失败项', agent_id: 'devbox/t8', exclude_context: true})
   expect(line()).toContain('正在发送到 Herdr')
   await act(async () => finishReply('消息已发给 devbox/t8'))
   await settle()
@@ -1567,6 +1590,40 @@ test('assistant-ui pairs simultaneous calls by ID and keeps real statuses with n
   expect(write('chat')).toBeUndefined()
 })
 
+test.each(['machine','created_ms'])('an ordinary recipient with changed %s blocks Enter and Send until reselected', async field => {
+  await renderExecution(id => preview(id))
+  if (field === 'machine') {
+    await chooseRemote()
+    await change('输入消息', 'Keep draft')
+  } else {
+    await change('输入消息', '@devbox/t8 Keep draft')
+    await settle()
+  }
+  await settle()
+  const id = 'devbox/t8'
+  const key = ['personal', 'agents', 'execution', id]
+  const replacement = {id, machine: field === 'machine' ? 'elsewhere' : 'devbox',
+    created_ms: field === 'machine' ? 100 : 200, state:'idle', herdr:true, provider:'codex'}
+  await act(async () => {
+    client.setQueryData(key, {agent:replacement, created_ms:replacement.created_ms, events:[], detail:'Other terminal'})
+  })
+  await settle()
+  expect(view().textContent).not.toContain('Other terminal')
+  expect(view().textContent).toContain('会话状态已变化')
+  expect((control('发送') as HTMLButtonElement).disabled).toBe(true)
+  await press('Enter')
+  await click('发送')
+  expect(write('chat')).toBeUndefined()
+  expect(input().value).toBe('Keep draft')
+  await click('更换会话 devbox/t8')
+  await act(async () => { client.setQueryData(['personal','agents','roster'], {agents:[replacement]}) })
+  await settle()
+  await click(view().querySelector<HTMLElement>('[role=option]')!)
+  await press('Enter')
+  expect(write('chat')).toMatchObject({message:'Keep draft', agent_id:id, exclude_context:true,
+    machine:replacement.machine, created_ms:replacement.created_ms})
+})
+
 test('the Herdr picker preserves a draft and sends to the selected remote session only once', async () => {
   const task = '重跑失败用例\n汇报结果'
   await change('输入消息', task)
@@ -1583,7 +1640,7 @@ test('the Herdr picker preserves a draft and sends to the selected remote sessio
   expect(view().querySelector('.personal-context')).toBeNull()
   expect(write('chat')).toBeUndefined()
   await click('发送')
-  expect(write('chat')).toEqual({request_id: requestID, message: task, agent_id: 'devbox/t8', exclude_context: true})
+  expect(write('chat')).toEqual({machine: 'devbox', created_ms: 100, request_id: requestID, message: task, agent_id: 'devbox/t8', exclude_context: true})
   expect(view().querySelector('.personal-session-focus')?.textContent).toContain('跟进devbox/t8')
   expect(view().querySelector('.personal-session-live')?.textContent).toContain('发送中…')
   expect(calls.some(c => c.path.startsWith('/api/personal/agents?id='))).toBe(false)
@@ -1595,7 +1652,7 @@ test('the Herdr picker preserves a draft and sends to the selected remote sessio
   expect(write('chat')).not.toHaveProperty('agent_id')
   await click('发给会话 devbox/t8')
   await send('查看输出')
-  expect(write('chat')).toEqual({request_id: requestID, message: '查看输出', agent_id: 'devbox/t8', exclude_context: true})
+  expect(write('chat')).toEqual({machine: 'devbox', created_ms: 100, request_id: requestID, message: '查看输出', agent_id: 'devbox/t8', exclude_context: true})
   await click('收起会话状态')
   expect(view().querySelector('.personal-session-focus')).toBeNull()
 })
@@ -1628,7 +1685,7 @@ test('Herdr mentions accept fullwidth @, search by workspace, and keep a trailin
   await settle()
   expect(view().querySelector('.personal-session-focus')?.textContent).toContain('发给devbox/t8')
   await press('Enter')
-  expect(write('chat')).toEqual({request_id: requestID, agent_id: 'devbox/t8', message: '回看上次进度', exclude_context: true})
+  expect(write('chat')).toEqual({machine: 'devbox', created_ms: 100, request_id: requestID, agent_id: 'devbox/t8', message: '回看上次进度', exclude_context: true})
 })
 
 test('an exact pasted session address waits for the roster while unselected mentions never send', async () => {
@@ -1642,7 +1699,7 @@ test('an exact pasted session address waits for the roster while unselected ment
   expect(view().querySelector('[role=listbox]')).toBeNull()
   await send('@t8 继续')
   await settle()
-  expect(write('chat')).toEqual({request_id: requestID, agent_id: 't8', message: '继续', exclude_context: true})
+  expect(write('chat')).toEqual({machine: 'local', created_ms: 100, request_id: requestID, agent_id: 't8', message: '继续', exclude_context: true})
   await act(async () => finishReply('ok'))
   await click(view().querySelector<HTMLElement>('.personal-used-skill')!)
   await send('Fail')

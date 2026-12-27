@@ -2,6 +2,7 @@ package index
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"strings"
 
@@ -11,6 +12,11 @@ import (
 type PDFLayer struct {
 	Page  int           `json:"page"`
 	Lines []pdfocr.Line `json:"lines"`
+}
+
+func deleteOCRPage(ctx context.Context, tx *sql.Tx, path string, page int) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM pdf_pages WHERE path=? AND page=? AND ocr<>''", path, page)
+	return err
 }
 
 // Only empty pages get a local text layer. Never replace native PDF text.
@@ -48,7 +54,7 @@ func (s *Store) saveOCR(ctx context.Context, req PDFIndexRequest) error {
 	if version != req.Version || (complete && req.From > pages) {
 		return ErrInvalidEdit
 	}
-	if _, err = tx.ExecContext(ctx, "DELETE FROM pdf_pages WHERE path=? AND page=? AND ocr<>''", req.Path, req.From); err != nil {
+	if err = deleteOCRPage(ctx, tx, req.Path, req.From); err != nil {
 		return err
 	}
 	if len(text) > 0 {

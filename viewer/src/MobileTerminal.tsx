@@ -8,13 +8,14 @@ import {tr} from './i18n'
 export function MobileTerminal({session, end}: {session: HerdrInboxItem; end: () => void}) {
   const [screen, setScreen] = useState<{text: string; cols: number; rows: number}>()
   const [paused, setPaused] = useState(false)
+  const [wrap, setWrap] = useState(false)
   const view = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   function scrollToEnd() {
     const el = view.current
     if (el && follow.current) el.scrollTop = el.scrollHeight
   }
-  useLayoutEffect(scrollToEnd, [screen])
+  useLayoutEffect(scrollToEnd, [screen, wrap])
   useEffect(() => {
     const resize = new ResizeObserver(scrollToEnd)
     resize.observe(view.current!)
@@ -64,8 +65,11 @@ export function MobileTerminal({session, end}: {session: HerdrInboxItem; end: ()
       follow.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 24
       setPaused(!follow.current)
     }}>
-      {screen ? <pre aria-label={tr('终端')}>{screen.text}</pre> : <p role="status">{tr('正在读取终端…')}</p>}
+      {screen ? <pre aria-label={tr('终端')} data-wrap={wrap}>{screen.text}</pre> : <p role="status">{tr('正在读取终端…')}</p>}
     </div>
-    {screen && <div className="mobile-terminal-status">{screen.cols}×{screen.rows} · {paused ? 'paused' : 'live'}</div>}
+    {screen && <div className="mobile-terminal-status">
+      <span>{screen.cols}×{screen.rows} · {paused ? 'paused' : 'live'}</span>
+      <button type="button" onClick={() => setWrap(!wrap)}>{tr(wrap ? '原宽' : '折行')}</button>
+    </div>}
   </>
 }

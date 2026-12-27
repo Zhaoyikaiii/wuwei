@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	"wuwei.local/app/internal/index"
 	"wuwei.local/app/internal/personal"
 )
 
@@ -38,9 +39,13 @@ func (req boardExecutionRequest) current(links map[string]personal.AgentLink, cf
 	if req.Review == nil {
 		return true
 	}
+	return reviewMatches(req.Path, links, req.Review)
+}
+
+func reviewMatches(path string, links map[string]personal.AgentLink, sessions []reviewSession) bool {
 	remaining := make(map[reviewSession]bool)
 	for id, link := range links {
-		if link.Path != req.Path {
+		if link.Path != path {
 			continue
 		}
 		if link.Stale || id == "" || link.Machine == "" || link.Created == 0 {
@@ -48,7 +53,7 @@ func (req boardExecutionRequest) current(links map[string]personal.AgentLink, cf
 		}
 		remaining[reviewSession{id, link.Machine, link.Created}] = true
 	}
-	for _, session := range req.Review {
+	for _, session := range sessions {
 		if !remaining[session] {
 			return false
 		}
@@ -60,11 +65,12 @@ func (req boardExecutionRequest) current(links map[string]personal.AgentLink, cf
 // No task labels, conversation titles, working directories or control handles.
 type boardExecution struct {
 	executionActivity
-	HandoffVersion string       `json:"handoff_version,omitempty"`
-	Report         *boardReport `json:"report,omitempty"`
-	Verified       bool         `json:"verified,omitempty"`
-	Pending        string       `json:"pending,omitempty"`
-	Waiting        bool         `json:"waiting,omitempty"`
+	HandoffVersion string                     `json:"handoff_version,omitempty"`
+	Report         *boardReport               `json:"report,omitempty"`
+	ReviewSessions []index.BoardReviewSession `json:"review_sessions,omitempty"`
+	Verified       bool                       `json:"verified,omitempty"`
+	Pending        string                     `json:"pending,omitempty"`
+	Waiting        bool                       `json:"waiting,omitempty"`
 	Agent          struct {
 		ID        string `json:"id"`
 		Machine   string `json:"machine"`
@@ -168,6 +174,9 @@ func (h *libraryHost) boardTrackingExecution(w http.ResponseWriter, r *http.Requ
 				out.Verified = false
 			}
 		}
+		if !out.Verified {
+			out.ReviewSessions = nil
+		}
 		out.prepareHandoff(scope)
 		writeJSON(w, http.StatusOK, out)
 	}
@@ -188,12 +197,11 @@ func (h *libraryHost) trackedExecution(ctx context.Context, req boardExecutionRe
 		if err != nil {
 			return agentSummary{}, err
 		}
-		if agent.GetAgentId() != session.ID || agent.GetMachine() != session.Machine || agent.GetCreatedMs() != session.Created ||
-			agent.GetVaultRoot() != "" && !sameRoot(agent.GetVaultRoot(), req.Root) || agent.GetState() == "removed" {
-			return agentSummary{}, errTrackingChanged
+		info, err := session.validate(agent, req.Root)
+		if err != nil {
+			return agentSummary{}, err
 		}
-		info, _ := personalAgent(agent)
-		if info.State == "removed" {
+		if req.Review != nil && !info.Herdr {
 			return agentSummary{}, errTrackingChanged
 		}
 		if session.ID == req.ID {
@@ -216,6 +224,7 @@ func (h *libraryHost) trackedExecution(ctx context.Context, req boardExecutionRe
 		if err != nil {
 			return out, err
 		}
+		out.ReviewSessions = append(out.ReviewSessions, peer.reviewVersion())
 		if !turnSucceeded(peer) && out.Pending == "" {
 			out.Pending = session.ID
 		}
@@ -228,6 +237,9 @@ func (h *libraryHost) trackedExecution(ctx context.Context, req boardExecutionRe
 	out.Agent.Provider, out.Agent.CreatedMS = executionText(info.Kind), info.Created
 	out.Agent.State, out.Agent.Progress = info.State, info.Progress
 	out.Verified = req.Review != nil && out.Pending == "" && turnSucceeded(info)
+	if out.Verified {
+		out.ReviewSessions = append(out.ReviewSessions, info.reviewVersion())
+	}
 	out.executionActivity = info.executionActivity()
 	out.EventsUnavailable = eventErr != nil
 	out.Events = sessionEvents(recent.GetEvents(), req.ID, req.Created, req.Machine)
@@ -242,5 +254,84 @@ func (h *libraryHost) trackedExecution(ctx context.Context, req boardExecutionRe
 }
 
 func turnSucceeded(a agentSummary) bool {
-	return a.State == "done" && (a.ExitCode == nil || *a.ExitCode == 0)
+	return a.Turn > 0 && a.State == "done" && (a.ExitCode == nil || *a.ExitCode == 0)
+}
+
+func (a agentSummary) reviewVersion() index.BoardReviewSession {
+	return index.BoardReviewSession{ID: a.ID, Machine: a.Machine, Created: a.Created, Turn: a.Turn}
+}
+
+func (s reviewSession) validate(agent *hostv1.AgentInstance, root string) (agentSummary, error) {
+	if agent.GetAgentId() != s.ID || agent.GetMachine() != s.Machine || agent.GetCreatedMs() != s.Created ||
+		agent.GetVaultRoot() != "" && !sameRoot(agent.GetVaultRoot(), root) || agent.GetState() == "removed" {
+		return agentSummary{}, errTrackingChanged
+	}
+	info, ok := personalAgent(agent)
+	if !ok || info.State == "removed" {
+		return agentSummary{}, errTrackingChanged
+	}
+	return info, nil
+}
+
+// The caller pins the active vault and holds linksMu through publication.
+// Read only current statuses here, never a cached verification or tool log.
+func (h *libraryHost) checkBoardReview(ctx context.Context, root, path string, versions []index.BoardReviewSession) error {
+	dir := h.personalChatDir(root)
+	links, err := personal.LoadAgentLinks(dir)
+	if err != nil {
+		return errTrackingChanged
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	err = verifyBoardReview(root, path, versions, links, func(id string) (*hostv1.AgentInstance, error) {
+		c, err := h.ensureAgentLocked().HostClient(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return c.GetAgent(ctx, id)
+	})
+	if err != nil {
+		return err
+	}
+	// Another process can atomically replace the link file during RPC.
+	current, err := personal.LoadAgentLinks(dir)
+	if err != nil {
+		return errTrackingChanged
+	}
+	for id, link := range current {
+		if link.Path == path && link != links[id] {
+			return errTrackingChanged
+		}
+	}
+	for _, v := range versions {
+		if current[v.ID] != links[v.ID] {
+			return errTrackingChanged
+		}
+	}
+	return ctx.Err()
+}
+
+func verifyBoardReview(root, path string, versions []index.BoardReviewSession, links map[string]personal.AgentLink,
+	get func(string) (*hostv1.AgentInstance, error)) error {
+	sessions := make([]reviewSession, len(versions))
+	for i, v := range versions {
+		if v.Turn == 0 || v.Turn < links[v.ID].MinTurn {
+			return errTrackingChanged
+		}
+		sessions[i] = reviewSession{v.ID, v.Machine, v.Created}
+	}
+	if len(sessions) == 0 || !reviewMatches(path, links, sessions) {
+		return errTrackingChanged
+	}
+	for i, session := range sessions {
+		agent, err := get(session.ID)
+		if err != nil {
+			return errTrackingChanged
+		}
+		info, err := session.validate(agent, root)
+		if err != nil || !info.Herdr || !turnSucceeded(info) || info.Turn != versions[i].Turn {
+			return errTrackingChanged
+		}
+	}
+	return nil
 }

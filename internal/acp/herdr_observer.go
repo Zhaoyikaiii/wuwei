@@ -107,6 +107,16 @@ func (w *herdrObserver) relay(st *herdrStream, size *herdrSize) {
 	w.control = size != nil
 	w.mu.Unlock()
 
+	send := func(frame HerdrFrame) bool {
+		select {
+		case w.frames <- frame:
+			return true
+		case <-w.ctx.Done():
+		default:
+			w.err = errors.New("Herdr 终端输出积压，请重新接入")
+		}
+		return false
+	}
 	term := st.Terminal()
 	initCols, initRows := term.Cols, term.Rows
 	if size != nil {
@@ -117,9 +127,7 @@ func (w *herdrObserver) relay(st *herdrStream, size *herdrSize) {
 		w.err = errors.New("Herdr 返回的终端尺寸不可用")
 		return
 	}
-	select {
-	case w.frames <- HerdrFrame{Cols: initCols, Rows: initRows, CanControl: canControlHerdr}:
-	case <-w.ctx.Done():
+	if !send(HerdrFrame{Cols: initCols, Rows: initRows, CanControl: canControlHerdr}) {
 		return
 	}
 
@@ -131,20 +139,14 @@ func (w *herdrObserver) relay(st *herdrStream, size *herdrSize) {
 			if !ok || ev.Closed {
 				return
 			}
-			if ev.Cols > 0 && ev.Rows > 0 {
-				select {
-				case w.frames <- HerdrFrame{Cols: ev.Cols, Rows: ev.Rows, CanControl: canControlHerdr}:
-				case <-w.ctx.Done():
-					return
-				}
+			if ev.Cols > 0 && ev.Rows > 0 && !send(HerdrFrame{Cols: ev.Cols, Rows: ev.Rows, CanControl: canControlHerdr}) {
+				return
 			}
 			if len(ev.Data) > 0 {
-				st.AckCredit(len(ev.Data))
-				select {
-				case w.frames <- HerdrFrame{Data: base64.StdEncoding.EncodeToString(ev.Data)}:
-				case <-w.ctx.Done():
+				if !send(HerdrFrame{Data: base64.StdEncoding.EncodeToString(ev.Data)}) {
 					return
 				}
+				st.AckCredit(len(ev.Data))
 			}
 		}
 	}

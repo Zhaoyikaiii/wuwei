@@ -27,7 +27,7 @@ export function useProjectReceipts(root:string, tickets:Ticket[], busy:boolean) 
     queryKey:['project-receipts',root,tickets],
     enabled:!!tickets.length && !busy, gcTime:0, retry:false, refetchOnWindowFocus:false,
     queryFn:async ({signal})=>{
-      const {messages} = await getPersonalChat(signal)
+      const {messages} = await getPersonalChat(signal, root)
       return new Map(tickets.map(t=>[t.id,projectReceipt(messages,t)]))
     },
     refetchInterval:q=>q.state.error ? 5000 :

@@ -67,7 +67,7 @@ func (p *personalMCP) connect(ctx context.Context) error {
 		return err
 	}
 	ct, st := mcp.NewInMemoryTransports()
-	p.server, err = newDynamicMCPServer(resolve, app.root).Connect(ctx, st, nil)
+	p.server, err = newScopedMCPServer(resolve, app.root, p.turn.hidden).Connect(ctx, st, nil)
 	if err != nil {
 		return err
 	}
@@ -239,7 +239,7 @@ func (t *personalTurn) hiddenArg(v any) bool {
 	case map[string]any:
 		for k, x := range v {
 			switch k {
-			case "path", "paths", "destination", "source_path":
+			case "path", "paths", "destination", "source_path", "source":
 				for _, s := range pathStrings(x) {
 					if t.hidden(s) {
 						return true

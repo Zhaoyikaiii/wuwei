@@ -248,7 +248,7 @@ function Bookmarks({reader, page, top, bookmarkKey}: Props) {
       if (!draft.title.trim()) return
       const item = {...draft, title:draft.title.trim(), group:draft.group.trim()}
       save(current => draft.id ? current.map(b => b.id === draft.id ? item : b)
-        : [...current, {...item, id:crypto.randomUUID?.() ?? Date.now().toString(36)}])
+        : [...current, {...item, id:crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join('-')}])
     }}>
       <input autoFocus aria-label={tr('书签名称')} value={draft.title} onFocus={e => e.target.select()}
         onChange={e => setDraft({...draft, title:e.target.value})} />

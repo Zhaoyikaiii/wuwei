@@ -199,7 +199,7 @@ func (m *mockHostService) GetAgent(_ context.Context, r *hostv1.GetAgentRequest)
 	agent := &hostv1.AgentInstance{AgentId: r.AgentId, Machine: "devbox", Kind: "codex", CreatedMs: 124, Status: &hostv1.AgentStatus{State: state}}
 	if strings.HasPrefix(r.AgentId, "board/") {
 		if r.AgentId == "board/example" {
-			agent.Turn = m.boardTurn.Load()
+			agent.Turn = 12 // Still working on the prompt for completion 13.
 		}
 		agent.Source = hostv1.AgentSource_AGENT_SOURCE_MANAGED_HERDR
 		agent.Controllable = true

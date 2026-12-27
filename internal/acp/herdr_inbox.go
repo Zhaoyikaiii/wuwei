@@ -18,7 +18,7 @@ type HerdrInstance struct {
 var errInboxChanged = errors.New("终端已变化，请刷新后重试")
 
 func (id HerdrInstance) matches(address string, t herdrTermSnap) bool {
-	if address == "" || t.Address != address || id.PID != t.PID || id.CreatedMS != t.CreatedMS {
+	if id.PID <= 0 || id.CreatedMS == 0 || address == "" || t.Address != address || id.PID != t.PID || id.CreatedMS != t.CreatedMS {
 		return false
 	}
 	state, _ := parseHerdrStatusField(t.Status)
@@ -70,6 +70,9 @@ type HerdrInboxInput struct {
 }
 
 func (m *Manager) SendInboxInput(ctx context.Context, address string, expected HerdrInboxInput, text string, keys []string) error {
+	if expected.PID <= 0 || expected.CreatedMS == 0 {
+		return errInboxChanged
+	}
 	// Herdr can wait up to a minute for a human draft before submitting.
 	ctx, cancel := context.WithTimeout(ctx, 75*time.Second)
 	defer cancel()
@@ -84,27 +87,27 @@ func (m *Manager) SendInboxInput(ctx context.Context, address string, expected H
 		return errInboxChanged
 	}
 	state, message, kind := herdrStatus(current.Status)
-	samePrompt := state == expected.Status && kind == expected.Kind && inboxMessage(message) == expected.Message
+	samePrompt := state == expected.Status && kind == expected.Kind && message == expected.Message
 	// terminal.send preserves the text and submits with Enter. Herdr refuses
 	// blocked prompts by default. Only answer a verified free-text question,
 	// never type a chat message through a permission or login prompt.
+	guarded := func(status string) bool {
+		return slices.Contains([]string{"blocked", "permission", "question", "waiting", "attention"}, status)
+	}
+	if (guarded(state) || guarded(expected.Status)) && !samePrompt {
+		return errInboxChanged
+	}
 	if len(keys) == 0 && strings.TrimSpace(text) != "" && !strings.ContainsRune(text, 0) {
-		if (state == "blocked" || expected.Status == "blocked") && !samePrompt {
-			return errInboxChanged
-		}
 		return c.sendTerminal(ctx, address, text, state == "blocked" && kind == "question")
 	}
 	if text != "" || state != expected.Status {
 		return errInboxChanged
 	}
 	if len(keys) == 1 && (keys[0] == "enter" || keys[0] == "esc" || keys[0] == "ctrl+c") {
-		if state == "blocked" && !samePrompt {
-			return errInboxChanged
-		}
 		return c.sendKeys(ctx, address, keys)
 	}
 	if len(keys) == 2 && (keys[0] == "y" || keys[0] == "n") && keys[1] == "enter" && samePrompt &&
-		kind != "auth" && slices.Contains([]string{"blocked", "permission", "question", "waiting", "attention"}, state) {
+		kind != "auth" && guarded(state) {
 		return c.sendKeys(ctx, address, keys)
 	}
 	return errors.New("无效的终端输入")

@@ -17,6 +17,8 @@ import type {CanvasTerminalsController} from './useCanvasTerminals'
 import {focusCanvasTerminalById} from './HerdrScreen'
 import type {Walk} from './useWalk'
 
+export const inboxQueryKey = (root: string) => ['herdr-inbox', root]
+
 export function useHerdrInbox(root: string, groupId: string, agents: AgentController, open: boolean, classify?: Parameters<typeof inboxRows>[3]) {
   const storageKey = 'wuwei.inbox.v1.' + root
   const load = () => readStorage<InboxLog>(storageKey, emptyInbox())
@@ -32,7 +34,7 @@ export function useHerdrInbox(root: string, groupId: string, agents: AgentContro
   }
   const enabled = !!root && (open || !!agents.herdr?.available)
   const query = useQuery({
-    queryKey: ['herdr-inbox', root],
+    queryKey: inboxQueryKey(root),
     queryFn: ({signal}) => agentApi.inbox(signal),
     enabled, retry: false, gcTime: 0, networkMode: 'always',
     refetchIntervalInBackground: true,

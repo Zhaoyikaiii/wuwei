@@ -431,8 +431,9 @@ function CopyTool({text}: {text: string}) {
   }, [feedback])
   async function copy(button: HTMLButtonElement) {
     try {
-      if (navigator.clipboard) await copyText(text)
-      else {
+      try { await copyText(text) }
+      catch {
+        if (!button.isConnected) return
         // Phones on a plain HTTP LAN cannot use the Clipboard API. The
         // selection must be inside the active dialog, outside its inert siblings.
         const field = document.createElement('textarea')

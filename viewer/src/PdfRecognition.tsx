@@ -120,7 +120,7 @@ export function PdfRecognition({root,path,scan,layers,close}:{
       !settings ? <p role="status">{tr('正在读取…')}</p> : <p>{settings.configured
         ? tr('仅发送上方图片至 {0}，请确认模型支持图片。',settings.base_url + ' · ' + settings.model)
         : tr('请在设置中配置支持图片的辅助模型。')}</p>}
-    {result && <textarea rows={6} spellCheck={false} aria-label={tr('识别结果')} value={text} onChange={e => { setText(e.target.value); setNotice('') }} />}
+    {result && <textarea rows={6} spellCheck={false} readOnly={busy} aria-label={tr('识别结果')} value={text} onChange={e => { setText(e.target.value); setNotice('') }} />}
     {whole && (layers.loading ? <p role="status">{tr('正在读取文字层…')}</p> : layers.issue &&
       <p role="alert">{tr('读取文字层失败 · {0}',layers.issue)}
         {layers.retry && <button className="text-button" disabled={busy} onClick={layers.retry}>{tr('重试')}</button>}

@@ -48,7 +48,9 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-test('two panes can submit in one tick, edit and delete without replacing another bookmark', async () => {
+test.each([true,false])('two simultaneous bookmarks stay independent with randomUUID available = %s', async available => {
+  vi.spyOn(Date, 'now').mockReturnValue(12345)
+  if (!available) vi.stubGlobal('crypto', {getRandomValues:crypto.getRandomValues.bind(crypto)})
   const reader = {outline:()=>[]} as unknown as PdfNavigator
   const pane = (page:number,bookmarkKey:string) => <PdfNavigation {...{reader,bookmarkKey,page}} top={0} count={3}
     mode="bookmarks" change={vi.fn()} marks={[]} links={[]} flash={vi.fn()} follow={vi.fn()} />
@@ -89,6 +91,13 @@ test('OCR retains edits through failed reads and checks the refreshed page befor
   }
   await render(<Scan />)
   await click('开始识别')
+  const text = document.querySelector<HTMLTextAreaElement>('[aria-label="识别结果"]')!
+  const repeat = deferred<{text:string;lines:typeof line[]}>()
+  vi.mocked(Assistant.recognize.with).mockReturnValueOnce(()=>repeat.promise)
+  await click('开始识别')
+  expect(text.readOnly).toBe(true)
+  await act(async () => repeat.resolve({text:'Scan',lines:[line]}))
+  expect(text.readOnly).toBe(false)
   expect(document.body.textContent).toContain('正在读取文字层')
   expect(button('保存文字层').disabled).toBe(true)
   await act(async () => initial.reject(Error('offline')))
@@ -108,9 +117,13 @@ test('OCR retains edits through failed reads and checks the refreshed page befor
   await settle()
   expect(document.body.textContent).toContain('未能确认')
   expect(document.body.textContent).not.toContain('可搜索')
-  index.mockResolvedValueOnce({}).mockResolvedValueOnce({layers:[{page:1,lines:[line]}]})
+  const saving = deferred<PDFIndexResult>()
+  index.mockReturnValueOnce(saving.promise).mockResolvedValueOnce({layers:[{page:1,lines:[line]}]})
   await click('保存文字层')
+  expect(text.readOnly).toBe(true)
+  await act(async () => saving.resolve({}))
   await settle()
+  expect(text.readOnly).toBe(false)
   expect(reader.set_ocr).toHaveBeenCalledWith(1,['Scan'],expect.any(Float32Array))
   expect(document.body.textContent).toContain('可搜索')
 })
