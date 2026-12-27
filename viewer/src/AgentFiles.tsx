@@ -161,7 +161,7 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
   const switchMode = (next: Mode) => {
     scan.current++; health.reset(); setMode(next); setSearch(''); setSelected([]); change.reset()
   }
-  const feedback = change.variables && [target, label(change.variables), change.variables.name].join(' · ')
+  const feedback = change.variables && [target, label(change.variables), change.variables.action === 'reconnect' ? '' : change.variables.name].filter(Boolean).join(' · ')
   const access = files.data?.wuwei_status
   const mismatch = needsRepair(access)
   const {mutate: fix, isIdle: waiting} = repair
@@ -179,7 +179,7 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
     {mode === 'list' && kind === 'mcp' && <div className="agent-file-connect">
       <div title={tunnel?.error || '127.0.0.1:' + port}>
         <i className="mcp-dot" data-tone={tunnel ? tunnelTone(tunnel) : connected ? 'ok' : 'off'} />
-        <strong>{tunnel ? tr('MCP 隧道') : tr('MCP 服务')}</strong>
+        <strong>{tunnel ? (native ? tr('MCP 隧道') : tr('SSH 隧道')) : tr('MCP 服务')}</strong>
         <span>{status} · {port}</span>
         {tunnel && !ready && <button type="button" className="text-button" disabled={busy || !connected || tunnel.state === 'connecting'}
           onClick={() => run({action: 'reconnect', name: machine})}>{tr('连接隧道')}</button>}
@@ -252,7 +252,8 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
       <span>{feedback} · {change.isPending ? tr('处理中…') :
         change.data && 'probeError' in change.data ? tr('配置已更新，验证失败 · {0}', change.data.probeError) :
         change.data && 'verified' in change.data ? tr('连接已验证，请重新打开 {0} 会话', clients[client]) :
-        change.variables?.action === 'probe' ? tr('连接已验证') : tr('已完成')}</span>
+        change.variables?.action === 'probe' ? tr('连接已验证') :
+        change.variables?.action === 'reconnect' ? tr('已发起重连') : tr('已完成')}</span>
       {change.data?.backup && <button type="button" title={change.data.backup} className="text-button"
         onClick={() => void copyText(change.data!.backup!)}>{tr('复制备份路径')}</button>}
     </div>}

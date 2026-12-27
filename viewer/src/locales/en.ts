@@ -3542,6 +3542,7 @@ export const english = {
   "服务端 HTTP MCP 在线：{0}": "Server HTTP MCP online: {0}",
   "服务端 HTTP MCP 未启动": "Server HTTP MCP not running",
   "数量表示已启用的 SSH 反向隧道；直连 HTTPS 的客户端无需开启隧道。": "Count shows enabled SSH reverse tunnels; clients using HTTPS directly do not need one.",
+  "已发起重连": "Reconnect requested",
 } as const
 
 export type Message = keyof typeof english
