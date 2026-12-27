@@ -2088,3 +2088,73 @@ func TestKillIdleHerdrRPC(t *testing.T) {
 	req.VaultRoot = ""
 	check(false, true)
 }
+
+func TestHerdrInboxInput(t *testing.T) {
+	bin, _ := setupHerdrTestEnv(t, t.TempDir())
+	m := NewManager(Options{})
+	defer m.CloseAll()
+	const address = "ykmac-mini/t34"
+	target := HerdrInboxInput{
+		HerdrInstance: HerdrInstance{PID: 341, CreatedMS: 57}, Turn: 3, Status: "blocked",
+		GroupID: "default", Vault: "/Users/yk/work/TheForest", Message: "Review",
+	}
+	current := herdrTermSnap{
+		Address: address, PID: target.PID, CreatedMS: target.CreatedMS, State: "live", Turn: 3,
+		Status: json.RawMessage(`{"state":"blocked","msg":"Review"}`),
+		Labels: map[string]string{"wuwei_group": target.GroupID, "wuwei_vault": target.Vault},
+	}
+	machine := herdrMachineWire{Name: "ykmac-mini", State: "connected"}
+	var writes []string
+	accepted := true
+	installHerdrTestResponder(m, bin, func(method string, params json.RawMessage) (any, error) {
+		if method == "terminal.list" {
+			return herdrListResult{Terminals: []herdrTermSnap{current}, Machines: []herdrMachineWire{machine}}, nil
+		}
+		writes = append(writes, method+" "+string(params))
+		return map[string]bool{"accepted": accepted}, nil
+	})
+	send := func(text string, keys ...string) error {
+		return m.SendInboxInput(t.Context(), address, target, text, keys)
+	}
+	if err := send("", "y", "enter"); err != nil {
+		t.Fatal(err)
+	}
+	current.Status, target.Status, target.Message = json.RawMessage(`"working"`), "working", ""
+	if err := send("  Check README.md\n再看看"); err != nil {
+		t.Fatal(err)
+	}
+	if len(writes) != 2 || !strings.Contains(writes[0], `terminal.keys {"keys":["y","enter"]`) ||
+		!strings.Contains(writes[1], `terminal.send {"terminal":"ykmac-mini/t34","text":"  Check README.md\n再看看"}`) {
+		t.Fatal(writes)
+	}
+	accepted = false
+	if err := send("rejected"); err == nil {
+		t.Fatal("reported a rejected prompt as sent")
+	}
+	writes = nil
+	for _, mutate := range []func(){
+		func() { current.PID++ }, func() { current.CreatedMS++ }, func() { current.Address = "other/t34" },
+		func() { current.State = "finished" }, func() { current.ExitCode = new(int) },
+		func() { machine.State = "disconnected" }, func() { current.Turn++ },
+	} {
+		original, saved := current, machine
+		mutate()
+		if send("unsafe") == nil || send("", "ctrl+c") == nil {
+			t.Fatal("accepted stale input", current, machine)
+		}
+		current, machine = original, saved
+	}
+	if send("", "y", "enter") == nil || send("mixed", "enter") == nil || len(writes) != 0 {
+		t.Fatal("unexpected input", writes)
+	}
+	accepted = true
+	current.Status = json.RawMessage(`{"state":"blocked","kind":"question","msg":"Which branch?"}`)
+	target.Status, target.Kind, target.Message = "blocked", "question", "Which branch?"
+	if err := send("main"); err != nil || len(writes) != 1 || !strings.Contains(writes[0], `"force":true`) {
+		t.Fatal(writes, err)
+	}
+	current.Status = json.RawMessage(`{"state":"blocked","kind":"permission","msg":"Which branch?"}`)
+	if send("main") == nil || send("", "y", "enter") == nil || len(writes) != 1 {
+		t.Fatal("answered a replacement prompt", writes)
+	}
+}

@@ -145,3 +145,53 @@
   .mobile-counts button{display:flex;justify-content:center;gap:4px;align-items:center}
   .mobile-counts b{font-size:14px}
 }
+
+/* Keep both the session header and the input in the visible viewport. */
+.modal.mobile-session[open]{
+  inset:var(--session-top,0) 0 auto;height:var(--session-height,100dvh);margin:0 auto;
+}
+.mobile-session .mobile-header{gap:4px;min-height:56px;padding-right:8px}
+.mobile-session .mobile-title{min-width:0;flex:1;line-height:20px;padding-inline:4px}
+.mobile-title strong{display:block}
+.mobile-title .mobile-meta,.mobile-title .mobile-state{gap:8px}
+.mobile-session .mobile-header [aria-expanded=true]{background:var(--selected);color:var(--ink)}
+.mobile-session .mobile-info{padding:0;min-height:0;max-height:32%;overflow:auto;flex:none}
+.mobile-session .mobile-info dl{margin:0;padding:12px 16px;gap:8px 12px;border-top:0;user-select:text}
+.mobile-session .mobile-switch{color:var(--muted);font-size:12px;min-height:40px}
+.mobile-session .mobile-switch button{height:40px}
+.mobile-session .mobile-switch [role=status]{margin-left:auto}
+.mobile-session .mobile-switch time{margin-left:4px}
+.mobile-thread{display:flex;flex:1;min-height:0;flex-direction:column}
+.mobile-thread .mobile-scroll{user-select:text}
+.mobile-message{padding:12px 16px;line-height:1.6}
+.mobile-message+.mobile-message{border-top:1px solid var(--line)}
+.mobile-message .mobile-meta{gap:8px;margin-bottom:4px}
+.mobile-message strong{color:var(--text);font-weight:600;font-size:13px}
+.mobile-message p,.mobile-thread .mobile-step{white-space:pre-wrap;overflow-wrap:anywhere}
+.mobile-thread .mobile-step{font-size:14px;line-height:1.6;color:var(--text)}
+.mobile-message[data-user=true]{background:var(--sidebar)}
+.mobile-message:has(.herdr-activity){padding:4px 0}
+.mobile-message .herdr-activity-toggle{margin-bottom:0}
+.mobile-message .execution-events{padding-bottom:8px;overflow:visible}
+.mobile-message .execution-events li{gap:8px;line-height:24px}
+.mobile-screen{background:var(--sidebar)}
+.mobile-screen pre{
+  padding:12px 16px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;
+  font:13px/20px var(--mono);font-variant-numeric:tabular-nums;
+}
+.mobile-controls{flex:none;padding:4px 12px 8px;border-top:1px solid var(--line);background:var(--paper)}
+.mobile-controls [role=alert]{padding:4px;font-size:13px;color:var(--text)}
+.mobile-keys,.mobile-compose{display:flex;align-items:center;gap:4px}
+.mobile-keys{overflow-x:auto;scrollbar-width:none;color:var(--text);font-size:13px}
+.mobile-keys button{flex:none;padding:0 8px;white-space:nowrap;border-radius:var(--r-xs);background:var(--sidebar)}
+.mobile-keys code{font-size:12px}
+.mobile-compose{gap:8px;margin-top:8px;align-items:flex-end}
+.mobile-compose textarea{
+  flex:1;min-width:0;min-height:40px;max-height:min(112px,24dvh);resize:none;
+  border-radius:var(--r-sm);padding:8px 12px;line-height:22px;border:1px solid var(--line);
+  background:var(--sidebar);color:var(--ink);font-size:14px;
+}
+@media(width < 380px){
+  .mobile-keys button{padding-inline:4px}
+  .mobile-title .mobile-meta{gap:4px}
+}

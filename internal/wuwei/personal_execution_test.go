@@ -62,3 +62,20 @@ func TestPersonalExecutionDetail(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestPersonalExecutionReplies(t *testing.T) {
+	info := agentSummary{Machine: "mac", ID: "mac/t34", Created: 10}
+	message := func(at uint64, machine, role, text string, final bool) *hostv1.HostEvent {
+		return &hostv1.HostEvent{Machine: machine, AgentId: info.ID, TimestampMs: at, Payload: &hostv1.HostEvent_Message{
+			Message: &hostv1.MessageEvent{Role: role, Text: text, Delta: true, Final: final},
+		}}
+	}
+	replies := assistantReplies([]*hostv1.HostEvent{
+		message(9, "mac", "assistant", "old", true), message(10, "other", "assistant", "other", true),
+		message(11, "mac", "thinking", "private", true), message(12, "mac", "user", "input", true),
+		message(13, "mac", "assistant", "ok\nTOKEN=", false), message(14, "mac", "assistant", "private", true),
+	}, info)
+	if len(replies) != 1 || replies[0].At != 13 || replies[0].Text != "ok\n•••" {
+		t.Fatal(replies)
+	}
+}

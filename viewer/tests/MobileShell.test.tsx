@@ -5,6 +5,7 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
 import {afterEach, beforeEach, expect, test, vi} from 'vitest'
 import App from '../src/App'
 import {setLanguage} from '../src/i18n'
+import type {PersonalExecution} from '../src/api'
 import type {HerdrInboxItem} from '../src/mygo'
 
 vi.mock('../src/GlobalCanvas', () => ({default: () => <div className="global-plot" />}))
@@ -13,7 +14,18 @@ vi.mock('../src/useToolbarBubble', () => ({useToolbarBubble: () => ({})}))
 let root: Root, client: QueryClient
 let media: EventTarget & {matches: boolean}
 let items: HerdrInboxItem[], offline: boolean
+let execution: PersonalExecution
+const inputRequest = vi.fn<(body: object) => Promise<Response>>()
 const requests: string[] = []
+const composer = () => document.querySelector<HTMLTextAreaElement>('.mobile-compose textarea')!
+async function draft(text: string) {
+  await act(async () => {
+    const field = composer()
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, text)
+    field.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+}
+
 const el = (selector: string) => document.querySelector<HTMLButtonElement>(selector)!
 const buttons = (selector: string) => Array.from(document.querySelectorAll<HTMLButtonElement>(selector))
 const click = async (selector: string, text = '') => {
@@ -35,7 +47,8 @@ beforeEach(() => {
   vi.stubGlobal('WUWEI_API_ORIGIN', '')
   vi.stubGlobal('EventSource', undefined)
   vi.stubGlobal('Notification', undefined)
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  HTMLElement.prototype.scrollTo = vi.fn()
   Element.prototype.scrollIntoView = vi.fn()
   media = Object.assign(new EventTarget(), {matches: true})
   vi.stubGlobal('matchMedia', (q: string) => q === '(max-width: 640px)' ? media : Object.assign(new EventTarget(), {matches:false}))
@@ -44,9 +57,12 @@ beforeEach(() => {
   setLanguage('zh-CN')
   requests.length = 0
   offline = false
+  inputRequest.mockReset().mockImplementation(async () => Response.json({ok:true}))
+  execution = {agent:{id:'ykmac-mini/t34',provider:'codex',machine:'ykmac-mini',state:'permission',herdr:true},
+    pid:34,created_ms:1000,turn:3,detail:'Confirm package upload',events:[],observed_ms:Date.now()}
   items = [
     {current_vault:true, terminal:{address:'t1', group_id:'default', program:'codex', status:'working', turn:5}},
-    {current_vault:true, terminal:{address:'ykmac-mini/t34', machine:'ykmac-mini', group_id:'default',
+    {current_vault:true, created_ms:1000, terminal:{address:'ykmac-mini/t34', machine:'ykmac-mini', group_id:'default',
       title:'Review release', pid:34, status:'permission', turn:3, cwd:'/work/project', vault:'/work'}},
     {current_vault:true, terminal:{address:'t2', title:'Docs', status:'done'}},
     {current_vault:false, terminal:{address:'yk-3/t4', machine:'yk-3', state:'finished'}, exit_code:1},
@@ -56,6 +72,7 @@ beforeEach(() => {
     requests.push(url)
     const path = url.split('?')[0]
     if (offline && path === '/api/agent/herdr/inbox') throw Error('offline')
+    if (path === '/api/agent/herdr/keys') return inputRequest(JSON.parse(String(init.body)))
     if (path === '/api/query') {
       const {q} = JSON.parse(String(init.body))
       return Response.json({items:q === '指南' ? [{title:'指南',path:'guide.md'}] : []})
@@ -66,8 +83,7 @@ beforeEach(() => {
       '/api/graph': {nodes:[],edges:[]}, '/api/workspace/actions': [], '/api/agent/providers': [],
       '/api/agent/herdr': {available:true, machines:[{name:'vm',local:true},{name:'ykmac-mini',state:'connected'},{name:'yk-3',state:'connected'}]},
       '/api/agent/herdr/inbox': items,
-      '/api/personal/execution': {agent:{id:'ykmac-mini/t34',machine:'ykmac-mini',state:'permission',herdr:true},
-        turn:3,detail:'Confirm package upload',events:[],observed_ms:Date.now()},
+      '/api/personal/execution': execution,
       '/api/personal/tracking': {tasks:[{entity:'task',value:'todo',path:'guide.md',title:'Write guide'}],projects:{},links:[]},
       '/api/note': {path:'guide.md',title:'指南',content:'# 研读\n\n这是**正文**。'},
     }
@@ -79,6 +95,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount())
+  vi.restoreAllMocks()
   client.clear()
   localStorage.clear()
   sessionStorage.clear()
@@ -110,19 +127,22 @@ test('narrow vault starts with all sessions, filters counts by machine, and keep
   expect(JSON.parse(localStorage.getItem('wuwei.inbox.v1./work')!).events[0].read).toBe(true)
 })
 
-test('detail is read-only, stops following a reused address, and returns to the filtered list', async () => {
+test('detail stops following a reused address and returns to the filtered list', async () => {
   await render()
   await click('.mobile-machines button','ykmac-mini')
   await click('.mobile-row','Review release')
   const detail = el('.mobile-detail')
+  expect(detail.textContent).not.toContain('/work/project')
+  await click('.mobile-header button', '详情')
   expect(detail.textContent).toContain('/work/project')
   expect(detail.textContent).toContain('第 3 轮')
   expect(detail.textContent).toContain('Confirm package upload')
-  expect(detail.querySelector('input,textarea')).toBeNull()
+  expect(composer().disabled).toBe(false)
   expect(el('.mobile-switch .mobile-badge')).toBeNull()
   items[1].terminal.pid = 50
   await click('.mobile-detail [aria-label="刷新"]')
   expect(detail.textContent).toContain('终端已变化')
+  expect(composer().disabled).toBe(true)
   expect(detail.textContent).not.toContain('Confirm package upload')
   expect(requests.some(p => /agent\/(start|herdr\/(watch|keys))/.test(p))).toBe(false)
   await click('.mobile-back')
@@ -249,4 +269,166 @@ test('Android uses the notification worker and taps open the feed from another t
     expect(el('.mobile-switch [aria-pressed=true]').textContent).toContain('通知')
     expect(el('.mobile-row').textContent).toContain('codex')
   } finally { Reflect.deleteProperty(navigator, 'serviceWorker') }
+})
+
+test('cross-path session shows live grouped activity, assistant replies and accepts follow-ups while working', async () => {
+  items[1].current_vault = false
+  items[1].terminal.vault = '/Users/yk/work/TheForest'
+  items[1].terminal.status = execution.agent.state = 'working'
+  items[1].message = 'Running checks'
+  execution.detail = 'Running checks'
+  execution.events = [{at:2000,kind:'status',state:'working',title:'Preparing'},
+    {at:2300,kind:'tool',call_id:'a',title:'Read',state:'started'}]
+  await render()
+  expect(el('.mobile-scroll').textContent).toContain('Running checks')
+  await click('.mobile-row','Review release')
+  expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').textContent).toBe('动态')
+  expect(el('.mobile-detail').textContent).not.toContain('请在原知识库')
+  expect(el('.execution-events').textContent).toContain('Preparing')
+  expect(el('.execution-events').textContent).toContain('开始调用 Read')
+  expect(inputRequest).not.toHaveBeenCalled()
+  await click('.mobile-detail button','详情')
+  expect(el('.mobile-info').textContent).toContain('/Users/yk/work/TheForest')
+  await draft('  Review README.md\n再看看')
+  expect(inputRequest).not.toHaveBeenCalled()
+  let finish!: (response: Response) => void
+  inputRequest.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  await click('.mobile-compose button','发送')
+  expect(inputRequest).toHaveBeenCalledExactlyOnceWith({
+    terminal:'ykmac-mini/t34',text:'  Review README.md\n再看看',
+    instance:{pid:34,created_ms:1000,group_id:'default',status:'working',turn:3,vault:'/Users/yk/work/TheForest',message:'Running checks'},
+  })
+  expect(el('.mobile-message[data-user=true]').textContent).toContain('发送中…')
+  expect(el('.mobile-compose button').disabled).toBe(true)
+  await act(async () => finish(Response.json({ok:true})))
+  await tick()
+  expect(el('.mobile-message[data-user=true]').textContent).toContain('已发送')
+  expect(el('.mobile-message[data-user=true] p').textContent).toBe('  Review README.md\n再看看')
+  expect(composer().value).toBe('')
+  execution.events.push({at:2700,kind:'tool',call_id:'a',title:'Read',state:'completed'})
+  execution.replies = [{at:Date.now(),text:'Checked the release notes'}]
+  execution.detail = 'Review completed'
+  await tick(2600)
+  await tick()
+  expect(el('.execution-events').textContent).toContain('Read 调用完成')
+  expect(el('.execution-events').textContent).toContain('400 ms')
+  expect(el('.mobile-thread').textContent).toContain('Checked the release notes')
+  expect(el('.mobile-thread').textContent).toContain('Review completed')
+  expect(requests.some(path => /agent\/(start|prompt|herdr\/(bind|spawn|watch))/.test(path))).toBe(false)
+})
+
+test('failed delivery restores the assistant-ui draft and only retries on an explicit send', async () => {
+  await render()
+  await click('.mobile-row','Review release')
+  expect(el('form[data-aui-composer-type]')).toBeTruthy()
+  inputRequest.mockResolvedValueOnce(Response.json({error:'Offline'}, {status:503}))
+  await draft('Keep Mixed Case')
+  await click('.mobile-compose button','发送')
+  expect(composer().value).toBe('Keep Mixed Case')
+  expect(el('.mobile-controls [role=alert]').textContent).toContain('重试')
+  expect(el('.mobile-message[data-user=true]')).toBeNull()
+  await tick(5000)
+  expect(inputRequest).toHaveBeenCalledTimes(1)
+  await click('.mobile-compose button','重试')
+  expect(inputRequest).toHaveBeenCalledTimes(2)
+  expect(inputRequest.mock.calls[0]).toEqual(inputRequest.mock.calls[1])
+  expect(composer().value).toBe('')
+  expect(el('.mobile-message[data-user=true]').textContent).toContain('已发送')
+})
+
+test('quick keys and assistant-ui cancel send only the requested keys and keep the draft', async () => {
+  await render()
+  await click('.mobile-row','Review release')
+  await draft('draft')
+  for (const key of ['允许 (y)','拒绝 (n)','Enter','Esc']) await click('.mobile-keys button', key)
+  items[1].terminal.status = execution.agent.state = 'working'
+  await click('.mobile-detail [aria-label="刷新"]')
+  expect(el('.mobile-keys').textContent).not.toContain('允许')
+  await click('.mobile-keys button','中断')
+  expect(inputRequest.mock.calls.map(([body]) => body)).toEqual(
+    [['y','enter'],['n','enter'],['enter'],['esc'],['ctrl+c']].map(keys =>
+      expect.objectContaining({terminal:'ykmac-mini/t34',instance:expect.objectContaining({pid:34}),keys})))
+  expect(composer().value).toBe('draft')
+  expect(requests).not.toContain('/api/agent/cancel')
+})
+
+test('terminal follows read-only SSE, decodes split ANSI and UTF-8, and detaches on switch and close', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  await render()
+  await click('.mobile-row','Review release')
+  const streams: Stream[] = []
+  class Stream {
+    onmessage?: (event: MessageEvent) => void
+    close = vi.fn()
+    constructor(readonly url: string) { streams.push(this) }
+    frame(data: object) { this.onmessage?.(new MessageEvent('message', {data:JSON.stringify(data)})) }
+  }
+  vi.stubGlobal('EventSource', Stream)
+  await draft('Unsent')
+  await click('.mobile-detail .mobile-switch button','终端')
+  await act(async () => { await vi.dynamicImportSettled() })
+  expect(streams).toHaveLength(1)
+  expect(streams[0].url).toBe('/api/agent/herdr/watch?terminal=ykmac-mini%2Ft34&pid=34&created_ms=1000')
+  const bytes = new TextEncoder().encode('\x1b[32m实时 output\x1b[0m\r\nnext')
+  streams[0].frame({cols:100,rows:32})
+  for (const chunk of [bytes.slice(0,3), bytes.slice(3,6), bytes.slice(6)]) {
+    streams[0].frame({data:btoa(String.fromCharCode(...chunk))})
+  }
+  await tick(100)
+  expect(el('.mobile-screen pre').textContent).toBe('实时 output\nnext')
+  const screen = el('.mobile-screen')
+  Object.defineProperties(screen, {scrollHeight:{value:900}, clientHeight:{value:250}})
+  screen.scrollTop = 150
+  screen.dispatchEvent(new Event('scroll'))
+  streams[0].frame({data:btoa('\r\x1b[2Kdone')})
+  await tick(100)
+  expect(el('.mobile-screen pre').textContent).toBe('实时 output\ndone')
+  expect(screen.scrollTop).toBe(150)
+  await tick(4100)
+  expect(streams).toHaveLength(1)
+  await click('.mobile-detail .mobile-switch button','动态')
+  expect(streams[0].close).toHaveBeenCalledOnce()
+  expect(composer().value).toBe('Unsent')
+  await click('.mobile-detail .mobile-switch button','终端')
+  await act(async () => streams[1].frame({ended:true}))
+  expect(el('.mobile-detail').textContent).toContain('终端已断开')
+  expect(composer().disabled).toBe(true)
+  expect(streams[1].close).toHaveBeenCalledOnce()
+  await click('.mobile-detail [aria-label="刷新"]')
+  await click('.mobile-detail .mobile-back')
+  expect(streams[2].close).toHaveBeenCalledOnce()
+  expect(inputRequest).not.toHaveBeenCalled()
+  expect(requests.some(path => path.includes('/herdr/watch'))).toBe(false)
+})
+
+test('a local shell can receive explicit input without a linked vault, agent card or structured events', async () => {
+  items[0] = {current_vault:false, created_ms:200, terminal:{address:'t1',program:'shell',pid:22,state:'live'}}
+  execution = {agent:{id:'t1',machine:'vm',state:'live',provider:'shell',herdr:true},created_ms:200,observed_ms:Date.now(),events:[]}
+  await render()
+  await click('.mobile-row','shell')
+  expect(el('.mobile-thread').textContent).toContain('查看实时输出')
+  await draft('pwd')
+  await act(async () => {
+    composer().dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}))
+  })
+  expect(inputRequest).not.toHaveBeenCalled()
+  await click('.mobile-compose button','发送')
+  expect(inputRequest).toHaveBeenCalledExactlyOnceWith({terminal:'t1',text:'pwd',instance:{pid:22,created_ms:200}})
+})
+
+test.each(['disconnected','exited','replaced','offline','removed'])('%s disables both chat and quick keys', async reason => {
+  await render()
+  await click('.mobile-row','Review release')
+  await draft('do not deliver')
+  if (reason === 'disconnected') items[1].machine_state = 'disconnected'
+  if (reason === 'exited') items[1].exit_code = 0
+  if (reason === 'replaced') items[1].created_ms = 2000
+  if (reason === 'offline') offline = true
+  if (reason === 'removed') execution.agent.state = 'removed'
+  await click('.mobile-detail [aria-label="刷新"]')
+  expect(composer().disabled).toBe(true)
+  expect(composer().value).toBe('do not deliver')
+  expect(el('.mobile-compose button').disabled).toBe(true)
+  expect(buttons('.mobile-keys button').every(button => button.disabled)).toBe(true)
+  expect(inputRequest).not.toHaveBeenCalled()
 })

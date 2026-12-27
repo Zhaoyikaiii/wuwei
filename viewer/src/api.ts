@@ -245,6 +245,32 @@ export const agentApi = {
     await (native ? Agent.unbindHerdr(terminal) : webPost('agent/herdr/unbind', {terminal}))
   },
   watchHerdr: (req: HerdrWatchRequest, signal?: AbortSignal) => (native ? Agent.watchHerdr.with({signal})(req) : webPost<HerdrFrame>('agent/herdr/watch', req, signal)),
+  watchInboxTerminal: ({terminal, created_ms}: HerdrInboxItem, receive: (frame: HerdrFrame) => void, end: () => void) => {
+    const params = new URLSearchParams({terminal: terminal.address, pid: String(terminal.pid ?? 0), created_ms: String(created_ms ?? 0)})
+    const stream = new EventSource(WUWEI_API_ORIGIN + '/api/agent/herdr/watch?' + params)
+    function close() {
+      if (!stream.onmessage) return
+      stream.onmessage = stream.onerror = null
+      stream.close()
+    }
+    // Never let EventSource silently reconnect to a new occupant.
+    stream.onerror = () => { close(); end() }
+    stream.onmessage = e => {
+      try {
+        const frame: HerdrFrame = JSON.parse(e.data)
+        if (!frame.ended) return receive(frame)
+      } catch { /* A malformed stream must be reopened from a fresh snapshot. */ }
+      close()
+      end()
+    }
+    return close
+  },
+  sendInboxInput: ({terminal: t, created_ms, kind, message}: HerdrInboxItem, input: {text: string} | {keys: string[]}) =>
+    webPost<{ok: boolean}>('agent/herdr/keys', {
+      terminal: t.address,
+      instance: {pid: t.pid ?? 0, created_ms, turn: t.turn, status: t.status, group_id: t.group_id, vault: t.vault, kind, message},
+      ...input,
+    }),
   spawnHerdr: async (req: SpawnHerdrRequest) => {
     await workspaceSync
     return native ? Agent.spawnHerdr(req) : webPost<HerdrTerminal>('agent/herdr/spawn', req)
@@ -421,6 +447,8 @@ export interface SessionRequest {
 }
 export interface PersonalExecution {
   agent: PersonalChatAgent
+  pid?: number
+  replies?: {at: number; text: string}[]
   controls?: SessionControls
   tools?: PersonalToolCall[]
   turn?: number
@@ -545,8 +573,8 @@ export const stopBoardTracking = (root: string, link: BoardTracking) =>
   webPost<{ok: boolean}>('personal/tracking/stop', trackedSession(root, link))
 export const getHerdrSessions = (signal?: AbortSignal) =>
   request<{agents: PersonalChatAgent[]}>('/api/personal/agents?herdr=1&links=1', {signal})
-export const getPersonalExecution = (id: string, signal?: AbortSignal) =>
-  request<PersonalExecution>('/api/personal/execution?' + new URLSearchParams({id}), {signal, cache: 'no-store'})
+export const getPersonalExecution = (id: string, signal?: AbortSignal, replies = false) =>
+  request<PersonalExecution>('/api/personal/execution?' + new URLSearchParams(replies ? {id, replies: '1'} : {id}), {signal, cache: 'no-store'})
 export const controlSession = (req: SessionRequest) =>
   webPost<{action: SessionOperation; id: string}>('personal/session', req)
 export const getPersonalAgents = (ids: string[], signal?: AbortSignal, links = false, herdr = false) =>

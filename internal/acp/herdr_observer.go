@@ -96,11 +96,15 @@ func (m *Manager) observeHerdr(w *herdrObserver, terminal string, size *herdrSiz
 		w.err = err
 		return
 	}
+	w.relay(st, size)
+}
+
+func (w *herdrObserver) relay(st *herdrStream, size *herdrSize) {
 	defer st.Close()
 
 	w.mu.Lock()
 	w.stream = st
-	w.control = !observe
+	w.control = size != nil
 	w.mu.Unlock()
 
 	term := st.Terminal()

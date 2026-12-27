@@ -19,10 +19,17 @@ import (
 // The desktop activity view reads only session metadata and structured events.
 // Terminal reads stay behind an explicit logs request.
 type executionSnapshot struct {
+	PID      uint32              `json:"pid,omitempty"`
+	Replies  []executionReply    `json:"replies,omitempty"`
 	Controls *sessionControls    `json:"controls,omitempty"`
 	Tools    []personal.ToolCall `json:"tools,omitempty"`
 	Agent    personal.ChatAgent  `json:"agent"`
 	executionActivity
+}
+
+type executionReply struct {
+	At   uint64 `json:"at"`
+	Text string `json:"text"`
 }
 
 type executionActivity struct {
@@ -77,6 +84,10 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 	recent, eventErr := c.ListRecentEvents(ctx, &hostv1.ListRecentEventsRequest{AgentId: id, Limit: 160})
 	out.EventsUnavailable = eventErr != nil
 	out.Events = executionEvents(recent.GetEvents(), id, info.Created)
+	if info.Herdr && r.URL.Query().Get("replies") == "1" {
+		out.PID = agent.GetPid()
+		out.Replies = assistantReplies(recent.GetEvents(), info)
+	}
 	out.Controls = availableControls(ctx, agent)
 	if info.Kind == "codex" && out.Controls != nil && !strings.Contains(id, "/") &&
 		!slices.ContainsFunc(out.Events, func(e executionEvent) bool { return e.Kind == "tool" }) {
@@ -84,6 +95,36 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 	}
 	out.ObservedMS = time.Now().UnixMilli()
 	writeJSON(w, http.StatusOK, out)
+}
+
+// Only the live chat requests assistant output. Keep raw hook data,
+// reasoning and terminal input out of both the chat and the activity API.
+func assistantReplies(events []*hostv1.HostEvent, agent agentSummary) []executionReply {
+	var replies []executionReply
+	var turn string
+	var partial bool
+	for _, event := range events {
+		msg := event.GetMessage()
+		if msg.GetRole() != "assistant" || event.GetAgentId() != agent.ID || event.GetMachine() != agent.Machine ||
+			event.GetTimestampMs() < agent.Created || msg.Text == "" {
+			continue
+		}
+		if !partial || msg.TurnId != turn {
+			replies = append(replies, executionReply{At: event.TimestampMs})
+		}
+		last := &replies[len(replies)-1]
+		if msg.Delta {
+			last.Text += msg.Text
+		} else {
+			last.Text = msg.Text
+		}
+		turn, partial = msg.TurnId, !msg.Final
+	}
+	replies = replies[max(0, len(replies)-12):]
+	for i := range replies {
+		replies[i].Text = clipPersonal(redactExecutionSecrets(replies[i].Text), 8192)
+	}
+	return replies
 }
 
 func (a agentSummary) executionActivity() executionActivity {

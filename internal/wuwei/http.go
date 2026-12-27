@@ -741,6 +741,45 @@ func agentPost[Req any](h *libraryHost, status int, fn func(context.Context, *ac
 	}
 }
 
+func (h *libraryHost) watchInboxTerminal(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	pid, pidErr := strconv.Atoi(q.Get("pid"))
+	created, createdErr := strconv.ParseUint(q.Get("created_ms"), 10, 64)
+	if q.Get("terminal") == "" || pidErr != nil || pid < 0 || createdErr != nil {
+		apiError(w, http.StatusBadRequest, errors.New("缺少终端身份"))
+		return
+	}
+	frames, err := h.ensureAgent().WatchInboxTerminal(r.Context(), q.Get("terminal"), acp.HerdrInstance{PID: pid, CreatedMS: created})
+	if err != nil {
+		apiError(w, http.StatusConflict, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("X-Accel-Buffering", "no")
+	controller := http.NewResponseController(w)
+	ticker := time.NewTicker(12 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+			_, err = io.WriteString(w, ": keepalive\n\n")
+		case frame, ok := <-frames:
+			frame.CanControl = false
+			frame.Ended = !ok
+			data, _ := json.Marshal(frame)
+			_, err = fmt.Fprintf(w, "data: %s\n\n", data)
+			if !ok {
+				return
+			}
+		}
+		if err != nil || controller.Flush() != nil {
+			return
+		}
+	}
+}
+
 func (h *libraryHost) handler(port, viewer string) http.Handler {
 	mux := http.NewServeMux()
 	h.personalRoutes(mux)
@@ -1045,6 +1084,7 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	}) (any, error) {
 		return okMap, m.UnbindHerdr(ctx, req.Terminal)
 	}))
+	mux.HandleFunc("GET /api/agent/herdr/watch", h.watchInboxTerminal)
 	mux.HandleFunc("POST /api/agent/herdr/watch", agentPost(h, http.StatusOK, func(ctx context.Context, m *acp.Manager, req acp.HerdrWatchRequest) (any, error) {
 		return m.WatchHerdr(ctx, req)
 	}))
@@ -1086,10 +1126,18 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	mux.HandleFunc("POST /api/agent/herdr/focus", agentPost(h, http.StatusOK, func(_ context.Context, m *acp.Manager, req struct{ Terminal, Mode string }) (any, error) {
 		return okMap, m.FocusHerdr(req.Terminal, req.Mode)
 	}))
-	mux.HandleFunc("POST /api/agent/herdr/keys", agentPost(h, http.StatusOK, func(_ context.Context, m *acp.Manager, req struct {
-		Terminal string   `json:"terminal"`
-		Keys     []string `json:"keys"`
+	mux.HandleFunc("POST /api/agent/herdr/keys", agentPost(h, http.StatusOK, func(ctx context.Context, m *acp.Manager, req struct {
+		Terminal string               `json:"terminal"`
+		Keys     []string             `json:"keys"`
+		Text     string               `json:"text"`
+		Instance *acp.HerdrInboxInput `json:"instance"`
 	}) (any, error) {
+		if req.Instance != nil {
+			return okMap, m.SendInboxInput(ctx, req.Terminal, *req.Instance, req.Text, req.Keys)
+		}
+		if req.Text != "" {
+			return nil, errors.New("缺少终端身份")
+		}
 		return okMap, m.SendHerdrKeys(req.Terminal, req.Keys)
 	}))
 	mux.HandleFunc("POST /api/agent/start", agentPost(h, http.StatusOK, func(ctx context.Context, m *acp.Manager, req acp.StartRequest) (any, error) { return m.Start(ctx, req) }))

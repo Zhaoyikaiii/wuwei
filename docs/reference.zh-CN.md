@@ -828,7 +828,10 @@ flowchart TD
 | `POST /api/agent/start`、`prompt`、`cancel`、`close` | 共用 `/api/agent/` 前缀，分别用于启动会话、提问、取消本轮和关闭会话。提问返回 `202`，可按 `card_id` 和 `turn_id` 匹配流式事件。 |
 | `POST /api/agent/policy`、`POST /api/agent/permission` | 设置会话权限策略或回应 ACP 授权请求。 |
 | `GET /api/agent/herdr`、`POST /api/agent/herdr/focus`、`POST /api/agent/herdr/keys` | 列出活跃终端、聚焦或预览终端、发送按键。启动会话时用 `terminal` 指定要连接的终端地址。 |
-| `POST /api/agent/herdr/watch` | 传入 `card_id`、`generation`、每次连接唯一的 `watch_id` 和 `action`。先 `open`，再依次 `read`，最后 `close`。按返回的 `cols` 和 `rows` 创建终端，依次写入 Base64 解码后的 `data`。空帧继续读，`ended` 表示结束。SSE 只传递 Herdr 会话状态。默认只读。尺寸帧带有 `can_control: true` 时，可用新的 ID 和 `control: true`、`cols`、`rows` 重新 `open` 接管同一终端。接管期间可按顺序发送 `input`（Base64 编码的 `data`，解码后每次最多 32 KiB）和 `resize`（`cols`、`rows`）。`close` 仅断开连接。 |
+| `GET /api/agent/herdr/inbox`、`GET /api/personal/execution?id=…&replies=1` | 列出各机器的终端并读取指定会话的执行动态。可选的 `replies=1` 会带上主机上报的近期助手回复。 |
+| `GET /api/agent/herdr/watch` | 使用收件箱中选定会话的 `terminal` 地址、`pid` 和 `created_ms`，缺失的数值填零。独立的只读 SSE 流传递尺寸和 Base64 数据帧。关闭流即停止观察。 |
+| `POST /api/agent/herdr/keys` | 从收件箱操作时，传入 `terminal` 地址、`instance` 快照（`pid`、`created_ms`、`turn`、`status`、`group_id`、`vault`、`kind`、`message`）及 `text` 或 `keys`。服务端重新核对当前终端后，粘贴并提交原文或发送快捷键。 |
+| `POST /api/agent/herdr/watch` | 传入 `card_id`、`generation`、每次连接唯一的 `watch_id` 和 `action`。先 `open`，再依次 `read`，最后 `close`。按返回的 `cols` 和 `rows` 创建终端，依次写入 Base64 解码后的 `data`。空帧继续读，`ended` 表示结束。共享事件流只传递 Herdr 会话状态。默认只读。尺寸帧带有 `can_control: true` 时，可用新的 ID 和 `control: true`、`cols`、`rows` 重新 `open` 接管同一终端。接管期间可按顺序发送 `input`（Base64 编码的 `data`，解码后每次最多 32 KiB）和 `resize`（`cols`、`rows`）。`close` 仅断开连接。 |
 | `POST /api/reindex` | 将索引与磁盘重新核对，返回 `202`。 |
 | `GET /api/graph` | 返回图节点和满足过滤条件的有向边。指定 `center` 可查询局部图，`hops` 支持 0–6，`limit` 为 1–5,000 个节点，含中心节点。 |
 | `GET /api/neighbors?path=...` | 分页查询一跳邻居。`direction` 可取 `in`、`out` 或 `both`，`total` 为去重后的邻居笔记数。 |

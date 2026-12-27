@@ -42,11 +42,11 @@ function withRecentEvents(previous: PersonalExecution | undefined, next: Persona
 
 export const executionKey = (id: string) => ['personal', 'agents', 'execution', id]
 
-export function useExecution(id: string) {
+export function useExecution(id: string, replies = false) {
   return useQuery({
-    queryKey: executionKey(id),
+    queryKey: replies ? [...executionKey(id), 'replies'] : executionKey(id),
     queryFn: async ({signal, queryKey, client}) => {
-      const next = await getPersonalExecution(id, signal)
+      const next = await getPersonalExecution(id, signal, replies)
       if (next.agent.id !== id) throw new Error(tr('无法刷新会话状态'))
       return withRecentEvents(client.getQueryData<PersonalExecution>(queryKey), next)
     },
@@ -55,6 +55,7 @@ export function useExecution(id: string) {
       if (q.state.error) return 8000
       const state = q.state.data?.agent.state
       if (state === 'finished' || state === 'removed') return false
+      if (replies) return 2500
       if (state === 'idle' || state === 'done') return 5000
       return 1500
     },

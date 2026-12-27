@@ -726,8 +726,21 @@ func (c *herdrRPC) attachTerminal(ctx context.Context, terminal string, cols, ro
 	return c.registerChannel(res.Channel, res.Terminal)
 }
 
-func (c *herdrRPC) sendTerminal(ctx context.Context, terminal, text string) error {
-	return c.call(ctx, "terminal.send", map[string]any{"terminal": terminal, "text": text}, nil)
+func (c *herdrRPC) sendTerminal(ctx context.Context, terminal, text string, answerQuestion bool) error {
+	params := map[string]any{"terminal": terminal, "text": text}
+	if answerQuestion {
+		params["force"] = true
+	}
+	var result struct {
+		Accepted *bool `json:"accepted"`
+	}
+	if err := c.call(ctx, "terminal.send", params, &result); err != nil {
+		return err
+	}
+	if result.Accepted != nil && !*result.Accepted {
+		return errors.New("终端未接受消息")
+	}
+	return nil
 }
 
 func (c *herdrRPC) sendKeys(ctx context.Context, terminal string, keys []string) error {

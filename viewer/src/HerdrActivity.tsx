@@ -60,7 +60,7 @@ function at(row: Activity) {
 
 // Wuwei and Codex supply one record per call. Only Herdr events need
 // pairing by id, since concurrent calls can finish out of order.
-function toParts(events: Activity[]) {
+export function herdrParts(events: Activity[]) {
   const pending = new Map<string, number>()
   const content: ThreadAssistantMessagePart[] = []
   for (const [index, row] of events.entries()) {
@@ -128,17 +128,24 @@ export function PersonalToolTrace({tools, live}: {tools: PersonalToolCall[]; liv
 function ActivityGroup({events, tone, compact, toolsOnly, children: summary}: {
   events: Activity[]; tone: ReturnType<typeof sessionState>['tone']; compact: boolean; toolsOnly?: boolean; children: ReactNode
 }) {
-  const [open, setOpen] = useState(!compact)
   const id = useId()
   const message = useMemo<ThreadAssistantMessage>(() => ({
     id, role: 'assistant', createdAt: new Date(at(events[0])),
-    content: toParts(events),
+    content: herdrParts(events),
     status: tone === 'active' ? {type: 'running'} : tone === 'blocked' ? {type: 'requires-action', reason: 'interrupt'}
       : tone === 'error' ? {type: 'incomplete', reason: 'error'} : {type: 'complete', reason: 'unknown'},
     metadata: {unstable_state: null, unstable_annotations: [], unstable_data: [], steps: [], custom: {}},
   }), [id, events, tone])
   return <MessageProvider message={message} index={0}>
-    <MessagePrimitive.GroupedParts groupBy={group} indicator="never">
+    <HerdrActivityParts compact={compact} toolsOnly={toolsOnly}>{summary}</HerdrActivityParts>
+  </MessageProvider>
+}
+
+export function HerdrActivityParts({compact = false, toolsOnly, children: summary}: {
+  compact?: boolean; toolsOnly?: boolean; children?: ReactNode
+}) {
+  const [open, setOpen] = useState(!compact)
+  return <MessagePrimitive.GroupedParts groupBy={group} indicator="never">
       {({part, children}) => {
         switch (part.type) {
           case 'group-activity':
@@ -161,6 +168,5 @@ function ActivityGroup({events, tone, compact, toolsOnly, children: summary}: {
           default: return null
         }
       }}
-    </MessagePrimitive.GroupedParts>
-  </MessageProvider>
+  </MessagePrimitive.GroupedParts>
 }

@@ -93,23 +93,29 @@ func cleanEvalPath(p string) string {
 }
 
 func parseHerdrStatusField(raw json.RawMessage) (state, msg string) {
+	state, msg, _ = herdrStatus(raw)
+	return state, msg
+}
+
+func herdrStatus(raw json.RawMessage) (state, msg, kind string) {
 	if t := strings.TrimSpace(string(raw)); t == "" || t == "null" {
-		return "", ""
+		return "", "", ""
 	}
 	if json.Unmarshal(raw, &state) == nil {
-		return strings.TrimSpace(state), ""
+		return strings.TrimSpace(state), "", ""
 	}
 	var obj struct {
 		State string `json:"state"`
+		Kind  string `json:"kind"`
 		Word  string `json:"word"`
 		Msg   string `json:"msg"`
 		Text  string `json:"text"`
 		Title string `json:"title"`
 	}
 	if json.Unmarshal(raw, &obj) == nil {
-		return firstNonEmpty(obj.State, obj.Word), firstNonEmpty(obj.Msg, obj.Text, obj.Title)
+		return firstNonEmpty(obj.State, obj.Word), firstNonEmpty(obj.Msg, obj.Text, obj.Title), obj.Kind
 	}
-	return "", ""
+	return "", "", ""
 }
 
 type herdrForeground struct {
@@ -121,6 +127,7 @@ type herdrForeground struct {
 
 type herdrTermSnap struct {
 	PID        int               `json:"pid"`
+	CreatedMS  uint64            `json:"created_ms"`
 	Address    string            `json:"address"`
 	Name       string            `json:"name"`
 	Agent      string            `json:"agent"`
@@ -504,10 +511,19 @@ func (m *Manager) Herdr(vaultRoot, groupID string) HerdrStatus {
 // access to open a terminal in a workspace.
 type HerdrInboxItem struct {
 	Terminal     HerdrTerminal `json:"terminal"`
+	CreatedMS    uint64        `json:"created_ms,omitempty"`
 	CurrentVault bool          `json:"current_vault"`
 	MachineState string        `json:"machine_state,omitempty"`
+	Kind         string        `json:"kind,omitempty"`
 	Message      string        `json:"message,omitempty"`
 	ExitCode     *int          `json:"exit_code,omitempty"`
+}
+
+func inboxMessage(message string) string {
+	if r := []rune(message); len(r) > 200 {
+		return string(r[:200]) + "…"
+	}
+	return message
 }
 
 func inboxItems(root string, list herdrListResult) []HerdrInboxItem {
@@ -524,14 +540,11 @@ func inboxItems(root string, list herdrListResult) []HerdrInboxItem {
 			continue
 		}
 		term := toHerdrTerminal(t, norm)
-		_, message := parseHerdrStatusField(t.Status)
-		if r := []rune(message); len(r) > 200 {
-			message = string(r[:200]) + "…"
-		}
+		_, message, kind := herdrStatus(t.Status)
 		items = append(items, HerdrInboxItem{
-			Terminal: term, CurrentVault: sameVaultPath(term.Vault, root),
+			Terminal: term, CreatedMS: t.CreatedMS, CurrentVault: sameVaultPath(term.Vault, root),
 			MachineState: states[term.Machine],
-			Message:      message, ExitCode: t.ExitCode,
+			Kind:         kind, Message: inboxMessage(message), ExitCode: t.ExitCode,
 		})
 	}
 	return items
@@ -1552,7 +1565,7 @@ func (m *Manager) runHerdrTurn(s *cardSession, t *promptTurn, req PromptRequest)
 			err = t.ctx.Err()
 		}
 		if err == nil {
-			err = c.sendTerminal(sctx, term, prompt)
+			err = c.sendTerminal(sctx, term, prompt, false)
 		}
 		cancel()
 		if err != nil {

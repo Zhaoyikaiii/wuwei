@@ -1,0 +1,136 @@
+package acp
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+)
+
+// A terminal address is reusable. Pin the process selected in the inbox,
+// independently of any canvas card, workspace grant or active vault.
+type HerdrInstance struct {
+	PID       int    `json:"pid"`
+	CreatedMS uint64 `json:"created_ms"`
+}
+
+var errInboxChanged = errors.New("终端已变化，请刷新后重试")
+
+func (id HerdrInstance) matches(address string, t herdrTermSnap) bool {
+	if address == "" || t.Address != address || id.PID != t.PID || id.CreatedMS != t.CreatedMS {
+		return false
+	}
+	state, _ := parseHerdrStatusField(t.Status)
+	return (t.State == "" || t.State == "live") && t.ExitCode == nil &&
+		!slices.Contains([]string{"finished", "removed", "exited", "disconnected", "lost", "offline"}, state)
+}
+
+// Check the same core that will receive the command. Only exact inbox
+// addresses qualify, never aliases resolved by terminal.get.
+func (m *Manager) inboxTerminal(ctx context.Context, address string, id HerdrInstance) (*herdrRPC, herdrTermSnap, error) {
+	c, err := m.herdrClient(ctx)
+	if err != nil {
+		return nil, herdrTermSnap{}, err
+	}
+	list, err := c.listTerminals(ctx)
+	if err != nil {
+		return nil, herdrTermSnap{}, err
+	}
+	if name := terminalMachine(address); name != "" {
+		machines := list.Machines
+		if len(machines) == 0 {
+			machines, err = c.listMachines(ctx)
+			if err != nil {
+				return nil, herdrTermSnap{}, err
+			}
+		}
+		if !slices.ContainsFunc(machines, func(machine herdrMachineWire) bool {
+			return machine.Name == name && machine.State == "connected"
+		}) {
+			return nil, herdrTermSnap{}, errors.New("目标机器已断开")
+		}
+	}
+	for _, t := range list.Terminals {
+		if id.matches(address, t) {
+			return c, t, nil
+		}
+	}
+	return nil, herdrTermSnap{}, errInboxChanged
+}
+
+type HerdrInboxInput struct {
+	HerdrInstance
+	Turn    int    `json:"turn"`
+	Status  string `json:"status"`
+	Kind    string `json:"kind"`
+	GroupID string `json:"group_id"`
+	Vault   string `json:"vault"`
+	Message string `json:"message"`
+}
+
+func (m *Manager) SendInboxInput(ctx context.Context, address string, expected HerdrInboxInput, text string, keys []string) error {
+	// Herdr can wait up to a minute for a human draft before submitting.
+	ctx, cancel := context.WithTimeout(ctx, 75*time.Second)
+	defer cancel()
+	check, stop := context.WithTimeout(ctx, 5*time.Second)
+	c, current, err := m.inboxTerminal(check, address, expected.HerdrInstance)
+	stop()
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(current.Labels["wuwei_group"]) != expected.GroupID ||
+		strings.TrimSpace(current.Labels["wuwei_vault"]) != expected.Vault || current.Turn != expected.Turn {
+		return errInboxChanged
+	}
+	state, message, kind := herdrStatus(current.Status)
+	samePrompt := state == expected.Status && kind == expected.Kind && inboxMessage(message) == expected.Message
+	// terminal.send preserves the text and submits with Enter. Herdr refuses
+	// blocked prompts by default. Only answer a verified free-text question,
+	// never type a chat message through a permission or login prompt.
+	if len(keys) == 0 && strings.TrimSpace(text) != "" && !strings.ContainsRune(text, 0) {
+		if (state == "blocked" || expected.Status == "blocked") && !samePrompt {
+			return errInboxChanged
+		}
+		return c.sendTerminal(ctx, address, text, state == "blocked" && kind == "question")
+	}
+	if text != "" || state != expected.Status {
+		return errInboxChanged
+	}
+	if len(keys) == 1 && (keys[0] == "enter" || keys[0] == "esc" || keys[0] == "ctrl+c") {
+		if state == "blocked" && !samePrompt {
+			return errInboxChanged
+		}
+		return c.sendKeys(ctx, address, keys)
+	}
+	if len(keys) == 2 && (keys[0] == "y" || keys[0] == "n") && keys[1] == "enter" && samePrompt &&
+		kind != "auth" && slices.Contains([]string{"blocked", "permission", "question", "waiting", "attention"}, state) {
+		return c.sendKeys(ctx, address, keys)
+	}
+	return errors.New("无效的终端输入")
+}
+
+// Observe on an independent read-only channel. Closing the HTTP stream
+// detaches only this viewer, leaving any desktop observer untouched.
+func (m *Manager) WatchInboxTerminal(ctx context.Context, address string, id HerdrInstance) (<-chan HerdrFrame, error) {
+	open, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	c, _, err := m.inboxTerminal(open, address, id)
+	if err != nil {
+		return nil, err
+	}
+	st, err := c.attachTerminal(open, address, 0, 0, 300, true)
+	if err != nil {
+		return nil, err
+	}
+	if !id.matches(address, st.Terminal()) {
+		st.Close()
+		return nil, errInboxChanged
+	}
+	w := &herdrObserver{ctx: ctx, frames: make(chan HerdrFrame, 16)}
+	go func() {
+		defer close(w.frames)
+		w.relay(st, nil)
+	}()
+	return w.frames, nil
+}

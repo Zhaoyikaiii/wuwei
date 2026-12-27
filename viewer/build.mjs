@@ -38,9 +38,10 @@ for (const output of Object.values(result.metafile.outputs)) {
   }
 }
 const sections = [...packages].map((dir) => {
-  const {name, version} = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+  const {name, version, license} = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
   const files = readdirSync(dir).filter((f) => /^(licen[cs]e|notice|copying)(\.|$)/i.test(f)).sort()
-  if (!files.length) throw new Error('Missing license for ' + name)
-  return name + '@' + version + '\n\n' + files.map((f) => readFileSync(join(dir, f), 'utf8').trimEnd()).join('\n\n')
+  if (files.length) return name + '@' + version + '\n\n' + files.map((f) => readFileSync(join(dir, f), 'utf8').trimEnd()).join('\n\n')
+  if (license) return name + '@' + version + '\n\nLicense: ' + license + ' (no LICENSE file shipped in package)'
+  throw new Error('Missing license for ' + name)
 }).sort()
 writeFileSync(join(assets, 'THIRD-PARTY-LICENSES.txt'), 'Third-party licenses for Wuwei Local Web\n\n' + sections.join('\n\n' + '='.repeat(72) + '\n\n') + '\n')

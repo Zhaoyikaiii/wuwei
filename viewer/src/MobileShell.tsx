@@ -4,17 +4,15 @@ import {post, type HerdrTerminal, type PersonalChatAgent} from './api'
 import {isLiveTerminal} from './agentLabels'
 import {Desk, readNote, useDesk} from './desk'
 import {groupLabel, type Group} from './groupState'
-import {executionStep} from './HerdrActivity'
 import {machineLabel} from './HerdrHub'
 import {Icon} from './Icon'
 import {tr, type Message} from './i18n'
 import type {useHerdrInbox} from './Inbox'
 import {inboxKey, inboxMachine, markInboxRead, type InboxRow, type InboxStatus} from './inboxModel'
-import {ReadOnlyActivity} from './KanbanReview'
+import {MobileSession} from './MobileSession'
 import {useMobileNotifications} from './mobileNotifications'
 import type {HerdrInboxItem, QueryResult} from './mygo'
-import {useExecution} from './PersonalExecution'
-import {matchesSession, sessionState} from './PersonalSessions'
+import {sessionState} from './PersonalSessions'
 import {localTime} from './ProjectControls'
 import {ProjectHub} from './ProjectHub'
 import {Reading} from './Reading'
@@ -50,7 +48,8 @@ export function useMobileView(root: string) {
 // Feed explicit host permission states into the same transition log as blocked turns.
 export function mobileStatus({terminal, exit_code}: HerdrInboxItem): InboxStatus | undefined {
   if (exit_code != null) return exit_code || terminal.status === 'error' ? 'error' : 'finished'
-  if (isLiveTerminal(terminal) && sessionState(terminal.status || '').tone === 'blocked') return 'blocked'
+  if (isLiveTerminal(terminal) && (sessionState(terminal.status || '').tone === 'blocked' ||
+      terminal.status === 'attention' || terminal.status === 'waiting')) return 'blocked'
   return undefined
 }
 
@@ -103,56 +102,6 @@ function State({status}: {status: InboxStatus}) {
 function attentionLabel(status?: string) {
   const state = sessionState(status || '')
   return tr(state.tone === 'blocked' && status !== 'blocked' ? state.label : '等待确认')
-}
-
-function SessionDetail({selected, row, machine, group, inbox, refresh, close, target}: {
-  selected: InboxRow; row?: InboxRow; machine: string; group?: string; inbox: Inbox; refresh: () => void; close: () => void
-  target?: PersonalChatAgent
-}) {
-  const {terminal: t, status, message, exit_code, current_vault} = row ?? selected
-  const {root} = useDesk()
-  const other = !current_vault && !!t.vault
-  const live = row && !other && !inbox.query.isError && isLiveTerminal(t) && exit_code == null
-  // The activity API is read-only. Never attach an xterm, resize the remote
-  // terminal, or show a later occupant of a reused address.
-  const query = useExecution(live ? t.address : '')
-  const data = query.data
-  const valid = live && data && data.agent.herdr && (!t.machine || data.agent.machine === t.machine) &&
-    (!data.agent.group_id || t.group_id === data.agent.group_id) && (!t.turn || !data.turn || t.turn === data.turn) &&
-    (!target?.created_ms || matchesSession(data, target.id, target.machine, target.created_ms))
-  const preview = valid && !query.isError ? data : undefined
-  const detail = (preview && executionStep(preview)) || message
-  return <Detail title={tr('会话详情')} back={close} busy={inbox.query.isFetching || query.isFetching}
-    refresh={() => { refresh(); if (live) void query.refetch() }}>
-    <div className="mobile-info">
-      <h2>{nameOf(t)}</h2>
-      <div className="mobile-meta">
-        <State status={status} />
-        {status === 'blocked' && attentionLabel(preview?.agent.state || t.status)}
-        {status === 'error' && tr(exit_code ? '异常退出' : '异常')}
-        {exit_code != null && <code>{tr('退出码 {0}', exit_code)}</code>}
-        {t.turn != null && <code>{tr('第 {0} 轮', t.turn)}</code>}
-      </div>
-      <dl>
-        <dt>{tr('目标机器')}</dt><dd><code>{machine}</code></dd>
-        <dt>{tr('终端地址')}</dt><dd><code>{t.address}</code></dd>
-        <dt>{tr('工作目录')}</dt><dd><code>{t.cwd || '—'}</code></dd>
-        <dt>{tr('知识库')}</dt><dd><code>{t.vault || (current_vault ? root : tr('未关联'))}</code></dd>
-        <dt>{tr('工作组')}</dt><dd>{(current_vault && group) || <code>{t.group_id || tr('未关联')}</code>}</dd>
-      </dl>
-      <h3>{tr('实时预览')}</h3>
-      {detail && <p>{detail}</p>}
-      {!row ? <p role="status">{tr('终端已变化，请刷新后重试')}</p>
-        : inbox.query.isError ? <p role="alert">{tr('刷新失败，以下为上次结果')}</p>
-        : other ? <p>{tr('请在原知识库打开此会话')}</p>
-        : !live ? <p>{tr('会话已离线，保留历史供查看')}</p>
-        : query.isPending ? <p>{tr('正在读取执行状态…')}</p>
-        : !preview ? <p role="status">{tr('暂时无法读取执行记录')}</p>
-        : <p><time>{localTime(preview.observed_ms)}</time> · {tr(sessionState(preview.agent.state).label)}</p>}
-      {preview?.events_unavailable && <p>{tr('暂时无法读取执行记录')}</p>}
-    </div>
-    {preview && <ReadOnlyActivity data={preview} />}
-  </Detail>
 }
 
 export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, retryPull, onCanvas}: Props) {
@@ -209,7 +158,9 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
     if (log.events.some(e => !e.read && e.key === key)) updateLog(markInboxRead(log, e => e.key === key))
     select({row})
   }
-  const current = selected && byKey.get(inboxKey(selected.row.terminal))
+  const match = selected && byKey.get(inboxKey(selected.row.terminal))
+  const current = match && match.created_ms === selected?.row.created_ms && match.terminal.vault === selected?.row.terminal.vault
+    ? match : undefined
   return <main className="mobile-shell">
     <header className="mobile-header">
       <strong>{vault}</strong>
@@ -277,10 +228,9 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
                 {t.turn != null ? <code className="mobile-turn">{tr('第 {0} 轮', t.turn)}</code> : row.status === 'working' && since &&
                   <code className="mobile-turn">{tr('已观察 {0} 秒', Math.max(0, Math.round((query.dataUpdatedAt - since) / 1000)))}</code>}
               </span>
-              {row.filter === 'attention' && <span className="mobile-reason">
-                {row.exit_code ? <code>{tr('退出码 {0}', row.exit_code)}</code> : row.message && row.message !== name ? row.message
-                  : row.status === 'error' ? tr('异常') : attentionLabel(t.status)}
-              </span>}
+              {row.exit_code ? <span className="mobile-reason"><code>{tr('退出码 {0}', row.exit_code)}</code></span>
+                : row.message && row.message !== name ? <span className="mobile-reason">{row.message}</span>
+                : row.filter === 'attention' && <span className="mobile-reason">{row.status === 'error' ? tr('异常') : attentionLabel(row.kind || t.status)}</span>}
             </button>
           })}
         </>}
@@ -289,7 +239,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
     {openedTasks && <Activity mode={tab === '任务' ? 'visible' : 'hidden'}>
       {desk.workspaceReady ? <ProjectHub inline inbox={inbox} openNote={openNote}
       follow={(_, target) => {
-        const row = rows.find(r => r.terminal.address === target.id && r.current_vault)
+        const row = rows.find(r => r.terminal.address === target.id && (!r.terminal.machine || r.terminal.machine === target.machine))
         if (row) select({row, target})
         else { setTab('会话'); setHistory(false); setFilter('all'); setMachine('*') }
       }} /> : <div className="mobile-error" role="status">{desk.issue || tr('正在读取…')}
@@ -317,7 +267,9 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
         {retryPull && <button type="button" className="text-button" onClick={retryPull}>{tr('拉取失败 · 重试')}</button>}
       </div>
     </Detail>}
-    {selected && <SessionDetail selected={selected.row} target={selected.target} row={current} refresh={refresh} inbox={inbox}
+    {selected && <MobileSession key={inboxKey(selected.row.terminal) + selected.row.created_ms} selected={selected.row} target={selected.target}
+      current={current} title={nameOf((current ?? selected.row).terminal)}
+      connected={!!current && !offline && inboxMachine(current.terminal.machine, known, current.machine_state).online} refresh={refresh} inbox={inbox}
       machine={machineLabel(selected.row.terminal, local)} group={names.get(selected.row.terminal.group_id || '')} close={() => select(undefined)} />}
     {note && <NoteReader initial={note} close={() => openNote('')} search={q => { openNote(''); setSearch(q); setTab('笔记') }} />}
   </main>

@@ -385,8 +385,10 @@ export interface HerdrFrame {
  */
 export interface HerdrInboxItem {
   terminal: HerdrTerminal;
+  created_ms?: number;
   current_vault: boolean;
   machine_state?: string;
+  kind?: string;
   message?: string;
   exit_code?: number;
 }
