@@ -100,7 +100,7 @@ function Assign({choose, disabled}: {choose: (agent: PersonalChatAgent) => void;
 
 // Reuse the assistant's structured timeline without opening chat, subscribing
 // to its event stream, or giving the read-only inspector a composer.
-function Activity({data}: {data: PersonalExecution}) {
+export function ReadOnlyActivity({data}: {data: PersonalExecution}) {
   const runtime = useExternalStoreRuntime<ThreadMessage>({messages: [], isDisabled: true, onNew: async () => {}})
   return <AssistantRuntimeProvider runtime={runtime}>
     <HerdrActivityUI />
@@ -180,7 +180,7 @@ function Inspection({root, link, picker, title, current, choose, finish, reversi
           {current && agent?.herdr && agent.state === 'permission' && !link.stale && data.exit_code == null &&
             <TaskPermission root={root} link={link} turn={data.turn} disabled={query.isFetching} />}
           {!report && data.detail && data.exit_code != null && <p>{tr('退出码 {0}', data.exit_code)}</p>}
-          {!!data.events.length && <Activity data={data} />}
+          {!!data.events.length && <ReadOnlyActivity data={data} />}
           {!report && data.events_unavailable && <p>{tr('暂时无法读取执行记录')}</p>}
           {done && !otherPending && !data.pending && <p className="kb-verdict">{!finish ? tr('当前列不允许直接移至「已完成」') :
             reversible ? tr('核对结果后可将任务移至「已完成」') :

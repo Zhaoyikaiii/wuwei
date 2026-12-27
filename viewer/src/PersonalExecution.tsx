@@ -42,7 +42,7 @@ function withRecentEvents(previous: PersonalExecution | undefined, next: Persona
 
 export const executionKey = (id: string) => ['personal', 'agents', 'execution', id]
 
-function useExecution(id: string) {
+export function useExecution(id: string) {
   return useQuery({
     queryKey: executionKey(id),
     queryFn: async ({signal, queryKey, client}) => {

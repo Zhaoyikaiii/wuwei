@@ -1,5 +1,16 @@
 // Chinese source messages are the keys. Numbered placeholders may be reordered.
 export const english = {
+  "手机视图": "Mobile view",
+  "任务": "Tasks",
+  "连接状态": "Connection status",
+  "{0} 台在线": "{0} online",
+  "会话详情": "Session details",
+  "终端地址": "Terminal address",
+  "开启浏览器通知": "Enable notifications",
+  "关闭浏览器通知": "Disable notifications",
+  "浏览器通知不可用，请检查网站权限": "Notifications unavailable. Check site permissions.",
+  "Herdr · {0}": "Herdr · {0}",
+  "{0} 条新通知": "{0} new notifications",
   "部分所选任务已不可用": "Some selected tasks are unavailable.",
   "移除不可用任务": "Remove unavailable tasks",
   "未找到回执，请在助手中核对": "Receipt unavailable. Check the assistant.",

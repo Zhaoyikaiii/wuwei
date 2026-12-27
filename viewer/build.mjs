@@ -10,7 +10,8 @@ const assets = join(dist, 'assets')
 await mkdir(assets, {recursive: true})
 buildDarkline(assets)
 const result = await build({
-  entryPoints: {app: 'src/index.tsx', globalLayout: 'src/globalLayout.worker.ts'},
+  entryPoints: {app: 'src/index.tsx', globalLayout: 'src/globalLayout.worker.ts',
+    ...(!desktop && {notificationWorker: 'src/notificationWorker.js'})},
   outdir: assets,
   bundle: true,
   splitting: true,

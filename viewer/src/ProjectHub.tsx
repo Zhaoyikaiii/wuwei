@@ -52,14 +52,15 @@ function useDrafts<T extends object>(empty:T) {
   })
 }
 
-export function ProjectHub({children, inbox, ...actions}: Actions & {children:ReactNode; inbox:Inbox}) {
+export function ProjectHub({children, inbox, inline, ...actions}: Actions & {children?:ReactNode; inbox:Inbox; inline?:boolean}) {
   const desk = useDesk()
   const {root,workspaceReady,revision} = desk
   const [state, set] = useState(()=>initial(root))
   const plans = useDrafts<PlanDraft>({goal:'',steps:[],issue:''})
   const assignments = useDrafts<AssignmentDraft>({sync:true})
   if (root !== state.root) set(initial(root))
-  const {log, tab, alert} = state
+  const {log, alert} = state
+  const tab = state.tab ?? (inline ? tabs[0] : undefined)
   const enabled = !!root && workspaceReady
   const query = useQuery({
     queryKey:['personal','tracking',root,'projects'],
@@ -118,25 +119,27 @@ export function ProjectHub({children, inbox, ...actions}: Actions & {children:Re
     coversInbox(log,linked.get(r.terminal.address),r.terminal.address,r.status,alert)).map(r=>inboxKey(r.terminal)))
   const controls = enabled ? {log,count:unread.length,tab,show,managed,
     later:(path:string,until?:number)=>save(delayTask(log,path,until))} : undefined
+  const overview = enabled && tab && <Overview key={root} inline={inline} tab={tab} show={show} rows={rows} byPath={byPath} {...actions}
+    plans={plans} assignments={assignments} filter={state.project} setProject={project=>set(s=>({...s,project}))}
+    projects={valid ? data!.projects : {}} loading={query.isLoading} error={!valid && !query.isLoading}
+    refresh={()=>void refetch()} read={read} quiet={()=>save({...log,quiet:!log.quiet})} />
   return <ProjectControls value={controls}>
     {children}
     {subject && latest && !tab && (!inbox.alert || managed.has(inbox.alert.key)) && <button type="button" className="inbox-banner project-banner" aria-live="polite"
       onClick={()=>show('任务提醒')}>{tr(latest.reason)} · {subject.item.title || latest.path}{unread.length>1 && ' +' + (unread.length-1)}</button>}
-    {enabled && tab && createPortal(<Overview key={root} tab={tab} show={show} rows={rows} byPath={byPath} {...actions}
-      plans={plans} assignments={assignments} filter={state.project} setProject={project=>set(s=>({...s,project}))}
-      projects={valid ? data!.projects : {}} loading={query.isLoading} error={!valid && !query.isLoading}
-      refresh={()=>void refetch()} read={read} quiet={()=>save({...log,quiet:!log.quiet})} />,document.body)}
+    {inline ? overview : overview && createPortal(overview,document.body)}
   </ProjectControls>
 }
 
 type Props = Actions & {
+  inline?:boolean
   plans:(key:string)=>Draft<PlanDraft>; assignments:(key:string)=>Draft<AssignmentDraft>
   filter:string; setProject:(project:string)=>void
   tab:ProjectTab; show:(tab?:ProjectTab)=>void; rows:WorkItem[]; byPath:Map<string,WorkItem>
   projects:Record<string,string>; error:boolean; loading:boolean; refresh:()=>void
   read:(paths:Set<string>)=>void; quiet:()=>void
 }
-function Overview({tab,show,rows,byPath,projects,loading,error,refresh,read,quiet,openNote,follow,
+function Overview({inline,tab,show,rows,byPath,projects,loading,error,refresh,read,quiet,openNote,follow,
   filter,setProject,plans,assignments}:Props) {
   const {log,count} = useProjects()!
   const desk = useDesk()
@@ -197,8 +200,7 @@ function Overview({tab,show,rows,byPath,projects,loading,error,refresh,read,quie
     show(t)
   }
   const title = tr('项目总览')
-  return <>
-    <Modal title={title} close={close} className="project-hub">
+  const content = <>
       <header>
         <h2>{title}</h2>
         <select aria-label={tr('筛选项目')} value={project} disabled={move.isPending || !!handoff} onChange={e=>setProject(e.target.value)}>
@@ -206,7 +208,7 @@ function Overview({tab,show,rows,byPath,projects,loading,error,refresh,read,quie
           {Object.entries(projects).map(([path,name])=><option key={path} value={path}>{name || path}</option>)}
         </select>
         <button type="button" className="icon-button" aria-label={tr('刷新项目')} title={tr('刷新项目')} disabled={busy || loading} onClick={refreshView}><Icon name="refresh" /></button>
-        <button type="button" className="icon-button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>
+        {!inline && <button type="button" className="icon-button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>}
       </header>
       <nav aria-label={title}>{tabs.map(t=><button type="button" key={t} aria-pressed={t===tab} disabled={move.isPending}
         onClick={()=>switchTab(t)}>{tr(t)}{t==='任务提醒' && count>0 ? ' '+count : ''}</button>)}</nav>
@@ -249,7 +251,10 @@ function Overview({tab,show,rows,byPath,projects,loading,error,refresh,read,quie
             busy={busy} {...assignment} />}
         </>}
       </div>
-    </Modal>
+  </>
+  return <>
+    {inline ? <section className="project-hub" aria-label={title}>{content}</section>
+      : <Modal title={title} close={close} className="project-hub">{content}</Modal>}
     {review && <KanbanReview root={desk.root} review={review} close={()=>setReview(undefined)}
       current={!!selected && selected.item.content_hash===review.item.content_hash && selected.item.value===review.item.value}
       links={selected?.links ?? []} open={(note,agent)=>{close();follow(note,agent)}} openNote={()=>open(review.item.path)}

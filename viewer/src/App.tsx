@@ -25,6 +25,7 @@ import type {Placement} from './walkState'
 import {ProjectHub} from './ProjectHub'
 import {ProjectButton} from './ProjectControls'
 import {HerdrInbox, useHerdrInbox} from './Inbox'
+import {MobileShell, mobileStatus, useMobileView} from './MobileShell'
 import {readVisits, visitsKey} from './workspaceHistory'
 import {quickSnapshot, WorkspaceHistory, type HistoryTab} from './HistoryDialog'
 import {GroupBar, GroupDialog, type GroupAction} from './Groups'
@@ -109,6 +110,7 @@ export default function App() {
   const [markTarget, setMarkTarget] = useState<MarkTarget>()
   useEffect(() => setMarkTarget(undefined), [status?.root])
   const walk = useWalk(status?.root || ''), {group, groups, setScope, selectGroup} = walk
+  const {mobile, canvas, switchView, view} = useMobileView(walk.root)
   const {folder, query, kind, relation, connected, trail} = group.scope, center = trail.at(-1)?.path ?? null
   const [menu, setMenu] = useState<'filter' | 'notes' | null>(null), [groupAction, setGroupAction] = useState<GroupAction | null>(null)
   const hasFilter = !!(query || kind || relation || connected)
@@ -222,7 +224,7 @@ export default function App() {
   }, [checkStatus, status?.indexing, status?.vectors.busy, submitting])
 
   useEffect(() => {
-    if (!statusReady) return
+    if (!statusReady || mobile) return
     if (statusSnap.current?.root === '') { setLoading(false); return }
     const ctl = new AbortController(), gen = storeGen.current
     setLoading(true); setLoadError('')
@@ -235,7 +237,7 @@ export default function App() {
       .catch((e) => { if (!ctl.signal.aborted && gen === storeGen.current) setLoadError(errorText(e)) })
       .finally(() => { if (!ctl.signal.aborted && gen === storeGen.current) setLoading(false) })
     return () => ctl.abort()
-  }, [statusReady, status?.root, status?.graph_view_revision, graphRetry])
+  }, [statusReady, status?.root, status?.graph_view_revision, graphRetry, mobile])
 
   const cards = useMemo(() => new Map(data.nodes.map((n) => [n.path, n])), [data.nodes])
   const nodeTypes = useMemo(() => [...new Set(data.nodes.flatMap((n) => (n.node_type ? [n.node_type] : [])))].sort((a, b) => nodeTypeLabel(a).localeCompare(nodeTypeLabel(b), locale)), [data.nodes, locale])
@@ -313,11 +315,11 @@ export default function App() {
     setPersonalMode(mode => mode ?? 'bubble')
     document.querySelector<HTMLTextAreaElement>('.personal-composer textarea')?.focus()
   }, [captureSelection])
-  const inbox = useHerdrInbox(walk.root, group.id, agents, dialog === 'inbox')
+  const inbox = useHerdrInbox(walk.root, group.id, agents, mobile || dialog === 'inbox', mobile ? mobileStatus : undefined)
   const mcpTunnels = useMCPTunnels(walk.root)
   const terminals = terminalActivity(agents.herdr, agents.cards)
   const visibleRef = useRef(walk.visible); visibleRef.current = walk.visible
-  const canvasTerminals = useCanvasTerminals(walk.root, group.id, agents.herdr, agents.herdrScope, () => visibleRef.current, () => walk.viewportCenter.current)
+  const canvasTerminals = useCanvasTerminals(walk.root, group.id, mobile ? null : agents.herdr, agents.herdrScope, () => visibleRef.current, () => walk.viewportCenter.current)
   const replies = usePersonalCanvas(walk, canvasTerminals.visible)
   useEffect(() => {
     if (!walk.root) return
@@ -388,11 +390,11 @@ export default function App() {
     else desk.setIssue(tr('暂无可用的看板视图'))
   })
   useEffect(() => {
-    if (native || location.pathname === '/personal' || openedFromLink.current || !walk.root || !desk.workspaceReady || loading) return
+    if (mobile || native || location.pathname === '/personal' || openedFromLink.current || !walk.root || !desk.workspaceReady || loading) return
     if (new URLSearchParams(location.search).get('view') !== 'kanban') return
     const frame = requestAnimationFrame(openLinkedBoard)
     return () => cancelAnimationFrame(frame)
-  }, [walk.root, desk.workspaceReady, loading])
+  }, [walk.root, desk.workspaceReady, loading, mobile])
   const addCard = useCallback((path: string) => {
     setMenu(null); setWorkflowsFocused(false); clearPeekTimer(); setHoverPeek(false); open(path); closeDrawer()
   }, [open, closeDrawer, clearPeekTimer])
@@ -867,7 +869,7 @@ export default function App() {
   const runByIdRef = useRef<Map<string, () => void>>(new Map())
 
   const handleGlobalKey = useEffectEvent((e: KeyboardEvent) => {
-    if (e.isComposing || e.defaultPrevented || groupAction || desk.job) return
+    if (mobile || e.isComposing || e.defaultPrevented || groupAction || desk.job) return
     const targetEl = e.target instanceof Element ? e.target : null
     if (targetEl?.closest('.personal-settings')) return
     if (!schemaModal && !dialog && isModifiedStroke(personalCombo) && matchesCombo(e, personalCombo)) {
@@ -1641,8 +1643,8 @@ export default function App() {
   })
   const gitBar = gitBarQuery.data
   const portable = usePortableWorkspace(walk, desk, gitBar)
-  usePdfIndex(desk.root)
-  useBackgroundReview(desk.root, revision, !indexBusy && portable.pull.isSuccess)
+  usePdfIndex(mobile ? '' : desk.root)
+  useBackgroundReview(desk.root, revision, !mobile && !indexBusy && portable.pull.isSuccess)
   const afterGit = () => { refresh(); void portable.file.refetch() }
   const gitSync = useGitSync(desk.root, gitBar, desk.drafts.unsaved, closing || portable.pull.isFetching || portable.saving || switchBusy || !!desk.job || dialog === 'git' || dialog === 'gitDiff', afterGit)
 
@@ -1660,8 +1662,16 @@ export default function App() {
   )
   const board = {walk, cards, kanban: panel, links, revision, search, local, create: (point?: {x: number; y: number}) => desk.newNote(folder, {point}), organize, agents, terminals: canvasTerminals, moveTerminalToGroup, replies}
 
+  if (mobile) return <Desk value={desk}>
+    <MobileShell key={walk.root} view={view} vault={vaultLabel} groups={walk.allGroups} agents={agents} inbox={inbox}
+      onCanvas={switchView} mcp={mcpTunnels} issue={indexIssue || desk.issue || gitSync.outcome?.error}
+      retryPull={gitBarQuery.error || portable.pull.error
+        ? () => void (gitBarQuery.error ? gitBarQuery.refetch() : portable.pull.refetch()) : undefined} />
+  </Desk>
+
   return (
     <Desk value={desk}>
+      {canvas && <button type="button" className="mobile-return" onClick={switchView}><Icon name="terminal" />{tr('手机视图')}</button>}
       <ProjectHub inbox={inbox} openNote={path=>{
         setMenu(null)
         setWorkflowsFocused(false)

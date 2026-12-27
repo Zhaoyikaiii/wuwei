@@ -7,6 +7,30 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright, expect
 
 
+def check_mobile_companion(page):
+    page.set_viewport_size({"width": 411, "height": 792})
+    page.goto("http://reader.test/index.html?kanban&briefing&review&projects&firstApproval#personal")
+    shell = page.locator(".mobile-shell")
+    expect(shell.locator(".mobile-row")).to_contain_text("签名授权")
+    assert not page.evaluate("requests.includes('/api/graph')")
+    shell.locator(".mobile-row").click()
+    expect(shell.locator(".mobile-detail")).to_contain_text("等待授权")
+    assert not page.evaluate("kanban.attached.length")
+    shell.locator(".mobile-back").click()
+    for tab in ["通知", "任务", "笔记"]:
+        shell.locator(".mobile-switch" if tab == "通知" else ".mobile-tabs").get_by_text(tab).click()
+        if tab == "任务":
+            expect(shell.locator(".project-row")).to_have_count(6)
+            expect(shell.locator(".project-hub header select")).not_to_be_focused()
+        for width in [320, 411, 640]:
+            page.set_viewport_size({"width": width, "height": 792})
+            assert shell.evaluate("""s => [s, ...s.querySelectorAll('.mobile-scroll,.project-content,.project-row,.mobile-tabs')]
+                .every(el => el.scrollWidth <= el.clientWidth)""")
+    # Continue the existing compact canvas checks in the same tab.
+    shell.locator(".mobile-canvas").click()
+    expect(page.locator(".mobile-return")).to_be_visible()
+
+
 def check_kanban(page):
     page.emulate_media(reduced_motion="reduce")
     page.set_viewport_size({"width": 1280, "height": 800})
@@ -1920,6 +1944,7 @@ def check(page, url):
     page.locator(".open-sheet").hover()
     page.mouse.wheel(0, 100)
     page.wait_for_function("document.querySelector('.card-body-scroll').scrollTop > 0")
+    check_mobile_companion(page)
     check_kanban_assistant(page)
     check_kanban_tracking_filter(page)
     check_kanban_review(page)

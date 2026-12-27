@@ -59,12 +59,12 @@ function statusOf(item: HerdrInboxItem, card?: Card): InboxStatus {
   return term.status === 'done' || term.status === 'idle' ? term.status : 'unknown'
 }
 
-export function inboxRows(items: HerdrInboxItem[], groupId: string, cards: Card[]): InboxRow[] {
+export function inboxRows(items: HerdrInboxItem[], groupId: string, cards: Card[], classify?: (item: HerdrInboxItem) => InboxStatus | undefined): InboxRow[] {
   const active = new Map(cards.map(card => [card.terminal, card]))
   const rank = (r: InboxRow) => !r.current_vault ? 2 : r.terminal.group_id === groupId ? 0 : 1
   return items.map((item): InboxRow => {
     const term = item.terminal
-    const status = statusOf(item, item.current_vault && term.group_id === groupId ? active.get(term.address) : undefined)
+    const status = classify?.(item) ?? statusOf(item, item.current_vault && term.group_id === groupId ? active.get(term.address) : undefined)
     const filter = status === 'blocked' || status === 'error' ? 'attention'
       : status === 'working' || status === 'done' ? status : 'other'
     return {...item, status, filter}

@@ -17,7 +17,7 @@ import type {CanvasTerminalsController} from './useCanvasTerminals'
 import {focusCanvasTerminalById} from './HerdrScreen'
 import type {Walk} from './useWalk'
 
-export function useHerdrInbox(root: string, groupId: string, agents: AgentController, open: boolean) {
+export function useHerdrInbox(root: string, groupId: string, agents: AgentController, open: boolean, classify?: Parameters<typeof inboxRows>[3]) {
   const storageKey = 'wuwei.inbox.v1.' + root
   const load = () => readStorage<InboxLog>(storageKey, emptyInbox())
   const [state, setState] = useState(() => ({root, log: load()}))
@@ -52,7 +52,7 @@ export function useHerdrInbox(root: string, groupId: string, agents: AgentContro
   const background = useMemo(() => enabled && !isError && data
     ? data.filter(item => item.current_vault && isLiveTerminal(item.terminal)).map(item => item.terminal) : [],
   [data, enabled, isError])
-  const rows = useMemo(() => inboxRows(data || [], groupId, agents.cards), [data, groupId, agents.cards])
+  const rows = useMemo(() => inboxRows(data || [], groupId, agents.cards, classify), [data, groupId, agents.cards, classify])
   const observe = useEffectEvent(() => {
     const next = observeInbox(log, rows, Date.now())
     if (!open && next.events[0] && next.events[0] !== log.events[0]) setBanner(next.events[0].at)

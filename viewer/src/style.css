@@ -2,6 +2,7 @@
 @import "./personal.css";
 @import "./personal-desktop.css";
 @import "./kanban.css";
+@import "./mobile.css";
 
 :root{
   color-scheme:light dark;
