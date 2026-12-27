@@ -7,8 +7,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -278,6 +280,77 @@ func TestViewerAccess(t *testing.T) {
 		h.ServeHTTP(out, r)
 		if out.Code != tc.want || tc.origin == origin && out.Header().Get("Access-Control-Allow-Origin") != origin {
 			t.Fatalf("%s %s got %d, %v", tc.method, tc.origin, out.Code, out.Header())
+		}
+	}
+}
+
+func TestCanvasPDFFile(t *testing.T) {
+	const origin = "http://127.0.0.1:5173"
+	const name, body = "My Book.PDF", "%PDF-1.7\n\x00\xff\n%%EOF"
+	root := t.TempDir()
+	writeLibraryFile(t, root, name, body)
+	part, err := index.ReadPDFChunk(t.Context(), root, name, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := &libraryHost{current: &application{root: root}}
+	handler := host.handler("4317", origin)
+	request := func(method, query string, headers http.Header) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "http://localhost:4317/api/canvas/pdf-file?"+query, nil)
+		r.Header.Set("Origin", origin)
+		for key := range headers {
+			r.Header.Set(key, headers.Get(key))
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		return rec
+	}
+	query := "root=" + url.QueryEscape(root) + "&path=" + url.QueryEscape(name)
+	got := request("GET", query, nil)
+	if got.Code != http.StatusOK || got.Body.String() != body {
+		t.Fatalf("GET: %d %q", got.Code, got.Body.String())
+	}
+	tag := strconv.Quote(part.Version)
+	for key, want := range map[string]string{
+		"Content-Type": "application/pdf", "Content-Length": strconv.Itoa(len(body)),
+		"X-Wuwei-Version": part.Version, "ETag": tag, "Accept-Ranges": "bytes",
+		"Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff",
+		"Access-Control-Expose-Headers": "X-Wuwei-Version",
+		"Last-Modified":                 time.UnixMilli(part.Modified).UTC().Format(http.TimeFormat),
+	} {
+		if value := got.Header().Get(key); value != want {
+			t.Errorf("%s = %q, want %q", key, value, want)
+		}
+	}
+	if got := request("HEAD", query, nil); got.Code != http.StatusOK || got.Body.Len() != 0 || got.Header().Get("ETag") != tag {
+		t.Fatalf("HEAD: %d %v %q", got.Code, got.Header(), got.Body.String())
+	}
+	if got := request("GET", query, http.Header{"If-None-Match": {tag}}); got.Code != http.StatusNotModified || got.Body.Len() != 0 {
+		t.Fatalf("conditional GET: %d %q", got.Code, got.Body.String())
+	}
+	if got := request("GET", query, http.Header{"Range": {"bytes=0-3"}}); got.Code != http.StatusPartialContent || got.Body.String() != "%PDF" {
+		t.Fatalf("range: %d %q", got.Code, got.Body.String())
+	}
+	writeLibraryFile(t, root, name, body+"\n")
+	if got := request("GET", query, http.Header{"If-None-Match": {tag}}); got.Code != http.StatusOK || got.Header().Get("ETag") == tag || got.Body.String() != body+"\n" {
+		t.Fatalf("changed PDF: %d %v %q", got.Code, got.Header(), got.Body.String())
+	}
+	for query, want := range map[string]int{
+		"root=other&path=book.pdf": http.StatusConflict,
+		"root=&path=book.pdf":      http.StatusConflict,
+		"path=note.md":             http.StatusBadRequest,
+		"path=../book.pdf":         http.StatusBadRequest,
+		"path=missing.pdf":         http.StatusNotFound,
+	} {
+		if got := request("GET", query, nil); got.Code != want {
+			t.Errorf("%s: got %d, want %d", query, got.Code, want)
+		}
+	}
+	outside := t.TempDir()
+	writeLibraryFile(t, outside, "book.pdf", body)
+	if err := os.Symlink(outside, filepath.Join(root, "link")); err == nil {
+		if got := request("GET", "path=link/book.pdf", nil); got.Code != http.StatusNotFound {
+			t.Errorf("symlink: %d", got.Code)
 		}
 	}
 }

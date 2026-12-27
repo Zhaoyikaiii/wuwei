@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {agentApi, api, deleteSharedView, moveBoardCards, onAgentEvent, onIndexEvent, openFolder, saveSharedView, workflowApi} from '../src/api.ts'
+import {agentApi, api, deleteSharedView, moveBoardCards, onAgentEvent, onIndexEvent, openFolder, pdfBytes, saveSharedView, workflowApi} from '../src/api.ts'
 import {encodeFollowUps} from '../src/followUpHistory.ts'
 import {saveFollowUps} from '../src/useFollowUpHistory.ts'
 
@@ -9,6 +9,78 @@ function mockWeb(t, handler) {
   t.after(() => { delete globalThis.WUWEI_API_ORIGIN })
   t.mock.method(globalThis, 'fetch', async (path, init) => handler(path, init.body && JSON.parse(init.body), init))
 }
+
+test('PDF binary GET pins the vault and reports streamed bytes and the file version', async t => {
+  const root = '/a & b', path = '文档/A+#1.pdf', {signal} = new AbortController()
+  const versions = [], progress = []
+  mockWeb(t, (url, body, init) => {
+    const target = new URL(url, 'https://viewer.test')
+    assert.equal(target.pathname, '/api/canvas/pdf-file')
+    assert.deepEqual(Object.fromEntries(target.searchParams), {root, path})
+    assert.equal(init.method, 'GET')
+    assert.equal(init.signal, signal)
+    assert.equal(body, undefined)
+    return new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(Uint8Array.of(37, 80))
+        controller.enqueue(Uint8Array.of(68, 70, 255))
+        controller.close()
+      },
+    }), {headers:{'Content-Length':'5', 'X-Wuwei-Version':'5/123/456'}})
+  })
+  const bytes = await pdfBytes(root, path, signal, v => versions.push(v), (...p) => progress.push(p))
+  assert.deepEqual(bytes, Uint8Array.of(37, 80, 68, 70, 255))
+  assert.deepEqual(versions, ['5/123/456'])
+  assert.deepEqual(progress, [[2, 5], [5, 5]])
+})
+
+test('PDF reads without a known length work and truncated transfers never publish a version', async t => {
+  const {signal} = new AbortController(), versions = []
+  const headers = {'X-Wuwei-Version':'v1'}
+  mockWeb(t, () => new Response('%PDF', {headers}))
+  const read = () => pdfBytes('one', 'book.pdf', signal, v => versions.push(v))
+  assert.deepEqual(await read(), new TextEncoder().encode('%PDF'))
+  headers['Content-Length'] = '8'
+  await assert.rejects(read())
+  assert.deepEqual(versions, ['v1'])
+})
+
+test('only 404 and 405 fall back to the PDF chunk RPC', async t => {
+  const {signal} = new AbortController()
+  let status, chunks = 0
+  mockWeb(t, (url, body, init) => {
+    if (init.method === 'GET') return Response.json({error:'unavailable'}, {status})
+    assert.equal(url, '/api/canvas/pdf-chunk')
+    assert.deepEqual(body, {root:'one', note:{path:'book.pdf', offset:0}})
+    chunks++
+    return Response.json({size:4, data:btoa('%PDF'), modified:1, version:'v1'})
+  })
+  for (status of [404, 405]) {
+    const versions = []
+    assert.deepEqual(await pdfBytes('one', 'book.pdf', signal, v => versions.push(v)), new TextEncoder().encode('%PDF'))
+    assert.deepEqual(versions, ['v1'])
+  }
+  for (status of [403, 409, 500]) {
+    await assert.rejects(pdfBytes('one', 'book.pdf', signal), {message:'unavailable', status})
+  }
+  assert.equal(chunks, 2)
+})
+
+test('desktop PDF reads stay on the native chunk API and report decoded byte counts', async t => {
+  const progress = [], versions = []
+  globalThis.mygo = {async callWith(method, [root, {path, offset}]) {
+    assert.equal(method, 'Library.PDFChunk')
+    assert.equal(root, 'one')
+    assert.equal(path, 'book.pdf')
+    return {size:4, data:btoa(offset ? 'DF' : '%P'), modified:1, version:'v1'}
+  }}
+  t.after(() => { delete globalThis.mygo })
+  const native = await import('../src/api.ts?pdf-desktop')
+  const bytes = await native.pdfBytes('one', 'book.pdf', new AbortController().signal, v => versions.push(v), (...p) => progress.push(p))
+  assert.deepEqual(bytes, new TextEncoder().encode('%PDF'))
+  assert.deepEqual(versions, ['v1'])
+  assert.deepEqual(progress, [[2, 4], [4, 4]])
+})
 
 test('a board conflict identifies the affected file without copying the response body into the error', async t => {
   const note = {field: 'status', moves: [{entity: 'task', path: 'A.md', from: 'todo', to: 'done', expected_hash: 'old'}]}

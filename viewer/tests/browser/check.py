@@ -2017,6 +2017,10 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
                      '<div id="app"></div><script src="app.js"></script>', encoding="utf8")
     browser = playwright.chromium.launch()
     page = browser.new_page(locale="zh-CN")
+    # The card fetches the runtime before the simulated iframe opens the document.
+    page.route("http://reader.test/assets/darkline/reader_bg.wasm",
+               lambda route: route.fulfill(body=b"\x00asm\x01\x00\x00\x00", content_type="application/wasm"))
+    page.route("http://reader.test/assets/darkline/{standard-fonts.bin,cmaps.brotli}", lambda route: route.fulfill(body=b""))
     page.route("http://reader.test/personal*", lambda route: route.fulfill(path=index, content_type="text/html"))
     for file, mime in [(index,"text/html"), (frame,"text/html"), (output / "app.css","text/css"), (output / "app.js","text/javascript")]:
         page.route("http://reader.test/" + file.relative_to(output).as_posix() + ("*" if file == index else ""),

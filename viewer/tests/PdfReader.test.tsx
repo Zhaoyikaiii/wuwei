@@ -7,6 +7,8 @@ import * as api from '../src/api'
 import {Desk, type useDesk} from '../src/desk'
 import {setLanguage} from '../src/i18n'
 import {Assistant, type PDFIndexResult} from '../src/mygo'
+import {PdfCard} from '../src/PdfCard'
+import * as runtime from '../src/pdfRuntime'
 import {PdfNavigation, type PdfNavigator} from '../src/PdfNavigation'
 import {PdfRecognition, usePdfLayers} from '../src/PdfRecognition'
 import {usePdfImport} from '../src/PdfImport'
@@ -46,6 +48,42 @@ afterEach(async () => {
   localStorage.clear()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+
+test('PDF and runtime start before iframe load, and backlinks wait for the initialized reader', async () => {
+  const file = deferred<Uint8Array>(), engine = deferred<Awaited<ReturnType<typeof runtime.loadPdfRuntime>>>()
+  const handle = {set_marks:vi.fn(), search_quote:vi.fn(), jump:vi.fn()}
+  const opened = deferred<typeof handle>()
+  const bytes = vi.spyOn(api,'pdfBytes').mockReturnValue(file.promise)
+  const compile = vi.spyOn(runtime,'loadPdfRuntime').mockReturnValue(engine.promise)
+  const grep = vi.spyOn(api,'post').mockReturnValue(new Promise(() => {}))
+  vi.spyOn(api,'annotations').mockResolvedValue({path:'book.pdf', hash:'', items:[]})
+  await render(<PdfCard groupId="test" path="book.pdf" active onActivate={vi.fn()} onPage={vi.fn()} />)
+  expect(bytes).toHaveBeenCalledTimes(1)
+  expect(compile).toHaveBeenCalledTimes(1)
+  expect(grep).not.toHaveBeenCalled()
+  const status = () => document.querySelector('.pdf-status')?.textContent
+  expect(status()).toBe('正在读取 PDF…')
+  await act(async () => bytes.mock.calls[0][4]!(2, 5))
+  expect(status()).toContain('40%')
+  const frame = document.querySelector('iframe')!
+  const openPdf = vi.fn<(...args:unknown[]) => typeof opened.promise>().mockReturnValue(opened.promise)
+  // jsdom's iframe rejects the parent realm's AbortSignal.
+  Object.defineProperty(frame, 'contentWindow', {value:Object.assign(new EventTarget(), {openPdf})})
+  await act(async () => { frame.dispatchEvent(new Event('load')) })
+  const data = Uint8Array.of(37, 80, 68, 70, 255)
+  await act(async () => file.resolve(data))
+  expect(status()).toBe('正在加载阅读器…')
+  expect(openPdf).not.toHaveBeenCalled()
+  await act(async () => engine.resolve({module:new WebAssembly.Module(Uint8Array.of(0,97,115,109,1,0,0,0)), fonts:new Uint8Array(), cmaps:new Uint8Array()}))
+  expect(openPdf).toHaveBeenCalledTimes(1)
+  expect(openPdf.mock.calls[0][0]).toBe(data)
+  expect((openPdf.mock.calls[0].at(-1) as typeof runtime.loadPdfRuntime)()).toBe(engine.promise)
+  expect(status()).toBe('正在打开 PDF…')
+  expect(grep).not.toHaveBeenCalled()
+  await act(async () => opened.resolve(handle))
+  expect(grep).toHaveBeenCalledWith('query', expect.objectContaining({mode:'grep'}), expect.any(AbortSignal))
+  expect(handle.set_marks).toHaveBeenCalled()
 })
 
 test.each([true,false])('two simultaneous bookmarks stay independent with randomUUID available = %s', async available => {

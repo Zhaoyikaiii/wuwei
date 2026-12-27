@@ -848,6 +848,7 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	mux.HandleFunc("POST /api/canvas/lint", h.using(post(canvasOperation(canvasLint), noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/canvas/annotations", h.using(post(canvasOperation(canvasAnnotations), noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/canvas/pdf-index", h.using(post(canvasOperation(canvasPDFIndex), noteBody, http.StatusOK)))
+	mux.HandleFunc("GET /api/canvas/pdf-file", h.using((*application).read))
 	mux.HandleFunc("POST /api/canvas/pdf-chunk", h.using(post(canvasOperation(canvasPDFChunk), noteBody, http.StatusOK)))
 	mux.HandleFunc("POST /api/canvas/asset", h.using(post(canvasOperation(func(a *application, ctx context.Context, req assetRead) (string, error) {
 		return index.ReadAsset(ctx, a.root, req.Origin, req.Target, req.Wiki)
@@ -1307,11 +1308,30 @@ type badParameter string
 func (e badParameter) Error() string { return string(e) }
 
 func (a *application) read(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/api/note" && r.URL.Query().Has("root") && !sameRoot(a.root, r.URL.Query().Get("root")) {
+	q := r.URL.Query()
+	pdf := r.URL.Path == "/api/canvas/pdf-file"
+	if (r.URL.Path == "/api/note" || pdf) && q.Has("root") && !sameRoot(a.root, q.Get("root")) {
 		apiError(w, http.StatusConflict, errors.New("当前知识库已切换，请刷新后重试"))
 		return
 	}
-	data, err := a.get(r.Context(), r.URL.Path, r.URL.Query())
+	if pdf {
+		err := index.WithPDFFile(r.Context(), a.root, q.Get("path"), func(f index.PDFFile) error {
+			w.Header().Set("Content-Type", "application/pdf")
+			w.Header().Set("Cache-Control", "private, no-cache")
+			w.Header().Set("X-Wuwei-Version", f.Version)
+			w.Header().Set("Access-Control-Expose-Headers", "X-Wuwei-Version")
+			w.Header().Set("ETag", strconv.Quote(f.Version))
+			http.ServeContent(w, r, q.Get("path"), f.Modified, f)
+			return nil
+		})
+		if errors.Is(err, os.ErrNotExist) {
+			http.NotFound(w, r)
+		} else if err != nil {
+			reportError(w, err)
+		}
+		return
+	}
+	data, err := a.get(r.Context(), r.URL.Path, q)
 	if err != nil {
 		reportError(w, err)
 		return

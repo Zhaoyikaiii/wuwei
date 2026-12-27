@@ -585,7 +585,7 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .pdf-excerpt-miss{position:absolute;z-index:2;top:48px;left:50%;transform:translateX(-50%);background:var(--raised);color:var(--text);padding:6px 12px;border-radius:var(--r-md);box-shadow:var(--float);pointer-events:none;font-size:13px}
 .pdf-card iframe{flex:1;width:100%;min-height:0;border:0}
 /* 首绘前预留工具栏高度，避免页数返回后再次调整阅读器视口。 */
-.pdf-status+.pdf-spread{margin-top:var(--pdf-controls-height)}
+.pdf-status{display:flex;flex:none;align-items:center;min-height:var(--pdf-controls-height);padding:4px 12px;color:var(--muted);font:13px var(--mono);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .pdf-controls{display:flex;flex:none;align-items:center;justify-content:safe center;gap:2px;height:var(--pdf-controls-height);border-bottom:1px solid var(--line);color:var(--muted);font:12px var(--mono);font-variant-numeric:tabular-nums;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
 .pdf-controls .icon-button{width:26px}
 .pdf-actions .pdf-history-compact{display:none}
@@ -659,7 +659,6 @@ button.folder-arrow:hover{color:var(--ink);background:var(--hover)}
 .pdf-controls input{width:5ch;border:1px solid var(--line);background:var(--paper)}
 .pdf-fit{min-width:5ch}
 .pdf-fit:hover{background:var(--hover)}
-.pdf-status{position:absolute;inset:0;display:grid;place-items:center;padding:16px;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
 .card-resize{position:absolute;z-index:12;width:13px;height:13px;touch-action:none}
 .card-resize-nw{top:0;left:0;cursor:nwse-resize}
 .card-resize-ne{top:0;right:0;cursor:nesw-resize}

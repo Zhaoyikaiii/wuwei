@@ -27,6 +27,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 	"unicode/utf8"
 	"wuwei.local/app/internal/dbsql"
 	"wuwei.local/app/internal/workflow"
@@ -1299,11 +1300,7 @@ func ReadAsset(ctx context.Context, root, origin, raw string, wiki bool) (string
 
 // CheckPDF checks the file header before queuing a card, without encoding the book.
 func CheckPDF(ctx context.Context, root, target string) error {
-	if !strings.EqualFold(path.Ext(target), ".pdf") {
-		return ErrInvalidEdit
-	}
-	_, err := readAsset(ctx, root, target, target, false, assetHeader, nil)
-	return err
+	return WithPDFFile(ctx, root, target, nil)
 }
 
 func PDFHash(ctx context.Context, root, target string) (string, error) {
@@ -1321,16 +1318,43 @@ type PDFChunk struct {
 	Modified int64  `json:"modified"`
 }
 
+type PDFFile struct {
+	*io.SectionReader
+	Version  string
+	Modified time.Time
+}
+
+// WithPDFFile keeps the validated file open for the duration of read.
+// A nil callback checks the header without computing a version.
+func WithPDFFile(ctx context.Context, root, target string, read func(PDFFile) error) error {
+	if !strings.EqualFold(path.Ext(target), ".pdf") {
+		return ErrInvalidEdit
+	}
+	_, err := readAsset(ctx, root, target, target, false, assetHeader, read)
+	return err
+}
+
 func ReadPDFChunk(ctx context.Context, root, target string, offset int64) (PDFChunk, error) {
 	part := PDFChunk{Offset: offset}
-	if offset < 0 || !strings.EqualFold(path.Ext(target), ".pdf") {
+	if offset < 0 {
 		return part, ErrInvalidEdit
 	}
-	_, err := readAsset(ctx, root, target, target, false, assetHeader, &part)
+	err := WithPDFFile(ctx, root, target, func(f PDFFile) error {
+		part.Size, part.Version, part.Modified = f.Size(), f.Version, f.Modified.UnixMilli()
+		if offset >= part.Size {
+			return ErrInvalidEdit
+		}
+		chunk := make([]byte, min(part.Size-offset, 2<<20))
+		if _, err := f.ReadAt(chunk, offset); err != nil {
+			return err
+		}
+		part.Data = base64.StdEncoding.EncodeToString(chunk)
+		return nil
+	})
 	return part, err
 }
 
-func readAsset(ctx context.Context, root, origin, raw string, wiki bool, mode assetReadMode, part *PDFChunk) (string, error) {
+func readAsset(ctx context.Context, root, origin, raw string, wiki bool, mode assetReadMode, readPDF func(PDFFile) error) (string, error) {
 	if !validEntry(origin) {
 		return "", ErrInvalidEdit
 	}
@@ -1407,25 +1431,16 @@ func readAsset(ctx context.Context, root, origin, raw string, wiki bool, mode as
 			}
 			return hex.EncodeToString(h.Sum(nil)), nil
 		}
-		if part != nil {
+		if readPDF != nil {
 			info, err = f.Stat()
 			if err != nil || info.Size() > maxBytes || !info.Mode().IsRegular() {
 				return "", cmp.Or(err, ErrInvalidEdit)
 			}
-			part.Size = info.Size()
-			part.Version, err = pdfVersion(versionOf(info), f)
+			version, err := pdfVersion(versionOf(info), f)
 			if err != nil {
 				return "", err
 			}
-			part.Modified = info.ModTime().UnixMilli()
-			if part.Offset >= part.Size {
-				return "", ErrInvalidEdit
-			}
-			chunk := make([]byte, min(part.Size-part.Offset, 2<<20))
-			if _, err := f.ReadAt(chunk, part.Offset); err != nil {
-				return "", err
-			}
-			part.Data = base64.StdEncoding.EncodeToString(chunk)
+			return "", readPDF(PDFFile{io.NewSectionReader(f, 0, info.Size()), version, info.ModTime()})
 		}
 		if mode == assetHeader {
 			return "", nil

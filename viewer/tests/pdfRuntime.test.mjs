@@ -31,3 +31,22 @@ test('桌面资源没有 WASM MIME 时可通过字节数组编译', async t => {
   t.mock.method(globalThis, 'fetch', async () => new Response(wasm, {headers:{'Content-Type':'application/octet-stream'}}))
   assert.ok((await loadPdfRuntime()).module instanceof WebAssembly.Module)
 })
+
+test('prewarming shares streaming compilation with parameterized Wasm MIME and permits retry', async t => {
+  const {loadPdfRuntime, warmPdfRuntime} = await import('../src/pdfRuntime.ts?stream')
+  const streaming = t.mock.method(WebAssembly, 'compileStreaming')
+  let broken = true
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (!url.pathname.endsWith('.wasm')) return new Response(Uint8Array.of(1))
+    const type = broken ? 'application/wasm; charset=utf-8' : 'Application/Wasm; charset=utf-8'
+    return new Response(broken ? Uint8Array.of(0) : wasm, {headers:{'Content-Type':type}})
+  })
+  warmPdfRuntime()
+  warmPdfRuntime()
+  await assert.rejects(loadPdfRuntime(), WebAssembly.CompileError)
+  assert.equal(streaming.mock.callCount(), 1)
+  broken = false
+  warmPdfRuntime()
+  assert.ok((await loadPdfRuntime()).module instanceof WebAssembly.Module)
+  assert.equal(streaming.mock.callCount(), 2)
+})

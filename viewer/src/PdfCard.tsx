@@ -110,6 +110,12 @@ function PdfReader({positionKey, groupId, path, viewKey = path, duplicate, page:
     if (mode) { setAreaMode(false); setBox(undefined) }
   }
   const [frame, setFrame] = useState<ReaderWindow>()
+  const [frameLoad] = useState(() => {
+    let loaded!: (host: ReaderWindow) => void
+    const ready = new Promise<ReaderWindow>(resolve => { loaded = resolve })
+    return {ready, loaded}
+  })
+  const [loading, setLoading] = useState<number | 'reader' | 'opening'>()
   const more = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (navigation !== 'tools') return
@@ -179,6 +185,7 @@ function PdfReader({positionKey, groupId, path, viewKey = path, duplicate, page:
   const client = useQueryClient()
   const backlinks = useQuery({
     queryKey: ['pdf-backlinks', root, path, revision],
+    enabled: !!reader,
     queryFn: ({signal}) => readBacklinks(root, path, signal,
       client.getQueryData<Backlinks>(['pdf-backlinks', root, path, revision - 1]), changedPaths),
     retry: false, staleTime: Infinity, gcTime: 30000,
@@ -253,7 +260,6 @@ function PdfReader({positionKey, groupId, path, viewKey = path, duplicate, page:
   })
 
   useEffect(() => {
-    if (!frame) return
     const ctl = new AbortController()
     const {signal} = ctl
     let pending: PdfPosition | undefined, timer: number | undefined
@@ -281,24 +287,37 @@ function PdfReader({positionKey, groupId, path, viewKey = path, duplicate, page:
       visible = undefined
     }
     function flush() { publish(); savePosition() }
-    frame.addEventListener('wheel', () => {
-      clearTimeout(scrolling)
-      scrolling = window.setTimeout(publish, 120)
-    }, {capture:true, passive:true, signal})
-    for (const host of [frame, window]) {
-      host.addEventListener('pointerdown', publish, {capture:true, signal})
-      host.addEventListener('keydown', publish, {capture:true, signal})
-    }
-    // Apply a pending page before useWalk persists the workspace on exit.
-    window.addEventListener('pagehide', () => flushSync(flush), {capture:true, signal})
-    window.addEventListener('wuwei:flush-reading', flush, {signal})
-    // Mounting a background reader must not activate its card.
-    frame.addEventListener('pointerdown', activate, {capture: true, signal})
-    frame.addEventListener('keydown', activate, {capture: true, signal})
-    async function load(host: ReaderWindow) {
-      if (!host.openPdf) throw Error(tr('无法加载 Darkline 阅读器'))
-      const bytes = await pdfBytes(root, path, signal, setVersion)
+    function bindFrame(host: ReaderWindow) {
       if (signal.aborted) return
+      if (!host.openPdf) throw Error(tr('无法加载 Darkline 阅读器'))
+      setFrame(host)
+      host.addEventListener('wheel', () => {
+        clearTimeout(scrolling)
+        scrolling = window.setTimeout(publish, 120)
+      }, {capture:true, passive:true, signal})
+      for (const target of [host, window]) {
+        target.addEventListener('pointerdown', publish, {capture:true, signal})
+        target.addEventListener('keydown', publish, {capture:true, signal})
+      }
+      // Apply a pending page before useWalk persists the workspace on exit.
+      window.addEventListener('pagehide', () => flushSync(flush), {capture:true, signal})
+      window.addEventListener('wuwei:flush-reading', flush, {signal})
+      // Mounting a background reader must not activate its card.
+      host.addEventListener('pointerdown', activate, {capture: true, signal})
+      host.addEventListener('keydown', activate, {capture: true, signal})
+      return host
+    }
+    async function load() {
+      const runtime = loadPdfRuntime()
+      const file = pdfBytes(root, path, signal, setVersion, (loaded, total) => {
+        if (total > 0 && !signal.aborted) setLoading(Math.floor(loaded * 100 / total))
+      }).then(bytes => {
+        if (!signal.aborted) setLoading('reader')
+        return bytes
+      })
+      const [bytes, host] = await Promise.all([file, frameLoad.ready.then(bindFrame), runtime])
+      if (!host || signal.aborted) return
+      setLoading('opening')
       const initial = current.current.page
       // An explicit page link wins over the old offset, but keeps the preferred zoom.
       let position: Partial<PdfPosition> = {}
@@ -336,14 +355,18 @@ function PdfReader({positionKey, groupId, path, viewKey = path, duplicate, page:
         if (!signal.aborted) capture(quote, lines, action, context, message)
       }, index => { if (!signal.aborted) edit(index) }, (...args) => { if (!signal.aborted) region(...args) },
       found => { if (!signal.aborted) setMissed(!found) },
-      (indices, mark) => { if (!signal.aborted) hit(indices, mark) }, position, loadPdfRuntime)
+      (indices, mark) => { if (!signal.aborted) hit(indices, mark) }, position, () => runtime)
       if (signal.aborted) return
       setReader(handle)
       if (current.current.page !== initial) handle.jump(current.current.page)
     }
-    load(frame).catch(e => { if (!signal.aborted) setError(errorText(e)) })
+    load().catch(e => {
+      if (signal.aborted) return
+      ctl.abort()
+      setError(errorText(e))
+    })
     return () => { ctl.abort(); flush(); setReader(undefined) }
-  }, [frame, root, path, positionKey, saved])
+  }, [frameLoad, root, path, positionKey, saved])
 
   useEffect(() => {
     reader?.set_marks(packPdfMarks(marks, state.flash, state.sourceHash))
@@ -447,7 +470,11 @@ function PdfReader({positionKey, groupId, path, viewKey = path, duplicate, page:
         visible={m => m.page === view.page} search={text => reader?.search_quote(text)} jump={m => reader?.jump(m.page!, m.lines?.[2])} />
       {backlinks.error && <div className="mark-issue">{tr('读取关联笔记失败 · {0}', errorText(backlinks.error))}</div>}
       {missed && <div className="pdf-excerpt-miss" role="status">{tr('无法唯一定位摘录原文')}</div>}
-      {!view.count && <div className="pdf-status" role={error ? 'alert' : 'status'}>{error ? tr('无法打开 PDF · {0}', error) : tr('正在打开 PDF…')}</div>}
+      {!view.count && <div className="pdf-status" role={error ? 'alert' : 'status'}>
+        {error ? tr('无法打开 PDF · {0}', error) : loading === 'opening' ? tr('正在打开 PDF…')
+          : loading === 'reader' ? tr('正在加载阅读器…')
+          : loading === undefined ? tr('正在读取 PDF…') : tr('正在读取 PDF · {0}%', loading)}
+      </div>}
       <div className="pdf-spread">
       <div className="pdf-primary">
       {choices && <PdfExcerpts links={choices === 'all' ? backlinks.data?.excerpts ?? [] : choices.links}
@@ -489,7 +516,7 @@ function PdfReader({positionKey, groupId, path, viewKey = path, duplicate, page:
         mode={navigation} change={navigate} />}
       <div className="pdf-window">
       <iframe title={'Darkline · ' + path} src="./assets/darkline/frame.html"
-        onLoad={e => setFrame(e.currentTarget.contentWindow as ReaderWindow)} />
+        onLoad={e => frameLoad.loaded(e.currentTarget.contentWindow as ReaderWindow)} />
       {areaMode && <div className="pdf-area" onPointerDown={e => {
         if (e.button !== 0) return
         onActivate()

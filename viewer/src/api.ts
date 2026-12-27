@@ -154,7 +154,50 @@ export const resolveConflict = (root: string, note: EditRequest) => canvasRpc<Sa
 export const pdfIndex = (root: string, req: PDFIndexRequest, signal?: AbortSignal) =>
   canvasRpc<PDFIndexResult>('pdf-index', root, req, () => Library.pdfIndex.with({signal})(root, req), signal)
 
-export async function pdfBytes(root: string, path: string, signal: AbortSignal, onVersion?: (value:string) => void) {
+type PdfProgress = (loaded: number, total: number) => void
+
+async function readPdfResponse(response: Response, signal: AbortSignal, onProgress?: PdfProgress) {
+  const size = Number(response.headers.get('Content-Length'))
+  // A compressed response's length describes the wire bytes, not the decoded stream.
+  if (!response.body?.getReader || !Number.isSafeInteger(size) || size <= 0 || response.headers.has('Content-Encoding')) {
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    signal.throwIfAborted()
+    onProgress?.(bytes.length, bytes.length)
+    return bytes
+  }
+  const bytes = new Uint8Array(size)
+  const reader = response.body.getReader()
+  let offset = 0
+  try {
+    for (;;) {
+      const {done, value} = await reader.read()
+      signal.throwIfAborted()
+      if (done) break
+      if (offset + value.length > size) throw Error(tr('PDF 版本已变化'))
+      bytes.set(value, offset)
+      offset += value.length
+      onProgress?.(offset, size)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  if (offset !== size) throw Error(tr('PDF 版本已变化'))
+  return bytes
+}
+
+export async function pdfBytes(root: string, path: string, signal: AbortSignal, onVersion?: (value:string) => void, onProgress?: PdfProgress) {
+  if (!native) {
+    const response = await fetch(WUWEI_API_ORIGIN + '/api/canvas/pdf-file?' + new URLSearchParams({root, path}), {method:'GET', signal})
+    signal.throwIfAborted()
+    if (response.ok) {
+      const bytes = await readPdfResponse(response, signal, onProgress)
+      const version = response.headers.get('X-Wuwei-Version')
+      if (version) onVersion?.(version)
+      return bytes
+    }
+    // Only older servers without the binary route should need the chunk RPC.
+    if (response.status !== 404 && response.status !== 405) throw await failure(response)
+  }
   let bytes: Uint8Array | undefined, offset = 0, modified = 0, version = ''
   do {
     const req = {path, offset}
@@ -176,6 +219,7 @@ export async function pdfBytes(root: string, path: string, signal: AbortSignal, 
       if (!data.length || data.length > target.length) throw Error(tr('PDF 版本已变化'))
       for (let i = 0; i < data.length; i++) bytes[offset++] = data.charCodeAt(i)
     }
+    onProgress?.(offset, bytes.length)
   } while (offset < bytes.length)
   onVersion?.(version)
   return bytes

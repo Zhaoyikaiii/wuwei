@@ -10,8 +10,11 @@ async function asset(name: string) {
 async function compileReader() {
   const response = await asset('reader_bg.wasm')
   // 桌面资源协议不一定提供流式编译要求的 MIME 类型。
-  if (WebAssembly.compileStreaming && response.headers.get('content-type') === 'application/wasm') {
-    return WebAssembly.compileStreaming(response)
+  const type = response.headers.get('content-type')
+  if (WebAssembly.compileStreaming && type?.split(';', 1)[0].trim().toLowerCase() === 'application/wasm') {
+    // Some engines require the exact MIME type, even for a valid Wasm stream.
+    return WebAssembly.compileStreaming(type === 'application/wasm' ? response
+      : new Response(response.body, {headers:{'Content-Type':'application/wasm'}}))
   }
   return WebAssembly.compile(await response.arrayBuffer())
 }
@@ -27,4 +30,8 @@ async function load() {
 
 export function loadPdfRuntime() {
   return runtime ??= load().catch(error => { runtime = undefined; throw error })
+}
+
+export function warmPdfRuntime() {
+  void loadPdfRuntime().catch(() => {})
 }
