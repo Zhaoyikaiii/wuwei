@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useMemo, useState} from 'react'
-import {agentApi, errorText, onMCPTunnelEvent, type MCPStatusSnapshot, type MCPTunnelStatus} from './api.ts'
+import {agentApi, errorText, native, onMCPTunnelEvent, type MCPStatusSnapshot, type MCPTunnelStatus} from './api.ts'
 import {tr} from './i18n.ts'
 
 export type MCPTone = 'ok' | 'warn' | 'error' | 'off'
@@ -56,8 +56,9 @@ export function summarizeMCPStatus(snapshot: MCPStatusSnapshot | null): MCPSumma
 
   const lines: string[] = [
     snapshot.available
-      ? tr('本地 HTTP MCP 在线：{0}', snapshot.url || `http://127.0.0.1:${snapshot.port || 4318}/mcp`)
-      : tr('本地 HTTP MCP 未启动'),
+      ? (native ? tr('本地 HTTP MCP 在线：{0}', snapshot.url || `http://127.0.0.1:${snapshot.port || 4318}/mcp`)
+        : tr('服务端 HTTP MCP 在线：{0}', snapshot.url || `http://127.0.0.1:${snapshot.port || 4318}/mcp`))
+      : (native ? tr('本地 HTTP MCP 未启动') : tr('服务端 HTTP MCP 未启动')),
   ]
   for (const t of tunnels) {
     const portInfo = t.remote_port ? `127.0.0.1:${t.remote_port}` : ''
@@ -65,7 +66,9 @@ export function summarizeMCPStatus(snapshot: MCPStatusSnapshot | null): MCPSumma
     if (t.enabled && t.error) parts.push(t.error)
     lines.push(parts.join(' · '))
   }
-  lines.push(tr('数量表示在线隧道。点击检查客户端认证或修复接入。'))
+  lines.push(native
+    ? tr('数量表示在线隧道。点击检查客户端认证或修复接入。')
+    : tr('数量表示已启用的 SSH 反向隧道；直连 HTTPS 的客户端无需开启隧道。'))
 
   return {
     tone,

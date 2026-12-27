@@ -165,9 +165,9 @@ function Editor({kind, scope, groups = []}: {kind: Kind; scope: Scope; groups?: 
     {choosing && !selected.length && mode === 'only' && <p>{mcp ? tr('未选择服务，将不加载用户配置中的 MCP。') : tr('未选择 Skill，将禁用发现的用户 Skill。')}</p>}
     {mode !== 'off' && <div className="cap-picker">
       <div className="cap-head">
-        {remotes.size > 0 && <select className="agent-select" aria-label={tr('发现来源')} value={machine} title={machine || tr('本机')}
+        {remotes.size > 0 && <select className="agent-select" aria-label={tr('发现来源')} value={machine} title={machine || (native ? tr('本机') : tr('服务端'))}
           onChange={e => {setMachine(e.target.value); setFilter('')}}>
-          <option value="">{tr('本机')}</option>
+          <option value="">{native ? tr('本机') : tr('服务端')}</option>
           {[...remotes].map(name => <option key={name} value={name}>{name}</option>)}
         </select>}
         <span>{choosing ? tr('已选 {0} 项', selected.length) : tr('已发现 {0} 项', new Set(available).size)}</span>

@@ -42,7 +42,7 @@ export function AgentFiles({kind, group, snapshot, root, openVault}: Props) {
   return <section className="agent-files">
     <div className="agent-file-target">
       <div role="group" aria-label={tr('目标机器')} className="agent-machine-switch">
-        <button type="button" aria-pressed={!machine} onClick={() => setMachine('')}>{tr('本机')}</button>
+        <button type="button" aria-pressed={!machine} onClick={() => setMachine('')}>{native ? tr('本机') : tr('服务端')}</button>
         {tunnels.map(t => <button type="button" key={t.name} aria-pressed={machine === t.name}
           title={tr('远端 · {0}', t.name)} onClick={() => setMachine(t.name)}>{t.name}</button>)}
       </div>
@@ -67,7 +67,7 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
   const sync = mode === 'sync', history = mode === 'history'
   const [preview, setPreview] = useState('')
   const local = machine === ''
-  const target = local ? tr('本机') : tr('远端 · {0}', machine)
+  const target = local ? (native ? tr('本机') : tr('服务端')) : tr('远端 · {0}', machine)
   const request = {kind, machine, local, client}
   const port = tunnel?.remote_port || snapshot?.port || 4318
   const files = useQuery({
@@ -173,6 +173,9 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
   const connected = snapshot?.available
   const status = tunnel ? tunnelStateLabel(tunnel) : connected ? tr('运行中') : tr('未启动')
   return <>
+    {!native && mode === 'list' && kind === 'mcp' && (
+      <p className="agent-file-feedback">{tr('当前为远端服务端：已直连 HTTPS /mcp 的客户端无需点击「接入 Wuwei」，以免覆盖为隧道地址。')}</p>
+    )}
     {mode === 'list' && kind === 'mcp' && <div className="agent-file-connect">
       <div title={tunnel?.error || '127.0.0.1:' + port}>
         <i className="mcp-dot" data-tone={tunnel ? tunnelTone(tunnel) : connected ? 'ok' : 'off'} />

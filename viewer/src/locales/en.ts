@@ -3531,6 +3531,17 @@ export const english = {
   "服务端单写者 · 记忆写入直接保存在服务端，仅在需要时手动同步。": "Single-writer server · memory writes stay on the server; sync manually only when needed.",
   "写入模式": "Write mode",
   "服务端单写者": "Single-writer server",
+  "服务端与客户端": "Server & clients",
+  "服务端 · {0}": "Server · {0}",
+  "服务端": "Server",
+  "单写者 · MCP 源节点": "Single writer · MCP origin",
+  "未启用反向 SSH MCP 隧道；若客户端已直连远端 HTTPS /mcp，无需开启。": "Reverse SSH MCP tunnel is off. Not needed when the client connects directly to remote HTTPS /mcp.",
+  "SSH 隧道未启用": "SSH tunnel off",
+  "SSH 隧道": "SSH tunnel",
+  "当前为远端服务端：已直连 HTTPS /mcp 的客户端无需点击「接入 Wuwei」，以免覆盖为隧道地址。": "Remote server mode: skip “Connect Wuwei” on clients already using HTTPS /mcp to avoid overwriting them with a tunnel URL.",
+  "服务端 HTTP MCP 在线：{0}": "Server HTTP MCP online: {0}",
+  "服务端 HTTP MCP 未启动": "Server HTTP MCP not running",
+  "数量表示已启用的 SSH 反向隧道；直连 HTTPS 的客户端无需开启隧道。": "Count shows enabled SSH reverse tunnels; clients using HTTPS directly do not need one.",
 } as const
 
 export type Message = keyof typeof english

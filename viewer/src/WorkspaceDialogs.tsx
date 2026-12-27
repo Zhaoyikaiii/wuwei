@@ -418,7 +418,7 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, appearance
             <div id="settings-content" className="settings-pane" role="tabpanel" aria-label={tr('机器与终端')}>
               <HostMonitorPanel root={desk.root || ''} />
               <section className="settings-section">
-                <h3 title={machineHint}>{tr('远端机器与 Herdr 终端')}</h3>
+                <h3 title={machineHint}>{native ? tr('远端机器与 Herdr 终端') : tr('服务端与客户端')}</h3>
                 {!herdrInfo ? <p role="status">{herdrError || tr('正在读取状态…')}</p> : (
                   <div className="agent-provider-note" title={machineHint} data-ok={herdrInfo.available}>
                     <Icon name="terminal" />
@@ -434,12 +434,23 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, appearance
                         return (
                         <div className="settings-machine-row" key={m.local ? '__local__' : m.name}>
                           <div className="settings-machine-info">
-                            <strong>{m.local ? tr('本机 · {0}', m.name) : m.name}</strong>
+                            <strong>{m.local ? (native ? tr('本机 · {0}', m.name) : tr('服务端 · {0}', m.name)) : m.name}</strong>
                             <small>{[m.host && m.host !== m.name ? m.host : '', m.target, m.state || 'connected', m.version && 'hc ' + m.version].filter(Boolean).join(' · ')}</small>
+                            {m.local && !native && (
+                              <small className="settings-machine-mcp" data-tone="ok">
+                                <i className="mcp-dot" data-tone="ok" aria-hidden="true" />
+                                <span>{tr('单写者 · MCP 源节点')}</span>
+                              </small>
+                            )}
                             {tunnel && (
-                              <small className="settings-machine-mcp" data-tone={tTone} title={tunnel.error || undefined}>
+                              <small className="settings-machine-mcp" data-tone={tTone}
+                                title={(!tunnel.enabled || tunnel.state === 'disabled')
+                                  ? tr('未启用反向 SSH MCP 隧道；若客户端已直连远端 HTTPS /mcp，无需开启。')
+                                  : tunnel.error || undefined}>
                                 <i className="mcp-dot" data-tone={tTone} aria-hidden="true" />
-                                <span>{`MCP :${tunnel.remote_port || 4318} · ${tunnelStateLabel(tunnel)}${tunnel.enabled && tunnel.error ? ' · ' + tunnel.error : ''}`}</span>
+                                <span>{(!tunnel.enabled || tunnel.state === 'disabled')
+                                  ? tr('SSH 隧道未启用')
+                                  : `${tr('SSH 隧道')} :${tunnel.remote_port || 4318} · ${tunnelStateLabel(tunnel)}${tunnel.error ? ' · ' + tunnel.error : ''}`}</span>
                               </small>
                             )}
                           </div>

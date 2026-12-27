@@ -1,7 +1,7 @@
 import {launchArgs, yoloArgs} from './workspaceTerminal'
 import {tr} from './i18n.ts'
 import {useMemo, useRef, useState, type RefObject} from 'react'
-import {errorText, type HerdrMachine, type HerdrTerminal} from './api'
+import {errorText, native, type HerdrMachine, type HerdrTerminal} from './api'
 import {Icon} from './Icon'
 import {Modal} from './Search'
 import {TerminalMenu, type MenuPoint, type TerminalAction} from './TerminalMenu'
@@ -23,7 +23,7 @@ export function machineAccent(name: string, local?: boolean): string {
 }
 
 export function machineLabel(term: Pick<HerdrTerminal, 'machine'>, coreName?: string): string {
-  return term.machine || coreName || tr('本机')
+  return term.machine || coreName || (native ? tr('本机') : tr('服务端'))
 }
 
 // Management and resume both claim sessions by address. The process or owner may have changed since the last poll.

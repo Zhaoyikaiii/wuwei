@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
-import {copyText, errorText} from './api'
+import {copyText, errorText, native} from './api'
 import {
   appendHostEvent, formatEventTime, groupAgentsByMachine, hostApi, summarizeHostEvent,
   type HostAgent, type HostAgentsResponse, type HostEvent, type HostInfo,
@@ -65,7 +65,7 @@ function MachineHeader({machine, local, count}: {machine: string; local: boolean
   })
   return <>
     <div className="host-monitor-line">
-      <strong className="host-monitor-fill" title={machine}>{local ? tr('本机 · {0}', machine) : machine}</strong>
+      <strong className="host-monitor-fill" title={machine}>{local ? (native ? tr('本机 · {0}', machine) : tr('服务端 · {0}', machine)) : machine}</strong>
       <code>{count}</code>
       {!local && <button type="button" className="text-button" disabled={connect.isPending}
         aria-label={tr('同步并重连 {0}', machine)} onClick={() => connect.mutate(machine)}>
