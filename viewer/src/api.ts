@@ -1,4 +1,4 @@
-import type {DeviceRequest, HerdrInboxItem, SkillRequest, SkillResult, UpgradeRequest} from './mygo'
+import type {DeviceRequest, HerdrInboxItem, SkillRequest, SkillResult, ServiceReport, ServiceRequest, UpgradeRequest} from './mygo'
 import {tr} from './i18n.ts'
 import {selectedModel} from './agentModels.ts'
 import {isMyGo} from 'mygo-runtime'
@@ -287,7 +287,8 @@ export const agentApi = {
   skills: (req: SkillRequest, signal?: AbortSignal) => native ? Desktop.manageSkills.with({signal})(req)
     : webPost<SkillResult>('agent/skills', req, signal),
   mcpStatus: () => native ? Desktop.mcpStatus() : request<MCPStatusSnapshot>('/api/mcp/status'),
-  upgradeDevice: (req: UpgradeRequest) => native ? Desktop.upgradeDevice(req) : webPost<MCPStatusSnapshot>('hostd/upgrade', req),
+  hostdService: (req: ServiceRequest) => native ? Desktop.hostdService(req) : webPost<ServiceReport>('hostd/service', req),
+  upgradeDevices: (req: UpgradeRequest) => native ? Desktop.upgradeDevices(req) : webPost<MCPStatusSnapshot>('hostd/upgrade', req),
   updateDevice: (req: DeviceRequest) => native ? Desktop.updateDevice(req) : webPost<MCPStatusSnapshot>('hostd/devices', req),
   probeHTTPMCP: (client: string, machine: string) => webPost<{status: string}>('mcp/probe', {client, machine}),
   installHTTPMCP: (client: string, machine = '') =>

@@ -244,7 +244,7 @@ Wuwei 内置可自定义的 Neovim 风格键位体系、实时 **which-key** 提
 
 ### 通过 WebSocket 连接执行机器
 
-在存放知识库的服务端启动 Wuwei。每台执行机器只需启动一个 `wuwei-hostd connect-ws` 进程。它使用内嵌 Herdr，主动连接服务端，终端输入输出、工具记录、文件操作和 MCP 请求都走这条连接。客户端无需开放入站端口。
+在存放知识库的服务端启动 Wuwei。每台执行机器运行一个 `wuwei-hostd` 用户服务。它使用内嵌 Herdr，主动连接服务端，终端输入输出、工具记录、文件操作和 MCP 请求都走这条连接。客户端无需开放入站端口。
 
 升级时请同时更新 Wuwei 和 `wuwei-hostd`。服务端本机使用 v2 回环接口，其他机器只通过 WebSocket 连接。
 
@@ -253,18 +253,28 @@ Wuwei 内置可自定义的 Neovim 风格键位体系、实时 **which-key** 提
 3. 在客户端运行下列命令，替换服务端地址、机器名和令牌路径。每个在线客户端使用唯一的机器名。新连接会替换同名旧连接。
 
 ```sh
-wuwei-hostd connect-ws --server wss://notes.example/api/hostd/ws --name devbox --token-file ./hostd_token
+wuwei-hostd install --server wss://notes.example/api/hostd/ws --name devbox --token-file ./hostd_token
 ```
 
-在 macOS 上建议将 `wuwei-hostd` 安装在本机磁盘（如 `~/.local/bin/`），确保 `launchd` 能启动内嵌 Herdr。
+先将程序放到当前用户可写的固定目录，例如 macOS 或 Linux 的 `~/.local/bin`。安装命令直接注册当前程序的绝对路径并启动，重新安装会更新配置。macOS 使用 launchd，Linux 和启用 systemd 的 WSL 使用用户服务，Windows 使用当前用户的登录计划任务。只在客户端执行安装，服务端本机的 hostd 由 Wuwei 启动。
+
+| 客户端命令 | 作用 |
+| --- | --- |
+| `wuwei-hostd status` | 查看服务管理器、进程、WS、Herdr 和本地 MCP 状态。 |
+| `wuwei-hostd doctor` | 检查连接与 Herdr 响应、MCP 监听、令牌文件、升级公钥和当前环境的工具。如果核心连接异常，退出码为 1。 |
+| `wuwei-hostd logs --lines 40` | 读取最近的连接与更新事件。用户服务最多保留 200 条，日志不含终端内容、命令或令牌。 |
+| `wuwei-hostd start`、`stop`、`restart` | 启动、停止或重启 WS 连接服务，已有 Herdr 终端继续运行。 |
+| `wuwei-hostd uninstall` | 删除用户服务和服务配置，保留程序、公钥与令牌文件。 |
+
+安装要求 `--token-file` 和固定的本地 MCP 端口。配置文件只记录令牌文件路径。macOS 和 Linux 的服务配置及事件保存在 `~/.config/wuwei/`，Windows 保存在 `%LOCALAPPDATA%\Wuwei`。临时调试可将 `install` 改为 `connect-ws` 前台运行，避免与已安装服务重名或占用相同端口。
 
 在「设置 → 机器与终端」查看服务端和 WS 客户端。活动终端总数包括未关联知识库的终端，“当前知识库”只统计本库的活动终端。选择机器名可按机器筛选会话，点击 MCP 端口可打开该机器的接入设置。手机上点击顶部在线数量即可查看设备并筛选会话。
 
-展开客户端的 hostd 版本行，可查看本次连接时间、最近在线时间和 Herdr 版本。服务端在接入时测量一次 WebSocket 往返延迟，此后每 20 秒发送心跳。最近在线时间取自服务端最后一次收到该客户端消息的时间，按浏览器所在时区显示。
+展开客户端的 hostd 版本行，可查看本次连接时间、最近在线时间和 Herdr 版本。点「诊断与日志」查看服务进程实际可用的工具、运行时间和最近 60 条事件。点「重启 hostd」并确认后，服务端会等待新的 WS 连接和心跳。服务端在接入时测量一次 WebSocket 往返延迟，此后每 20 秒发送心跳。最近在线时间取自服务端最后一次收到该客户端消息的时间，按浏览器所在时区显示。
 
 服务端在数据目录的 `hostd-devices.json` 保存设备信息和目标版本，所有知识库共用。连接和断开时立即写入，在线期间约每分钟更新一次。服务端重启后，设备在重新连接之前显示为离线。移除离线记录不会删除设备文件或撤销访问权限。同名客户端再次接入时会重新显示。
 
-「hostd 目标版本」默认跟随服务端构建时的 hostd 版本。可以自定义完整版本号，例如 `0.2.0`，也可以恢复默认。保存目标不会自动更新。在线设备有对应的签名包时，点「更新到」并核对设备、版本和摘要。确认后，下载与校验在客户端执行。WS 和 MCP 会短暂中断，Herdr 终端继续运行。服务端在新连接上确认版本和心跳后才会显示更新完成。
+「hostd 目标版本」默认跟随服务端构建时的 hostd 版本。可以自定义完整版本号，例如 `0.2.0`，也可以恢复默认。保存目标不会自动更新。在线设备有对应的签名包时，点「更新到」并核对设备、版本和摘要。两台以上可更新时，点「批量更新」勾选设备。服务端按队列逐台处理，关闭页面后继续，队列保存在服务端内存中。设备在排队期间重连时需重新确认。单台失败后队列继续，可单独重试。页面显示排队、下载进度、校验和重连状态。WS 和 MCP 会短暂中断，Herdr 终端继续运行。服务端在新连接上确认版本和心跳后才会显示更新完成。
 
 #### 发布与升级 hostd
 
@@ -280,9 +290,9 @@ go run ./cmd/hostd-release -key ~/.config/wuwei/hostd-release.key -dir ./dist-ho
 
 设备连接成功后，可直接运行 `wuwei-hostd upgrade --check` 查看签名版本，或 `wuwei-hostd upgrade` 进行安装。首次使用时可传 `--server wss://notes.example/api/hostd/ws --token-file ./hostd_token`。连接进程在程序旁的 `wuwei-hostd.source.json` 只保存服务端地址和令牌文件路径。若使用环境变量，命令行也需提供 `WUWEI_HOSTD_TOKEN`。
 
-升级使用相同的 WS 入口，要求 WSS 或本机回环连接。客户端拒绝降级、平台不匹配、签名或 SHA-256 错误的包，并在替换前运行新程序的 `--version`。命令行安装后，运行中的 `connect-ws` 会检查签名安装记录并重新连接。Windows 若通过外部服务管理器重启，可设置 `WUWEI_HOSTD_SUPERVISED=1` 并在退出码为 75 时重新启动原命令。在 Windows PowerShell 5.1 中，用 `Start-Process -PassThru` 启动后，先读取 `$null = $proc.Handle`，再调用 `$proc.WaitForExit()` 并检查 `$proc.ExitCode`。
+升级使用相同的 WS 入口，要求 WSS 或本机回环连接。客户端拒绝降级、平台不匹配、签名或 SHA-256 错误的包，并在替换前运行新程序的 `--version`。命令行安装后，运行中的连接进程会检查签名安装记录并重新连接。
 
-终端地址形如 `devbox/t13`。断开时未完成的操作会失效，重连后请核对执行结果。hostd 默认在客户端 `127.0.0.1:4318` 提供 MCP。端口冲突时可加 `--mcp-port 0` 自动选择空闲端口。工具记录、会话统计与配置文件管理需要执行端安装 Python 3。
+终端地址形如 `devbox/t13`。断开时未完成的操作会失效，重连后请核对执行结果。hostd 默认在客户端 `127.0.0.1:4318` 提供 MCP。端口冲突时可用 `--mcp-port 4319` 更换端口，前台调试时还可用 `--mcp-port 0` 自动选择空闲端口。工具记录、会话统计与配置文件管理需要执行端安装 Python 3。
 
 ### 使用服务端的桌面窗口
 
@@ -884,7 +894,8 @@ flowchart TD
 | `GET /api/status` | 查看当前库、索引状态、修订号、错误和向量覆盖。`watchError` 记录文件监听错误。 |
 | `GET /api/events` | 通过 SSE 订阅索引更新和 `agent` 事件。 |
 | `GET /api/mcp/status` | 查看服务端 MCP 状态、在线客户端、离线记录和版本设置。 |
-| `POST /api/hostd/upgrade` | 为在线设备提交已确认的更新。提供 `name`、`connected_ms`、`version` 和 `sha256`，通过 MCP 状态中的 `upgrades` 查看进度。 |
+| `POST /api/hostd/service` | 指定 `name`、`connected_ms` 和 `action`。支持 `doctor`、`logs`、`restart`。 |
+| `POST /api/hostd/upgrade` | 传入 `devices` 数组，每项包含 `name`、`connected_ms`、`version`、`sha256`。在 `GET /api/mcp/status` 查看进度。 |
 | `POST /api/hostd/devices` | 设置目标版本（`action=version`，`version` 留空恢复默认），或移除离线记录（`action=forget`，需提供 `name` 和 `last_seen_ms`）。 |
 | `POST /api/mcp/probe` | 提交 `client` 和 `machine` 检查 Wuwei 接入。服务端使用空机器名。只返回状态，不修改配置。 |
 | `POST /api/mcp/install` | 为目标机器上的指定应用写入 Wuwei MCP 配置。 |

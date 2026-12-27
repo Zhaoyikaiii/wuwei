@@ -6,6 +6,7 @@ pub mod herdr_bridge;
 pub mod mcp_bridge;
 pub mod proto;
 pub mod server;
+pub mod service;
 pub mod upgrade;
 pub mod ws_client;
 mod ws_mcp;

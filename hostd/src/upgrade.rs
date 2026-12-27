@@ -100,6 +100,10 @@ impl Release {
     }
 }
 
+pub(crate) fn key_ready() -> bool {
+    env::current_exe().is_ok_and(|p| public_key(&p).is_ok())
+}
+
 fn public_key(exe: &Path) -> Result<Vec<u8>> {
     let text = fs::read_to_string(exe.with_file_name("wuwei-hostd.pub"))
         .map_err(|_| "install wuwei-hostd.pub beside the executable")?;
@@ -163,13 +167,22 @@ impl Updater {
         &self,
         expected: Option<(&str, &str)>,
         check: bool,
+        progress: impl FnMut(u64),
     ) -> Result<String> {
-        timeout(Duration::from_secs(150), self.transfer(expected, check))
-            .await
-            .map_err(|_| "hostd download timed out")?
+        timeout(
+            Duration::from_secs(150),
+            self.transfer(expected, check, progress),
+        )
+        .await
+        .map_err(|_| "hostd download timed out")?
     }
 
-    async fn transfer(&self, expected: Option<(&str, &str)>, check: bool) -> Result<String> {
+    async fn transfer(
+        &self,
+        expected: Option<(&str, &str)>,
+        check: bool,
+        mut progress: impl FnMut(u64),
+    ) -> Result<String> {
         let key = public_key(&self.exe)?;
         let platform = platform(env::consts::OS, env::consts::ARCH)?;
         let mut req = self
@@ -227,6 +240,7 @@ impl Updater {
         let mut file = tokio::fs::File::from_std(file);
         let mut hash = digest::Context::new(&digest::SHA256);
         let mut left = r.size;
+        let mut reported = 0;
         use tokio::io::AsyncWriteExt;
         while left > 0 {
             let Some(Ok(Message::Binary(bytes))) = socket.next().await else {
@@ -240,6 +254,11 @@ impl Updater {
             file.write_all(&bytes)
                 .await
                 .map_err(|_| "cannot write hostd update")?;
+            let percent = 100 * (r.size - left) / r.size;
+            if percent >= reported + 5 || left == 0 {
+                reported = percent;
+                progress(percent);
+            }
         }
         if digest_hex(hash.finish()) != r.sha256 {
             return Err("hostd checksum mismatch");
@@ -399,7 +418,7 @@ pub async fn run(opts: Options) -> std::result::Result<(), String> {
     };
     let auth = crate::ws_client::authorization(settings.token_file.as_deref()).await?;
     let updater = Updater::new(&settings.server, auth, settings.token_file)?;
-    let version = updater.install(None, opts.check).await?;
+    let version = updater.install(None, opts.check, |_| {}).await?;
     if opts.check || version == VERSION {
         println!(
             "hostd {VERSION} -> {version} ({})",
@@ -428,9 +447,6 @@ pub fn restart(path: &Path) -> std::result::Result<i32, String> {
     }
     #[cfg(windows)]
     {
-        if env::var_os("WUWEI_HOSTD_SUPERVISED").is_some() {
-            return Ok(75);
-        }
         cmd.spawn().map_err(|e| format!("restart hostd: {e}"))?;
         Ok(0)
     }

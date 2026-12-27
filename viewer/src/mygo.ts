@@ -232,6 +232,7 @@ export interface DeviceRequest {
 }
 
 export interface DeviceUpgrade {
+  percent?: number;
   status: string;
   version: string;
   sha256?: string;
@@ -420,6 +421,7 @@ export interface HerdrMachine {
   mcp_port?: number;
   hostd_version?: string;
   can_upgrade?: boolean;
+  can_manage?: boolean;
   connected_ms?: number;
   last_seen_ms?: number;
   latency_ms?: number;
@@ -1048,6 +1050,30 @@ export interface SectionMatch {
   snippet?: string;
 }
 
+export interface ServiceEvent {
+  time_ms: number;
+  event: string;
+}
+
+export interface ServiceReport {
+  pid?: number;
+  uptime_sec: number;
+  ws: boolean;
+  herdr: boolean;
+  mcp: boolean;
+  release_key: boolean;
+  tools?: Record<string, boolean>;
+  events?: ServiceEvent[];
+  restarting?: boolean;
+  restarted?: boolean;
+}
+
+export interface ServiceRequest {
+  name: string;
+  connected_ms: number;
+  action: string;
+}
+
 export interface SessionInfo {
   generation: number;
   capabilities: Capabilities;
@@ -1149,6 +1175,10 @@ export interface TrashedNote {
 }
 
 export interface UpgradeRequest {
+  devices: UpgradeTarget[];
+}
+
+export interface UpgradeTarget {
   name: string;
   connected_ms: number;
   version: string;
@@ -1513,6 +1543,7 @@ export const Desktop = {
   gitSync: bind<[GitSyncTarget], GitActionResult>("Desktop.GitSync", (target: GitSyncTarget) => [target]),
   /** A desktop close must wait for the renderer to save drafts and finish Git I/O. */
   guardClose: bind<[boolean], void>("Desktop.GuardClose", (ready: boolean) => [ready]),
+  hostdService: bind<[ServiceRequest], ServiceReport>("Desktop.HostdService", (req: ServiceRequest) => [req]),
   installHTTPMCP: bind<[string, string], MCPInstallResult>("Desktop.InstallHTTPMCP", (clientID: string, machine: string) => [clientID, machine]),
   installMCP: bind<[string, string], MCPInstallResult>("Desktop.InstallMCP", (clientID: string, cli: string) => [clientID, cli]),
   /**
@@ -1535,7 +1566,7 @@ export const Desktop = {
   syncWorkspaceState: bind<[WorkspaceStateSnapshot], void>("Desktop.SyncWorkspaceState", (snap: WorkspaceStateSnapshot) => [snap]),
   tryDemo: bind<[], string>("Desktop.TryDemo", () => []),
   updateDevice: bind<[DeviceRequest], MCPStatusSnapshot>("Desktop.UpdateDevice", (req: DeviceRequest) => [req]),
-  upgradeDevice: bind<[UpgradeRequest], MCPStatusSnapshot>("Desktop.UpgradeDevice", (req: UpgradeRequest) => [req]),
+  upgradeDevices: bind<[UpgradeRequest], MCPStatusSnapshot>("Desktop.UpgradeDevices", (req: UpgradeRequest) => [req]),
   watchPersonal: bind<[string], void>("Desktop.WatchPersonal", (key: string) => [key]),
 } as const;
 

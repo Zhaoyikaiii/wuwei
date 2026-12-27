@@ -280,7 +280,7 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
         <div className="herdr-hub-empty">
           <Icon name="terminal" />
           <strong>{tr('未检测到 Herdr (hc)')}</strong>
-          <p>{tr('启动服务端 Herdr，或在客户端运行 wuwei-hostd connect-ws。')}</p>
+          <p>{tr('启动服务端 Herdr，或在客户端运行 wuwei-hostd install。')}</p>
           <button type="button" className="plain-button" onClick={() => void controller.refreshHerdr()}>
             <Icon name="refresh" />{tr('重新检测')}
           </button>

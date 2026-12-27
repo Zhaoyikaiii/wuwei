@@ -943,6 +943,18 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	mux.HandleFunc("GET /api/mcp/status", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, h.mcpStatus())
 	})
+	mux.HandleFunc("POST /api/hostd/service", func(w http.ResponseWriter, r *http.Request) {
+		var req ServiceRequest
+		if !agentBody.decode(w, r, &req) {
+			return
+		}
+		report, err := h.service(r.Context(), req)
+		if err != nil {
+			apiError(w, http.StatusConflict, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, report)
+	})
 	mux.HandleFunc("POST /api/hostd/upgrade", func(w http.ResponseWriter, r *http.Request) {
 		var req UpgradeRequest
 		if !agentBody.decode(w, r, &req) {

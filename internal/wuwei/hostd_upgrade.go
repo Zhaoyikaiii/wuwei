@@ -20,6 +20,10 @@ import (
 )
 
 type UpgradeRequest struct {
+	Devices []UpgradeTarget `json:"devices"`
+}
+
+type UpgradeTarget struct {
 	Name        string `json:"name"`
 	ConnectedMS int64  `json:"connected_ms"`
 	Version     string `json:"version"`
@@ -27,6 +31,7 @@ type UpgradeRequest struct {
 }
 
 type DeviceUpgrade struct {
+	Percent int    `json:"percent,omitempty"`
 	Status  string `json:"status"`
 	Version string `json:"version"`
 	SHA256  string `json:"sha256,omitempty"`
@@ -36,7 +41,9 @@ type DeviceUpgrade struct {
 
 type upgradeJobs struct {
 	sync.Mutex
-	entries map[string]DeviceUpgrade
+	entries    map[string]DeviceUpgrade
+	queue      []UpgradeTarget
+	restarting map[string]bool
 }
 
 func (h *libraryHost) releaseRoot() string {
@@ -105,7 +112,9 @@ func (h *libraryHost) offer(m acp.HerdrMachine, target string) DeviceUpgrade {
 	return u
 }
 
-func (u DeviceUpgrade) busy() bool { return u.Status == "downloading" || u.Status == "restarting" }
+func (u DeviceUpgrade) busy() bool {
+	return u.Status == "queued" || u.Status == "downloading" || u.Status == "verifying" || u.Status == "restarting"
+}
 
 func (h *libraryHost) upgradeStatus(s MCPStatusSnapshot) map[string]DeviceUpgrade {
 	out := make(map[string]DeviceUpgrade)
@@ -135,38 +144,67 @@ func (h *libraryHost) upgradeStatus(s MCPStatusSnapshot) map[string]DeviceUpgrad
 	return out
 }
 
-func UpgradeDevice(l *Library, request UpgradeRequest) (MCPStatusSnapshot, error) {
+func UpgradeDevices(l *Library, request UpgradeRequest) (MCPStatusSnapshot, error) {
 	return l.host.startUpgrade(request)
 }
 
+// Check the entire confirmation before reserving any devices. All requests
+// share one worker so concurrent tabs cannot restart multiple clients at once.
 func (h *libraryHost) startUpgrade(req UpgradeRequest) (MCPStatusSnapshot, error) {
-	s := h.mcpStatus()
-	state := s.Upgrades[req.Name]
-	if req.ConnectedMS <= 0 || req.SHA256 == "" || state.SHA256 != req.SHA256 || state.Version != req.Version || state.Status != "ready" && state.Status != "failed" {
+	if len(req.Devices) == 0 || len(req.Devices) > 128 {
 		return MCPStatusSnapshot{}, acp.ErrDeviceChanged
 	}
-	for _, m := range s.Clients {
-		if m.Name == req.Name && m.ConnectedMS == req.ConnectedMS {
-			h.upgrades.Lock()
-			if h.upgrades.entries == nil {
-				h.upgrades.entries = make(map[string]DeviceUpgrade)
-			}
-			if h.upgrades.entries[req.Name].busy() {
-				h.upgrades.Unlock()
-				return MCPStatusSnapshot{}, errors.New("该设备正在更新")
-			}
-			state.Status, state.Error = "downloading", ""
-			h.upgrades.entries[req.Name] = state
-			h.upgrades.Unlock()
-			h.hostdChanged()
-			go h.runUpgrade(req, state)
-			return h.mcpStatus(), nil
+	s := h.mcpStatus()
+	states := make(map[string]DeviceUpgrade, len(req.Devices))
+	for _, d := range req.Devices {
+		state := s.Upgrades[d.Name]
+		_, duplicate := states[d.Name]
+		if duplicate || d.ConnectedMS <= 0 || d.SHA256 == "" || state.SHA256 != d.SHA256 || state.Version != d.Version ||
+			state.Status != "ready" && state.Status != "failed" || !h.sameConnection(d) {
+			return MCPStatusSnapshot{}, acp.ErrDeviceChanged
+		}
+		state.Status, state.Error, state.Percent = "queued", "", 0
+		states[d.Name] = state
+	}
+	jobs := &h.upgrades
+	jobs.Lock()
+	for name := range states {
+		if jobs.entries[name].busy() || jobs.restarting[name] {
+			jobs.Unlock()
+			return MCPStatusSnapshot{}, errors.New("设备正在更新或重启")
 		}
 	}
-	return MCPStatusSnapshot{}, acp.ErrDeviceChanged
+	if jobs.entries == nil {
+		jobs.entries = make(map[string]DeviceUpgrade)
+	}
+	for name, state := range states {
+		jobs.entries[name] = state
+	}
+	start := len(jobs.queue) == 0
+	jobs.queue = append(jobs.queue, req.Devices...)
+	jobs.Unlock()
+	h.hostdChanged()
+	if start {
+		go h.runUpgrades()
+	}
+	return h.mcpStatus(), nil
 }
 
-func (h *libraryHost) runUpgrade(req UpgradeRequest, state DeviceUpgrade) {
+func (h *libraryHost) runUpgrades() {
+	jobs := &h.upgrades
+	jobs.Lock()
+	defer jobs.Unlock()
+	for len(jobs.queue) > 0 {
+		req := jobs.queue[0]
+		state := jobs.entries[req.Name]
+		jobs.Unlock()
+		h.runUpgrade(req, state)
+		jobs.Lock()
+		jobs.queue = jobs.queue[1:]
+	}
+}
+
+func (h *libraryHost) runUpgrade(req UpgradeTarget, state DeviceUpgrade) {
 	publish := func(status, reason string) {
 		state.Status, state.Error = status, reason
 		h.upgrades.Lock()
@@ -175,47 +213,59 @@ func (h *libraryHost) runUpgrade(req UpgradeRequest, state DeviceUpgrade) {
 		h.hostdChanged()
 	}
 	parent := cmp.Or(h.ctx, context.Background())
+	target := cmp.Or(h.hostdHub.DeviceSnapshot().Target, hostd.Version)
+	if req.Version != target || !h.sameConnection(req) || parent.Err() != nil {
+		publish("failed", acp.ErrDeviceChanged.Error())
+		return
+	}
+	publish("downloading", "")
 	ctx, cancel := context.WithTimeout(parent, 165*time.Second)
-	err := h.hostdHub.Upgrade(ctx, req.Name, req.ConnectedMS, req.Version, req.SHA256)
+	err := h.hostdHub.Upgrade(ctx, req.Name, req.ConnectedMS, req.Version, req.SHA256, func(percent int) {
+		if percent <= state.Percent {
+			return
+		}
+		state.Percent = percent
+		if percent == 100 {
+			publish("verifying", "")
+		} else {
+			publish("downloading", "")
+		}
+	})
 	cancel()
-	if err != nil && h.sameConnection(req) {
+	if err != nil && (errors.Is(err, acp.ErrDeviceChanged) || h.sameConnection(req)) {
 		publish("failed", err.Error())
 		return
 	}
-	// An ACK only means that the replacement was staged. Check the new
-	// connection independently, including when the old socket lost its ACK.
+	// A lost ACK can still be followed by a verified reconnection.
 	publish("restarting", "")
-	wait := time.NewTimer(60 * time.Second)
-	defer wait.Stop()
+	if !h.awaitReconnect(parent, req.Name, req.ConnectedMS, req.Version) {
+		publish("failed", "等待客户端重连超时")
+		return
+	}
+	state.Percent = 100
+	publish("updated", "")
+}
+
+func (h *libraryHost) awaitReconnect(parent context.Context, name string, connected int64, version string) bool {
+	ctx, cancel := context.WithTimeout(parent, time.Minute)
+	defer cancel()
 	poll := time.NewTicker(250 * time.Millisecond)
 	defer poll.Stop()
 	for {
-		if h.upgradeConfirmed(req) {
-			publish("updated", "")
-			return
+		for _, m := range h.hostdHub.Machines() {
+			if m.Name == name && m.ConnectedMS != connected && (version == "" || m.HostdVersion == version) && m.LatencyMS > 0 {
+				return true
+			}
 		}
 		select {
-		case <-parent.Done():
-			publish("failed", "等待客户端重连超时")
-			return
-		case <-wait.C:
-			publish("failed", "等待客户端重连超时")
-			return
+		case <-ctx.Done():
+			return false
 		case <-poll.C:
 		}
 	}
 }
 
-func (h *libraryHost) upgradeConfirmed(req UpgradeRequest) bool {
-	for _, m := range h.hostdHub.Machines() {
-		if m.Name == req.Name && m.ConnectedMS != req.ConnectedMS && m.HostdVersion == req.Version && m.LatencyMS > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-func (h *libraryHost) sameConnection(req UpgradeRequest) bool {
+func (h *libraryHost) sameConnection(req UpgradeTarget) bool {
 	for _, m := range h.hostdHub.Machines() {
 		if m.Name == req.Name {
 			return m.ConnectedMS == req.ConnectedMS

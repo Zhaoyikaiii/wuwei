@@ -217,6 +217,7 @@ type HerdrMachine struct {
 	MCPPort      uint16 `json:"mcp_port,omitempty"`
 	HostdVersion string `json:"hostd_version,omitempty"`
 	CanUpgrade   bool   `json:"can_upgrade,omitempty"`
+	CanManage    bool   `json:"can_manage,omitempty"`
 	ConnectedMS  int64  `json:"connected_ms,omitempty"`
 	LastSeenMS   int64  `json:"last_seen_ms,omitempty"`
 	LatencyMS    int64  `json:"latency_ms,omitempty"`

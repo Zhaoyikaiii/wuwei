@@ -106,7 +106,7 @@
 .mobile-machine-status .machine-open{min-height:36px}
 .mobile-machine-status .machine-totals{padding-top:0}
 .mobile-machine-status .machine-list{margin-bottom:16px}
-.mobile-machine-status :is(.machine-skill,.device-forget,.device-upgrade>.text-button,.device-details>summary,.device-versions button,.device-versions input){min-height:36px}
+.mobile-machine-status :is(.device-actions button,.device-batch button,.device-review button,.upgrade-targets label,.machine-skill,.device-forget,.device-upgrade>.text-button,.device-details>summary,.device-versions button,.device-versions input){min-height:36px}
 .mobile-machine-status .device-versions input{font-size:16px}
 .mobile-skills .agent-files{padding:16px;gap:12px}
 .mobile-skills .agent-files .skill-items{flex:none;min-height:0}

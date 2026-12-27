@@ -2,6 +2,7 @@ package wuwei
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
@@ -67,6 +68,9 @@ func TestHostdWSUpgrade(t *testing.T) {
 	handler := h.handler("4317", "")
 	post := func(body any, want int) {
 		t.Helper()
+		if target, ok := body.(UpgradeTarget); ok {
+			body = UpgradeRequest{Devices: []UpgradeTarget{target}}
+		}
 		payload, _ := json.Marshal(body)
 		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4317/api/hostd/upgrade", bytes.NewReader(payload))
 		r.Header.Set("X-Wuwei-Request", "1")
@@ -76,7 +80,7 @@ func TestHostdWSUpgrade(t *testing.T) {
 			t.Fatal(w.Code, w.Body.String())
 		}
 	}
-	req := UpgradeRequest{Name: m.Name, ConnectedMS: m.ConnectedMS, Version: release.Version, SHA256: release.SHA256}
+	req := UpgradeTarget{Name: m.Name, ConnectedMS: m.ConnectedMS, Version: release.Version, SHA256: release.SHA256}
 	bad := req
 	bad.SHA256 = "wrong"
 	post(bad, 409)
@@ -84,6 +88,12 @@ func TestHostdWSUpgrade(t *testing.T) {
 	bad.ConnectedMS++
 	post(bad, 409)
 	post(map[string]string{"name": "laptop", "url": "https://invalid.invalid/a"}, 400)
+	post(UpgradeRequest{}, 409)
+	post(UpgradeRequest{Devices: []UpgradeTarget{req, req}}, 409)
+	post(UpgradeRequest{Devices: []UpgradeTarget{req, {Name: "gone"}}}, 409)
+	if h.mcpStatus().Upgrades[m.Name].Status != "ready" {
+		t.Fatal("partial batch was accepted")
+	}
 	post(req, 202)
 	post(req, 409)
 	wait := func(want string) {
@@ -207,5 +217,66 @@ func TestHostdWSUpgradeCLI(t *testing.T) {
 	}
 	if s := h.mcpStatus(); len(s.Clients)+len(s.Offline) != 0 {
 		t.Fatal("download registered a fake machine")
+	}
+}
+
+// The live connector reports byte progress over its control socket while
+// the signed binary arrives over a separate WS connection.
+func TestHostdWSRustUpgradeProgress(t *testing.T) {
+	bin := os.Getenv("WUWEI_WS_TEST_HOSTD")
+	if bin == "" || runtime.GOOS == "windows" {
+		t.Skip("requires a Unix test hostd")
+	}
+	home := t.TempDir()
+	exe := filepath.Join(home, "wuwei-hostd")
+	original, err := os.ReadFile(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(exe, original, 0700); err != nil {
+		t.Fatal(err)
+	}
+	h := testLibrary(t, nil, "", false)
+	t.Setenv("WUWEI_HOSTD_TOKEN", testHostdKey)
+	t.Setenv("WUWEI_TEST_HERDR_STATE", home)
+	t.Setenv("WUWEI_TEST_HERDR_VAULT", home)
+	srv := httptest.NewServer(h.hostdWS())
+	defer srv.Close()
+	osName, arch := runtime.GOOS, runtime.GOARCH
+	if osName == "darwin" {
+		osName = "macos"
+	}
+	if arch == "amd64" {
+		arch = "x86_64"
+	} else if arch == "arm64" {
+		arch = "aarch64"
+	}
+	payload := []byte("#!/bin/sh\nprintf 'wuwei-hostd 99.3.0\\n'\n#" + strings.Repeat(" ", 2<<20) + "\n")
+	release, pub := publishTestHostd(t, h, "99.3.0", osName, arch, payload)
+	if err = os.WriteFile(filepath.Join(home, "wuwei-hostd.pub"), []byte(pub), 0600); err != nil {
+		t.Fatal(err)
+	}
+	hc := buildWuweiHerdrPeer(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, "connect-ws", "--server", "ws"+strings.TrimPrefix(srv.URL, "http"), "--name", "test-progress", "--hc", hc, "--mcp-port", "0")
+	cmd.Env = append(os.Environ(), "HOME="+home)
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cancel(); _ = cmd.Wait() }()
+	m := waitForDevice(t, h, true)
+	var seen []int
+	err = h.hostdHub.Upgrade(ctx, m.Name, m.ConnectedMS, release.Version, release.SHA256, func(n int) { seen = append(seen, n) })
+	if err != nil || len(seen) < 2 || seen[0] <= 0 || seen[len(seen)-1] != 100 {
+		t.Fatal("download progress", seen, err)
+	}
+	for i := 1; i < len(seen); i++ {
+		if seen[i] <= seen[i-1] {
+			t.Fatal("non-increasing progress", seen)
+		}
+	}
+	if got, err := os.ReadFile(exe); err != nil || !bytes.Equal(got, payload) {
+		t.Fatal("installed image", err)
 	}
 }

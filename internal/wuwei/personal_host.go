@@ -222,7 +222,7 @@ func (s *hostSummary) describe(view string, cards bool) string {
 			lines = append(lines, "- "+name+" · "+stateText(m.State))
 		}
 		if !slices.ContainsFunc(s.Machines, func(m machineSummary) bool { return !m.Local }) {
-			lines = append(lines, "\n暂无在线客户端。在其他机器上运行 wuwei-hostd connect-ws 即可连接。")
+			lines = append(lines, "\n暂无在线客户端。在其他机器上运行 wuwei-hostd install 即可连接。")
 		}
 	} else if cards && len(s.Agents) > 0 {
 		lines = append(lines, fmt.Sprintf("找到 %d 个会话。", len(s.Agents)))

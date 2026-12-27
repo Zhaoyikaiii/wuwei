@@ -20,6 +20,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    #[command(flatten)]
+    Service(wuwei_hostd::service::Action),
+    #[command(hide = true)]
+    ServiceRun,
     /// Connect outbound to the central Wuwei server.
     ConnectWs(wuwei_hostd::ws_client::Options),
     /// Verify and install the signed hostd release from the Wuwei server.
@@ -156,6 +160,7 @@ fn hook_body() -> Result<Value, String> {
 
 async fn run_async(cmd: Action) -> Result<(), String> {
     match cmd {
+        Action::Service(action) => wuwei_hostd::service::manage(action).await,
         Action::Upgrade(opts) => wuwei_hostd::upgrade::run(opts).await,
         Action::Daemon {
             listen,
@@ -218,11 +223,20 @@ async fn run_async(cmd: Action) -> Result<(), String> {
 
 fn run() -> Result<i32, String> {
     match Cli::parse().command {
-        Action::ConnectWs(opts) => {
+        cmd @ (Action::ConnectWs(_) | Action::ServiceRun) => {
+            let (opts, managed) = match cmd {
+                Action::ConnectWs(opts) => (opts, false),
+                _ => (wuwei_hostd::service::options()?, true),
+            };
             let exe = env::current_exe().map_err(|e| e.to_string())?;
             tokio::runtime::Runtime::new()
                 .map_err(|e| e.to_string())?
-                .block_on(wuwei_hostd::ws_client::run(opts))?;
+                .block_on(wuwei_hostd::ws_client::run(opts, managed))?;
+            // Let the registered manager reap the old process tree before
+            // starting the new connector. Foreground clients re-exec directly.
+            if managed {
+                return Ok(if cfg!(windows) { 75 } else { 0 });
+            }
             wuwei_hostd::upgrade::restart(&exe)
         }
         Action::Hc { args } => hc(args),

@@ -399,7 +399,7 @@ test('upgrade confirms the exact release and connection and waits for the verifi
   const start = {available:true,bundled_version:'0.1.1',clients:[clientInfo],upgrades:{mac:offer}}
   const key = ['mcp-status','/work']
   vi.spyOn(agentApi,'mcpStatus').mockResolvedValue(start)
-  const upgrade = vi.spyOn(agentApi,'upgradeDevice').mockResolvedValue({...start,upgrades:{mac:{...offer,status:'downloading'}}})
+  const upgrade = vi.spyOn(agentApi,'upgradeDevices').mockResolvedValue({...start,upgrades:{mac:{...offer,status:'downloading'}}})
   await render('/?view=mobile')
   await click('.mobile-connection')
   await click('.device-upgrade button','更新到')
@@ -413,8 +413,8 @@ test('upgrade confirms the exact release and connection and waits for the verifi
   expect(el('.upgrade-review')).toBeNull()
   await click('.device-upgrade button','更新到')
   await click('.upgrade-review .primary-button')
-  expect(upgrade.mock.calls.map(([req])=>req)).toEqual([{name:'mac',connected_ms:666,version:'0.1.1',sha256:offer.sha256}])
-  expect(el('.device-upgrade').textContent).toContain('正在下载并校验')
+  expect(upgrade.mock.calls.map(([req])=>req)).toEqual([{devices:[{name:'mac',connected_ms:666,version:'0.1.1',sha256:offer.sha256}]}])
+  expect(el('.device-upgrade').textContent).toContain('正在下载')
   client.setQueryData(key,{...start,clients:[],offline:[{...clientInfo,connected_ms:undefined,state:'disconnected',last_seen_ms:800}],upgrades:{mac:{...offer,status:'restarting'}}})
   await tick()
   expect(el('.device-upgrade').textContent).toContain('等待新版 hostd 重连')
@@ -1178,4 +1178,59 @@ test('desktop HerdrActivity keeps its grouped timeline, original labels and dura
   expect(el('.console-activity')).toBeNull()
   await click('.herdr-activity-toggle')
   expect(el('.execution-events')).toBeNull()
+})
+
+test('service panel requests only fixed diagnostics and waits for a confirmed restart', async () => {
+  const machine = {name:'mac',state:'connected',transport:'ws',hostd_version:'0.1.2',can_manage:true,connected_ms:42}
+  const snapshot = {available:true,clients:[machine]}
+  vi.spyOn(agentApi,'mcpStatus').mockResolvedValue(snapshot)
+  const result = {ws:true,mcp:true,herdr:true,pid:314,uptime_sec:3661,release_key:true,tools:{git:true,agy:false}}
+  const call = vi.spyOn(agentApi,'hostdService').mockImplementation(async req => ({
+    ...result, restarted:req.action === 'restart', events:[{time_ms:500,event:'connected'}],
+  }))
+  await render('/?view=mobile')
+  await click('.mobile-connection')
+  await click('.device-details summary')
+  expect(call).not.toHaveBeenCalled()
+  await click('.device-actions button','诊断')
+  expect(el('.service-summary').textContent).toContain('01:01:01')
+  expect(el('.service-log').textContent).toContain('WS 已连接')
+  expect(el('.service-tools').textContent).toContain('agy · 未检测到')
+  await click('.service-review .plain-button')
+  await click('.device-actions button','重启')
+  await click('.service-review .plain-button')
+  expect(call.mock.calls.map(([r]) => r.action)).toEqual(['doctor','logs'])
+  await click('.device-actions button','重启')
+  await click('.service-review .primary-button')
+  expect(call).toHaveBeenLastCalledWith({name:'mac',connected_ms:42,action:'restart'})
+  expect(el('.service-review').textContent).toContain('已重启，心跳正常')
+  await click('.service-review .plain-button')
+  await click('.device-actions button','重启')
+  client.setQueryData(['mcp-status','/work'],{...snapshot,clients:[{...machine,connected_ms:99}]})
+  await tick()
+  expect(el('.service-review .primary-button')).toBeNull()
+  expect(el('.service-review').textContent).toContain('设备连接已变化')
+})
+
+test('batch updates pin only selected online targets and display queued and transfer states', async () => {
+  const clients = ['a','b','c'].map((name,i) => ({name,connected_ms:i+1,state:'connected',transport:'ws',hostd_version:'0.1.1'}))
+  const offer = {status:'ready',version:'0.1.2',sha256:'e'.repeat(64),size:1048576}
+  const start = {available:true,bundled_version:offer.version,clients,upgrades:{a:offer,b:offer,c:offer}}
+  vi.spyOn(agentApi,'mcpStatus').mockResolvedValue(start)
+  const upgrade = vi.spyOn(agentApi,'upgradeDevices').mockResolvedValue({...start,upgrades:{
+    a:{...offer,status:'downloading',percent:45}, b:offer, c:{...offer,status:'queued'},
+  }})
+  await render('/?view=mobile')
+  await click('.mobile-connection')
+  await click('.device-batch button')
+  expect(buttons('.upgrade-targets input')).toHaveLength(3)
+  await click('.upgrade-targets li:nth-child(2) input')
+  await click('.upgrade-review .primary-button','确认更新 2 台')
+  expect(upgrade).toHaveBeenCalledWith({devices:[
+    {name:'a',connected_ms:1,version:offer.version,sha256:offer.sha256},
+    {name:'c',connected_ms:3,version:offer.version,sha256:offer.sha256},
+  ]},expect.anything())
+  expect(el('.device-upgrade progress').getAttribute('value')).toBe('45')
+  expect(el('.device-upgrade[data-state=queued]').textContent).toContain('等待更新')
+  expect(el('.device-batch')).toBeNull()
 })

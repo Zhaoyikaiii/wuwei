@@ -245,8 +245,12 @@ func (d *Desktop) SyncWorkspaceState(snap wuwei.WorkspaceStateSnapshot) error {
 	return wuwei.SyncWorkspaceState(d.library, snap)
 }
 
-func (d *Desktop) UpgradeDevice(req wuwei.UpgradeRequest) (wuwei.MCPStatusSnapshot, error) {
-	return wuwei.UpgradeDevice(d.library, req)
+func (d *Desktop) UpgradeDevices(req wuwei.UpgradeRequest) (wuwei.MCPStatusSnapshot, error) {
+	return wuwei.UpgradeDevices(d.library, req)
+}
+
+func (d *Desktop) HostdService(req wuwei.ServiceRequest) (wuwei.ServiceReport, error) {
+	return wuwei.HostdService(d.library, req)
 }
 
 func (d *Desktop) UpdateDevice(req wuwei.DeviceRequest) (wuwei.MCPStatusSnapshot, error) {

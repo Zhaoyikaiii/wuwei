@@ -229,6 +229,31 @@ func TestHostdWSRust(t *testing.T) {
 		status.Clients[0].OS == "" || status.Clients[0].Arch == "" {
 		t.Fatalf("status %+v", status)
 	}
+	m := status.Clients[0]
+	doctor := ServiceRequest{Name: m.Name, ConnectedMS: m.ConnectedMS, Action: "doctor"}
+	report, err := h.service(ctx, doctor)
+	if err != nil || !m.CanManage || !report.WS || !report.MCP || !report.Herdr || report.PID != cmd.Process.Pid {
+		t.Fatal("doctor", report, err)
+	}
+	doctor.Action = "logs"
+	report, err = h.service(ctx, doctor)
+	if err != nil || len(report.Events) < 3 || report.Events[len(report.Events)-1].Event != "connected" {
+		t.Fatal("logs", report, err)
+	}
+	if _, err := h.hostdHub.Call(ctx, m.Name, "host.restart", map[string]string{"command": "ignored"}); err == nil {
+		t.Fatal("unexpected restart arguments accepted")
+	}
+	if runtime.GOOS != "windows" {
+		doctor.Action = "restart"
+		report, err = h.service(ctx, doctor)
+		if err != nil || !report.Restarted {
+			t.Fatal("restart", report, err)
+		}
+		if _, err := h.service(ctx, doctor); err == nil {
+			t.Fatal("stale restart accepted")
+		}
+		status = h.mcpStatus()
+	}
 	base := status.Clients[0].MCPURL()
 	// A probe initiated by the server re-enters it via the same socket while
 	// the outer host.files request is pending.

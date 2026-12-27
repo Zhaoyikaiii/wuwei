@@ -1,8 +1,8 @@
-import {useState} from 'react'
+import {type ReactNode, useState} from 'react'
 import {useMutation, useQueryClient} from '@tanstack/react-query'
 import {agentApi, errorText, type HerdrMachine, type MCPStatusSnapshot} from './api'
 import {getLocale, tr} from './i18n'
-import type {DeviceUpgrade, DeviceRequest, UpgradeRequest} from './mygo'
+import type {DeviceUpgrade, DeviceRequest, UpgradeRequest, UpgradeTarget} from './mygo'
 import {versionCounts} from './machineModel'
 import {Modal} from './Search'
 
@@ -19,7 +19,7 @@ function useDeviceUpdate<T extends DeviceRequest | UpgradeRequest>(mutationFn: (
   })
 }
 
-function DeviceTime({ms, short = false}: {ms?: number; short?: boolean}) {
+export function DeviceTime({ms, short = false}: {ms?: number; short?: boolean}) {
   if (!ms) return <>—</>
   const date = new Date(ms)
   if (!Number.isFinite(date.getTime())) return <>—</>
@@ -31,7 +31,7 @@ function DeviceTime({ms, short = false}: {ms?: number; short?: boolean}) {
   return <time dateTime={date.toISOString()}>{text}</time>
 }
 
-export function DeviceDetails({machine, target, online}: {machine: HerdrMachine; target: string; online: boolean}) {
+export function DeviceDetails({machine, target, online, children}: {machine: HerdrMachine; target: string; online: boolean; children?: ReactNode}) {
   const {hostd_version: version, latency_ms: latency, last_seen_ms: seen} = machine
   const mismatch = online && !!version && !!target && version !== target
   return <details className="device-details">
@@ -49,6 +49,7 @@ export function DeviceDetails({machine, target, online}: {machine: HerdrMachine;
       <dt>hostd</dt><dd><code>{version || '—'}</code></dd>
       {machine.version && <><dt>Herdr</dt><dd><code>{machine.version}</code></dd></>}
     </dl>
+    {children}
   </details>
 }
 
@@ -93,7 +94,7 @@ export function VersionSettings({snapshot, target}: {snapshot: MCPStatusSnapshot
       {summary && <small data-mismatch={!!different || undefined}>{summary}</small>}
     </summary>
     <form onSubmit={e => { e.preventDefault(); if (version && version !== target && !update.isPending) save(version) }}>
-      <p>{tr('目标版本对所有人可见。保存后，可逐台确认安装已签名的更新。')}</p>
+      <p>{tr('目标版本对所有人可见。保存后可单独或批量更新在线设备。')}</p>
       <div>
         <input aria-label={tr('hostd 目标版本')} value={draft ?? target} maxLength={128} required
           disabled={update.isPending} autoCapitalize="off" spellCheck={false} placeholder={snapshot.bundled_version}
@@ -113,7 +114,9 @@ function upgradeLabel(status: string) {
     case 'newer': return tr('客户端版本更高，已阻止降级')
     case 'unavailable': return tr('此平台尚无已签名的目标版本')
     case 'unknown': return tr('无法确认客户端版本')
-    case 'downloading': return tr('正在下载并校验…')
+    case 'queued': return tr('等待更新…')
+    case 'downloading': return tr('正在下载…')
+    case 'verifying': return tr('正在校验安装包…')
     case 'restarting': return tr('等待新版 hostd 重连…')
     case 'updated': return tr('更新完成，已重连')
     case 'failed': return tr('更新失败')
@@ -121,32 +124,65 @@ function upgradeLabel(status: string) {
   }
 }
 
+type Candidate = {request: UpgradeTarget; current?: string; size?: number}
+
+function candidate(machine: HerdrMachine, offer?: DeviceUpgrade): Candidate | undefined {
+  const {name, connected_ms, hostd_version} = machine
+  if (!connected_ms || !offer?.sha256 || (offer.status !== 'ready' && offer.status !== 'failed')) return
+  return {request:{name, connected_ms, version:offer.version, sha256:offer.sha256}, current:hostd_version, size:offer.size}
+}
+
+function UpgradeReview({items, close}: {items: Candidate[]; close: () => void}) {
+  const upgrade = useDeviceUpdate(agentApi.upgradeDevices)
+  const [skip, setSkip] = useState<string[]>([])
+  const devices = items.map(i => i.request).filter(r => !skip.includes(r.name))
+  const batch = items.length > 1
+  const title = batch ? tr('批量更新 hostd') : tr('更新 {0} 的 hostd？', items[0].request.name)
+  return <Modal className="device-review upgrade-review" title={title} close={() => {if (!upgrade.isPending) close()}}>
+    <header className="modal-head"><h2>{title}</h2></header>
+    {batch && <p>{tr('服务端将逐台更新，单台失败后会继续。关闭页面不影响队列。')}</p>}
+    <ul className="upgrade-targets">
+      {items.map(({current, size, request:{name, version, sha256}}) => <li key={name}>
+        {batch && <label><input type="checkbox" checked={!skip.includes(name)} disabled={upgrade.isPending}
+          onChange={e => setSkip(e.target.checked ? skip.filter(n => n !== name) : [...skip, name])} /><code>{name}</code></label>}
+        <div><code>{current} → {version}</code>{!!size && <code>{(size / 1048576).toFixed(1)} MiB</code>}</div>
+        <div className="upgrade-digest"><span>SHA-256</span><code>{sha256}</code></div>
+      </li>)}
+    </ul>
+    <p>{tr('客户端将校验签名并替换程序。WS 和 MCP 会短暂中断，终端进程继续运行。')}</p>
+    {upgrade.error && <p role="alert">{errorText(upgrade.error)}</p>}
+    <footer>
+      <button type="button" className="plain-button" disabled={upgrade.isPending} onClick={close}>{tr('取消')}</button>
+      <button type="button" className="primary-button" disabled={!devices.length || upgrade.isPending}
+        onClick={() => upgrade.mutate({devices}, {onSuccess:close})}>{batch ? tr('确认更新 {0} 台', devices.length) : tr('确认更新')}</button>
+    </footer>
+  </Modal>
+}
+
+export function BatchUpgrade({snapshot}: {snapshot: MCPStatusSnapshot}) {
+  const items = snapshot.clients.flatMap(m => candidate(m, snapshot.upgrades?.[m.name]) ?? [])
+  // A reconnect or a new digest invalidates the open confirmation.
+  const key = JSON.stringify(items.map(i => i.request))
+  const [review, setReview] = useState('')
+  if (items.length < 2) return null
+  return <div className="device-batch">
+    <button type="button" className="text-button" onClick={() => setReview(key)}>{tr('批量更新 {0} 台', items.length)}</button>
+    {review === key && <UpgradeReview items={items} close={() => setReview('')} />}
+  </div>
+}
+
 export function UpgradeDevice({machine, offer}: {machine: HerdrMachine; offer: DeviceUpgrade}) {
   const [confirm, setConfirm] = useState(false)
-  const upgrade = useDeviceUpdate(agentApi.upgradeDevice)
-  const {name, connected_ms, hostd_version} = machine
-  const {sha256, status, version, size} = offer
-  const request = (status === 'ready' || status === 'failed') && connected_ms && sha256
-    ? {name, connected_ms, version, sha256} : null
-  const title = tr('更新 {0} 的 hostd？', name)
+  const {status, version, percent} = offer
+  const item = candidate(machine, offer)
   const label = upgradeLabel(status)
-  const close = () => { if (!upgrade.isPending) setConfirm(false) }
-  if (!request && !label) return null
+  if (!item && !label) return null
   return <div className="device-upgrade" data-state={status}>
     {label && <span role={status === 'failed' ? 'alert' : 'status'}>{label}{offer.error && ' · ' + offer.error}</span>}
-    {request && <button type="button" className="text-button" aria-label={tr('更新 {0} 的 hostd 到 {1}', name, version)}
-      onClick={() => {upgrade.reset(); setConfirm(true)}}>{status === 'failed' ? tr('重试') : tr('更新到')} <code>{version}</code></button>}
-    {confirm && request && <Modal className="device-review upgrade-review" title={title} close={close}>
-      <header className="modal-head"><h2>{title}</h2></header>
-      <div><code>{hostd_version} → {version}</code>{!!size && <code>{(size / 1048576).toFixed(1)} MiB</code>}</div>
-      <p>{tr('客户端将校验签名并替换程序。WS 和 MCP 会短暂中断，终端进程继续运行。')}</p>
-      <code className="upgrade-digest">SHA-256 {sha256}</code>
-      {upgrade.error && <p role="alert">{errorText(upgrade.error)}</p>}
-      <footer>
-        <button type="button" className="plain-button" disabled={upgrade.isPending} onClick={close}>{tr('取消')}</button>
-        <button type="button" className="primary-button" disabled={upgrade.isPending}
-          onClick={() => upgrade.mutate(request, {onSuccess: () => setConfirm(false)})}>{tr('确认更新')}</button>
-      </footer>
-    </Modal>}
+    {status === 'downloading' && <><progress aria-label={label} max={100} value={percent || undefined} />
+      {!!percent && <code>{percent}%</code>}</>}
+    {item && <button type="button" className="text-button" aria-label={tr('更新 {0} 的 hostd 到 {1}', machine.name, version)}
+      onClick={() => setConfirm(true)}>{status === 'failed' ? tr('重试') : tr('更新到')} <code>{version}</code></button>}
+    {confirm && item && <UpgradeReview items={[item]} close={() => setConfirm(false)} />}
   </div>
 }

@@ -41,3 +41,7 @@ export function versionCounts(clients: HerdrMachine[], target: string) {
   }
   return {different, unknown, matched: clients.length - different - unknown}
 }
+
+export function upgrading(status?: string) {
+  return status === 'queued' || status === 'downloading' || status === 'verifying' || status === 'restarting'
+}

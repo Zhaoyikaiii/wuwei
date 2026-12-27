@@ -5,6 +5,7 @@ use crate::{
     events::{EventBus, start_hook_http_server},
     herdr_bridge::{self, Rpc, herdr_executable},
     proto::pb,
+    service::{self, Event, Monitor},
     ws_mcp,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -51,6 +52,9 @@ const METHODS: &[&str] = &[
     "herdr.interrupt",
     "herdr.label",
     "herdr.read",
+    "host.doctor",
+    "host.logs",
+    "host.restart",
     "host.tools",
     "host.reports",
     "host.files",
@@ -60,21 +64,22 @@ const METHODS: &[&str] = &[
     "herdr.signal",
 ];
 
-#[derive(clap::Args)]
+#[derive(clap::Args, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Options {
     #[arg(long)]
-    server: String,
+    pub(crate) server: String,
     /// Local Streamable HTTP MCP listener. Use 0 to allocate a free port.
     #[arg(long, default_value_t = 4318)]
-    mcp_port: u16,
+    pub(crate) mcp_port: u16,
     #[arg(long)]
-    token_file: Option<PathBuf>,
+    pub(crate) token_file: Option<PathBuf>,
     #[arg(long)]
-    name: Option<String>,
+    pub(crate) name: Option<String>,
     #[arg(long)]
-    hc: Option<PathBuf>,
+    pub(crate) hc: Option<PathBuf>,
     #[arg(long)]
-    allow_insecure_ws: bool,
+    pub(crate) allow_insecure_ws: bool,
 }
 
 #[derive(Deserialize, Serialize, Debug, PartialEq)]
@@ -246,18 +251,9 @@ pub(crate) async fn authorization(token_file: Option<&Path>) -> Result<HeaderVal
     Ok(auth)
 }
 
-pub async fn run(opts: Options) -> Result<(), String> {
-    let exe = env::current_exe().map_err(|e| e.to_string())?;
-    tokio::select! {
-        result=connect(opts)=>result,
-        ()=crate::upgrade::watch_install(&exe)=>Ok(()),
-    }
-}
-
-async fn connect(opts: Options) -> Result<(), String> {
-    let url = server_url(&opts.server, opts.allow_insecure_ws)?;
+pub(crate) fn identity(opts: &Options) -> Result<(String, String), String> {
     let host = sysinfo::System::host_name().unwrap_or_default();
-    let name = opts.name.unwrap_or_else(|| host.clone());
+    let name = opts.name.clone().unwrap_or_else(|| host.clone());
     if !valid_name(&name)
         || matches!(name.as_str(), "local" | "__local__")
         || name.starts_with(['-', '.'])
@@ -266,6 +262,31 @@ async fn connect(opts: Options) -> Result<(), String> {
             "invalid machine name (use 1-64 ASCII letters, digits, dot, underscore or dash)".into(),
         );
     }
+    Ok((host, name))
+}
+
+pub async fn run(opts: Options, managed: bool) -> Result<(), String> {
+    let exe = env::current_exe().map_err(|e| e.to_string())?;
+    let monitor = Monitor::new(managed);
+    monitor.journal.record(Event::Started);
+    let result = tokio::select! {
+        result=connect(opts,monitor.clone())=>result,
+        ()=crate::upgrade::watch_install(&exe)=>{
+            monitor.journal.record(Event::Installed);
+            Ok(())
+        },
+    };
+    monitor.journal.record(if result.is_ok() {
+        Event::Restart
+    } else {
+        Event::StartupFailed
+    });
+    result
+}
+
+async fn connect(opts: Options, monitor: Arc<Monitor>) -> Result<(), String> {
+    let url = server_url(&opts.server, opts.allow_insecure_ws)?;
+    let (host, name) = identity(&opts)?;
     let auth = authorization(opts.token_file.as_deref()).await?;
     let updater = crate::upgrade::Updater::new(&url, auth.clone(), opts.token_file)
         .ok()
@@ -274,7 +295,8 @@ async fn connect(opts: Options) -> Result<(), String> {
         Some(p) => p,
         None => herdr_executable()?,
     };
-    let (mcp_port, relay) = ws_mcp::listen(opts.mcp_port).await?;
+    let (mcp_port, relay) = ws_mcp::listen(opts.mcp_port, monitor.clone()).await?;
+    monitor.journal.record(Event::Listening);
     eprintln!("hostd {name} MCP listening on 127.0.0.1:{mcp_port}");
     let bus = EventBus::new();
     let (hook, _hook_task) =
@@ -284,6 +306,7 @@ async fn connect(opts: Options) -> Result<(), String> {
         let start = Instant::now();
         match Rpc::connect_at(&hc).await {
             Ok(rpc) => {
+                *monitor.rpc.lock().unwrap() = Arc::downgrade(&rpc);
                 let hello = Body::Hello {
                     name: name.clone(),
                     host: host.clone(),
@@ -305,20 +328,29 @@ async fn connect(opts: Options) -> Result<(), String> {
                         .collect(),
                 };
                 let host = Arc::new(Host {
+                    monitor: monitor.clone(),
+                    mcp_port,
                     rpc,
                     hook: format!("http://{hook}/hook"),
                     updater: updater.clone(),
                 });
-                let _ = session(&url, auth.clone(), hello, host, &bus, &relay).await;
-                relay.send_replace(None);
-                if updater
-                    .as_ref()
-                    .is_some_and(|u| u.installed.load(std::sync::atomic::Ordering::Acquire))
+                let result = session(&url, auth.clone(), hello, host, &bus, &relay).await;
+                let was_connected = relay.send_replace(None).is_some();
+                if result.is_ok()
+                    || updater
+                        .as_ref()
+                        .is_some_and(|u| u.installed.load(std::sync::atomic::Ordering::Acquire))
                 {
                     return Ok(());
                 }
+                if was_connected {
+                    monitor.journal.record(Event::Disconnected);
+                }
             }
-            Err(e) => eprintln!("Herdr unavailable: {e}"),
+            Err(e) => {
+                monitor.journal.record(Event::HerdrUnavailable);
+                eprintln!("Herdr unavailable: {e}");
+            }
         }
         if start.elapsed() >= HEARTBEAT {
             attempt = 0
@@ -331,6 +363,8 @@ async fn connect(opts: Options) -> Result<(), String> {
 }
 
 struct Host {
+    monitor: Arc<Monitor>,
+    mcp_port: u16,
     updater: Option<Arc<crate::upgrade::Updater>>,
     rpc: Arc<Rpc>,
     hook: String,
@@ -404,8 +438,15 @@ async fn session(
         connect_async_with_config(request, Some(config), true),
     )
     .await
-    .map_err(|_| ())?
+    .map_err(|_| host.monitor.journal.record(Event::ConnectFailed))?
     .map_err(|e| {
+        let unauthorized = matches!(&e, tokio_tungstenite::tungstenite::Error::Http(resp)
+            if matches!(resp.status().as_u16(), 401 | 403));
+        host.monitor.journal.record(if unauthorized {
+            Event::AuthenticationFailed
+        } else {
+            Event::ConnectFailed
+        });
         eprintln!("hostd WS handshake: {e}");
     })?;
     timeout(DEADLINE, socket.send(message(hello)?))
@@ -442,6 +483,7 @@ async fn session(
     let watch = herdr_bridge::watch(&host.rpc, bus);
     let heartbeat = sleep(HEARTBEAT);
     tokio::pin!(heartbeat, watch);
+    host.monitor.journal.record(Event::Connected);
     eprintln!("hostd WS connected");
     loop {
         let reply = tokio::select! {
@@ -518,7 +560,7 @@ async fn session(
                         continue
                     }
                     Body::Req { id, method, params } if id != 0 && !pending.contains_key(&id) => {
-                        let upgrade = method == "host.upgrade";
+                        let upgrade = matches!(method.as_str(), "host.upgrade" | "host.restart");
                         if jobs.len() < 64 && !(upgrade && upgrading.is_some()) {
                             if upgrade { upgrading=Some(id); }
                             let job = start_job(&mut jobs, host.clone(), tx.clone(), id, method, params);
@@ -536,11 +578,9 @@ async fn session(
             && upgrading == Some(*id)
         {
             upgrading = None;
-            restart = *ok
-                && host
-                    .updater
-                    .as_ref()
-                    .is_some_and(|u| u.installed.load(std::sync::atomic::Ordering::Acquire));
+            // A successful upgrade has replaced the executable. A successful
+            // restart has no side effects until its acknowledgement is sent.
+            restart = *ok;
         }
         let is_mcp_call = matches!(reply, Body::Req { .. });
         let frame = match message(reply) {
@@ -593,6 +633,28 @@ async fn handle(
             terms.retain(|t| t["address"].as_str().is_some_and(valid_terminal));
             return Ok(list);
         }
+        "host.doctor" | "host.logs" | "host.restart" => {
+            if !params.as_object().is_some_and(|v| v.is_empty()) {
+                return Err("unexpected service parameters");
+            }
+            let journal = &host.monitor.journal;
+            return Ok(match method {
+                "host.logs" => json!({"events":journal.tail(60)}),
+                "host.restart" => json!({"restarting":true}),
+                _ => {
+                    let health = service::probe(host.mcp_port)
+                        .await
+                        .filter(|s| s.pid == std::process::id());
+                    let mcp = health.as_ref().is_some_and(|s| s.ws);
+                    let health = match health {
+                        Some(h) => h,
+                        None => host.monitor.health(true).await,
+                    };
+                    json!({"pid":health.pid,"uptime_sec":health.uptime_sec,"ws":true,"herdr":health.herdr,
+                        "mcp":mcp,"release_key":crate::upgrade::key_ready(),"tools":service::tools()})
+                }
+            });
+        }
         "host.upgrade" => {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
@@ -606,10 +668,28 @@ async fn handle(
                 .updater
                 .as_ref()
                 .ok_or("upgrade requires WSS or loopback")?;
-            let version = updater
-                .install(Some((&target.version, &target.sha256)), false)
-                .await?;
-            return Ok(json!({"version":version}));
+            host.monitor.journal.record(Event::Updating);
+            let mut seq = 0;
+            let result = updater
+                .install(Some((&target.version, &target.sha256)), false, |percent| {
+                    if tx
+                        .try_send(Body::StreamChunk {
+                            id,
+                            seq: seq + 1,
+                            data: json!({"percent":percent}),
+                        })
+                        .is_ok()
+                    {
+                        seq += 1;
+                    }
+                })
+                .await;
+            host.monitor.journal.record(if result.is_ok() {
+                Event::Installed
+            } else {
+                Event::UpdateFailed
+            });
+            return Ok(json!({"version":result?}));
         }
         "host.tools" => return tools(params).await,
         "host.files" => return helper(FILES, params, 30).await,

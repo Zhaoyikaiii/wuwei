@@ -219,7 +219,8 @@ test('MCP operations use connected client names and the server status route', as
   await agentApi.updateDevice({action:'forget', name:'old', last_seen_ms:3456})
   await agentApi.updateDevice({action:'version', version:'0.1.1'})
   const upgrade = {name:'devbox', connected_ms:123, version:'0.1.1', sha256:'a'.repeat(64)}
-  await agentApi.upgradeDevice(upgrade)
+  await agentApi.upgradeDevices({devices:[upgrade]})
+  await agentApi.hostdService({name:'devbox', connected_ms:123, action:'doctor'})
   await agentApi.installHTTPMCP('codex', 'devbox')
   await agentApi.probeHTTPMCP('codex', 'devbox')
   await agentApi.probeHTTPMCP('agy', '')
@@ -227,7 +228,8 @@ test('MCP operations use connected client names and the server status route', as
     ['/api/mcp/status', undefined],
     ['/api/hostd/devices', {action:'forget', name:'old', last_seen_ms:3456}],
     ['/api/hostd/devices', {action:'version', version:'0.1.1'}],
-    ['/api/hostd/upgrade', upgrade],
+    ['/api/hostd/upgrade', {devices:[upgrade]}],
+    ['/api/hostd/service', {name:'devbox', connected_ms:123, action:'doctor'}],
     ['/api/mcp/install', {client:'codex', machine:'devbox'}],
     ['/api/mcp/probe', {client:'codex', machine:'devbox'}], ['/api/mcp/probe', {client:'agy', machine:''}],
   ])

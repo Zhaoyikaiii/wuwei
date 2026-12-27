@@ -768,6 +768,14 @@ func testHerdrClientDuringDial(t *testing.T, shutdown func(*Manager), want error
 	}
 }
 
+// Both the in-memory responder and testdata/herdrpeer emulate Unix process
+// groups. Their PIDs belong to the test peer, never to the Windows test host.
+// Keep the peer's own terminal address for the direct Herdr RPCs.
+func newPeerTraceControl(term HerdrTerminal) *HerdrTraceControl {
+	term.Machine = "herdrpeer"
+	return NewHerdrTraceControl(term)
+}
+
 func TestWorkflowPauseLostTerminal(t *testing.T) {
 	bin, _ := setupHerdrTestEnv(t, t.TempDir())
 	for _, mode := range []string{"get-error", "release-error", "resume-exited", "shutdown-exited"} {
@@ -777,7 +785,7 @@ func TestWorkflowPauseLostTerminal(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			term := HerdrTerminal{Address: "wf-test", Name: "wf-test"}
-			control := NewHerdrTraceControl(term)
+			control := newPeerTraceControl(term)
 			stops, resumes, lookups := 0, 0, 0
 			installHerdrTestResponder(m, bin, func(method string, params json.RawMessage) (any, error) {
 				switch method {
@@ -850,7 +858,7 @@ func TestHerdrTracePausedTransientLookup(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
 		term := HerdrTerminal{Address: "wf-test", Name: "wf-test", PID: 1234}
-		control := NewHerdrTraceControl(term)
+		control := newPeerTraceControl(term)
 		stops, resumes, polls := 0, 0, 0
 		installHerdrTestResponder(m, bin, func(method string, params json.RawMessage) (any, error) {
 			switch method {
@@ -898,7 +906,7 @@ func TestWorkflowPauseIdentityAndLostStopReply(t *testing.T) {
 	m := NewManager(Options{})
 	defer m.CloseAll()
 	snap := herdrTermSnap{Address: "wf-test", Name: "wf-test", PID: 1234, State: "live"}
-	control := NewHerdrTraceControl(toHerdrTerminal(snap, ""))
+	control := newPeerTraceControl(toHerdrTerminal(snap, ""))
 	if control.terminal.PID != snap.PID || control.dispatchedAt.IsZero() {
 		t.Fatal("missing dispatch identity")
 	}
@@ -971,7 +979,7 @@ func TestHerdrTraceUncertainPause(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				snap := herdrTermSnap{Address: "wf-test", Name: "wf-test", PID: 1234, State: "live", Turn: 2, Status: json.RawMessage(`"working"`)}
-				control := NewHerdrTraceControl(toHerdrTerminal(snap, ""))
+				control := newPeerTraceControl(toHerdrTerminal(snap, ""))
 				lostReply := make(heldHerdrReply)
 				defer close(lostReply)
 				resumes, polls := 0, 0
@@ -1102,7 +1110,7 @@ func TestHerdrTraceUncertainPauseOnLiveIdle(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 				defer cancel()
 				snap := herdrTermSnap{Address: "wf-test", Name: "wf-test", PID: 1234, State: "live", Turn: tc.turn, Status: json.RawMessage(`"working"`)}
-				control := NewHerdrTraceControl(toHerdrTerminal(snap, ""))
+				control := newPeerTraceControl(toHerdrTerminal(snap, ""))
 				lostReply := make(heldHerdrReply)
 				defer close(lostReply)
 				resumes := 0
@@ -1168,7 +1176,7 @@ func TestWorkflowPauseRejectedStop(t *testing.T) {
 		m := NewManager(Options{})
 		defer m.CloseAll()
 		term := HerdrTerminal{Address: "wf-test", Name: "wf-test", PID: 1234, State: "live"}
-		control := NewHerdrTraceControl(term)
+		control := newPeerTraceControl(term)
 		var signals []string
 		installHerdrTestResponder(m, bin, func(method string, params json.RawMessage) (any, error) {
 			switch method {
@@ -1211,7 +1219,7 @@ func TestHerdrTraceFinalResume(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			snap := herdrTermSnap{Address: "wf-test", Name: "wf-test", PID: 1234, State: "live"}
-			control := NewHerdrTraceControl(toHerdrTerminal(snap, ""))
+			control := newPeerTraceControl(toHerdrTerminal(snap, ""))
 			resumes := 0
 			installHerdrTestResponder(m, bin, func(method string, params json.RawMessage) (any, error) {
 				switch method {
@@ -1353,7 +1361,7 @@ func TestWorkflowPauseRetryRemoteResume(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	term := HerdrTerminal{Address: "wf-test", Name: "wf-test"}
-	control := NewHerdrTraceControl(term)
+	control := newPeerTraceControl(term)
 	attempts := 0
 	installHerdrTestResponder(m, bin, func(method string, params json.RawMessage) (any, error) {
 		switch method {
@@ -1566,7 +1574,7 @@ func TestWorkflowPauseTargetsOriginalHerdrGroup(t *testing.T) {
 	defer m.CloseAll()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	control := NewHerdrTraceControl(HerdrTerminal{Address: "wf-test", Name: "wf-test"})
+	control := newPeerTraceControl(HerdrTerminal{Address: "wf-test", Name: "wf-test"})
 	var statuses []string
 	go m.TrackHerdrTrace(ctx, control, func(u HerdrTraceUpdate) { statuses = append(statuses, u.Status) })
 	for _, paused := range []bool{true, true, false, true} {

@@ -252,7 +252,7 @@ Open [Workflows and the Workflow Designer](#entity-workflows) or Herdr terminals
 
 ### Connect a machine over WebSocket
 
-Run Wuwei on the server that holds the vault. Each execution machine runs one `wuwei-hostd connect-ws` process with embedded Herdr. It initiates one outbound WebSocket connection for terminal I/O, tool activity, file operations and MCP requests. The client requires no inbound ports.
+Run Wuwei on the server that holds the vault. Each execution machine runs one `wuwei-hostd` user service with embedded Herdr. It initiates one outbound WebSocket connection for terminal I/O, tool activity, file operations and MCP requests. The client requires no inbound ports.
 
 Upgrade Wuwei and `wuwei-hostd` together. The server uses the v2 loopback API for its local daemon. Other machines connect only over WebSocket.
 
@@ -261,18 +261,30 @@ Upgrade Wuwei and `wuwei-hostd` together. The server uses the v2 loopback API fo
 3. Run the following command on each client with your server URL, a unique machine name and the token file. A new connection replaces an existing one with the same name.
 
 ```sh
-wuwei-hostd connect-ws --server wss://notes.example/api/hostd/ws --name devbox --token-file ./hostd_token
+wuwei-hostd install --server wss://notes.example/api/hostd/ws --name devbox --token-file ./hostd_token
 ```
 
-On macOS, install `wuwei-hostd` on the local disk (for example, in `~/.local/bin/`) so `launchd` can start embedded Herdr.
+Put the binary in a stable, user-writable directory such as `~/.local/bin` on macOS or Linux. The install command registers the current executable by absolute path and starts it. Run it again to change settings. It uses launchd on macOS, a systemd user unit on Linux and systemd-enabled WSL, and a per-user logon task on Windows. Install only on clients. Wuwei manages the server's local daemon.
+
+| Client command | Purpose |
+| --- | --- |
+| `wuwei-hostd status` | Inspect the service manager, process, WS, Herdr and local MCP listener. |
+| `wuwei-hostd doctor` | Check connectivity, Herdr response, MCP listener, token file, release key and tools in the current environment. Exits with code 1 when core connectivity fails. |
+| `wuwei-hostd logs --lines 40` | Read recent connection and update events. The service retains up to 200 entries without terminal contents, commands or tokens. |
+| `wuwei-hostd start`, `stop`, `restart` | Control the WS connector. Existing Herdr terminals keep running. |
+| `wuwei-hostd uninstall` | Remove the user service and its configuration. The program, public key and token file remain. |
+
+Installation requires `--token-file` and a fixed local MCP port. Service settings store the path to the token. Settings and events live under `~/.config/wuwei/` on macOS and Linux or `%LOCALAPPDATA%\Wuwei` on Windows. For foreground debugging, replace `install` with `connect-ws`. Avoid reusing the name or port of a running service.
 
 Open **Settings → Machines & terminals** to see the server and its WebSocket clients. The live total includes unbound terminals. The vault count only includes live terminals in the current vault. Select a machine to see its sessions or its MCP port to configure that machine. On mobile, tap the online count to see machines and filter sessions.
 
-Expand the hostd row to see when the connection started, when the server last received a message, and the Herdr version. The server measures the WebSocket round trip on connection and sends a heartbeat every 20 seconds. Times use the browser’s time zone.
+Expand the hostd row to see when the connection started, when the server last received a message, and the Herdr version. **Diagnostics and logs** shows tools available to the service, uptime and the last 60 events. After you confirm **Restart hostd**, the server waits for a fresh connection and a heartbeat. The server measures the WebSocket round trip on connection and sends a heartbeat every 20 seconds. Times use the browser’s time zone.
 
 The server stores device metadata and the target version in `hostd-devices.json` in the data directory, shared across vaults. It saves on connection and disconnection and about once a minute while clients are online. After a restart, recorded clients appear offline until they reconnect. Removing an offline record leaves the device’s files and access unchanged. The device reappears when it reconnects with the same name.
 
 **Target hostd version** defaults to the version bundled at server build time. Enter a full version such as `0.2.0` or switch back to the bundled version. Saving the target does not start an update. When a signed build is available, select **Update to** on the online client and check the machine, version and digest. The client downloads and verifies the build. WS and MCP disconnect briefly while Herdr terminals continue running. The server confirms the new version and a heartbeat after reconnection before reporting success.
+
+When at least two clients have signed updates available, select the devices in the batch dialog. The server processes its in-memory queue one device at a time, even after the page closes. A device that reconnects while queued needs fresh confirmation. Failed updates can be retried individually and do not stop the queue. The UI tracks queueing, download progress, verification and reconnection.
 
 #### Publish and upgrade hostd
 
@@ -288,9 +300,9 @@ go run ./cmd/hostd-release -key ~/.config/wuwei/hostd-release.key -dir ./dist-ho
 
 After connecting, run `wuwei-hostd upgrade --check` to check the signed target or `wuwei-hostd upgrade` to install it. On first use, pass `--server wss://notes.example/api/hostd/ws --token-file ./hostd_token`. The connector saves only the URL and token file path in `wuwei-hostd.source.json` beside the program. If you use an environment variable, supply `WUWEI_HOSTD_TOKEN` to the CLI as well.
 
-Upgrades use the existing WS endpoint over WSS or loopback. The client rejects downgrades, platform mismatches, invalid signatures and SHA-256 mismatches. It runs the new binary with `--version` before replacement. A running `connect-ws` verifies the signed installation receipt after a CLI upgrade and reconnects. On Windows, an external supervisor can set `WUWEI_HOSTD_SUPERVISED=1` and relaunch the command on exit code 75. In Windows PowerShell 5.1, after starting the process with `Start-Process -PassThru`, read `$null = $proc.Handle` before calling `$proc.WaitForExit()` and checking `$proc.ExitCode`.
+Upgrades use the existing WS endpoint over WSS or loopback. The client rejects downgrades, platform mismatches, invalid signatures and SHA-256 mismatches. It runs the new binary with `--version` before replacement. The running connector verifies the signed installation receipt after a CLI upgrade and reconnects.
 
-Terminal addresses look like `devbox/t13`. After a disconnect, check the result of any pending command before retrying. The client MCP endpoint listens on `127.0.0.1:4318` by default. Use `--mcp-port 0` to select a free port. Tool history, session reports and configuration file management require Python 3 on the client.
+Terminal addresses look like `devbox/t13`. After a disconnect, check the result of any pending command before retrying. The client MCP endpoint listens on `127.0.0.1:4318` by default. Choose another fixed port with `--mcp-port 4319`. In foreground mode, `--mcp-port 0` selects a free port. Tool history, session reports and configuration file management require Python 3 on the client.
 
 ### Open the server in a desktop window
 
@@ -901,7 +913,8 @@ URL-encode query parameters such as paths. A request that encounters a SQLite lo
 | `GET /api/status` | Read the active vault, index status, revision, errors, and vector coverage. `watchError` reports file watcher errors. |
 | `GET /api/events` | Subscribe to index updates and `agent` events over SSE. |
 | `GET /api/mcp/status` | Show server MCP status, online clients, offline records and version settings. |
-| `POST /api/hostd/upgrade` | Confirm a signed update for one online client with `name`, `connected_ms`, `version` and `sha256`. Follow `upgrades` in the MCP status response. |
+| `POST /api/hostd/service` | Supply `name`, `connected_ms` and an `action` of `doctor`, `logs` or `restart`. |
+| `POST /api/hostd/upgrade` | Send a `devices` array with `name`, `connected_ms`, `version` and `sha256` for each client. Track progress in `GET /api/mcp/status`. |
 | `POST /api/hostd/devices` | Set the target with `action=version` and `version` (empty to reset), or remove an offline record with `action=forget`, `name` and `last_seen_ms`. |
 | `POST /api/mcp/probe` | Check the Wuwei entry for `client` on `machine`. Pass an empty machine name for the server. Returns only the status and leaves configuration untouched. |
 | `POST /api/mcp/install` | Write the Wuwei MCP entry for the selected application and machine. |

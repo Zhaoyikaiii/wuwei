@@ -2078,8 +2078,32 @@ mark.note-find-hit[data-current=true]{background:var(--accent);color:var(--paper
 .device-upgrade>.text-button{gap:4px;min-height:30px;padding-left:0;flex-wrap:wrap}
 .device-upgrade>.text-button:enabled:hover{color:var(--ink)}
 .device-upgrade[data-state=failed]{align-items:baseline;flex-wrap:wrap}
-.upgrade-review>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
-.upgrade-review .upgrade-digest{font-size:12px;color:var(--muted);user-select:all}
+.device-upgrade progress{accent-color:var(--accent);height:5px;flex:1;min-width:40px}
+.device-batch,.device-actions{display:flex;align-items:center;gap:12px}
+.device-batch{justify-content:flex-end;border-bottom:1px solid var(--line);padding:4px 0}
+.device-actions{padding-left:16px}
+:is(.device-actions,.device-batch) .text-button{padding-inline:0;min-height:28px}
+.upgrade-targets,.service-checks,.service-log{list-style:none;margin:0;padding:0;min-width:0}
+.upgrade-targets{max-height:42dvh;overflow:auto}
+.upgrade-targets li{display:grid;gap:6px;min-width:0}
+.upgrade-targets li+li{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
+.upgrade-review .upgrade-targets label{display:flex;gap:8px;align-items:center;cursor:pointer;min-height:28px}
+.upgrade-targets input{accent-color:var(--accent)}
+.service-summary,.service-tools,.service-log li,.service-checks li{display:flex;align-items:baseline;gap:8px 12px}
+.service-summary,.service-tools{flex-wrap:wrap;font-size:12px}
+.service-summary{color:var(--muted);justify-content:space-between}
+.service-checks{border-block:1px solid var(--line);padding:8px 0}
+.service-checks li{justify-content:space-between;line-height:1.9}
+.service-checks li span+span,.service-tools [data-missing],.service-log time{color:var(--muted)}
+.service-checks li span[data-failed]{color:var(--danger)}
+.service-review h3{font-size:13px;font-weight:500;margin:0 0 8px}
+.service-log{overflow:auto;max-height:25dvh;font-size:12px;line-height:1.8}
+.service-log li{flex-wrap:wrap;row-gap:0}
+.service-log time,.service-summary code{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.upgrade-targets li>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.upgrade-review .upgrade-digest{font-size:12px;color:var(--muted)}
+.upgrade-digest span{flex:none}
+.upgrade-digest code{min-width:0;width:32ch;word-break:break-all;user-select:all}
 .device-versions form{display:grid;gap:8px;padding:0 0 12px;min-width:0}
 .device-versions form>div{display:flex;align-items:center;gap:8px}
 .device-versions form p{margin:0;color:var(--muted);font-size:12px;line-height:1.5}

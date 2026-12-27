@@ -1,13 +1,14 @@
 import {useEffect, useState} from 'react'
 import {useMutation, useQuery} from '@tanstack/react-query'
 import {agentApi, copyText, native, type HerdrInfo, type HerdrMachine} from './api'
-import {DeviceDetails, ForgetDevice, UpgradeDevice, VersionSettings} from './DeviceDetails'
+import {BatchUpgrade, DeviceDetails, ForgetDevice, UpgradeDevice, VersionSettings} from './DeviceDetails'
+import {ServiceDialog, type ServiceSelection} from './DeviceService'
 import {hostdEndpoint} from './hostApi'
 import {HostMonitorPanel} from './HostMonitorPanel'
 import {Icon} from './Icon'
 import type {useHerdrInbox} from './Inbox'
 import {tr} from './i18n'
-import {platformDetails, terminalCounts} from './machineModel'
+import {platformDetails, terminalCounts, upgrading} from './machineModel'
 import type {MCPStatusController} from './useMCPStatus'
 
 export type MachineInbox = Pick<ReturnType<typeof useHerdrInbox>, 'rows' | 'query'>
@@ -22,6 +23,7 @@ type Props = {
 
 export function MachineList({herdr, mcp, inbox, sessions, configure, skills}: Props) {
   const {snapshot, connected, error} = mcp
+  const [service, setService] = useState<ServiceSelection>()
   const server = herdr?.machines?.find(m => m.local)
   const clients = snapshot?.clients || []
   const offline = snapshot?.offline || []
@@ -43,7 +45,7 @@ export function MachineList({herdr, mcp, inbox, sessions, configure, skills}: Pr
     const access = tr('配置 {0} 的 MCP', name)
     const available = active && counts
     const offer = isServer ? undefined : snapshot?.upgrades?.[id]
-    const upgrading = offer?.status === 'downloading' || offer?.status === 'restarting'
+    const busy = upgrading(offer?.status)
     return <div key={id} className="machine-row" data-offline={!active || undefined}>
       <button type="button" className="machine-open" title={title} aria-label={tr('查看 {0} 的会话', name)}
         disabled={!available} onClick={() => sessions(id)}>
@@ -54,7 +56,7 @@ export function MachineList({herdr, mcp, inbox, sessions, configure, skills}: Pr
       </button>
       <div className="machine-meta">
         <span>{info || (isServer ? 'Wuwei' : m?.host || 'WebSocket')}</span>
-        {missing && !upgrading && m?.last_seen_ms && <ForgetDevice key={m.last_seen_ms} name={name} lastSeen={m.last_seen_ms} />}
+        {missing && !busy && m?.last_seen_ms && <ForgetDevice key={m.last_seen_ms} name={name} lastSeen={m.last_seen_ms} />}
         {active && skills && <button type="button" className="machine-skill" aria-label={tr('管理 {0} 的 Skill',name)}
           onClick={() => skills(id)}>Skill<Icon name="right"/></button>}
         {active && (configure ?
@@ -62,7 +64,12 @@ export function MachineList({herdr, mcp, inbox, sessions, configure, skills}: Pr
             <code>MCP {port || '—'}</code><Icon name="settings" />
           </button> : <code title={address}>MCP {port || '—'}</code>)}
       </div>
-      {!isServer && m && <DeviceDetails machine={m} target={target} online={active} />}
+      {!isServer && m && <DeviceDetails machine={m} target={target} online={active}>
+        {active && m.can_manage && !!m.connected_ms && <div className="device-actions">
+          <button type="button" className="text-button" onClick={() => setService({machine:m, restart:false})}>{tr('诊断与日志')}</button>
+          <button type="button" className="text-button" disabled={busy} onClick={() => setService({machine:m, restart:true})}>{tr('重启 hostd')}</button>
+        </div>}
+      </DeviceDetails>}
       {offer && m && <UpgradeDevice key={[m.connected_ms, offer.version, offer.sha256].join('/')} machine={m} offer={offer} />}
     </div>
   }
@@ -76,11 +83,13 @@ export function MachineList({herdr, mcp, inbox, sessions, configure, skills}: Pr
     {row(server, true)}
     <div className="machine-group"><strong>{tr('WS 客户端')}</strong>
       {snapshot && <span>{tr('{0} 台在线', clients.length)}{offline.length > 0 && ' · ' + tr('{0} 台离线', offline.length)}</span>}</div>
+    {snapshot && <BatchUpgrade snapshot={snapshot} />}
     {clients.map(m => row(m, false))}
     {offline.map(m => row(m, false, true))}
     {!error && !clients.length && !offline.length &&
       <p role="status">{snapshot ? tr('还没有客户端连接') : tr('正在读取状态…')}</p>}
     {snapshot?.device_warning && <p role="alert">{tr('设备记录读写失败，重启后可能丢失变更。')}</p>}
+    {service && <ServiceDialog selection={service} snapshot={snapshot} close={() => setService(undefined)} />}
     {snapshot && target && <VersionSettings snapshot={snapshot} target={target} />}
     {snapshot && !snapshot.available && <p role="alert">{tr('服务端 HTTP MCP 未启动')}</p>}
   </div>
@@ -92,7 +101,7 @@ function ConnectClient({mcp}: Pick<Props, 'mcp'>) {
   const copy = useMutation({mutationFn: copyText})
   const valid = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$/.test(name) && !['local', '__local__'].includes(name)
   const taken = mcp.snapshot?.clients.some(c => c.name === name)
-  const command = 'wuwei-hostd connect-ws --server ' + (endpoint || 'wss://server.example/api/hostd/ws') +
+  const command = 'wuwei-hostd install --server ' + (endpoint || 'wss://server.example/api/hostd/ws') +
     ' --name ' + (valid ? name : 'devbox') + ' --token-file ./hostd_token'
   return <details className="machine-setup">
     <summary>{tr('接入新客户端')}</summary>

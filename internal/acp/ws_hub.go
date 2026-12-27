@@ -75,10 +75,11 @@ type wsPeer struct {
 }
 
 type wsRequest struct {
-	reply  chan WSFrame
-	chunks chan json.RawMessage
-	seq    uint64
-	done   chan struct{}
+	reply    chan WSFrame
+	progress chan int
+	chunks   chan json.RawMessage
+	seq      uint64
+	done     chan struct{}
 }
 
 func (h *WSHub) peer(name string) *wsPeer {
@@ -163,6 +164,7 @@ func (h *WSHub) ServeWS(parent context.Context, w http.ResponseWriter, r *http.R
 	machine := HerdrMachine{
 		Name: hello.Name, Host: hello.Host, OS: hello.OS, Arch: hello.Arch,
 		CanUpgrade:   slices.Contains(hello.Capabilities, "host.upgrade"),
+		CanManage:    slices.Contains(hello.Capabilities, "host.doctor") && slices.Contains(hello.Capabilities, "host.logs") && slices.Contains(hello.Capabilities, "host.restart"),
 		HostdVersion: hello.HostdVersion, ConnectedMS: time.Now().UnixMilli(),
 		Version: hello.HCVersion, State: "connected", Transport: "ws", MCPPort: hello.MCPPort,
 	}
@@ -401,6 +403,19 @@ func (p *wsPeer) deliver(f WSFrame) {
 	if req == nil {
 		return
 	}
+	if req.progress != nil && f.Type == "stream_chunk" {
+		var info struct {
+			Percent int `json:"percent"`
+		}
+		if f.Seq > req.seq && json.Unmarshal(f.Data, &info) == nil && info.Percent >= 1 && info.Percent <= 100 {
+			req.seq = f.Seq
+			select {
+			case req.progress <- info.Percent:
+			default:
+			}
+		}
+		return
+	}
 	if req.chunks == nil {
 		if f.Type == "res" {
 			req.reply <- f
@@ -431,6 +446,9 @@ func (p *wsPeer) start(ctx context.Context, method string, params any, stream bo
 		return 0, nil, err
 	}
 	req := &wsRequest{done: make(chan struct{})}
+	if method == "host.upgrade" {
+		req.progress = make(chan int, 20)
+	}
 	if stream {
 		req.chunks = make(chan json.RawMessage, 16)
 	} else {
@@ -460,25 +478,33 @@ func (h *WSHub) Call(ctx context.Context, machine, method string, params any) (j
 }
 
 func (p *wsPeer) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	return p.callProgress(ctx, method, params, nil)
+}
+
+func (p *wsPeer) callProgress(ctx context.Context, method string, params any, progress func(int)) (json.RawMessage, error) {
 	id, req, err := p.start(ctx, method, params, false)
 	if err != nil {
 		return nil, err
 	}
-	select {
-	case <-ctx.Done():
-		p.cancel(id)
-		return nil, ctx.Err()
-	case <-p.ctx.Done():
-		return nil, errWSOffline
-	case <-req.done:
+	for {
 		select {
-		case f := <-req.reply:
-			if f.OK == nil || !*f.OK {
-				return nil, errors.New(firstNonEmpty(f.Error, "hostd RPC failed"))
+		case pct := <-req.progress:
+			if progress != nil {
+				progress(pct)
 			}
-			return f.Data, nil
-		default:
-			return nil, errWSOffline
+		case <-ctx.Done():
+			p.cancel(id)
+			return nil, ctx.Err()
+		case <-req.done:
+			select {
+			case f := <-req.reply:
+				if f.OK == nil || !*f.OK {
+					return nil, errors.New(firstNonEmpty(f.Error, "hostd RPC failed"))
+				}
+				return f.Data, nil
+			default:
+				return nil, errWSOffline
+			}
 		}
 	}
 }
@@ -528,12 +554,12 @@ func (h *WSHub) Files(name string) (HerdrMachine, func(context.Context, any) (js
 
 // Upgrade checks the connection shown in the confirmation dialog and sends
 // only the server-selected version and digest on that same socket.
-func (h *WSHub) Upgrade(ctx context.Context, name string, connected int64, version, digest string) error {
+func (h *WSHub) Upgrade(ctx context.Context, name string, connected int64, version, digest string, progress func(int)) error {
 	peer := h.peer(name)
 	if peer == nil || connected != peer.machine.ConnectedMS || !peer.machine.CanUpgrade {
 		return ErrDeviceChanged
 	}
-	raw, err := peer.call(ctx, "host.upgrade", map[string]string{"version": version, "sha256": digest})
+	raw, err := peer.callProgress(ctx, "host.upgrade", map[string]string{"version": version, "sha256": digest}, progress)
 	if err != nil {
 		return err
 	}
@@ -544,4 +570,18 @@ func (h *WSHub) Upgrade(ctx context.Context, name string, connected int64, versi
 		return errors.New("invalid upgrade response")
 	}
 	return nil
+}
+
+// Service sends only parameter-free operations to the exact peer shown in the UI.
+func (h *WSHub) Service(ctx context.Context, name string, connected int64, action string) (json.RawMessage, error) {
+	peer := h.peer(name)
+	if peer == nil || connected <= 0 || peer.machine.ConnectedMS != connected || !peer.machine.CanManage {
+		return nil, ErrDeviceChanged
+	}
+	switch action {
+	case "doctor", "logs", "restart":
+		return peer.call(ctx, "host."+action, struct{}{})
+	default:
+		return nil, errors.New("invalid hostd service action")
+	}
 }

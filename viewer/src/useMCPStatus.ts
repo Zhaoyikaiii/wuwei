@@ -1,6 +1,7 @@
 import {useEffect} from 'react'
 import {useQuery} from '@tanstack/react-query'
 import {agentApi, errorText, onHerdrEvent, type MCPStatusSnapshot} from './api.ts'
+import {upgrading} from './machineModel.ts'
 import {tr} from './i18n.ts'
 
 interface MCPSummary {
@@ -27,7 +28,7 @@ export function useMCPStatus(root: string) {
     queryKey: ['mcp-status', root],
     queryFn: agentApi.mcpStatus,
     refetchInterval: query => Object.values(query.state.data?.upgrades || {}).some(
-      job => job.status === 'downloading' || job.status === 'restarting',
+      job => upgrading(job.status),
     ) ? 1500 : 15000,
     retry: false,
   })

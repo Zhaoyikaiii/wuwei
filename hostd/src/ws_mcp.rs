@@ -20,13 +20,20 @@ pub(crate) struct Call {
 
 pub(crate) type Relay = watch::Sender<Option<mpsc::Sender<Call>>>;
 
-pub(crate) async fn listen(port: u16) -> Result<(u16, Relay), String> {
+pub(crate) async fn listen(
+    port: u16,
+    monitor: std::sync::Arc<crate::service::Monitor>,
+) -> Result<(u16, Relay), String> {
     let listener = TcpListener::bind(("127.0.0.1", port))
         .await
         .map_err(|e| format!("cannot bind MCP loopback port {port}: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let (tx, rx) = watch::channel(None);
-    let router = Router::new().fallback(forward).with_state(rx);
+    let router = Router::new().route("/health/hostd", axum::routing::get(move |headers:HeaderMap, State(rx): State<watch::Receiver<Option<mpsc::Sender<Call>>>>| async move {
+        if headers.contains_key("origin") { return Err(StatusCode::FORBIDDEN); }
+        let connected=rx.borrow().is_some();
+        Ok(axum::Json(monitor.health(connected).await))
+    })).fallback(forward).with_state(rx);
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
