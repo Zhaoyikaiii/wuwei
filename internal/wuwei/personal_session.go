@@ -34,9 +34,9 @@ func availableControls(ctx context.Context, agent *hostv1.AgentInstance) *sessio
 		Resume: info.State == "idle" || info.State == "done",
 		Fork:   "brief",
 	}
-	if info.Kind == "codex" || info.Kind == "claude" {
+	if info.Kind == "codex" || info.Kind == "claude" || info.Kind == "agy" {
 		controls.thread = sessionThread(ctx, agent, info.Kind)
-		if controls.thread != "" {
+		if controls.thread != "" && info.Kind != "agy" {
 			controls.Fork = "native"
 		}
 	}

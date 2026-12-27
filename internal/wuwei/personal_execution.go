@@ -16,14 +16,15 @@ import (
 	"wuwei.local/app/internal/personal"
 )
 
-// The desktop activity view reads only session metadata and structured events.
+// Activity uses structured host events and redacted tool previews.
 // Terminal reads stay behind an explicit logs request.
 type executionSnapshot struct {
-	PID      uint32              `json:"pid,omitempty"`
-	Replies  []executionReply    `json:"replies,omitempty"`
-	Controls *sessionControls    `json:"controls,omitempty"`
-	Tools    []personal.ToolCall `json:"tools,omitempty"`
-	Agent    personal.ChatAgent  `json:"agent"`
+	PID        uint32              `json:"pid,omitempty"`
+	Replies    []executionReply    `json:"replies,omitempty"`
+	Controls   *sessionControls    `json:"controls,omitempty"`
+	Tools      []personal.ToolCall `json:"tools,omitempty"`
+	ToolsIssue string              `json:"tools_issue,omitempty"`
+	Agent      personal.ChatAgent  `json:"agent"`
 	executionActivity
 }
 
@@ -89,9 +90,17 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 		out.Replies = assistantReplies(recent.GetEvents(), info)
 	}
 	out.Controls = availableControls(ctx, agent)
-	if info.Kind == "codex" && out.Controls != nil && !strings.Contains(id, "/") &&
-		!slices.ContainsFunc(out.Events, func(e executionEvent) bool { return e.Kind == "tool" }) {
-		out.Tools = codexTools(ctx, out.Controls.thread, info.Created)
+	shell := toolShell(info.Kind) && agent.State == "live" && agent.GetPid() != 0
+	if info.Herdr && (info.Kind == "codex" || info.Kind == "claude" || info.Kind == "agy" || shell) {
+		tools := h.executionTools.read(ctx, agent, info, out.Controls)
+		// A verified foreground CLI changes the display only. Session controls
+		// and the terminal PID still belong to the managed shell.
+		if shell && (tools.Provider == "codex" || tools.Provider == "claude" || tools.Provider == "agy") {
+			out.Agent.Provider = tools.Provider
+		}
+		if !shell || out.Agent.Provider != info.Kind {
+			out.Tools, out.ToolsIssue = tools.Calls, tools.Issue
+		}
 	}
 	out.ObservedMS = time.Now().UnixMilli()
 	writeJSON(w, http.StatusOK, out)
@@ -165,7 +174,7 @@ func sessionEvents(events []*hostv1.HostEvent, id string, created uint64, boardM
 		case *hostv1.HostEvent_Tool:
 			tool := payload.Tool
 			if boardMachine == "" {
-				row.CallID = clipPersonal(tool.GetToolCallId(), 128)
+				row.CallID = clipPersonal(redactExecutionSecrets(tool.GetToolCallId()), 128)
 			}
 			row.Kind, row.Title, row.State = "tool", executionText(tool.GetToolName()), tool.GetPhase()
 			if tool.GetIsError() {

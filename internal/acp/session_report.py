@@ -1,22 +1,4 @@
-"""Read only the requested CLI records, on the machine that owns them."""
-import json
-import os
-import re
-import sys
 from collections import deque
-from pathlib import Path
-
-
-def locate(provider, sid):
-    if provider == "codex":
-        root = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "sessions"
-        pattern = "*/*/*/rollout-*-" + sid + ".jsonl"
-    else:
-        root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
-        pattern = "*/" + sid + ".jsonl"
-    base = root.resolve()
-    matches = [p for p in root.glob(pattern) if base in p.resolve().parents]
-    return matches[0] if len(matches) == 1 else None
 
 
 # Only assistant text. Omit code blocks, terminal output and credential-like lines.

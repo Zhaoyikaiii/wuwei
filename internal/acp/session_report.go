@@ -11,9 +11,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
+
+//go:embed session_files.py
+var sessionFiles string
 
 //go:embed session_report.py
 var sessionReader string
@@ -118,28 +122,7 @@ func readSessionReports(ctx context.Context, machine string, keys []sessionSourc
 	if err != nil {
 		return nil, err
 	}
-	python := "python3"
-	if machine == "" && runtime.GOOS == "windows" {
-		python = "python.exe"
-	}
-	exe := python
-	args := []string{"-I", "-X", "utf8", "-c", sessionReader}
-	if machine != "" {
-		bin, ok := findHerdr(enrichedPath(os.Getenv("PATH")))
-		if !ok {
-			return nil, errors.New("未检测到 Herdr")
-		}
-		exe = bin
-		prefix := []string{"exec", "--on", machine, "--timeout", "8", "--stdin", python}
-		if strings.HasPrefix(strings.ToLower(filepath.Base(bin)), "wuwei-hostd") {
-			prefix = append([]string{"hc"}, prefix...)
-		}
-		args = append(prefix, args...)
-	}
-	cmd := exec.CommandContext(ctx, exe, args...)
-	hideUsageWindow(cmd)
-	cmd.Stdin = bytes.NewReader(payload)
-	raw, err := cmd.Output()
+	raw, err := runSessionReader(ctx, machine, sessionReader, payload, 8)
 	if err != nil {
 		return nil, err
 	}
@@ -151,4 +134,31 @@ func readSessionReports(ctx context.Context, machine string, keys []sessionSourc
 		return nil, errors.New("会话统计结果数量不匹配")
 	}
 	return data, nil
+}
+
+// Run fixed, embedded code on the owner. Session data is always JSON on
+// stdin, never interpolated into the program or interpreted by a shell.
+func runSessionReader(ctx context.Context, machine, script string, payload []byte, seconds int) ([]byte, error) {
+	python := "python3"
+	if machine == "" && runtime.GOOS == "windows" {
+		python = "python.exe"
+	}
+	exe := python
+	args := []string{"-I", "-X", "utf8", "-c", sessionFiles + "\n" + script}
+	if machine != "" {
+		bin, ok := findHerdr(enrichedPath(os.Getenv("PATH")))
+		if !ok {
+			return nil, errors.New("未检测到 Herdr")
+		}
+		exe = bin
+		prefix := []string{"exec", "--on", machine, "--timeout", strconv.Itoa(seconds), "--stdin", python}
+		if strings.HasPrefix(strings.ToLower(filepath.Base(bin)), "wuwei-hostd") {
+			prefix = append([]string{"hc"}, prefix...)
+		}
+		args = append(prefix, args...)
+	}
+	cmd := exec.CommandContext(ctx, exe, args...)
+	hideUsageWindow(cmd)
+	cmd.Stdin = bytes.NewReader(payload)
+	return cmd.Output()
 }

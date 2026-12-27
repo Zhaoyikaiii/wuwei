@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
+import {AssistantRuntimeProvider, useExternalStoreRuntime, type ThreadMessage} from '@assistant-ui/react'
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
 import {afterEach, beforeEach, expect, test, vi} from 'vitest'
 import App from '../src/App'
+import {activityTime, executionStep, HerdrActivity, HerdrActivityUI, herdrParts} from '../src/HerdrActivity'
 import {setLanguage} from '../src/i18n'
 import type {PersonalExecution} from '../src/api'
 import type {HerdrInboxItem} from '../src/mygo'
@@ -18,6 +20,12 @@ let execution: PersonalExecution
 const inputRequest = vi.fn<(body: object) => Promise<Response>>()
 const requests: string[] = []
 const composer = () => document.querySelector<HTMLTextAreaElement>('.mobile-compose textarea')!
+async function loadMobileStyles() {
+  // Vitest stubs CSS imports. Apply the real selectors for the layout assertions.
+  const fs = await vi.importActual<{readFileSync(path: string, encoding: string): string}>('node:fs')
+  const style = document.body.appendChild(document.createElement('style'))
+  style.textContent = fs.readFileSync('src/mobile.css', 'utf8')
+}
 async function draft(text: string) {
   await act(async () => {
     const field = composer()
@@ -133,7 +141,8 @@ test('detail stops following a reused address and returns to the filtered list',
   await click('.mobile-row','Review release')
   const detail = el('.mobile-detail')
   expect(detail.textContent).not.toContain('/work/project')
-  await click('.mobile-header button', '详情')
+  expect(el('.mobile-title code').textContent).toBe('t34 · ykmac-mini · #3')
+  await click('.mobile-header [aria-label="详情"]')
   expect(detail.textContent).toContain('/work/project')
   expect(detail.textContent).toContain('第 3 轮')
   expect(detail.textContent).toContain('Confirm package upload')
@@ -271,7 +280,7 @@ test('Android uses the notification worker and taps open the feed from another t
   } finally { Reflect.deleteProperty(navigator, 'serviceWorker') }
 })
 
-test('cross-path session shows live grouped activity, assistant replies and accepts follow-ups while working', async () => {
+test('cross-path session shows live activity, assistant replies and accepts follow-ups while working', async () => {
   items[1].current_vault = false
   items[1].terminal.vault = '/Users/yk/work/TheForest'
   items[1].terminal.status = execution.agent.state = 'working'
@@ -284,16 +293,17 @@ test('cross-path session shows live grouped activity, assistant replies and acce
   await click('.mobile-row','Review release')
   expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').textContent).toBe('动态')
   expect(el('.mobile-detail').textContent).not.toContain('请在原知识库')
-  expect(el('.execution-events').textContent).toContain('Preparing')
-  expect(el('.execution-events').textContent).toContain('开始调用 Read')
+  expect(el('.console-event').textContent).toBe('Preparing')
+  expect(el('.console-call[data-tone=active] .console-token').textContent).toBe('R')
+  expect(el('.console-duration').textContent).toBe('…')
   expect(inputRequest).not.toHaveBeenCalled()
-  await click('.mobile-detail button','详情')
+  await click('.mobile-detail [aria-label="详情"]')
   expect(el('.mobile-info').textContent).toContain('/Users/yk/work/TheForest')
   await draft('  Review README.md\n再看看')
   expect(inputRequest).not.toHaveBeenCalled()
   let finish!: (response: Response) => void
   inputRequest.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-  await click('.mobile-compose button','发送')
+  await click('.mobile-compose [aria-label="发送"]')
   expect(inputRequest).toHaveBeenCalledExactlyOnceWith({
     terminal:'ykmac-mini/t34',text:'  Review README.md\n再看看',
     instance:{pid:34,created_ms:1000,group_id:'default',status:'working',turn:3,vault:'/Users/yk/work/TheForest',message:'Running checks'},
@@ -302,7 +312,8 @@ test('cross-path session shows live grouped activity, assistant replies and acce
   expect(el('.mobile-compose button').disabled).toBe(true)
   await act(async () => finish(Response.json({ok:true})))
   await tick()
-  expect(el('.mobile-message[data-user=true]').textContent).toContain('已发送')
+  expect(el('.mobile-message[data-user=true] .console-meta').textContent).toContain('you')
+  expect(el('.console-receipt').textContent).toMatch(/^已发送 \d\d:\d\d$/)
   expect(el('.mobile-message[data-user=true] p').textContent).toBe('  Review README.md\n再看看')
   expect(composer().value).toBe('')
   execution.events.push({at:2700,kind:'tool',call_id:'a',title:'Read',state:'completed'})
@@ -310,8 +321,9 @@ test('cross-path session shows live grouped activity, assistant replies and acce
   execution.detail = 'Review completed'
   await tick(2600)
   await tick()
-  expect(el('.execution-events').textContent).toContain('Read 调用完成')
-  expect(el('.execution-events').textContent).toContain('400 ms')
+  expect(el('.console-summary').textContent).toBe('Read')
+  expect(el('.console-duration').textContent).toBe('400ms')
+  expect(el('.mobile-message[data-user=false] .console-meta').textContent).toContain('agent')
   expect(el('.mobile-thread').textContent).toContain('Checked the release notes')
   expect(el('.mobile-thread').textContent).toContain('Review completed')
   expect(requests.some(path => /agent\/(start|prompt|herdr\/(bind|spawn|watch))/.test(path))).toBe(false)
@@ -323,33 +335,54 @@ test('failed delivery restores the assistant-ui draft and only retries on an exp
   expect(el('form[data-aui-composer-type]')).toBeTruthy()
   inputRequest.mockResolvedValueOnce(Response.json({error:'Offline'}, {status:503}))
   await draft('Keep Mixed Case')
-  await click('.mobile-compose button','发送')
+  await click('.mobile-compose [aria-label="发送"]')
   expect(composer().value).toBe('Keep Mixed Case')
   expect(el('.mobile-controls [role=alert]').textContent).toContain('重试')
   expect(el('.mobile-message[data-user=true]')).toBeNull()
   await tick(5000)
   expect(inputRequest).toHaveBeenCalledTimes(1)
-  await click('.mobile-compose button','重试')
+  await click('.console-receipt button','重试')
   expect(inputRequest).toHaveBeenCalledTimes(2)
   expect(inputRequest.mock.calls[0]).toEqual(inputRequest.mock.calls[1])
   expect(composer().value).toBe('')
-  expect(el('.mobile-message[data-user=true]').textContent).toContain('已发送')
+  expect(el('.mobile-message[data-user=true] .console-meta').textContent).toContain('you')
+  expect(el('.console-receipt').textContent).toMatch(/^已发送 \d\d:\d\d$/)
 })
 
 test('quick keys and assistant-ui cancel send only the requested keys and keep the draft', async () => {
   await render()
   await click('.mobile-row','Review release')
   await draft('draft')
-  for (const key of ['允许 (y)','拒绝 (n)','Enter','Esc']) await click('.mobile-keys button', key)
+  expect(buttons('.mobile-keys>button').map(b => b.textContent)).toEqual(['⏎ enter','esc','^C','y','n'])
+  await click('.mobile-keys [aria-label="允许 (y)"]')
+  await click('.mobile-keys [aria-label="拒绝 (n)"]')
+  for (const key of ['enter','esc']) await click('.mobile-keys>button', key)
   items[1].terminal.status = execution.agent.state = 'working'
   await click('.mobile-detail [aria-label="刷新"]')
-  expect(el('.mobile-keys').textContent).not.toContain('允许')
-  await click('.mobile-keys button','中断')
+  expect(buttons('.mobile-keys>button').map(b => b.textContent)).toEqual(['⏎ enter','esc','^C'])
+  await click('.mobile-keys button','^C')
   expect(inputRequest.mock.calls.map(([body]) => body)).toEqual(
     [['y','enter'],['n','enter'],['enter'],['esc'],['ctrl+c']].map(keys =>
       expect.objectContaining({terminal:'ykmac-mini/t34',instance:expect.objectContaining({pid:34}),keys})))
   expect(composer().value).toBe('draft')
   expect(requests).not.toContain('/api/agent/cancel')
+})
+
+test('a failed permission key can only be retried for the same prompt and never submits the draft', async () => {
+  await render()
+  await click('.mobile-row','Review release')
+  await draft('keep local')
+  inputRequest.mockResolvedValueOnce(Response.json({ok:false})).mockResolvedValueOnce(Response.json({ok:false}))
+  await click('.mobile-keys [aria-label="允许 (y)"]')
+  await click('.console-receipt button', '重试 y')
+  expect(inputRequest.mock.calls[1]).toEqual(inputRequest.mock.calls[0])
+  expect(el('.console-receipt button')).toBeTruthy()
+  execution.detail = 'Confirm a different action'
+  await tick(2600)
+  await tick()
+  expect(el('.console-receipt button')).toBeNull()
+  expect(inputRequest).toHaveBeenCalledTimes(2)
+  expect(composer().value).toBe('keep local')
 })
 
 test('terminal follows read-only SSE, decodes split ANSI and UTF-8, and detaches on switch and close', async () => {
@@ -376,14 +409,22 @@ test('terminal follows read-only SSE, decodes split ANSI and UTF-8, and detaches
   }
   await tick(100)
   expect(el('.mobile-screen pre').textContent).toBe('实时 output\nnext')
+  expect(el('.mobile-terminal-status').textContent).toBe('100×32 · live')
   const screen = el('.mobile-screen')
   Object.defineProperties(screen, {scrollHeight:{value:900}, clientHeight:{value:250}})
   screen.scrollTop = 150
-  screen.dispatchEvent(new Event('scroll'))
+  await act(async () => { screen.dispatchEvent(new Event('scroll')) })
+  expect(el('.mobile-terminal-status').textContent).toBe('100×32 · paused')
   streams[0].frame({data:btoa('\r\x1b[2Kdone')})
   await tick(100)
   expect(el('.mobile-screen pre').textContent).toBe('实时 output\ndone')
   expect(screen.scrollTop).toBe(150)
+  const rule = '─'.repeat(96)
+  streams[0].frame({data:btoa(String.fromCharCode(...new TextEncoder().encode('\r\n' + rule)))})
+  await tick(100)
+  expect(el('.mobile-screen pre').textContent).toContain(rule)
+  await loadMobileStyles()
+  expect(getComputedStyle(el('.mobile-screen pre')).whiteSpace).toBe('pre')
   await tick(4100)
   expect(streams).toHaveLength(1)
   await click('.mobile-detail .mobile-switch button','动态')
@@ -412,7 +453,7 @@ test('a local shell can receive explicit input without a linked vault, agent car
     composer().dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}))
   })
   expect(inputRequest).not.toHaveBeenCalled()
-  await click('.mobile-compose button','发送')
+  await click('.mobile-compose [aria-label="发送"]')
   expect(inputRequest).toHaveBeenCalledExactlyOnceWith({terminal:'t1',text:'pwd',instance:{pid:22,created_ms:200}})
 })
 
@@ -431,4 +472,293 @@ test.each(['disconnected','exited','replaced','offline','removed'])('%s disables
   expect(el('.mobile-compose button').disabled).toBe(true)
   expect(buttons('.mobile-keys button').every(button => button.disabled)).toBe(true)
   expect(inputRequest).not.toHaveBeenCalled()
+})
+
+test('detailed calls show one compact row per ID and expand redacted input and results across polls', async () => {
+  items[1].terminal.status = execution.agent.state = 'working'
+  execution.observed_ms = 5500
+  execution.events = [{at:2000,kind:'tool',state:'started',call_id:'a',title:'exec_command'}]
+  execution.tools = [
+    {call_id:'a', name:'exec_command', state:'completed', started_ms:2000, completed_ms:3200, summary:'go test ./...',
+      args:'{"cmd":"go test ./...","token":"•••"}', output:'ok\n42 tests'},
+    {call_id:'b', name:'Read', state:'started', started_ms:4000, summary:'src/App.tsx', args:'{"file_path":"src/App.tsx"}'},
+    {call_id:'c', name:'Grep', state:'failed', started_ms:4100, completed_ms:4200, summary:'main', args:'{"pattern":"main"}',
+      output:'permission denied •••\nsecond line'},
+    {call_id:'d', name:'apply_patch', state:'completed', started_ms:4200, completed_ms:4646, summary:'MobileSession.tsx'},
+  ]
+  expect(herdrParts([...execution.events, ...execution.tools])[0]).toMatchObject({
+    type:'tool-call', toolCallId:'a', toolName:'exec_command', args:{cmd:'go test ./...',token:'•••'},
+    argsText:execution.tools[0].args, result:'ok\n42 tests', providerExecuted:true,
+  })
+  expect(executionStep(execution)).toBe('Read · src/App.tsx')
+  expect(executionStep({...execution, agent:{...execution.agent, provider:'agy'}})).toBe('apply_patch · MobileSession.tsx')
+  expect(executionStep({...execution, agent:{...execution.agent, state:'idle'}})).toBe('apply_patch · MobileSession.tsx')
+  await render()
+  await click('.mobile-row','Review release')
+  expect(buttons('.console-toggle')).toHaveLength(4)
+  await loadMobileStyles()
+  const first = el('.console-toggle')
+  expect(first.getAttribute('aria-expanded')).toBe('false')
+  expect(getComputedStyle(first).fontVariantNumeric).toBe('tabular-nums')
+  expect(buttons('.console-token').map(b => b.textContent)).toEqual(['$', 'R', '?', 'E'])
+  expect(first.textContent).toContain('$go test ./...1.2s')
+  expect(el('.console-call[data-tone=active]').textContent).toContain('src/App.tsx…')
+  expect(el('.console-call:last-child .console-duration').textContent).toBe('446ms')
+  expect(el('.mobile-controls .console-latest span').textContent).toBe('R src/App.tsx')
+  expect(el('.mobile-thread').textContent).not.toContain('42 tests')
+  expect(el('.console-call[data-tone=error] .console-error').textContent).toBe('permission denied •••')
+  expect(el('.mobile-thread').textContent).not.toContain('second line')
+  expect(el('.execution-events')).toBeNull()
+  await click('.console-toggle', 'go test')
+  expect(el('.console-detail time').textContent).toBe(activityTime(2000))
+  expect(el('.console-detail').textContent).toContain('命令')
+  expect(el('.console-detail pre').textContent).toBe('go test ./...')
+  expect(el('.console-detail .hljs-attr').textContent).toBe('"token"')
+  expect(el('.console-detail').textContent).toContain('"token": "•••"')
+  expect(el('.console-detail').textContent).toContain('结果ok\n42 tests')
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{writeText}})
+  try {
+    await click('.console-copy', '复制')
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('go test ./...' + '\n\nok\n42 tests')
+    expect(el('.console-copy').textContent).toBe('已复制')
+    await tick(1900)
+    expect(el('.console-copy').textContent).toBe('复制')
+  } finally { Reflect.deleteProperty(navigator, 'clipboard') }
+  await click('.console-toggle', 'go test')
+  expect(el('.console-detail')).toBeNull()
+  await click('.console-toggle', 'main')
+  expect(el('.console-call[data-tone=error] .console-detail').textContent).toContain('参数')
+  expect(el('.console-detail').textContent).toContain('错误permission denied •••\nsecond line')
+  await click('.console-toggle', 'src/App.tsx')
+  execution.tools[1] = {...execution.tools[1], state:'completed', completed_ms:6000, output:'file contents'}
+  await tick(2600)
+  await tick()
+  expect(el('.console-call:nth-child(2) .console-detail')?.textContent).toContain('file contents')
+  expect(inputRequest).not.toHaveBeenCalled()
+})
+
+test('an unverified agy transcript explains why tool details are unavailable', async () => {
+  execution.agent.provider = 'agy'
+  execution.tools_issue = 'ambiguous'
+  execution.detail = ''
+  await render()
+  await click('.mobile-row','Review release')
+  expect(el('.mobile-thread').textContent).toContain('会话标识不唯一，未读取工具详情。')
+  expect(el('.console-toggle')).toBeNull()
+  expect(requests.some(path => path.includes('herdr/watch'))).toBe(false)
+})
+
+test('bare hooks fold across idle flips within a turn and link to the read-only terminal', async () => {
+  items[1].terminal.status = execution.agent.state = 'working'
+  execution.detail = '工作中'
+  execution.events = [
+    {kind:'status', state:'working', at:1000, turn:3},
+    {kind:'tool', title:'exec', state:'started', at:2000, call_id:'a'},
+    {kind:'tool', title:'exec', state:'completed', at:3000, call_id:'a'},
+    {kind:'status', state:'idle', at:4000, turn:3},
+    {kind:'status', state:'working', at:5000, turn:3},
+    {kind:'tool', title:'exec', state:'completed', at:110000},
+    {kind:'status', state:'working', at:111000, turn:4},
+    {kind:'tool', title:'exec', state:'completed', at:112000},
+    {kind:'tool', title:'exec', state:'failed', at:113000},
+  ]
+  await render()
+  await click('.mobile-row','Review release')
+  expect(buttons('.console-turn').map(b => b.textContent)).toEqual(
+    ['turn 3 · ' + activityTime(1000).slice(0,5), 'turn 4 · ' + activityTime(111000).slice(0,5)])
+  expect(el('.mobile-thread').textContent).not.toMatch(/工作中|空闲|调用完成|开始调用/)
+  expect(buttons('.console-fold')).toHaveLength(1)
+  expect(el('.console-fold').textContent).toBe('2 × exec · 1m 48s · 查看终端 →')
+  expect(buttons('.console-call')).toHaveLength(2)
+  expect(el('.console-call[data-tone=error]').textContent).toContain('失败')
+  vi.stubGlobal('EventSource', class { close() {} })
+  await click('.console-fold')
+  expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').textContent).toBe('终端')
+  await click('.mobile-detail .mobile-switch button', '动态')
+  await click('.console-toggle')
+  await click('.console-terminal-link', '无详情记录')
+  expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').textContent).toBe('终端')
+  expect(inputRequest).not.toHaveBeenCalled()
+})
+
+test('agy shows only the current command as active, with terse file, web and task grammar', async () => {
+  items[1].terminal.status = execution.agent.state = 'working'
+  execution.agent.provider = 'agy'
+  execution.tools = [
+    {name:'view_file', state:'started', started_ms:1000, summary:'http.go'},
+    {name:'write_to_file', state:'completed', started_ms:2000, completed_ms:16000, summary:'notes.md'},
+    {name:'web_search', state:'completed', started_ms:16000, completed_ms:56500, args:'{"urls":["a","b"]}'},
+    {name:'manage_task', state:'completed', started_ms:57000, summary:'check lint'},
+    {name:'run_command', state:'started', started_ms:58000, args:'{"CommandLine":"git status --short"}'},
+  ]
+  await render()
+  await click('.mobile-row','Review release')
+  expect(buttons('.console-token').map(b => b.textContent)).toEqual(['R','W','web','task','$'])
+  expect(buttons('.console-duration').map(b => b.textContent)).toEqual(['','14.0s','40.5s','','…'])
+  expect(buttons('.console-call[data-tone=active]')).toHaveLength(1)
+  expect(el('.console-call[data-tone=active] .console-summary').textContent).toBe('git status --short')
+  expect(el('.console-activity').textContent).toContain('2 refs')
+})
+
+test('adjacent turns share one live reply and never append the opening prompt as a step', async () => {
+  items[1].terminal.status = execution.agent.state = 'working'
+  items[1].message = '梳理 wuwei 功能'
+  execution.detail = undefined
+  execution.agent.provider = 'agy'
+  execution.turn = 84
+  const title = '**已部署** https://example.org/，小米上的 DOM'
+  execution.events = [
+    {kind:'status', state:'done', at:2000, turn:83, title},
+    {kind:'status', state:'done', at:2000, turn:84, title},
+    {kind:'status', state:'working', at:3000, turn:84},
+  ]
+  const command = "node --input-type=module <<'NODE'\nimport {spawn} from 'node:child_process'\nNODE"
+  execution.tools = [{name:'run_command', started_ms:4000, state:'started', summary:'"node --input-type=module…',
+    args:JSON.stringify({CommandLine:JSON.stringify(command), toolSummary:'Capture screenshots', WaitMsBeforeAsync:8000})}]
+  await render()
+  await click('.mobile-row','Review release')
+  expect(buttons('.console-turn')).toHaveLength(1)
+  expect(el('.console-turn').textContent).toContain('turn 84')
+  expect(buttons('.console-event')).toHaveLength(1)
+  expect(el('.console-event strong').textContent).toBe('已部署')
+  expect(el('.console-event a').getAttribute('href')).toBe('https://example.org/')
+  expect(el('.mobile-thread').textContent).not.toContain(items[1].message)
+  expect(el('.console-latest span').textContent).toBe("$ node --input-type=module <<'NODE'")
+  expect(el('.console-latest small').textContent).toBe('运行中')
+  await click('.console-toggle', 'node')
+  await loadMobileStyles()
+  expect(el('.console-summary').textContent).toBe('Capture screenshots')
+  expect(el('.console-detail pre').textContent).toBe(command)
+  expect(getComputedStyle(el('.console-detail pre')).whiteSpace).toBe('pre-wrap')
+  expect(el('.console-detail pre .hljs-keyword').textContent).toBe('import')
+  expect(buttons('.console-detail .hljs-attr').map(b => b.textContent)).toContain('"WaitMsBeforeAsync"')
+  expect(el('.console-call').textContent.match(/import/g)).toHaveLength(1)
+  expect(el('.console-detail').textContent).not.toContain('CommandLine')
+})
+
+test('legacy clipped commands recover embedded newlines without interpreting shell escapes', async () => {
+  const command = 'cd /work\nprintf "%s\\n" "$HOME"'
+  const encoded = JSON.stringify({CommandLine:JSON.stringify(command + ' && make test')})
+  execution.tools = [{name:'run_command', started_ms:2000, state:'completed', summary:'"cd /work\\nprintf…',
+    args:encoded.slice(0, encoded.indexOf(' &&')) + '…'}]
+  await render()
+  await click('.mobile-row','Review release')
+  expect(el('.console-summary').textContent).toBe('cd /work')
+  await click('.console-toggle')
+  expect(el('.console-detail pre').textContent).toBe(command + '…')
+})
+
+test('assistant and user Markdown is rich, inert and deduplicated only at identical timestamps', async () => {
+  const text = '**Summary** with `code` and [docs](https://example.org)\n\n- first\n- second\n\n' +
+    '```ts\nconst safe = "<img src=x>"\n```\n\n[bad](javascript:alert(1)) <img src=x onerror=alert(1)>'
+  execution.replies = [{at:1001, text}, {at:1001, text}, {at:1002, text}]
+  await render()
+  await click('.mobile-row','Review release')
+  expect(buttons('.mobile-message[data-user=false]')).toHaveLength(2)
+  expect(el('.mobile-message strong').textContent).toBe('Summary')
+  expect(el('.mobile-message p code').textContent).toBe('code')
+  expect(buttons('.mobile-message li')).toHaveLength(4)
+  expect(el('.mobile-message pre .hljs-keyword').textContent).toBe('const')
+  expect(el('.mobile-message pre').textContent).toContain('<img src=x>')
+  expect(buttons('.mobile-message a')).toHaveLength(2)
+  expect(el('.mobile-message a').getAttribute('rel')).toBe('noopener noreferrer')
+  expect(el('.mobile-message img, .mobile-message script, .mobile-message [onerror]')).toBeNull()
+  await draft('Run **tests** in `viewer`')
+  await click('.mobile-compose [aria-label="发送"]')
+  expect(el('.mobile-message[data-user=true] strong').textContent).toBe('tests')
+  expect(el('.mobile-message[data-user=true] code').textContent).toBe('viewer')
+})
+
+test('mobile details unwrap shell arrays, edit fields and escaped output as inert code', async () => {
+  execution.tools = [
+    {name:'exec_command', started_ms:2000, state:'completed', args:JSON.stringify({command:['/bin/zsh', '-lc', 'echo "ok"']}),
+      output:JSON.stringify('const value = "<script>alert(1)</script>"\nconsole.log(value)')},
+    {name:'edit_file', started_ms:3000, state:'completed', args:JSON.stringify({
+      Path:'"src/main.ts"', Target:JSON.stringify('const x = 1\n'), Replacement:JSON.stringify('const x = 2\n'),
+    })},
+  ]
+  await render()
+  await click('.mobile-row','Review release')
+  await click('.console-toggle','echo')
+  expect(el('.console-detail pre').textContent).toBe('echo "ok"')
+  expect(el('.console-detail .hljs-string')).toBeTruthy()
+  expect(el('.console-detail script')).toBeNull()
+  expect(el('.console-detail>pre .hljs-keyword').textContent).toBe('const')
+  await click('.console-toggle','echo')
+  await click('.console-toggle','main.ts')
+  expect(buttons('.console-detail pre').map(b => b.textContent)).toEqual(['src/main.ts','const x = 1\n','const x = 2\n'])
+  expect(buttons('.console-detail .hljs-keyword')).toHaveLength(2)
+})
+
+test('40-call console keeps long paths compact, opens the full preview, and supports HTTP copy', async () => {
+  items[1].terminal.status = execution.agent.state = 'working'
+  const path = '/Users/yk/work/wuwei/viewer/src/MobileSession.tsx'
+  execution.tools = Array.from({length:40}, (_, i) => ({
+    call_id:'read-' + i, name:'read_file', state:i === 39 ? 'started' : 'completed',
+    started_ms:2000 + i * 500, summary:path, args:JSON.stringify({path}),
+  }))
+  await render()
+  await click('.mobile-row','Review release')
+  await loadMobileStyles()
+  expect(buttons('.console-call')).toHaveLength(40)
+  expect(el('.console-summary').textContent).toBe('MobileSession.tsx')
+  expect(getComputedStyle(el('.console-summary')).textOverflow).toBe('ellipsis')
+  expect(el('.console-latest span').textContent).toBe('R MobileSession.tsx')
+  expect(el('.console-latest').disabled).toBe(true)
+  await click('.console-toggle')
+  expect(el('.console-summary').textContent).toBe(path)
+  expect(getComputedStyle(el('.console-summary')).whiteSpace).toBe('pre-wrap')
+  for (const button of buttons('.mobile-session button:enabled')) {
+    expect(parseInt(getComputedStyle(button).minHeight)).toBeGreaterThanOrEqual(40)
+    expect(parseInt(getComputedStyle(button).minWidth)).toBeGreaterThanOrEqual(40)
+  }
+  const copy = vi.fn(() => {
+    const field = document.querySelector<HTMLTextAreaElement>('.mobile-session .console-selection')!
+    return field.value.slice(field.selectionStart, field.selectionEnd) === execution.tools![0].args
+  })
+  Object.defineProperty(document, 'execCommand', {configurable:true, value:copy})
+  try {
+    await click('.console-copy')
+    expect(copy).toHaveBeenCalledWith('copy')
+    expect(el('.console-copy').textContent).toBe('已复制')
+    expect(el('.console-selection')).toBeNull()
+  } finally { Reflect.deleteProperty(document, 'execCommand') }
+})
+
+test('keyboard viewport tracks height and offset while the dialog is open and detaches on close', async () => {
+  const viewport = Object.assign(new EventTarget(), {height:780, scale:1, offsetTop:0})
+  const remove = vi.spyOn(viewport, 'removeEventListener')
+  vi.stubGlobal('visualViewport', viewport)
+  await render()
+  await click('.mobile-row','Review release')
+  const dialog = el('.mobile-session')
+  viewport.height = 402
+  viewport.dispatchEvent(new Event('resize'))
+  viewport.offsetTop = 34
+  viewport.dispatchEvent(new Event('scroll'))
+  expect(dialog.style.getPropertyValue('--vv-height')).toBe('402px')
+  expect(dialog.style.getPropertyValue('--vv-top')).toBe('34px')
+  await click('.mobile-back')
+  for (const event of ['resize','scroll']) expect(remove).toHaveBeenCalledWith(event, expect.any(Function))
+  expect(dialog.style.getPropertyValue('--vv-height')).toBe('')
+})
+
+function DesktopActivity() {
+  const runtime = useExternalStoreRuntime<ThreadMessage>({messages:[], onNew:async () => {}})
+  return <AssistantRuntimeProvider runtime={runtime}><HerdrActivityUI /><HerdrActivity data={execution} /></AssistantRuntimeProvider>
+}
+
+test('desktop HerdrActivity keeps its grouped timeline, original labels and duration formatting', async () => {
+  execution.events = [{kind:'status', state:'working', at:1000, turn:3},
+    {kind:'tool', title:'exec', state:'completed', at:1200}, {kind:'tool', title:'exec', state:'completed', at:1500}]
+  execution.tools = [{name:'run_command', state:'completed', started_ms:2000, completed_ms:2446, summary:'git status'}]
+  await act(async () => root.render(<DesktopActivity />))
+  expect(buttons('.execution-events li')).toHaveLength(4)
+  expect(el('.execution-events').textContent).toContain('工作中')
+  expect(el('.execution-events').textContent).toContain('exec 调用完成')
+  expect(el('.tool-toggle').textContent).toContain('run_commandgit status446 ms')
+  expect(el('.console-activity')).toBeNull()
+  await click('.herdr-activity-toggle')
+  expect(el('.execution-events')).toBeNull()
 })

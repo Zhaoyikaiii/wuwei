@@ -6,7 +6,8 @@ import {tr} from './i18n'
 // Use xterm only as a local VT parser. In particular, do not open its DOM
 // renderer, forward input, measure the phone or resize the remote PTY.
 export function MobileTerminal({session, end}: {session: HerdrInboxItem; end: () => void}) {
-  const [screen, setScreen] = useState<string>()
+  const [screen, setScreen] = useState<{text: string; cols: number; rows: number}>()
+  const [paused, setPaused] = useState(false)
   const view = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   function scrollToEnd() {
@@ -33,7 +34,7 @@ export function MobileTerminal({session, end}: {session: HerdrInboxItem; end: ()
         const buffer = parser.buffer.active
         const lines = []
         for (let i = 0; i < buffer.length; ++i) lines.push(buffer.getLine(i)?.translateToString(true) ?? '')
-        setScreen(lines.join('\n').trimEnd())
+        setScreen({text: lines.join('\n').trimEnd(), cols: parser.cols, rows: parser.rows})
       }
       function schedule() {
         if (!disposed && !draw) draw = requestAnimationFrame(paint)
@@ -57,10 +58,14 @@ export function MobileTerminal({session, end}: {session: HerdrInboxItem; end: ()
       cleanup?.()
     }
   }, [session, end])
-  return <div ref={view} className="mobile-scroll mobile-screen" onScroll={event => {
-    const el = event.currentTarget
-    follow.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 24
-  }}>
-    {screen != null ? <pre aria-label={tr('终端')}>{screen}</pre> : <p role="status">{tr('正在读取终端…')}</p>}
-  </div>
+  return <>
+    <div ref={view} className="mobile-scroll mobile-screen" onScroll={event => {
+      const el = event.currentTarget
+      follow.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 24
+      setPaused(!follow.current)
+    }}>
+      {screen ? <pre aria-label={tr('终端')}>{screen.text}</pre> : <p role="status">{tr('正在读取终端…')}</p>}
+    </div>
+    {screen && <div className="mobile-terminal-status">{screen.cols}×{screen.rows} · {paused ? 'paused' : 'live'}</div>}
+  </>
 }

@@ -39,6 +39,10 @@ type ChatSource struct {
 }
 
 type ToolCall struct {
+	CallID      string `json:"call_id,omitempty"`
+	Summary     string `json:"summary,omitempty"`
+	Args        string `json:"args,omitempty"`
+	Output      string `json:"output,omitempty"`
 	Name        string `json:"name"`
 	State       string `json:"state"`
 	StartedMS   int64  `json:"started_ms"`

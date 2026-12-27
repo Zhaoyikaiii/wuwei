@@ -424,6 +424,10 @@ export interface PersonalExecutionEvent {
   percent?: number
 }
 export interface PersonalToolCall {
+  call_id?: string
+  summary?: string
+  args?: string
+  output?: string
   name: string
   state: 'started' | 'completed' | 'failed' | 'stopped'
   started_ms: number
@@ -458,6 +462,7 @@ export interface PersonalExecution {
   exit_code?: number
   events: PersonalExecutionEvent[]
   events_unavailable?: boolean
+  tools_issue?: 'unidentified' | 'ambiguous' | 'missing' | 'reader'
 }
 export interface BoardReport {
   scoped: boolean; limited?: boolean

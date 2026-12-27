@@ -48,17 +48,16 @@ var codexSpinner = regexp.MustCompile("^[\\x{2800}-\\x{28ff}] +")
 func sessionThread(ctx context.Context, a *hostv1.AgentInstance, provider string) string {
 	if label := a.Labels["alma.session"]; label != "" {
 		kind, id, ok := strings.Cut(label, ":id:")
-		if ok && strings.TrimSuffix(kind, "-code") == provider && sessionUUID.MatchString(id) {
+		if ok && (kind == provider || kind == "claude-code" && provider == "claude") && sessionUUID.MatchString(id) {
 			return strings.ToLower(id)
 		}
 		return ""
 	}
-	if provider != "codex" || strings.Contains(a.AgentId, "/") || !filepath.IsAbs(a.Cwd) || a.CreatedMs == 0 {
+	if provider != "codex" || strings.Contains(a.AgentId, "/") || a.CreatedMs == 0 {
 		return ""
 	}
-	title := codexSpinner.ReplaceAllString(a.Title, "")
-	name, ok := strings.CutSuffix(title, " | "+filepath.Base(a.Cwd))
-	if !ok || strings.TrimSpace(name) == "" {
+	name := codexThreadName(a)
+	if name == "" {
 		return ""
 	}
 	db, err := openCodexIndex("state_5.sqlite")
@@ -74,6 +73,18 @@ func sessionThread(ctx context.Context, a *hostv1.AgentInstance, provider string
 		return ""
 	}
 	return id
+}
+
+func codexThreadName(a *hostv1.AgentInstance) string {
+	if !filepath.IsAbs(a.Cwd) {
+		return ""
+	}
+	title := codexSpinner.ReplaceAllString(a.Title, "")
+	name, ok := strings.CutSuffix(title, " | "+filepath.Base(a.Cwd))
+	if !ok || strings.TrimSpace(name) == "" || executionSecret.MatchString(name) {
+		return ""
+	}
+	return name
 }
 
 var safeToolName = regexp.MustCompile("^[A-Za-z_][a-zA-Z0-9_.:-]{0,79}$")

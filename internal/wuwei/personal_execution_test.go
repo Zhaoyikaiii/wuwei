@@ -1,10 +1,19 @@
 package wuwei
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"google.golang.org/grpc"
+	"wuwei.local/app/internal/acp"
 	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
 )
 
@@ -77,5 +86,254 @@ func TestPersonalExecutionReplies(t *testing.T) {
 	}, info)
 	if len(replies) != 1 || replies[0].At != 13 || replies[0].Text != "ok\n•••" {
 		t.Fatal(replies)
+	}
+}
+
+const executionSID = "00000000-1111-2222-3333-444444444444"
+
+func executionAgent(provider string) *hostv1.AgentInstance {
+	return &hostv1.AgentInstance{AgentId: "ykmac-mini/t32", Address: "ykmac-mini/t32", Machine: "ykmac-mini",
+		Kind: provider, Source: hostv1.AgentSource_AGENT_SOURCE_MANAGED_HERDR, Controllable: true, State: "live",
+		CreatedMs: 1000, Turn: 34, Labels: map[string]string{"alma.session": provider + ":id:" + executionSID}}
+}
+
+func mockToolRelay(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX mock Herdr")
+	}
+	root := t.TempDir()
+	t.Setenv("CODEX_HOME", t.TempDir())
+	t.Setenv("REMOTE_HOME", root)
+	bin := filepath.Join(root, "wuwei-hostd")
+	t.Setenv("WUWEI_HERDR_BIN", bin)
+	const relay = `#!/bin/sh
+set -eu
+test "$1 $2 $3 $4 $5 $6 $7 $8" = "hc exec --on ykmac-mini --timeout 2 --stdin python3"
+shift 7
+CODEX_HOME="$REMOTE_HOME" "$@" > "$REMOTE_HOME/wire"
+cat "$REMOTE_HOME/wire"
+`
+	if err := os.WriteFile(bin, []byte(relay), 0700); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "sessions", "2026", "01", "01")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	const log = `{"timestamp":"2026-01-01T00:00:00Z","type":"response_item","payload":{"type":"function_call","call_id":"a","name":"exec_command","arguments":{"cmd":"git status","password":"PRIVATE"}}}
+{"timestamp":"2026-01-01T00:00:01Z","type":"response_item","payload":{"type":"function_call_output","call_id":"a","output":"ok\nAuthorization: Bearer PRIVATE"}}`
+	if err := os.WriteFile(filepath.Join(dir, "rollout-now-"+executionSID+".jsonl"), []byte(log), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func TestPersonalExecutionRemoteTools(t *testing.T) {
+	root := mockToolRelay(t)
+	a := executionAgent("codex")
+	info, _ := personalAgent(a)
+	controls := availableControls(t.Context(), a)
+	var cache toolCache
+	got := cache.read(t.Context(), a, info, controls)
+	if got.Issue != "" || len(got.Calls) != 1 || got.Calls[0].Summary != "git status" || got.Calls[0].Output != "ok\n•••" {
+		t.Fatal(got)
+	}
+	wire, err := os.ReadFile(filepath.Join(root, "wire"))
+	if err != nil || strings.Contains(string(wire), "PRIVATE") {
+		t.Fatalf("unsafe wire response or relay failed: %v", err)
+	}
+	a.Machine = "yk-3"
+	info, _ = personalAgent(a)
+	if got := cache.read(t.Context(), a, info, controls); got.Issue != "unidentified" || len(got.Calls) != 0 {
+		t.Fatal(got)
+	}
+}
+
+func TestPersonalExecutionWithTranscript(t *testing.T) {
+	h := lookupLibrary(t)
+	mockToolRelay(t)
+	a := executionAgent("codex")
+	installMockHost(t, grpc.UnaryInterceptor(func(ctx context.Context, request any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+		switch request.(type) {
+		case *hostv1.GetAgentRequest:
+			return &hostv1.GetAgentResponse{Agent: a}, nil
+		case *hostv1.ListRecentEventsRequest:
+			hook := &hostv1.HostEvent{AgentId: a.AgentId, Machine: a.Machine, TimestampMs: 1767225600000,
+				Payload: &hostv1.HostEvent_Tool{Tool: &hostv1.ToolActivityEvent{ToolCallId: "a", ToolName: "exec_command", Phase: "started", InputJson: "PRIVATE"}}}
+			return &hostv1.ListRecentEventsResponse{Events: []*hostv1.HostEvent{hook}}, nil
+		}
+		return next(ctx, request)
+	}))
+	call := personalTestAPI(t, h)
+	var out executionSnapshot
+	raw := call("execution?id=ykmac-mini%2Ft32&replies=1", nil, 200, &out)
+	if len(out.Tools) != 1 || out.Tools[0].Summary != "git status" || len(out.Events) != 1 || out.Tools[0].CallID != out.Events[0].CallID ||
+		strings.Contains(raw, "PRIVATE") || strings.Contains(raw, executionSID) {
+		t.Fatal(raw)
+	}
+}
+
+func TestPersonalExecutionShellProvider(t *testing.T) {
+	h := lookupLibrary(t)
+	root := mockToolRelay(t)
+	a := executionAgent("zsh")
+	a.Labels, a.Pid, a.Cwd, a.Title = nil, 42, "/home/me", "⠏ Release | workspace"
+	installMockHost(t, grpc.UnaryInterceptor(func(ctx context.Context, request any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+		switch request.(type) {
+		case *hostv1.GetAgentRequest:
+			return &hostv1.GetAgentResponse{Agent: a}, nil
+		case *hostv1.ListRecentEventsRequest:
+			return &hostv1.ListRecentEventsResponse{}, nil
+		}
+		return next(ctx, request)
+	}))
+	const relay = `#!/bin/sh
+set -eu
+test "$1 $2 $3 $4" = "hc exec --on ykmac-mini"
+cat > "$REMOTE_HOME/request"
+cat "$REMOTE_HOME/response"
+`
+	if err := os.WriteFile(filepath.Join(root, "wuwei-hostd"), []byte(relay), 0700); err != nil {
+		t.Fatal(err)
+	}
+	call := personalTestAPI(t, h)
+	for _, tc := range []struct {
+		response, provider string
+		count              int
+	}{
+		{`{"provider":"codex","tools":[{"name":"exec","state":"completed"}]}`, "codex", 1},
+		{`{"tools_issue":"unidentified"}`, "zsh", 0},
+	} {
+		if err := os.WriteFile(filepath.Join(root, "response"), []byte(tc.response), 0600); err != nil {
+			t.Fatal(err)
+		}
+		a.Turn++
+		var out executionSnapshot
+		call("execution?id=ykmac-mini%2Ft32&replies=1&pid=99&title=ignored", nil, 200, &out)
+		if out.Agent.Provider != tc.provider || len(out.Tools) != tc.count || out.ToolsIssue != "" ||
+			out.Controls != nil || out.PID != 42 {
+			t.Fatalf("unexpected shell snapshot: %+v", out)
+		}
+		b, err := os.ReadFile(filepath.Join(root, "request"))
+		var req acp.SessionToolRequest
+		if err != nil || json.Unmarshal(b, &req) != nil || req.PID != 42 || req.Created != a.CreatedMs ||
+			req.Cwd != a.Cwd || req.Provider != "zsh" || req.Title != "Release | workspace" || req.Thread != "" {
+			t.Fatalf("invalid relay request: %+v, %v", req, err)
+		}
+	}
+}
+
+func TestPersonalExecutionToolIdentity(t *testing.T) {
+	const other = "00000000-1111-2222-3333-444444444445"
+	for _, test := range []struct {
+		provider, label string
+		argv            []string
+		want            string
+		valid           bool
+	}{
+		{"agy", "agy:id:" + executionSID, nil, executionSID, true},
+		{"agy", "", []string{"agy", "--conversation", executionSID}, executionSID, true},
+		{"agy", "", []string{"agy", "-i", "--resume", executionSID}, "", true},
+		{"agy", "", []string{"agy", "--resume=" + executionSID, "-r", other}, "", false},
+		{"agy", "agy:id:" + other, []string{"agy", "--resume", executionSID}, "", false},
+		{"agy", "codex:id:" + executionSID, nil, "", false},
+		{"agy", "agy:id:../unsafe", nil, "", false},
+		{"codex", "", []string{"codex", "resume", executionSID}, executionSID, true},
+		{"claude", "claude-code:id:" + executionSID, nil, executionSID, true},
+		{"claude", "", []string{"claude", "--resume", executionSID, "--fork-session"}, "", true},
+	} {
+		a := executionAgent(test.provider)
+		a.Labels["alma.session"], a.Argv = test.label, test.argv
+		controls := availableControls(t.Context(), a)
+		if controls == nil || test.provider == "agy" && controls.Fork != "brief" {
+			t.Fatal(controls)
+		}
+		if got, ok := toolThread(a, test.provider, controls.thread); got != test.want || ok != test.valid {
+			t.Fatalf("%+v got %q, %v", test, got, ok)
+		}
+		if test.want == "" {
+			info, _ := personalAgent(a)
+			var cache toolCache
+			got := cache.read(t.Context(), a, info, controls)
+			if got.Issue == "" || len(got.Calls) > 0 {
+				t.Fatal(got)
+			}
+		}
+	}
+}
+
+func TestPersonalExecutionToolCache(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var cache toolCache
+		key := toolKey{address: "devbox/t1", machine: "devbox", req: acp.SessionToolRequest{Created: 1, Thread: executionSID}}
+		reads := 0
+		wait := make(chan struct{})
+		load := func() acp.SessionTools {
+			reads++
+			<-wait
+			return acp.SessionTools{Issue: "missing"}
+		}
+		ctx := t.Context()
+		for range 3 {
+			go func() {
+				if cache.get(ctx, key, load).Issue != "missing" {
+					t.Error("lost result")
+				}
+			}()
+		}
+		synctest.Wait()
+		close(wait)
+		synctest.Wait()
+		time.Sleep(2500 * time.Millisecond)
+		cache.get(ctx, key, load)
+		if reads != 1 {
+			t.Fatalf("in-flight and polling requests made %d reads", reads)
+		}
+		time.Sleep(501 * time.Millisecond)
+		cache.get(ctx, key, load)
+		key.turn++
+		cache.get(ctx, key, load)
+		key.req.Created++
+		cache.get(ctx, key, load)
+		key.req.Thread = ""
+		cache.get(ctx, key, load)
+		if reads != 5 {
+			t.Fatalf("stale entry reused, got %d reads", reads)
+		}
+	})
+}
+
+func TestPersonalExecutionRemoteNamedCodex(t *testing.T) {
+	root := mockToolRelay(t)
+	db, err := sql.Open("sqlite", filepath.Join(root, "state_5.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Exec(`CREATE TABLE threads(id TEXT, created_at_ms INTEGER, cwd TEXT, name TEXT, archived INTEGER, thread_source TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	add := func(id string) {
+		t.Helper()
+		if _, err := db.Exec(`INSERT INTO threads VALUES(?,1200,'/work/project','Release',0,'user')`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(executionSID)
+	a := executionAgent("codex")
+	a.Labels = nil
+	a.Cwd, a.Title = "/work/project", "⠏ Release | project"
+	read := func() acp.SessionTools {
+		info, _ := personalAgent(a)
+		var cache toolCache
+		return cache.read(t.Context(), a, info, availableControls(t.Context(), a))
+	}
+	if got := read(); len(got.Calls) != 1 || got.Calls[0].Summary != "git status" {
+		t.Fatal(got)
+	}
+	add("00000000-1111-2222-3333-444444444445")
+	if got := read(); got.Issue != "ambiguous" || len(got.Calls) > 0 {
+		t.Fatal(got)
 	}
 }

@@ -1,0 +1,160 @@
+package wuwei
+
+import (
+	"context"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"wuwei.local/app/internal/acp"
+	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+)
+
+var toolMachine = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$`)
+
+func toolShell(kind string) bool {
+	switch kind {
+	case "zsh", "bash", "sh", "fish":
+		return true
+	}
+	return false
+}
+
+// Only interpret a direct CLI invocation, never shell text, a prompt, or the
+// parent ID of a fork. Ambiguous explicit bindings forbid further lookups.
+func toolThread(a *hostv1.AgentInstance, provider, thread string) (string, bool) {
+	if a.Labels["alma.session"] != "" && thread == "" {
+		return "", false
+	}
+	if len(a.Argv) < 2 || strings.TrimSuffix(filepath.Base(a.Argv[0]), ".exe") != provider ||
+		slices.Contains(a.Argv, "--fork-session") {
+		return thread, true
+	}
+	for args := a.Argv[1:]; len(args) > 0; args = args[1:] {
+		flag, id, inline := strings.Cut(args[0], "=")
+		switch {
+		case provider == "agy" && (flag == "--conversation" || flag == "--resume" || flag == "-r"),
+			provider == "claude" && (flag == "--session-id" || flag == "--resume" || flag == "-r"),
+			provider == "codex" && flag == "resume":
+			if !inline && len(args) > 1 {
+				args, id = args[1:], args[1]
+			}
+			if !sessionUUID.MatchString(id) || thread != "" && !strings.EqualFold(thread, id) {
+				return "", false
+			}
+			thread = strings.ToLower(id)
+		case flag == "--no-server" || flag == "--dangerously-skip-permissions":
+			continue
+		default:
+			return thread, true
+		}
+	}
+	return thread, true
+}
+
+type toolKey struct {
+	address, machine string
+	turn             uint64
+	req              acp.SessionToolRequest
+}
+
+type toolEntry struct {
+	ready chan struct{}
+	until time.Time
+	data  acp.SessionTools
+}
+
+type toolCache struct {
+	mu      sync.Mutex
+	entries map[toolKey]*toolEntry
+}
+
+func (c *toolCache) read(ctx context.Context, a *hostv1.AgentInstance, info agentSummary, controls *sessionControls) acp.SessionTools {
+	unavailable := acp.SessionTools{Issue: "unidentified"}
+	if info.Created == 0 || a.Address != "" && a.Address != info.ID {
+		return unavailable
+	}
+	var machine string
+	if prefix, terminal, remote := strings.Cut(info.ID, "/"); remote {
+		if !toolMachine.MatchString(prefix) || prefix != info.Machine || terminal == "" || strings.Contains(terminal, "/") {
+			return unavailable
+		}
+		machine = prefix
+	}
+	var thread string
+	if controls != nil {
+		thread = controls.thread
+	} else {
+		thread = sessionThread(ctx, a, info.Kind)
+	}
+	thread, ok := toolThread(a, info.Kind, thread)
+	if !ok {
+		return acp.SessionTools{Issue: "ambiguous"}
+	}
+	req := acp.SessionToolRequest{Provider: info.Kind, Thread: thread, Created: info.Created, Cwd: a.Cwd}
+	if a.State == "live" {
+		req.PID = a.GetPid()
+	}
+	if thread == "" && (info.Kind == "codex" || toolShell(info.Kind)) {
+		// The owning machine can verify the suffix against the current cwd.
+		// Herdr may only have the directory where the shell was launched.
+		title := codexSpinner.ReplaceAllString(a.Title, "")
+		if strings.Contains(title, " | ") && len(title) <= 1024 && !executionSecret.MatchString(title) {
+			req.Title = title
+		}
+	}
+	if thread == "" && req.PID == 0 && (info.Kind != "codex" || req.Title == "") {
+		return unavailable
+	}
+	return c.get(ctx, toolKey{info.ID, machine, info.Turn, req}, func() acp.SessionTools {
+		data := acp.ReadSessionTools(ctx, machine, req)
+		// Keep the old local status-only projection for older Codex installs.
+		if machine == "" && info.Kind == "codex" && thread != "" && (data.Issue == "missing" || data.Issue == "reader") {
+			data.Calls = codexTools(ctx, thread, info.Created)
+			if len(data.Calls) > 0 {
+				data.Issue = ""
+			}
+		}
+		return data
+	})
+}
+
+// Share in-flight reads between the composer, detail panel and mobile polls.
+// A reused address, new turn or changed binding always starts a fresh read.
+func (c *toolCache) get(ctx context.Context, key toolKey, load func() acp.SessionTools) acp.SessionTools {
+	c.mu.Lock()
+	now := time.Now()
+	if c.entries == nil {
+		c.entries = make(map[toolKey]*toolEntry)
+	}
+	for k, e := range c.entries {
+		if !e.until.IsZero() && !now.Before(e.until) {
+			delete(c.entries, k)
+		}
+	}
+	if e := c.entries[key]; e != nil {
+		c.mu.Unlock()
+		select {
+		case <-e.ready:
+			return e.data
+		case <-ctx.Done():
+			return acp.SessionTools{Issue: "reader"}
+		}
+	}
+	e := &toolEntry{ready: make(chan struct{})}
+	c.entries[key] = e
+	c.mu.Unlock()
+
+	e.data = load()
+	c.mu.Lock()
+	if ctx.Err() != nil {
+		delete(c.entries, key)
+	}
+	e.until = time.Now().Add(3 * time.Second)
+	close(e.ready)
+	c.mu.Unlock()
+	return e.data
+}

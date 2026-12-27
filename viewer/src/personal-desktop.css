@@ -97,7 +97,7 @@
 .execution-identity .personal-session-state{margin-left:auto}
 .execution-message,.execution-exit{font-size:13px;color:var(--text);padding:0 16px 12px;overflow-wrap:anywhere;user-select:text}
 .execution-events{
-  list-style:none;flex:none;margin:0;padding:0 16px 12px;overflow:auto;
+  --tool-height:32px;list-style:none;flex:none;margin:0;padding:0 16px 12px;overflow:auto;
   scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--ink) 16%,transparent) transparent;
 }
 .execution-events li{
@@ -137,3 +137,33 @@
 .execution-dialog>.execution-head{height:52px}
 .execution-dialog .execution-detail{overflow:auto}
 .execution-dialog :is(.execution-message,.herdr-activity){flex:none}
+
+/* Structured tool details stay inline with the activity timeline. */
+.execution-events li.tool-row{display:block;min-width:0}
+.execution-events li.tool-row::before{top:calc(var(--tool-height) / 2 - 3px)}
+.execution-events li.tool-row[data-tone=stopped]::before{background:var(--paper);border:1px solid var(--muted)}
+.execution-events li.tool-row:not(:last-child)::after{top:calc(var(--tool-height) / 2 + 6px)}
+.execution-events li:has(+ .tool-row)::after{bottom:calc(6px - var(--tool-height) / 2)}
+.tool-toggle{
+  display:flex;align-items:center;gap:8px;width:100%;min-height:var(--tool-height);
+  border-radius:4px;text-align:left;transition:background-color 120ms ease-out;
+}
+.tool-toggle:is(:hover,:active){background:var(--soft)}
+.tool-toggle .icon{flex:none;width:14px;height:14px;color:var(--muted)}
+.tool-toggle code,.tool-toggle span,.tool-latest,.tool-detail pre,.execution-line .execution-step{
+  font-family:var(--mono);font-variant-numeric:tabular-nums;
+}
+.execution-events .tool-toggle code:first-child{
+  margin:0;max-width:38%;font-size:13px;font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.herdr-activity .execution-events .tool-toggle span,.tool-latest{
+  flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);font-size:12px;
+}
+.tool-detail{border-block:1px solid var(--line);padding:8px 0;margin:0 0 4px;color:var(--muted);font-size:12px;line-height:20px}
+.tool-detail div{display:flex;gap:8px}
+.tool-detail div+div,.tool-detail pre+div{margin-top:4px}
+.tool-detail pre{
+  margin:0;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;
+  color:var(--text);user-select:text;
+}
+.tool-detail [data-error=true]{color:var(--danger)}

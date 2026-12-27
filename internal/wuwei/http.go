@@ -320,6 +320,7 @@ type libraryHost struct {
 	linksMu           sync.Mutex
 	personalRuntime   personalRuntime
 	sessionActionMu   sync.Mutex
+	executionTools    toolCache
 	mu                sync.RWMutex
 	current           *application
 	retiring          sync.WaitGroup
