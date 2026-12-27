@@ -1,0 +1,3 @@
+# Verified synthetic redaction-test fixtures in internal/acp/session_tools_test.go (no real credentials).
+e9ff6c8f67fcc441e10f14fd83e94cdf6ede7955:internal/acp/session_tools_test.go:generic-api-key:145
+e8efda3d85ae0001672eb5c631141a18292a0ce0:internal/acp/session_tools_test.go:curl-auth-user:397

@@ -16,6 +16,7 @@ on:
       - viewer/darkline/Cargo.lock
       - viewer/package.json
       - viewer/package-lock.json
+      - .gitleaksignore
       - .github/workflows/security.yml
   push:
     branches: [main]
@@ -29,6 +30,7 @@ on:
       - viewer/darkline/Cargo.lock
       - viewer/package.json
       - viewer/package-lock.json
+      - .gitleaksignore
       - .github/workflows/security.yml
 
 permissions:
