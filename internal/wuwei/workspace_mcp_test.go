@@ -103,29 +103,6 @@ func TestShellWorkspaceMCP(t *testing.T) {
 		}
 	}
 	get(endpoint+"/context", ga.Token, 200)
-	// A forwarded port cannot be used with another valid group's token or
-	// as a proxy to the full vault endpoint.
-	h.current.workspace.mu.Lock()
-	forwarded := h.tunnelHandler(h.current.workspace.grants[ga.Token])
-	h.current.workspace.mu.Unlock()
-	for _, tc := range []struct {
-		path, token string
-		want        int
-	}{
-		{"/mcp/workspace/context", ga.Token, 200},
-		{"/mcp/workspace/context", gb.Token, 401},
-		{"/mcp/workspace/context", "admin", 401},
-		{"/mcp", ga.Token, 404},
-		{"/api/mcp", ga.Token, 404},
-	} {
-		request := httptest.NewRequest("GET", tc.path, nil)
-		request.Header.Set("Authorization", "Bearer "+tc.token)
-		result := httptest.NewRecorder()
-		forwarded.ServeHTTP(result, request)
-		if result.Code != tc.want {
-			t.Fatalf("forwarding %s returned %d", tc.path, result.Code)
-		}
-	}
 	w := &h.current.workspace
 	w.mu.Lock()
 	w.freshUntil = time.Now().Add(-time.Second)
@@ -396,7 +373,7 @@ func TestWorkspaceGrantSurvivesDesktopRestartAndHeadlessDaemon(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	// Unauthenticated probe exposes opaque vault hash headers for fixed-tunnel detection.
+	// Unauthenticated probe exposes opaque vault hash headers for local workspace detection.
 	probeRes, err := srv.Client().Get(srv.URL + "/mcp/workspace")
 	if err != nil {
 		t.Fatal(err)

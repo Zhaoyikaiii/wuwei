@@ -1,6 +1,5 @@
-"""Wuwei SSH helper. Read a single request from stdin, never from argv."""
+"""Wuwei hostd helper. Read a single request from stdin, never from argv."""
 import base64
-import fcntl
 import hashlib
 import json
 import os
@@ -95,7 +94,7 @@ def skill_files(base, compare):
             size += src.stat().st_size
             if size > 16 << 20 or len(hashes) + len(files) >= 2048:
                 raise ValueError("skill exceeds 16 MiB / 2048 files")
-            key = str(src.relative_to(base))
+            key = src.relative_to(base).as_posix()
             content = src.read_bytes()
             if compare:
                 hashes[key] = hashlib.sha256(content).hexdigest()
@@ -160,8 +159,10 @@ def probe_mcp(p):
     def timeout(*_):
         raise TimeoutError()
 
-    signal.signal(signal.SIGALRM, timeout)
-    signal.alarm(8)
+    # Windows uses the HTTP socket timeout and hostd's outer process deadline.
+    if hasattr(signal, "SIGALRM"):
+        signal.signal(signal.SIGALRM, timeout)
+        signal.alarm(8)
     payload = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
         "protocolVersion": "2025-06-18", "capabilities": {},
         "clientInfo": {"name": "wuwei-check", "version": "1"}}}).encode()
@@ -182,13 +183,17 @@ def probe_mcp(p):
             proc.stdin.flush()
             return protocol(proc.stdout.readline(1048576))
         finally:
-            signal.alarm(0)
+            if hasattr(signal, "SIGALRM"):
+                signal.alarm(0)
             proc.stdin.close()
             try:
                 proc.wait(timeout=0.5)
             except subprocess.TimeoutExpired:
                 try:
-                    os.killpg(proc.pid, signal.SIGKILL)
+                    if os.name == "nt":
+                        proc.kill()
+                    else:
+                        os.killpg(proc.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
                 proc.wait()
@@ -229,7 +234,7 @@ if action == "probe":
         result["protocol"] = ""
 elif action == "list":
     result["skills"] = [
-        str(d.relative_to(home)) for root in request["roots"] for d in (home / root).glob("*")
+        d.relative_to(home).as_posix() for root in request["roots"] for d in (home / root).glob("*")
         if not d.name.startswith(".") and (d / "SKILL.md").is_file()
     ]
     if request.get("compare"):
@@ -250,8 +255,14 @@ elif action == "read":
         result["data"] = base64.b64encode(content).decode("ascii")
 else:
     # Serialize simultaneous updates from Wuwei clients on this host.
-    lock = os.open(home, os.O_RDONLY)
-    fcntl.flock(lock, fcntl.LOCK_EX)
+    if os.name == "nt":
+        import msvcrt
+        lock = os.open(home / ".wuwei-files.lock", os.O_CREAT | os.O_RDWR, 0o600)
+        msvcrt.locking(lock, msvcrt.LK_LOCK, 1)
+    else:
+        import fcntl
+        lock = os.open(home, os.O_RDONLY)
+        fcntl.flock(lock, fcntl.LOCK_EX)
     if action == "write":
         write_config()
     elif action in ("install", "remove", "restore"):

@@ -7,7 +7,7 @@ import {saveFollowUps} from '../src/useFollowUpHistory.ts'
 function mockWeb(t, handler) {
   globalThis.WUWEI_API_ORIGIN = ''
   t.after(() => { delete globalThis.WUWEI_API_ORIGIN })
-  t.mock.method(globalThis, 'fetch', async (path, init) => handler(path, init.body && JSON.parse(init.body), init))
+  t.mock.method(globalThis, 'fetch', async (path, init = {}) => handler(path, init.body && JSON.parse(init.body), init))
 }
 
 test('PDF binary GET pins the vault and reports streamed bytes and the file version', async t => {
@@ -204,10 +204,46 @@ test('web agent commands discard JSON acknowledgements and errors retain their s
   assert.equal(await agentApi.close('a'), undefined)
   assert.equal(await agentApi.unbindHerdr('t1'), undefined)
   assert.equal(await agentApi.killHerdr('t1'), undefined)
-  assert.equal(await agentApi.removeHerdrMachine('m1'), undefined)
   assert.equal(await agentApi.focusHerdr('t1', 'focus'), undefined)
   assert.equal(await agentApi.sendHerdrKeys('t1', ['Enter']), undefined)
   await assert.rejects(agentApi.close('conflict'), {message:'changed',status:409})
+})
+
+test('MCP operations use connected client names and the server status route', async t => {
+  const calls = []
+  mockWeb(t, (path, body) => {
+    calls.push([path, body])
+    return Response.json({available:true, clients:[{name:'devbox', transport:'ws'}]})
+  })
+  assert.equal((await agentApi.mcpStatus()).clients[0].name, 'devbox')
+  await agentApi.updateDevice({action:'forget', name:'old', last_seen_ms:3456})
+  await agentApi.updateDevice({action:'version', version:'0.1.1'})
+  const upgrade = {name:'devbox', connected_ms:123, version:'0.1.1', sha256:'a'.repeat(64)}
+  await agentApi.upgradeDevice(upgrade)
+  await agentApi.installHTTPMCP('codex', 'devbox')
+  await agentApi.probeHTTPMCP('codex', 'devbox')
+  await agentApi.probeHTTPMCP('agy', '')
+  assert.deepEqual(calls, [
+    ['/api/mcp/status', undefined],
+    ['/api/hostd/devices', {action:'forget', name:'old', last_seen_ms:3456}],
+    ['/api/hostd/devices', {action:'version', version:'0.1.1'}],
+    ['/api/hostd/upgrade', upgrade],
+    ['/api/mcp/install', {client:'codex', machine:'devbox'}],
+    ['/api/mcp/probe', {client:'codex', machine:'devbox'}], ['/api/mcp/probe', {client:'agy', machine:''}],
+  ])
+})
+
+test('web skill requests keep the server and WS peers explicit without file bodies', async t => {
+  const calls = []
+  mockWeb(t, (path, body) => {
+    calls.push([path, body])
+    return Response.json({items:{'.codex/skills/demo':'rev'}})
+  })
+  const list = {action:'list',client:'codex',machine:'box',source:''}
+  const sync = {...list,action:'sync',name:'.codex/skills/demo',expected:'missing',source_version:'rev'}
+  assert.equal((await agentApi.skills(list)).items[sync.name], 'rev')
+  await agentApi.skills(sync)
+  assert.deepEqual(calls, [['/api/agent/skills',list], ['/api/agent/skills',sync]])
 })
 
 test('ordinary follow-up saves request keepalive up to 60 KiB of serialized UTF-8', async t => {

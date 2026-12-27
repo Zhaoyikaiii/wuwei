@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,13 +18,6 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
-
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
 )
 
 func TestFocusHerdrRejectsMissingTerminal(t *testing.T) {
@@ -37,7 +29,7 @@ func TestFocusHerdrRejectsMissingTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("WUWEI_HERDR_APP_BIN", bin)
-	if err := (&Manager{}).FocusHerdr("devbox/t8", "focus"); err == nil || !strings.Contains(err.Error(), "missing") {
+	if err := (&Manager{}).FocusHerdr("t8", "focus"); err == nil || !strings.Contains(err.Error(), "missing") {
 		t.Fatal("opening a window incorrectly reported success", err)
 	}
 }
@@ -221,7 +213,7 @@ type herdrTestInput struct {
 func (in herdrTestInput) Close() error { return nil }
 
 func (in herdrTestInput) Write(data []byte) (int, error) {
-	if data[0] == 0 { // Channel zero frame header, followed by the JSON payload.
+	if len(data) == 0 || data[0] != '{' { // Ignore frame headers and channel control frames.
 		return len(data), nil
 	}
 	var req rpcMessage
@@ -253,7 +245,7 @@ func (in herdrTestInput) Write(data []byte) (int, error) {
 }
 
 func installHerdrTestResponder(m *Manager, bin string, respond herdrTestResponder) {
-	c := &herdrRPC{cmd: &exec.Cmd{}, pending: make(map[int64]chan herdrRPCResponse), done: make(chan struct{})}
+	c := &herdrRPC{cmd: &exec.Cmd{}, channels: make(map[uint32]*herdrStream), pending: make(map[int64]chan herdrRPCResponse), done: make(chan struct{})}
 	c.stdin = herdrTestInput{c, respond}
 	m.herdrBin, m.herdrConn = bin, c
 }
@@ -300,7 +292,7 @@ func TestSpawnHerdrPromptArgv(t *testing.T) {
 func TestSpawnHerdrCancelledAfterSend(t *testing.T) {
 	bin, _ := setupHerdrTestEnv(t, t.TempDir())
 	for _, mode := range []string{
-		"local", "remote", "timeout", "retire", "reused-name", "finished", "lookup-error", "kill-not-found", "interactive",
+		"local", "timeout", "retire", "reused-name", "finished", "lookup-error", "kill-not-found", "interactive",
 	} {
 		t.Run(mode, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -309,10 +301,7 @@ func TestSpawnHerdrCancelledAfterSend(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				req := SpawnHerdrRequest{Name: "wf-test", Command: "agent"}
-				prefix := ""
-				if mode == "remote" {
-					req.Machine, prefix = "remote", "remote/"
-				} else if mode == "interactive" {
+				if mode == "interactive" {
 					req.Name = "panel"
 				}
 				reply := make(heldHerdrReply)
@@ -332,7 +321,7 @@ func TestSpawnHerdrCancelledAfterSend(t *testing.T) {
 						if len(calls) == 2 {
 							return nil, errors.New("terminal not found")
 						}
-						snap := herdrTermSnap{Address: prefix + "t9", Name: req.Name, State: "live", Labels: run.Labels}
+						snap := herdrTermSnap{Address: "t9", Name: req.Name, State: "live", Labels: run.Labels}
 						switch mode {
 						case "reused-name":
 							snap.Labels = map[string]string{"wuwei_dispatch": "other"}
@@ -376,10 +365,10 @@ func TestSpawnHerdrCancelledAfterSend(t *testing.T) {
 				}
 				want := []string{"terminal.run "}
 				if mode != "interactive" {
-					lookup := "terminal.get " + prefix + req.Name
+					lookup := "terminal.get " + req.Name
 					want = append(want, lookup, lookup)
 					if mode != "reused-name" && mode != "finished" && mode != "lookup-error" {
-						want = append(want, "terminal.kill "+prefix+"t9")
+						want = append(want, "terminal.kill t9")
 					}
 				}
 				if !slices.Equal(calls, want) {
@@ -503,7 +492,7 @@ func TestCleanupHerdrDispatchRequiresMatchingLabel(t *testing.T) {
 				}
 				return herdrTermSnap{Address: "t9", Name: "wf-test", State: "live", Labels: tc.labels}, nil
 			})
-			err := m.cleanupHerdrDispatch(m.herdrConn, "", "wf-test", tc.dispatch)
+			err := m.cleanupHerdrDispatch(m.herdrConn, "wf-test", tc.dispatch)
 			if err == nil || !strings.Contains(err.Error(), "identity mismatch") {
 				t.Fatalf("cleanup error = %v", err)
 			}
@@ -787,7 +776,7 @@ func TestWorkflowPauseLostTerminal(t *testing.T) {
 			defer m.CloseAll()
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			term := HerdrTerminal{Address: "workspace/wf-test", Machine: "workspace", Name: "wf-test"}
+			term := HerdrTerminal{Address: "wf-test", Name: "wf-test"}
 			control := NewHerdrTraceControl(term)
 			stops, resumes, lookups := 0, 0, 0
 			installHerdrTestResponder(m, bin, func(method string, params json.RawMessage) (any, error) {
@@ -860,7 +849,7 @@ func TestHerdrTracePausedTransientLookup(t *testing.T) {
 		defer m.CloseAll()
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		term := HerdrTerminal{Address: "remote/wf-test", Machine: "remote", Name: "wf-test", PID: 1234}
+		term := HerdrTerminal{Address: "wf-test", Name: "wf-test", PID: 1234}
 		control := NewHerdrTraceControl(term)
 		stops, resumes, polls := 0, 0, 0
 		installHerdrTestResponder(m, bin, func(method string, params json.RawMessage) (any, error) {
@@ -908,7 +897,7 @@ func TestWorkflowPauseIdentityAndLostStopReply(t *testing.T) {
 	bin, _ := setupHerdrTestEnv(t, t.TempDir())
 	m := NewManager(Options{})
 	defer m.CloseAll()
-	snap := herdrTermSnap{Address: "remote/wf-test", Name: "wf-test", PID: 1234, State: "live"}
+	snap := herdrTermSnap{Address: "wf-test", Name: "wf-test", PID: 1234, State: "live"}
 	control := NewHerdrTraceControl(toHerdrTerminal(snap, ""))
 	if control.terminal.PID != snap.PID || control.dispatchedAt.IsZero() {
 		t.Fatal("missing dispatch identity")
@@ -981,7 +970,7 @@ func TestHerdrTraceUncertainPause(t *testing.T) {
 				defer m.CloseAll()
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
-				snap := herdrTermSnap{Address: "remote/wf-test", Name: "wf-test", PID: 1234, State: "live", Turn: 2, Status: json.RawMessage(`"working"`)}
+				snap := herdrTermSnap{Address: "wf-test", Name: "wf-test", PID: 1234, State: "live", Turn: 2, Status: json.RawMessage(`"working"`)}
 				control := NewHerdrTraceControl(toHerdrTerminal(snap, ""))
 				lostReply := make(heldHerdrReply)
 				defer close(lostReply)
@@ -1112,7 +1101,7 @@ func TestHerdrTraceUncertainPauseOnLiveIdle(t *testing.T) {
 				defer m.CloseAll()
 				ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 				defer cancel()
-				snap := herdrTermSnap{Address: "remote/wf-test", Name: "wf-test", PID: 1234, State: "live", Turn: tc.turn, Status: json.RawMessage(`"working"`)}
+				snap := herdrTermSnap{Address: "wf-test", Name: "wf-test", PID: 1234, State: "live", Turn: tc.turn, Status: json.RawMessage(`"working"`)}
 				control := NewHerdrTraceControl(toHerdrTerminal(snap, ""))
 				lostReply := make(heldHerdrReply)
 				defer close(lostReply)
@@ -1178,7 +1167,7 @@ func TestWorkflowPauseRejectedStop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := NewManager(Options{})
 		defer m.CloseAll()
-		term := HerdrTerminal{Address: "remote/wf-test", Machine: "remote", Name: "wf-test", PID: 1234, State: "live"}
+		term := HerdrTerminal{Address: "wf-test", Name: "wf-test", PID: 1234, State: "live"}
 		control := NewHerdrTraceControl(term)
 		var signals []string
 		installHerdrTestResponder(m, bin, func(method string, params json.RawMessage) (any, error) {
@@ -1221,7 +1210,7 @@ func TestHerdrTraceFinalResume(t *testing.T) {
 			defer m.CloseAll()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			snap := herdrTermSnap{Address: "remote/wf-test", Name: "wf-test", PID: 1234, State: "live"}
+			snap := herdrTermSnap{Address: "wf-test", Name: "wf-test", PID: 1234, State: "live"}
 			control := NewHerdrTraceControl(toHerdrTerminal(snap, ""))
 			resumes := 0
 			installHerdrTestResponder(m, bin, func(method string, params json.RawMessage) (any, error) {
@@ -1363,7 +1352,7 @@ func TestWorkflowPauseRetryRemoteResume(t *testing.T) {
 	defer m.CloseAll()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	term := HerdrTerminal{Address: "workspace/wf-test", Machine: "workspace", Name: "wf-test"}
+	term := HerdrTerminal{Address: "wf-test", Name: "wf-test"}
 	control := NewHerdrTraceControl(term)
 	attempts := 0
 	installHerdrTestResponder(m, bin, func(method string, params json.RawMessage) (any, error) {
@@ -1577,7 +1566,7 @@ func TestWorkflowPauseTargetsOriginalHerdrGroup(t *testing.T) {
 	defer m.CloseAll()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	control := NewHerdrTraceControl(HerdrTerminal{Address: "workspace/wf-test", Machine: "workspace", Name: "wf-test"})
+	control := NewHerdrTraceControl(HerdrTerminal{Address: "wf-test", Name: "wf-test"})
 	var statuses []string
 	go m.TrackHerdrTrace(ctx, control, func(u HerdrTraceUpdate) { statuses = append(statuses, u.Status) })
 	for _, paused := range []bool{true, true, false, true} {
@@ -1592,7 +1581,7 @@ func TestWorkflowPauseTargetsOriginalHerdrGroup(t *testing.T) {
 	}
 	log, err := os.ReadFile(filepath.Join(dir, "calls.log"))
 	if err != nil || strings.Count(string(log), `"-STOP","--","-3456"`) != 2 ||
-		strings.Count(string(log), `"-CONT","--","-3456"`) != 2 || strings.Count(string(log), `"on":"workspace"`) != 4 {
+		strings.Count(string(log), `"-CONT","--","-3456"`) != 2 || strings.Contains(string(log), `"on":`) {
 		t.Fatalf("unexpected control calls: %s, %v", log, err)
 	}
 }
@@ -1666,110 +1655,6 @@ func TestHerdrInteractiveAttach(t *testing.T) {
 	call("read", true)
 }
 
-type machineTestHost struct {
-	hostv1.UnimplementedHostServiceServer
-	requests chan proto.Message
-}
-
-func (s *machineTestHost) GetHostInfo(context.Context, *hostv1.GetHostInfoRequest) (*hostv1.GetHostInfoResponse, error) {
-	return &hostv1.GetHostInfoResponse{Host: &hostv1.HostInfo{MachineId: "desk"}}, nil
-}
-
-func (s *machineTestHost) AddMachine(_ context.Context, r *hostv1.AddMachineRequest) (*hostv1.AddMachineResponse, error) {
-	s.requests <- r
-	if r.Name == "rejected" {
-		return nil, status.Error(codes.Unavailable, "provisioning failed")
-	}
-	return &hostv1.AddMachineResponse{Machine: &hostv1.MachineInfo{
-		Name: r.Name, Host: "remote", Target: r.Target, State: "connected", Version: "v1",
-		Session: r.Session, Temporary: r.Temporary, Via: r.Via != "",
-	}}, nil
-}
-
-func (s *machineTestHost) ConnectMachine(_ context.Context, r *hostv1.ConnectMachineRequest) (*hostv1.ConnectMachineResponse, error) {
-	s.requests <- r
-	return &hostv1.ConnectMachineResponse{Machine: &hostv1.MachineInfo{Name: r.Name, Host: "remote", State: "connected"}}, nil
-}
-
-func (s *machineTestHost) RemoveMachine(_ context.Context, r *hostv1.RemoveMachineRequest) (*hostv1.RemoveMachineResponse, error) {
-	s.requests <- r
-	return &hostv1.RemoveMachineResponse{}, nil
-}
-
-func TestHerdrMachineHostRouting(t *testing.T) {
-	_, stateDir := setupHerdrTestEnv(t, t.TempDir())
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	host := &machineTestHost{requests: make(chan proto.Message, 8)}
-	server := grpc.NewServer()
-	hostv1.RegisterHostServiceServer(server, host)
-	go server.Serve(ln)
-	t.Cleanup(server.Stop)
-	t.Setenv("WUWEI_HOSTD_ADDR", ln.Addr().String())
-	t.Setenv("WUWEI_HOSTD_DISABLE", "")
-	m := NewManager(Options{})
-	t.Cleanup(m.Retire)
-	ctx := t.Context()
-	req := AddMachineRequest{Name: " devbox ", Target: " user@dev ", Session: "work", Temporary: true}
-	added, err := m.AddHerdrMachine(ctx, req)
-	want := HerdrMachine{Name: "devbox", Host: "remote", Target: "user@dev", State: "connected", Version: "v1", Session: "work", Temporary: true}
-	if err != nil || added != want {
-		t.Fatalf("add: %+v %v, want %+v", added, err, want)
-	}
-	connected, err := m.ConnectHerdrMachine(ctx, req.Name)
-	if err != nil || connected != (HerdrMachine{Name: "devbox", Host: "remote", State: "connected"}) {
-		t.Fatalf("connect: %+v %v", connected, err)
-	}
-	if err := m.RemoveHerdrMachine(ctx, req.Name); err != nil {
-		t.Fatal(err)
-	}
-	if via, err := m.AddHerdrMachine(ctx, AddMachineRequest{Name: "custom", Via: " ssh dev "}); err != nil || !via.Via {
-		t.Fatalf("custom transport: %+v %v", via, err)
-	}
-	if _, err := m.AddHerdrMachine(ctx, AddMachineRequest{Name: "rejected", Target: "box"}); status.Code(err) != codes.Unavailable {
-		t.Fatalf("provisioning error should not trigger a second add through Herdr: %v", err)
-	}
-	for _, want := range []proto.Message{
-		&hostv1.AddMachineRequest{Name: "devbox", Target: "user@dev", Session: "work", Temporary: true},
-		&hostv1.ConnectMachineRequest{Name: "devbox"},
-		&hostv1.RemoveMachineRequest{Name: "devbox"},
-		&hostv1.AddMachineRequest{Name: "custom", Via: "ssh dev"},
-		&hostv1.AddMachineRequest{Name: "rejected", Target: "box"},
-	} {
-		select {
-		case got := <-host.requests:
-			if !proto.Equal(got, want) {
-				t.Fatalf("got %v, want %v", got, want)
-			}
-		default:
-			t.Fatalf("missing %T", want)
-		}
-	}
-
-	// Disable an already connected client and verify all three legacy RPCs.
-	t.Setenv("WUWEI_HOSTD_DISABLE", "1")
-	if _, err := m.AddHerdrMachine(ctx, req); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := m.ConnectHerdrMachine(ctx, req.Name); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.RemoveHerdrMachine(ctx, req.Name); err != nil {
-		t.Fatal(err)
-	}
-	log, err := os.ReadFile(filepath.Join(stateDir, "calls.log"))
-	if err != nil || len(host.requests) != 0 {
-		t.Fatalf("expected Herdr fallback: log error %v, unexpected host calls %d", err, len(host.requests))
-	}
-	for _, method := range []string{"machine.add", "machine.connect", "machine.rm"} {
-		if strings.Count(string(log), "rpc "+method) != 1 {
-			t.Fatalf("expected exactly one %s in %s", method, log)
-		}
-	}
-}
-
 func TestHerdrStatusProvidersSpawnAttachAndMachines(t *testing.T) {
 	t.Setenv("WUWEI_HOSTD_DISABLE", "")
 	t.Setenv("WUWEI_HOSTD_ADDR", "")
@@ -1821,10 +1706,10 @@ func TestHerdrStatusProvidersSpawnAttachAndMachines(t *testing.T) {
 	}
 
 	hst := mgr.Herdr(vault, "g1")
-	if !hst.Available || !hst.AppAvailable || hst.CoreName != "test-host" || len(hst.Machines) != 2 || len(hst.Terminals) != 1 || len(hst.Templates) != 1 {
+	if !hst.Available || !hst.AppAvailable || hst.CoreName != "test-host" || len(hst.Machines) != 1 || len(hst.Terminals) != 1 || len(hst.Templates) != 1 {
 		t.Fatalf("unexpected scoped HerdrStatus: %+v", hst)
 	}
-	if !hst.Machines[0].Local || hst.Machines[1].Name != "workspace" {
+	if !hst.Machines[0].Local || hst.Machines[0].Transport != "local" {
 		t.Fatalf("unexpected machines: %+v", hst.Machines)
 	}
 	if !hst.Terminals[0].InVault || hst.Terminals[0].Address != "t5" {
@@ -1834,7 +1719,7 @@ func TestHerdrStatusProvidersSpawnAttachAndMachines(t *testing.T) {
 		t.Fatalf("expected 0 terminals in unrelated group g2, got: %+v", other.Terminals)
 	}
 	ext, err := mgr.ExternalHerdr(vault, "g1")
-	if err != nil || len(ext) != 1 || ext[0].Address != "workspace/t13" || ext[0].Machine != "workspace" {
+	if err != nil || len(ext) != 1 || ext[0].Address != "t13" || ext[0].Machine != "" {
 		t.Fatalf("unexpected external terminals: %+v %v", ext, err)
 	}
 	if hst.MCP == nil || hst.MCP.URL != "http://127.0.0.1:4318/mcp" {
@@ -1844,15 +1729,15 @@ func TestHerdrStatusProvidersSpawnAttachAndMachines(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	// Bind external remote terminal into g1, verify visibility, then unbind.
-	bound, err := mgr.BindHerdr(ctx, BindHerdrRequest{Terminal: "workspace/t13", VaultRoot: vault, GroupID: "g1"})
-	if err != nil || bound.Address != "workspace/t13" || bound.GroupID != "g1" {
+	// Bind external terminal into g1, verify visibility, then unbind.
+	bound, err := mgr.BindHerdr(ctx, BindHerdrRequest{Terminal: "t13", VaultRoot: vault, GroupID: "g1"})
+	if err != nil || bound.Address != "t13" || bound.GroupID != "g1" {
 		t.Fatalf("BindHerdr failed: %+v %v", bound, err)
 	}
 	if afterBind := mgr.Herdr(vault, "g1"); len(afterBind.Terminals) != 2 {
 		t.Fatalf("expected 2 terminals in g1 after bind, got %+v", afterBind.Terminals)
 	}
-	if err := mgr.UnbindHerdr(ctx, "workspace/t13"); err != nil {
+	if err := mgr.UnbindHerdr(ctx, "t13"); err != nil {
 		t.Fatalf("UnbindHerdr failed: %v", err)
 	}
 	if afterUnbind := mgr.Herdr(vault, "g1"); len(afterUnbind.Terminals) != 1 {
@@ -1861,7 +1746,7 @@ func TestHerdrStatusProvidersSpawnAttachAndMachines(t *testing.T) {
 	// Cross-group discovery and migration: g2 sees t5 from g1 and can claim it.
 	extG2, err := mgr.ExternalHerdr(vault, "g2")
 	if err != nil || len(extG2) != 2 {
-		t.Fatalf("expected t5 and workspace/t13 visible from g2, got: %+v %v", extG2, err)
+		t.Fatalf("expected t5 and t13 visible from g2, got: %+v %v", extG2, err)
 	}
 	moved, err := mgr.BindHerdr(ctx, BindHerdrRequest{Terminal: "t5", VaultRoot: vault, GroupID: "g2"})
 	if err != nil || moved.GroupID != "g2" {
@@ -1878,22 +1763,9 @@ func TestHerdrStatusProvidersSpawnAttachAndMachines(t *testing.T) {
 		t.Fatalf("restore BindHerdr failed: %v", err)
 	}
 
-	// Verify spawning on remote machine and machine add/connect/remove.
-	remoteTerm, err := mgr.SpawnHerdr(ctx, SpawnHerdrRequest{VaultRoot: vault, Machine: "workspace", Cwd: "/data/workspace/app"})
-	if err != nil || remoteTerm.Address != "workspace/t9" || remoteTerm.Machine != "workspace" {
-		t.Fatalf("SpawnHerdr remote failed: %+v %v", remoteTerm, err)
+	if _, err := mgr.SpawnHerdr(ctx, SpawnHerdrRequest{VaultRoot: vault, Machine: "workspace"}); !errors.Is(err, errWSOffline) {
+		t.Fatalf("offline machine spawn: %v", err)
 	}
-	added, err := mgr.AddHerdrMachine(ctx, AddMachineRequest{Target: "devbox", Name: "devbox"})
-	if err != nil || added.Name != "devbox" {
-		t.Fatalf("AddHerdrMachine failed: %+v %v", added, err)
-	}
-	if _, err := mgr.ConnectHerdrMachine(ctx, "devbox"); err != nil {
-		t.Fatalf("ConnectHerdrMachine failed: %v", err)
-	}
-	if err := mgr.RemoveHerdrMachine(ctx, "devbox"); err != nil {
-		t.Fatalf("RemoveHerdrMachine failed: %v", err)
-	}
-
 	if err := mgr.FocusHerdr("t5", "peek"); err != nil {
 		t.Fatal(err)
 	}
@@ -1996,7 +1868,7 @@ func TestHerdrStatusProvidersSpawnAttachAndMachines(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	for _, want := range []string{"rpc terminal.run", `"on":"workspace"`, "rpc terminal.attach", "rpc terminal.keys", "rpc terminal.interrupt", "rpc machine.add", "rpc machine.connect", "rpc machine.rm"} {
+	for _, want := range []string{"rpc terminal.run", "rpc terminal.attach", "rpc terminal.keys", "rpc terminal.interrupt"} {
 		if !strings.Contains(logText, want) {
 			t.Fatalf("missing %q in Herdr RPC log:\n%s", want, logText)
 		}
@@ -2009,7 +1881,7 @@ func TestHerdrStatusProvidersSpawnAttachAndMachines(t *testing.T) {
 func TestCleanupRechecksConfirmedIdleTerminal(t *testing.T) {
 	root := t.TempDir()
 	snap := herdrTermSnap{
-		Address: "remote/a", PID: 42, Turn: 1, Name: "agent", State: "live", Status: json.RawMessage(`"idle"`),
+		Address: "t7", PID: 42, Turn: 1, Name: "agent", State: "live", Status: json.RawMessage(`"idle"`),
 		Labels: map[string]string{"wuwei_vault": root, "wuwei_group": "g"},
 	}
 	req := KillIdleHerdrRequest{VaultRoot: root, GroupID: "g", Terminal: toHerdrTerminal(snap, root)}
@@ -2097,7 +1969,7 @@ func TestHerdrInboxInput(t *testing.T) {
 	bin, _ := setupHerdrTestEnv(t, t.TempDir())
 	m := NewManager(Options{})
 	defer m.CloseAll()
-	const address = "ykmac-mini/t34"
+	const address = "t34"
 	target := HerdrInboxInput{
 		HerdrInstance: HerdrInstance{PID: 341, CreatedMS: 57}, Turn: 3, Status: "blocked",
 		GroupID: "default", Vault: "/Users/yk/work/TheForest", Message: "Review",
@@ -2107,12 +1979,12 @@ func TestHerdrInboxInput(t *testing.T) {
 		Status: json.RawMessage(`{"state":"blocked","msg":"Review"}`),
 		Labels: map[string]string{"wuwei_group": target.GroupID, "wuwei_vault": target.Vault},
 	}
-	machine := herdrMachineWire{Name: "ykmac-mini", State: "connected"}
+
 	var writes []string
 	accepted := true
 	installHerdrTestResponder(m, bin, func(method string, params json.RawMessage) (any, error) {
-		if method == "terminal.list" {
-			return herdrListResult{Terminals: []herdrTermSnap{current}, Machines: []herdrMachineWire{machine}}, nil
+		if method == "events.subscribe" {
+			return map[string]any{"channel": 1, "terminals": []herdrTermSnap{current}}, nil
 		}
 		writes = append(writes, method+" "+string(params))
 		return map[string]bool{"accepted": accepted}, nil
@@ -2128,7 +2000,7 @@ func TestHerdrInboxInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(writes) != 2 || !strings.Contains(writes[0], `terminal.keys {"keys":["y","enter"]`) ||
-		!strings.Contains(writes[1], `terminal.send {"terminal":"ykmac-mini/t34","text":"  Check README.md\n再看看"}`) {
+		!strings.Contains(writes[1], `terminal.send {"terminal":"t34","text":"  Check README.md\n再看看"}`) {
 		t.Fatal(writes)
 	}
 	accepted = false
@@ -2139,14 +2011,14 @@ func TestHerdrInboxInput(t *testing.T) {
 	for _, mutate := range []func(){
 		func() { current.PID++ }, func() { current.CreatedMS++ }, func() { current.Address = "other/t34" },
 		func() { current.State = "finished" }, func() { current.ExitCode = new(int) },
-		func() { machine.State = "disconnected" }, func() { current.Turn++ },
+		func() { current.Turn++ },
 	} {
-		original, saved := current, machine
+		original := current
 		mutate()
 		if send("unsafe") == nil || send("", "ctrl+c") == nil {
-			t.Fatal("accepted stale input", current, machine)
+			t.Fatal("accepted stale input", current)
 		}
-		current, machine = original, saved
+		current = original
 	}
 	if send("", "y", "enter") == nil || send("mixed", "enter") == nil || len(writes) != 0 {
 		t.Fatal("unexpected input", writes)
@@ -2229,10 +2101,10 @@ func TestHerdrInboxRequiresIdentityAndFullPrompt(t *testing.T) {
 		t.Fatal("lost permission suffix")
 	}
 	installHerdrTestResponder(m, bin, func(method string, params json.RawMessage) (any, error) {
-		if method != "terminal.list" {
+		if method != "events.subscribe" {
 			t.Fatalf("sent %s", method)
 		}
-		return list, nil
+		return map[string]any{"channel": 1, "terminals": list.Terminals}, nil
 	})
 	for _, id := range []HerdrInstance{{PID: 1}, {CreatedMS: 2}, {PID: -1, CreatedMS: 2}, {PID: 1, CreatedMS: 2}} {
 		expected := HerdrInboxInput{HerdrInstance: id, Status: "permission", Message: item.Message}

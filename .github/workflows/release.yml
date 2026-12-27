@@ -102,8 +102,7 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------
-  # 2. Build CLI packages with bundled native wuwei-hostd and
-  #    cross-platform hostd-dist/ for zero-manual-deploy SSH provisioning.
+  # 2. Build CLI packages with the native wuwei-hostd.
   # ---------------------------------------------------------------------------
   wuwei:
     name: Build Wuwei CLI (${{ matrix.platform }})
@@ -146,10 +145,10 @@ jobs:
           cache: npm
           cache-dependency-path: viewer/package-lock.json
 
-      - name: Download all wuwei-hostd binaries
+      - name: Download native wuwei-hostd
         uses: actions/download-artifact@v8
         with:
-          pattern: hostd-*
+          name: hostd-${{ matrix.platform }}
           path: hostd-artifacts
 
       - uses: dtolnay/rust-toolchain@master
@@ -161,19 +160,15 @@ jobs:
           npm --prefix viewer ci
           npm --prefix viewer run setup:pdf
           npm --prefix viewer run build
-          mkdir -p "release-pkg/wuwei-${{ matrix.platform }}/hostd-dist"
+          mkdir -p "release-pkg/wuwei-${{ matrix.platform }}"
           go build -trimpath -ldflags="-s -w" \
             -o "release-pkg/wuwei-${{ matrix.platform }}/wuwei${{ matrix.ext }}" .
-          cp "hostd-artifacts/hostd-${{ matrix.platform }}/${{ matrix.hostd_bin }}" \
+          cp "hostd-artifacts/${{ matrix.hostd_bin }}" \
             "release-pkg/wuwei-${{ matrix.platform }}/wuwei-hostd${{ matrix.ext }}"
-          cp hostd-artifacts/*/wuwei-hostd-linux-* \
-             hostd-artifacts/*/wuwei-hostd-darwin-* \
-             "release-pkg/wuwei-${{ matrix.platform }}/hostd-dist/"
           cp LICENSE hostd/THIRD-PARTY-NOTICES.md "release-pkg/wuwei-${{ matrix.platform }}/"
           if [ "${{ runner.os }}" != "Windows" ]; then
             chmod 755 "release-pkg/wuwei-${{ matrix.platform }}/wuwei" \
-              "release-pkg/wuwei-${{ matrix.platform }}/wuwei-hostd" \
-              "release-pkg/wuwei-${{ matrix.platform }}"/hostd-dist/*
+              "release-pkg/wuwei-${{ matrix.platform }}/wuwei-hostd"
           fi
 
       - name: Archive release bundle (Unix)
@@ -244,10 +239,10 @@ jobs:
       - run: npm --prefix viewer ci
       - run: npm --prefix viewer run setup:pdf
 
-      - name: Download all wuwei-hostd binaries
+      - name: Download native wuwei-hostd
         uses: actions/download-artifact@v8
         with:
-          pattern: hostd-*
+          name: hostd-${{ matrix.platform }}
           path: hostd-artifacts
 
       - name: Build desktop frontend and native app
@@ -265,7 +260,7 @@ jobs:
           esac
           mygo build -version "${VERSION}" -platform "${{ matrix.goos }}/${{ matrix.goarch }}" "${flags[@]}"
 
-      - name: Bundle native helper, SSH distributions and notices
+      - name: Bundle native helper and notices
         shell: bash
         run: |
           bin_dir="build/${{ matrix.goos }}-${{ matrix.goarch }}"
@@ -277,7 +272,7 @@ jobs:
               test -x "$bin_dir/Wuwei"
               # Keep data outside the signed code directory but reachable beside wuwei-hostd.
               resources="$app/Contents/Resources"
-              for item in hostd-dist LICENSE THIRD-PARTY-NOTICES.md; do
+              for item in LICENSE THIRD-PARTY-NOTICES.md; do
                 ln -s "../Resources/$item" "$bin_dir/$item"
               done
               ;;
@@ -285,12 +280,10 @@ jobs:
             Linux) test -x "$bin_dir/wuwei" ;;
           esac
 
-          cp "hostd-artifacts/hostd-${{ matrix.platform }}/${{ matrix.hostd_bin }}" "$bin_dir/wuwei-hostd${{ matrix.ext }}"
-          mkdir -p "$resources/hostd-dist"
-          cp hostd-artifacts/*/wuwei-hostd-linux-* hostd-artifacts/*/wuwei-hostd-darwin-* "$resources/hostd-dist/"
+          cp "hostd-artifacts/${{ matrix.hostd_bin }}" "$bin_dir/wuwei-hostd${{ matrix.ext }}"
           cp LICENSE hostd/THIRD-PARTY-NOTICES.md "$resources/"
           if [[ "$RUNNER_OS" != Windows ]]; then
-            chmod 755 "$bin_dir/wuwei-hostd" "$bin_dir"/hostd-dist/*
+            chmod 755 "$bin_dir/wuwei-hostd"
           fi
           if [[ "$RUNNER_OS" == macOS ]]; then
             codesign --force --sign - "$bin_dir/wuwei-hostd"
@@ -314,7 +307,7 @@ jobs:
         run: |
           # Exclude MyGo's installers and archives produced before the helper was bundled.
           tar -czf "dist-desktop/wuwei-desktop-${{ matrix.platform }}.tar.gz" -C build \
-            linux-amd64/{wuwei,wuwei.desktop,wuwei.png,wuwei-hostd,hostd-dist,LICENSE,THIRD-PARTY-NOTICES.md}
+            linux-amd64/{wuwei,wuwei.desktop,wuwei.png,wuwei-hostd,LICENSE,THIRD-PARTY-NOTICES.md}
 
       - uses: actions/upload-artifact@v7
         with:

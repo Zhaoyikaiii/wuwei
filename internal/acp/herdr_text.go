@@ -259,7 +259,7 @@ func (m *Manager) herdrText(ctx context.Context, cfg Config, root string, req Pr
 		if rules != "" {
 			launchEnv["WUWEI_CLI_MODE"] = "standalone"
 			launchEnv["WUWEI_CLI_RULES"] = rules
-			if err := configureWorkspaceCLI(params, launchEnv, true); err != nil {
+			if err := configureWorkspaceCLI(params, launchEnv); err != nil {
 				return "", err
 			}
 		}

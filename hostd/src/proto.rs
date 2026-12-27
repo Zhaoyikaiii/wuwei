@@ -2,10 +2,10 @@
 
 pub mod wuwei {
     pub mod host {
-        pub mod v1 {
-            tonic::include_proto!("wuwei.host.v1");
+        pub mod v2 {
+            tonic::include_proto!("wuwei.host.v2");
         }
     }
 }
 
-pub use wuwei::host::v1 as pb;
+pub use wuwei::host::v2 as pb;

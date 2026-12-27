@@ -20,6 +20,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Connect outbound to the central Wuwei server.
+    ConnectWs(wuwei_hostd::ws_client::Options),
+    /// Verify and install the signed hostd release from the Wuwei server.
+    Upgrade(wuwei_hostd::upgrade::Options),
     /// Serve the local gRPC control plane and JSON hooks.
     Daemon {
         #[arg(long, default_value = "127.0.0.1:0")]
@@ -152,6 +156,7 @@ fn hook_body() -> Result<Value, String> {
 
 async fn run_async(cmd: Action) -> Result<(), String> {
     match cmd {
+        Action::Upgrade(opts) => wuwei_hostd::upgrade::run(opts).await,
         Action::Daemon {
             listen,
             hook_listen,
@@ -213,6 +218,13 @@ async fn run_async(cmd: Action) -> Result<(), String> {
 
 fn run() -> Result<i32, String> {
     match Cli::parse().command {
+        Action::ConnectWs(opts) => {
+            let exe = env::current_exe().map_err(|e| e.to_string())?;
+            tokio::runtime::Runtime::new()
+                .map_err(|e| e.to_string())?
+                .block_on(wuwei_hostd::ws_client::run(opts))?;
+            wuwei_hostd::upgrade::restart(&exe)
+        }
         Action::Hc { args } => hc(args),
         Action::Launch {
             agent,

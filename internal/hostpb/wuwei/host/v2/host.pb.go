@@ -2,9 +2,9 @@
 // versions:
 // 	protoc-gen-go v1.36.12
 // 	protoc        (unknown)
-// source: wuwei/host/v1/host.proto
+// source: wuwei/host/v2/host.proto
 
-package hostv1
+package hostv2
 
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
@@ -57,11 +57,11 @@ func (x WorkspaceAccessMode) String() string {
 }
 
 func (WorkspaceAccessMode) Descriptor() protoreflect.EnumDescriptor {
-	return file_wuwei_host_v1_host_proto_enumTypes[0].Descriptor()
+	return file_wuwei_host_v2_host_proto_enumTypes[0].Descriptor()
 }
 
 func (WorkspaceAccessMode) Type() protoreflect.EnumType {
-	return &file_wuwei_host_v1_host_proto_enumTypes[0]
+	return &file_wuwei_host_v2_host_proto_enumTypes[0]
 }
 
 func (x WorkspaceAccessMode) Number() protoreflect.EnumNumber {
@@ -70,7 +70,7 @@ func (x WorkspaceAccessMode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use WorkspaceAccessMode.Descriptor instead.
 func (WorkspaceAccessMode) EnumDescriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{0}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{0}
 }
 
 type McpFilterMode int32
@@ -106,11 +106,11 @@ func (x McpFilterMode) String() string {
 }
 
 func (McpFilterMode) Descriptor() protoreflect.EnumDescriptor {
-	return file_wuwei_host_v1_host_proto_enumTypes[1].Descriptor()
+	return file_wuwei_host_v2_host_proto_enumTypes[1].Descriptor()
 }
 
 func (McpFilterMode) Type() protoreflect.EnumType {
-	return &file_wuwei_host_v1_host_proto_enumTypes[1]
+	return &file_wuwei_host_v2_host_proto_enumTypes[1]
 }
 
 func (x McpFilterMode) Number() protoreflect.EnumNumber {
@@ -119,7 +119,7 @@ func (x McpFilterMode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use McpFilterMode.Descriptor instead.
 func (McpFilterMode) EnumDescriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{1}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{1}
 }
 
 type SkillFilterMode int32
@@ -161,11 +161,11 @@ func (x SkillFilterMode) String() string {
 }
 
 func (SkillFilterMode) Descriptor() protoreflect.EnumDescriptor {
-	return file_wuwei_host_v1_host_proto_enumTypes[2].Descriptor()
+	return file_wuwei_host_v2_host_proto_enumTypes[2].Descriptor()
 }
 
 func (SkillFilterMode) Type() protoreflect.EnumType {
-	return &file_wuwei_host_v1_host_proto_enumTypes[2]
+	return &file_wuwei_host_v2_host_proto_enumTypes[2]
 }
 
 func (x SkillFilterMode) Number() protoreflect.EnumNumber {
@@ -174,7 +174,7 @@ func (x SkillFilterMode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SkillFilterMode.Descriptor instead.
 func (SkillFilterMode) EnumDescriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{2}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{2}
 }
 
 type CapabilityKind int32
@@ -213,11 +213,11 @@ func (x CapabilityKind) String() string {
 }
 
 func (CapabilityKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_wuwei_host_v1_host_proto_enumTypes[3].Descriptor()
+	return file_wuwei_host_v2_host_proto_enumTypes[3].Descriptor()
 }
 
 func (CapabilityKind) Type() protoreflect.EnumType {
-	return &file_wuwei_host_v1_host_proto_enumTypes[3]
+	return &file_wuwei_host_v2_host_proto_enumTypes[3]
 }
 
 func (x CapabilityKind) Number() protoreflect.EnumNumber {
@@ -226,7 +226,7 @@ func (x CapabilityKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use CapabilityKind.Descriptor instead.
 func (CapabilityKind) EnumDescriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{3}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{3}
 }
 
 type AgentSource int32
@@ -265,11 +265,11 @@ func (x AgentSource) String() string {
 }
 
 func (AgentSource) Descriptor() protoreflect.EnumDescriptor {
-	return file_wuwei_host_v1_host_proto_enumTypes[4].Descriptor()
+	return file_wuwei_host_v2_host_proto_enumTypes[4].Descriptor()
 }
 
 func (AgentSource) Type() protoreflect.EnumType {
-	return &file_wuwei_host_v1_host_proto_enumTypes[4]
+	return &file_wuwei_host_v2_host_proto_enumTypes[4]
 }
 
 func (x AgentSource) Number() protoreflect.EnumNumber {
@@ -278,7 +278,7 @@ func (x AgentSource) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AgentSource.Descriptor instead.
 func (AgentSource) EnumDescriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{4}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{4}
 }
 
 type TransportMode int32
@@ -317,11 +317,11 @@ func (x TransportMode) String() string {
 }
 
 func (TransportMode) Descriptor() protoreflect.EnumDescriptor {
-	return file_wuwei_host_v1_host_proto_enumTypes[5].Descriptor()
+	return file_wuwei_host_v2_host_proto_enumTypes[5].Descriptor()
 }
 
 func (TransportMode) Type() protoreflect.EnumType {
-	return &file_wuwei_host_v1_host_proto_enumTypes[5]
+	return &file_wuwei_host_v2_host_proto_enumTypes[5]
 }
 
 func (x TransportMode) Number() protoreflect.EnumNumber {
@@ -330,7 +330,7 @@ func (x TransportMode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TransportMode.Descriptor instead.
 func (TransportMode) EnumDescriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{5}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{5}
 }
 
 type EventSourceLayer int32
@@ -375,11 +375,11 @@ func (x EventSourceLayer) String() string {
 }
 
 func (EventSourceLayer) Descriptor() protoreflect.EnumDescriptor {
-	return file_wuwei_host_v1_host_proto_enumTypes[6].Descriptor()
+	return file_wuwei_host_v2_host_proto_enumTypes[6].Descriptor()
 }
 
 func (EventSourceLayer) Type() protoreflect.EnumType {
-	return &file_wuwei_host_v1_host_proto_enumTypes[6]
+	return &file_wuwei_host_v2_host_proto_enumTypes[6]
 }
 
 func (x EventSourceLayer) Number() protoreflect.EnumNumber {
@@ -388,7 +388,7 @@ func (x EventSourceLayer) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use EventSourceLayer.Descriptor instead.
 func (EventSourceLayer) EnumDescriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{6}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{6}
 }
 
 type GetHostInfoRequest struct {
@@ -399,7 +399,7 @@ type GetHostInfoRequest struct {
 
 func (x *GetHostInfoRequest) Reset() {
 	*x = GetHostInfoRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[0]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -411,7 +411,7 @@ func (x *GetHostInfoRequest) String() string {
 func (*GetHostInfoRequest) ProtoMessage() {}
 
 func (x *GetHostInfoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[0]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -424,7 +424,7 @@ func (x *GetHostInfoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHostInfoRequest.ProtoReflect.Descriptor instead.
 func (*GetHostInfoRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{0}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{0}
 }
 
 type GetHostInfoResponse struct {
@@ -436,7 +436,7 @@ type GetHostInfoResponse struct {
 
 func (x *GetHostInfoResponse) Reset() {
 	*x = GetHostInfoResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[1]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -448,7 +448,7 @@ func (x *GetHostInfoResponse) String() string {
 func (*GetHostInfoResponse) ProtoMessage() {}
 
 func (x *GetHostInfoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[1]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -461,7 +461,7 @@ func (x *GetHostInfoResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHostInfoResponse.ProtoReflect.Descriptor instead.
 func (*GetHostInfoResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{1}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *GetHostInfoResponse) GetHost() *HostInfo {
@@ -483,7 +483,7 @@ type InstalledCli struct {
 
 func (x *InstalledCli) Reset() {
 	*x = InstalledCli{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[2]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -495,7 +495,7 @@ func (x *InstalledCli) String() string {
 func (*InstalledCli) ProtoMessage() {}
 
 func (x *InstalledCli) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[2]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -508,7 +508,7 @@ func (x *InstalledCli) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstalledCli.ProtoReflect.Descriptor instead.
 func (*InstalledCli) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{2}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *InstalledCli) GetName() string {
@@ -557,7 +557,7 @@ type HostInfo struct {
 
 func (x *HostInfo) Reset() {
 	*x = HostInfo{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[3]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -569,7 +569,7 @@ func (x *HostInfo) String() string {
 func (*HostInfo) ProtoMessage() {}
 
 func (x *HostInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[3]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -582,7 +582,7 @@ func (x *HostInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostInfo.ProtoReflect.Descriptor instead.
 func (*HostInfo) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{3}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *HostInfo) GetMachineId() string {
@@ -663,7 +663,7 @@ type ListMachinesRequest struct {
 
 func (x *ListMachinesRequest) Reset() {
 	*x = ListMachinesRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[4]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -675,7 +675,7 @@ func (x *ListMachinesRequest) String() string {
 func (*ListMachinesRequest) ProtoMessage() {}
 
 func (x *ListMachinesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[4]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -688,7 +688,7 @@ func (x *ListMachinesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMachinesRequest.ProtoReflect.Descriptor instead.
 func (*ListMachinesRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{4}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{4}
 }
 
 type MachineInfo struct {
@@ -696,20 +696,16 @@ type MachineInfo struct {
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Host          string                 `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
 	Id            string                 `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
-	Target        string                 `protobuf:"bytes,4,opt,name=target,proto3" json:"target,omitempty"`
-	State         string                 `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
-	Version       string                 `protobuf:"bytes,6,opt,name=version,proto3" json:"version,omitempty"`
-	Session       string                 `protobuf:"bytes,7,opt,name=session,proto3" json:"session,omitempty"`
-	Temporary     bool                   `protobuf:"varint,8,opt,name=temporary,proto3" json:"temporary,omitempty"`
-	Via           bool                   `protobuf:"varint,9,opt,name=via,proto3" json:"via,omitempty"`
-	Local         bool                   `protobuf:"varint,10,opt,name=local,proto3" json:"local,omitempty"`
+	State         string                 `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
+	Version       string                 `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
+	Local         bool                   `protobuf:"varint,6,opt,name=local,proto3" json:"local,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MachineInfo) Reset() {
 	*x = MachineInfo{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[5]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -721,7 +717,7 @@ func (x *MachineInfo) String() string {
 func (*MachineInfo) ProtoMessage() {}
 
 func (x *MachineInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[5]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -734,7 +730,7 @@ func (x *MachineInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MachineInfo.ProtoReflect.Descriptor instead.
 func (*MachineInfo) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{5}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *MachineInfo) GetName() string {
@@ -758,13 +754,6 @@ func (x *MachineInfo) GetId() string {
 	return ""
 }
 
-func (x *MachineInfo) GetTarget() string {
-	if x != nil {
-		return x.Target
-	}
-	return ""
-}
-
 func (x *MachineInfo) GetState() string {
 	if x != nil {
 		return x.State
@@ -777,27 +766,6 @@ func (x *MachineInfo) GetVersion() string {
 		return x.Version
 	}
 	return ""
-}
-
-func (x *MachineInfo) GetSession() string {
-	if x != nil {
-		return x.Session
-	}
-	return ""
-}
-
-func (x *MachineInfo) GetTemporary() bool {
-	if x != nil {
-		return x.Temporary
-	}
-	return false
-}
-
-func (x *MachineInfo) GetVia() bool {
-	if x != nil {
-		return x.Via
-	}
-	return false
 }
 
 func (x *MachineInfo) GetLocal() bool {
@@ -816,7 +784,7 @@ type ListMachinesResponse struct {
 
 func (x *ListMachinesResponse) Reset() {
 	*x = ListMachinesResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[6]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -828,7 +796,7 @@ func (x *ListMachinesResponse) String() string {
 func (*ListMachinesResponse) ProtoMessage() {}
 
 func (x *ListMachinesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[6]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -841,7 +809,7 @@ func (x *ListMachinesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMachinesResponse.ProtoReflect.Descriptor instead.
 func (*ListMachinesResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{6}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListMachinesResponse) GetMachines() []*MachineInfo {
@@ -849,294 +817,6 @@ func (x *ListMachinesResponse) GetMachines() []*MachineInfo {
 		return x.Machines
 	}
 	return nil
-}
-
-type AddMachineRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Target        string                 `protobuf:"bytes,2,opt,name=target,proto3" json:"target,omitempty"`
-	Via           string                 `protobuf:"bytes,3,opt,name=via,proto3" json:"via,omitempty"`
-	Session       string                 `protobuf:"bytes,4,opt,name=session,proto3" json:"session,omitempty"`
-	Temporary     bool                   `protobuf:"varint,5,opt,name=temporary,proto3" json:"temporary,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AddMachineRequest) Reset() {
-	*x = AddMachineRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[7]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AddMachineRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AddMachineRequest) ProtoMessage() {}
-
-func (x *AddMachineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[7]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AddMachineRequest.ProtoReflect.Descriptor instead.
-func (*AddMachineRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{7}
-}
-
-func (x *AddMachineRequest) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-func (x *AddMachineRequest) GetTarget() string {
-	if x != nil {
-		return x.Target
-	}
-	return ""
-}
-
-func (x *AddMachineRequest) GetVia() string {
-	if x != nil {
-		return x.Via
-	}
-	return ""
-}
-
-func (x *AddMachineRequest) GetSession() string {
-	if x != nil {
-		return x.Session
-	}
-	return ""
-}
-
-func (x *AddMachineRequest) GetTemporary() bool {
-	if x != nil {
-		return x.Temporary
-	}
-	return false
-}
-
-type AddMachineResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Machine       *MachineInfo           `protobuf:"bytes,1,opt,name=machine,proto3" json:"machine,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AddMachineResponse) Reset() {
-	*x = AddMachineResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[8]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AddMachineResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AddMachineResponse) ProtoMessage() {}
-
-func (x *AddMachineResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[8]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AddMachineResponse.ProtoReflect.Descriptor instead.
-func (*AddMachineResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{8}
-}
-
-func (x *AddMachineResponse) GetMachine() *MachineInfo {
-	if x != nil {
-		return x.Machine
-	}
-	return nil
-}
-
-type ConnectMachineRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ConnectMachineRequest) Reset() {
-	*x = ConnectMachineRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[9]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ConnectMachineRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ConnectMachineRequest) ProtoMessage() {}
-
-func (x *ConnectMachineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[9]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ConnectMachineRequest.ProtoReflect.Descriptor instead.
-func (*ConnectMachineRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{9}
-}
-
-func (x *ConnectMachineRequest) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-type ConnectMachineResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Machine       *MachineInfo           `protobuf:"bytes,1,opt,name=machine,proto3" json:"machine,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ConnectMachineResponse) Reset() {
-	*x = ConnectMachineResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[10]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ConnectMachineResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ConnectMachineResponse) ProtoMessage() {}
-
-func (x *ConnectMachineResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[10]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ConnectMachineResponse.ProtoReflect.Descriptor instead.
-func (*ConnectMachineResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{10}
-}
-
-func (x *ConnectMachineResponse) GetMachine() *MachineInfo {
-	if x != nil {
-		return x.Machine
-	}
-	return nil
-}
-
-type RemoveMachineRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RemoveMachineRequest) Reset() {
-	*x = RemoveMachineRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[11]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RemoveMachineRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RemoveMachineRequest) ProtoMessage() {}
-
-func (x *RemoveMachineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[11]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RemoveMachineRequest.ProtoReflect.Descriptor instead.
-func (*RemoveMachineRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{11}
-}
-
-func (x *RemoveMachineRequest) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-type RemoveMachineResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RemoveMachineResponse) Reset() {
-	*x = RemoveMachineResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[12]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RemoveMachineResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RemoveMachineResponse) ProtoMessage() {}
-
-func (x *RemoveMachineResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[12]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RemoveMachineResponse.ProtoReflect.Descriptor instead.
-func (*RemoveMachineResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{12}
 }
 
 type ToolAllowlist struct {
@@ -1148,7 +828,7 @@ type ToolAllowlist struct {
 
 func (x *ToolAllowlist) Reset() {
 	*x = ToolAllowlist{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[13]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1160,7 +840,7 @@ func (x *ToolAllowlist) String() string {
 func (*ToolAllowlist) ProtoMessage() {}
 
 func (x *ToolAllowlist) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[13]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1173,7 +853,7 @@ func (x *ToolAllowlist) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolAllowlist.ProtoReflect.Descriptor instead.
 func (*ToolAllowlist) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{13}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ToolAllowlist) GetTools() []string {
@@ -1191,11 +871,11 @@ type CapabilityRule struct {
 	Agent         string                    `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
 	Workflow      string                    `protobuf:"bytes,4,opt,name=workflow,proto3" json:"workflow,omitempty"`
 	Node          string                    `protobuf:"bytes,5,opt,name=node,proto3" json:"node,omitempty"`
-	Workspace     WorkspaceAccessMode       `protobuf:"varint,6,opt,name=workspace,proto3,enum=wuwei.host.v1.WorkspaceAccessMode" json:"workspace,omitempty"`
-	Mcp           McpFilterMode             `protobuf:"varint,7,opt,name=mcp,proto3,enum=wuwei.host.v1.McpFilterMode" json:"mcp,omitempty"`
+	Workspace     WorkspaceAccessMode       `protobuf:"varint,6,opt,name=workspace,proto3,enum=wuwei.host.v2.WorkspaceAccessMode" json:"workspace,omitempty"`
+	Mcp           McpFilterMode             `protobuf:"varint,7,opt,name=mcp,proto3,enum=wuwei.host.v2.McpFilterMode" json:"mcp,omitempty"`
 	Servers       []string                  `protobuf:"bytes,8,rep,name=servers,proto3" json:"servers,omitempty"`
 	Tools         map[string]*ToolAllowlist `protobuf:"bytes,9,rep,name=tools,proto3" json:"tools,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Skills        SkillFilterMode           `protobuf:"varint,10,opt,name=skills,proto3,enum=wuwei.host.v1.SkillFilterMode" json:"skills,omitempty"`
+	Skills        SkillFilterMode           `protobuf:"varint,10,opt,name=skills,proto3,enum=wuwei.host.v2.SkillFilterMode" json:"skills,omitempty"`
 	SkillNames    []string                  `protobuf:"bytes,11,rep,name=skill_names,json=skillNames,proto3" json:"skill_names,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1203,7 +883,7 @@ type CapabilityRule struct {
 
 func (x *CapabilityRule) Reset() {
 	*x = CapabilityRule{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[14]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1215,7 +895,7 @@ func (x *CapabilityRule) String() string {
 func (*CapabilityRule) ProtoMessage() {}
 
 func (x *CapabilityRule) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[14]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1228,7 +908,7 @@ func (x *CapabilityRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CapabilityRule.ProtoReflect.Descriptor instead.
 func (*CapabilityRule) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{14}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *CapabilityRule) GetRoot() string {
@@ -1321,7 +1001,7 @@ type WorkspaceGrant struct {
 
 func (x *WorkspaceGrant) Reset() {
 	*x = WorkspaceGrant{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[15]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1333,7 +1013,7 @@ func (x *WorkspaceGrant) String() string {
 func (*WorkspaceGrant) ProtoMessage() {}
 
 func (x *WorkspaceGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[15]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1346,7 +1026,7 @@ func (x *WorkspaceGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkspaceGrant.ProtoReflect.Descriptor instead.
 func (*WorkspaceGrant) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{15}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *WorkspaceGrant) GetMcpUrl() string {
@@ -1386,7 +1066,7 @@ func (x *WorkspaceGrant) GetVaultRoot() string {
 
 type DiscoverCapabilitiesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Kind          CapabilityKind         `protobuf:"varint,1,opt,name=kind,proto3,enum=wuwei.host.v1.CapabilityKind" json:"kind,omitempty"`
+	Kind          CapabilityKind         `protobuf:"varint,1,opt,name=kind,proto3,enum=wuwei.host.v2.CapabilityKind" json:"kind,omitempty"`
 	Root          string                 `protobuf:"bytes,2,opt,name=root,proto3" json:"root,omitempty"`
 	Machine       string                 `protobuf:"bytes,3,opt,name=machine,proto3" json:"machine,omitempty"` // optional: empty means local machine
 	unknownFields protoimpl.UnknownFields
@@ -1395,7 +1075,7 @@ type DiscoverCapabilitiesRequest struct {
 
 func (x *DiscoverCapabilitiesRequest) Reset() {
 	*x = DiscoverCapabilitiesRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[16]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1407,7 +1087,7 @@ func (x *DiscoverCapabilitiesRequest) String() string {
 func (*DiscoverCapabilitiesRequest) ProtoMessage() {}
 
 func (x *DiscoverCapabilitiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[16]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1420,7 +1100,7 @@ func (x *DiscoverCapabilitiesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoverCapabilitiesRequest.ProtoReflect.Descriptor instead.
 func (*DiscoverCapabilitiesRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{16}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *DiscoverCapabilitiesRequest) GetKind() CapabilityKind {
@@ -1454,7 +1134,7 @@ type AgentCapabilityCatalog struct {
 
 func (x *AgentCapabilityCatalog) Reset() {
 	*x = AgentCapabilityCatalog{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[17]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1466,7 +1146,7 @@ func (x *AgentCapabilityCatalog) String() string {
 func (*AgentCapabilityCatalog) ProtoMessage() {}
 
 func (x *AgentCapabilityCatalog) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[17]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1479,7 +1159,7 @@ func (x *AgentCapabilityCatalog) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentCapabilityCatalog.ProtoReflect.Descriptor instead.
 func (*AgentCapabilityCatalog) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{17}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *AgentCapabilityCatalog) GetServers() []string {
@@ -1505,7 +1185,7 @@ type DiscoverCapabilitiesResponse struct {
 
 func (x *DiscoverCapabilitiesResponse) Reset() {
 	*x = DiscoverCapabilitiesResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[18]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1517,7 +1197,7 @@ func (x *DiscoverCapabilitiesResponse) String() string {
 func (*DiscoverCapabilitiesResponse) ProtoMessage() {}
 
 func (x *DiscoverCapabilitiesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[18]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1530,7 +1210,7 @@ func (x *DiscoverCapabilitiesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoverCapabilitiesResponse.ProtoReflect.Descriptor instead.
 func (*DiscoverCapabilitiesResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{18}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *DiscoverCapabilitiesResponse) GetCatalogs() map[string]*AgentCapabilityCatalog {
@@ -1553,7 +1233,7 @@ type PreviewLaunchPlanRequest struct {
 
 func (x *PreviewLaunchPlanRequest) Reset() {
 	*x = PreviewLaunchPlanRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[19]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1565,7 +1245,7 @@ func (x *PreviewLaunchPlanRequest) String() string {
 func (*PreviewLaunchPlanRequest) ProtoMessage() {}
 
 func (x *PreviewLaunchPlanRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[19]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1578,7 +1258,7 @@ func (x *PreviewLaunchPlanRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewLaunchPlanRequest.ProtoReflect.Descriptor instead.
 func (*PreviewLaunchPlanRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{19}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *PreviewLaunchPlanRequest) GetAgent() string {
@@ -1625,7 +1305,7 @@ type PreviewLaunchPlanResponse struct {
 
 func (x *PreviewLaunchPlanResponse) Reset() {
 	*x = PreviewLaunchPlanResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[20]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1637,7 +1317,7 @@ func (x *PreviewLaunchPlanResponse) String() string {
 func (*PreviewLaunchPlanResponse) ProtoMessage() {}
 
 func (x *PreviewLaunchPlanResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[20]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1650,7 +1330,7 @@ func (x *PreviewLaunchPlanResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewLaunchPlanResponse.ProtoReflect.Descriptor instead.
 func (*PreviewLaunchPlanResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{20}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *PreviewLaunchPlanResponse) GetPlan() *LaunchPlan {
@@ -1675,7 +1355,7 @@ type LaunchPlan struct {
 
 func (x *LaunchPlan) Reset() {
 	*x = LaunchPlan{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[21]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1687,7 +1367,7 @@ func (x *LaunchPlan) String() string {
 func (*LaunchPlan) ProtoMessage() {}
 
 func (x *LaunchPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[21]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1700,7 +1380,7 @@ func (x *LaunchPlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LaunchPlan.ProtoReflect.Descriptor instead.
 func (*LaunchPlan) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{21}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *LaunchPlan) GetAgent() string {
@@ -1766,7 +1446,7 @@ type AgentStatus struct {
 
 func (x *AgentStatus) Reset() {
 	*x = AgentStatus{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[22]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1778,7 +1458,7 @@ func (x *AgentStatus) String() string {
 func (*AgentStatus) ProtoMessage() {}
 
 func (x *AgentStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[22]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1791,7 +1471,7 @@ func (x *AgentStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentStatus.ProtoReflect.Descriptor instead.
 func (*AgentStatus) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{22}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *AgentStatus) GetState() string {
@@ -1840,7 +1520,7 @@ type AgentInstance struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"` // stable id: herdr address or proc:<machine>:<pid> or agy:<conv_id>
 	Machine       string                 `protobuf:"bytes,2,opt,name=machine,proto3" json:"machine,omitempty"`                // machine name
-	Source        AgentSource            `protobuf:"varint,3,opt,name=source,proto3,enum=wuwei.host.v1.AgentSource" json:"source,omitempty"`
+	Source        AgentSource            `protobuf:"varint,3,opt,name=source,proto3,enum=wuwei.host.v2.AgentSource" json:"source,omitempty"`
 	Kind          string                 `protobuf:"bytes,4,opt,name=kind,proto3" json:"kind,omitempty"`       // codex, claude, agy, gemini, shell, custom
 	Address       string                 `protobuf:"bytes,5,opt,name=address,proto3" json:"address,omitempty"` // herdr terminal address when managed
 	Pid           uint32                 `protobuf:"varint,6,opt,name=pid,proto3" json:"pid,omitempty"`
@@ -1856,7 +1536,7 @@ type AgentInstance struct {
 	VaultRoot     string                 `protobuf:"bytes,16,opt,name=vault_root,json=vaultRoot,proto3" json:"vault_root,omitempty"`
 	GroupId       string                 `protobuf:"bytes,17,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
 	Controllable  bool                   `protobuf:"varint,18,opt,name=controllable,proto3" json:"controllable,omitempty"` // whether SendPrompt / Kill is supported
-	Transport     TransportMode          `protobuf:"varint,19,opt,name=transport,proto3,enum=wuwei.host.v1.TransportMode" json:"transport,omitempty"`
+	Transport     TransportMode          `protobuf:"varint,19,opt,name=transport,proto3,enum=wuwei.host.v2.TransportMode" json:"transport,omitempty"`
 	CreatedMs     uint64                 `protobuf:"varint,20,opt,name=created_ms,json=createdMs,proto3" json:"created_ms,omitempty"`
 	UpdatedMs     uint64                 `protobuf:"varint,21,opt,name=updated_ms,json=updatedMs,proto3" json:"updated_ms,omitempty"`
 	ExitCode      int32                  `protobuf:"varint,22,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
@@ -1868,7 +1548,7 @@ type AgentInstance struct {
 
 func (x *AgentInstance) Reset() {
 	*x = AgentInstance{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[23]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1880,7 +1560,7 @@ func (x *AgentInstance) String() string {
 func (*AgentInstance) ProtoMessage() {}
 
 func (x *AgentInstance) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[23]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1893,7 +1573,7 @@ func (x *AgentInstance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentInstance.ProtoReflect.Descriptor instead.
 func (*AgentInstance) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{23}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *AgentInstance) GetAgentId() string {
@@ -2077,7 +1757,7 @@ type ListAgentsRequest struct {
 
 func (x *ListAgentsRequest) Reset() {
 	*x = ListAgentsRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[24]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2089,7 +1769,7 @@ func (x *ListAgentsRequest) String() string {
 func (*ListAgentsRequest) ProtoMessage() {}
 
 func (x *ListAgentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[24]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2102,7 +1782,7 @@ func (x *ListAgentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentsRequest.ProtoReflect.Descriptor instead.
 func (*ListAgentsRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{24}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ListAgentsRequest) GetMachine() string {
@@ -2150,7 +1830,7 @@ type ListAgentsResponse struct {
 
 func (x *ListAgentsResponse) Reset() {
 	*x = ListAgentsResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[25]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2162,7 +1842,7 @@ func (x *ListAgentsResponse) String() string {
 func (*ListAgentsResponse) ProtoMessage() {}
 
 func (x *ListAgentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[25]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2175,7 +1855,7 @@ func (x *ListAgentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentsResponse.ProtoReflect.Descriptor instead.
 func (*ListAgentsResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{25}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ListAgentsResponse) GetAgents() []*AgentInstance {
@@ -2201,7 +1881,7 @@ type GetAgentRequest struct {
 
 func (x *GetAgentRequest) Reset() {
 	*x = GetAgentRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[26]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2213,7 +1893,7 @@ func (x *GetAgentRequest) String() string {
 func (*GetAgentRequest) ProtoMessage() {}
 
 func (x *GetAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[26]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2226,7 +1906,7 @@ func (x *GetAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAgentRequest.ProtoReflect.Descriptor instead.
 func (*GetAgentRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{26}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetAgentRequest) GetAgentId() string {
@@ -2245,7 +1925,7 @@ type GetAgentResponse struct {
 
 func (x *GetAgentResponse) Reset() {
 	*x = GetAgentResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[27]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2257,7 +1937,7 @@ func (x *GetAgentResponse) String() string {
 func (*GetAgentResponse) ProtoMessage() {}
 
 func (x *GetAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[27]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2270,7 +1950,7 @@ func (x *GetAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAgentResponse.ProtoReflect.Descriptor instead.
 func (*GetAgentResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{27}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *GetAgentResponse) GetAgent() *AgentInstance {
@@ -2294,7 +1974,7 @@ type SpawnAgentRequest struct {
 	VaultRoot         string                     `protobuf:"bytes,10,opt,name=vault_root,json=vaultRoot,proto3" json:"vault_root,omitempty"`
 	GroupId           string                     `protobuf:"bytes,11,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
 	CardId            string                     `protobuf:"bytes,12,opt,name=card_id,json=cardId,proto3" json:"card_id,omitempty"`
-	Transport         TransportMode              `protobuf:"varint,13,opt,name=transport,proto3,enum=wuwei.host.v1.TransportMode" json:"transport,omitempty"`
+	Transport         TransportMode              `protobuf:"varint,13,opt,name=transport,proto3,enum=wuwei.host.v2.TransportMode" json:"transport,omitempty"`
 	CapabilityRules   map[string]*CapabilityRule `protobuf:"bytes,14,rep,name=capability_rules,json=capabilityRules,proto3" json:"capability_rules,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // keyed by agent name (codex/claude/agy)
 	WorkspaceGrant    *WorkspaceGrant            `protobuf:"bytes,15,opt,name=workspace_grant,json=workspaceGrant,proto3" json:"workspace_grant,omitempty"`
 	StandaloneCliMode bool                       `protobuf:"varint,16,opt,name=standalone_cli_mode,json=standaloneCliMode,proto3" json:"standalone_cli_mode,omitempty"`
@@ -2304,7 +1984,7 @@ type SpawnAgentRequest struct {
 
 func (x *SpawnAgentRequest) Reset() {
 	*x = SpawnAgentRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[28]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2316,7 +1996,7 @@ func (x *SpawnAgentRequest) String() string {
 func (*SpawnAgentRequest) ProtoMessage() {}
 
 func (x *SpawnAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[28]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2329,7 +2009,7 @@ func (x *SpawnAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpawnAgentRequest.ProtoReflect.Descriptor instead.
 func (*SpawnAgentRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{28}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *SpawnAgentRequest) GetMachine() string {
@@ -2453,7 +2133,7 @@ type SpawnAgentResponse struct {
 
 func (x *SpawnAgentResponse) Reset() {
 	*x = SpawnAgentResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[29]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2465,7 +2145,7 @@ func (x *SpawnAgentResponse) String() string {
 func (*SpawnAgentResponse) ProtoMessage() {}
 
 func (x *SpawnAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[29]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2478,7 +2158,7 @@ func (x *SpawnAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpawnAgentResponse.ProtoReflect.Descriptor instead.
 func (*SpawnAgentResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{29}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *SpawnAgentResponse) GetAgent() *AgentInstance {
@@ -2497,7 +2177,7 @@ type KillAgentRequest struct {
 
 func (x *KillAgentRequest) Reset() {
 	*x = KillAgentRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[30]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2509,7 +2189,7 @@ func (x *KillAgentRequest) String() string {
 func (*KillAgentRequest) ProtoMessage() {}
 
 func (x *KillAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[30]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2522,7 +2202,7 @@ func (x *KillAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KillAgentRequest.ProtoReflect.Descriptor instead.
 func (*KillAgentRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{30}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *KillAgentRequest) GetAgentId() string {
@@ -2540,7 +2220,7 @@ type KillAgentResponse struct {
 
 func (x *KillAgentResponse) Reset() {
 	*x = KillAgentResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[31]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2552,7 +2232,7 @@ func (x *KillAgentResponse) String() string {
 func (*KillAgentResponse) ProtoMessage() {}
 
 func (x *KillAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[31]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2565,7 +2245,7 @@ func (x *KillAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KillAgentResponse.ProtoReflect.Descriptor instead.
 func (*KillAgentResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{31}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{25}
 }
 
 type LabelAgentRequest struct {
@@ -2578,7 +2258,7 @@ type LabelAgentRequest struct {
 
 func (x *LabelAgentRequest) Reset() {
 	*x = LabelAgentRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[32]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2590,7 +2270,7 @@ func (x *LabelAgentRequest) String() string {
 func (*LabelAgentRequest) ProtoMessage() {}
 
 func (x *LabelAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[32]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2603,7 +2283,7 @@ func (x *LabelAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LabelAgentRequest.ProtoReflect.Descriptor instead.
 func (*LabelAgentRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{32}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *LabelAgentRequest) GetAgentId() string {
@@ -2629,7 +2309,7 @@ type LabelAgentResponse struct {
 
 func (x *LabelAgentResponse) Reset() {
 	*x = LabelAgentResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[33]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2641,7 +2321,7 @@ func (x *LabelAgentResponse) String() string {
 func (*LabelAgentResponse) ProtoMessage() {}
 
 func (x *LabelAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[33]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2654,7 +2334,7 @@ func (x *LabelAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LabelAgentResponse.ProtoReflect.Descriptor instead.
 func (*LabelAgentResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{33}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *LabelAgentResponse) GetAgent() *AgentInstance {
@@ -2679,7 +2359,7 @@ type SendPromptRequest struct {
 
 func (x *SendPromptRequest) Reset() {
 	*x = SendPromptRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[34]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2691,7 +2371,7 @@ func (x *SendPromptRequest) String() string {
 func (*SendPromptRequest) ProtoMessage() {}
 
 func (x *SendPromptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[34]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2704,7 +2384,7 @@ func (x *SendPromptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendPromptRequest.ProtoReflect.Descriptor instead.
 func (*SendPromptRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{34}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *SendPromptRequest) GetAgentId() string {
@@ -2768,7 +2448,7 @@ type SendPromptResponse struct {
 
 func (x *SendPromptResponse) Reset() {
 	*x = SendPromptResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[35]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2780,7 +2460,7 @@ func (x *SendPromptResponse) String() string {
 func (*SendPromptResponse) ProtoMessage() {}
 
 func (x *SendPromptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[35]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2793,7 +2473,7 @@ func (x *SendPromptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendPromptResponse.ProtoReflect.Descriptor instead.
 func (*SendPromptResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{35}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *SendPromptResponse) GetAccepted() bool {
@@ -2834,7 +2514,7 @@ type SendKeysRequest struct {
 
 func (x *SendKeysRequest) Reset() {
 	*x = SendKeysRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[36]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2846,7 +2526,7 @@ func (x *SendKeysRequest) String() string {
 func (*SendKeysRequest) ProtoMessage() {}
 
 func (x *SendKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[36]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2859,7 +2539,7 @@ func (x *SendKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendKeysRequest.ProtoReflect.Descriptor instead.
 func (*SendKeysRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{36}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *SendKeysRequest) GetAgentId() string {
@@ -2884,7 +2564,7 @@ type SendKeysResponse struct {
 
 func (x *SendKeysResponse) Reset() {
 	*x = SendKeysResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[37]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2896,7 +2576,7 @@ func (x *SendKeysResponse) String() string {
 func (*SendKeysResponse) ProtoMessage() {}
 
 func (x *SendKeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[37]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2909,7 +2589,7 @@ func (x *SendKeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendKeysResponse.ProtoReflect.Descriptor instead.
 func (*SendKeysResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{37}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{31}
 }
 
 type InterruptAgentRequest struct {
@@ -2921,7 +2601,7 @@ type InterruptAgentRequest struct {
 
 func (x *InterruptAgentRequest) Reset() {
 	*x = InterruptAgentRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[38]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2933,7 +2613,7 @@ func (x *InterruptAgentRequest) String() string {
 func (*InterruptAgentRequest) ProtoMessage() {}
 
 func (x *InterruptAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[38]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2946,7 +2626,7 @@ func (x *InterruptAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InterruptAgentRequest.ProtoReflect.Descriptor instead.
 func (*InterruptAgentRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{38}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *InterruptAgentRequest) GetAgentId() string {
@@ -2964,7 +2644,7 @@ type InterruptAgentResponse struct {
 
 func (x *InterruptAgentResponse) Reset() {
 	*x = InterruptAgentResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[39]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2976,7 +2656,7 @@ func (x *InterruptAgentResponse) String() string {
 func (*InterruptAgentResponse) ProtoMessage() {}
 
 func (x *InterruptAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[39]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2989,7 +2669,7 @@ func (x *InterruptAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InterruptAgentResponse.ProtoReflect.Descriptor instead.
 func (*InterruptAgentResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{39}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{33}
 }
 
 type ReadOutputRequest struct {
@@ -3003,7 +2683,7 @@ type ReadOutputRequest struct {
 
 func (x *ReadOutputRequest) Reset() {
 	*x = ReadOutputRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[40]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3015,7 +2695,7 @@ func (x *ReadOutputRequest) String() string {
 func (*ReadOutputRequest) ProtoMessage() {}
 
 func (x *ReadOutputRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[40]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3028,7 +2708,7 @@ func (x *ReadOutputRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadOutputRequest.ProtoReflect.Descriptor instead.
 func (*ReadOutputRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{40}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ReadOutputRequest) GetAgentId() string {
@@ -3063,7 +2743,7 @@ type ReadOutputResponse struct {
 
 func (x *ReadOutputResponse) Reset() {
 	*x = ReadOutputResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[41]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3075,7 +2755,7 @@ func (x *ReadOutputResponse) String() string {
 func (*ReadOutputResponse) ProtoMessage() {}
 
 func (x *ReadOutputResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[41]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3088,7 +2768,7 @@ func (x *ReadOutputResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadOutputResponse.ProtoReflect.Descriptor instead.
 func (*ReadOutputResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{41}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ReadOutputResponse) GetText() string {
@@ -3124,7 +2804,7 @@ type RespondPermissionRequest struct {
 
 func (x *RespondPermissionRequest) Reset() {
 	*x = RespondPermissionRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[42]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3136,7 +2816,7 @@ func (x *RespondPermissionRequest) String() string {
 func (*RespondPermissionRequest) ProtoMessage() {}
 
 func (x *RespondPermissionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[42]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3149,7 +2829,7 @@ func (x *RespondPermissionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RespondPermissionRequest.ProtoReflect.Descriptor instead.
 func (*RespondPermissionRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{42}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *RespondPermissionRequest) GetAgentId() string {
@@ -3188,7 +2868,7 @@ type RespondPermissionResponse struct {
 
 func (x *RespondPermissionResponse) Reset() {
 	*x = RespondPermissionResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[43]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3200,7 +2880,7 @@ func (x *RespondPermissionResponse) String() string {
 func (*RespondPermissionResponse) ProtoMessage() {}
 
 func (x *RespondPermissionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[43]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3213,7 +2893,7 @@ func (x *RespondPermissionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RespondPermissionResponse.ProtoReflect.Descriptor instead.
 func (*RespondPermissionResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{43}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{37}
 }
 
 type AttachTerminalRequest struct {
@@ -3231,7 +2911,7 @@ type AttachTerminalRequest struct {
 
 func (x *AttachTerminalRequest) Reset() {
 	*x = AttachTerminalRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[44]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3243,7 +2923,7 @@ func (x *AttachTerminalRequest) String() string {
 func (*AttachTerminalRequest) ProtoMessage() {}
 
 func (x *AttachTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[44]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3256,7 +2936,7 @@ func (x *AttachTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachTerminalRequest.ProtoReflect.Descriptor instead.
 func (*AttachTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{44}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *AttachTerminalRequest) GetFrame() isAttachTerminalRequest_Frame {
@@ -3343,7 +3023,7 @@ type TerminalAttachInit struct {
 
 func (x *TerminalAttachInit) Reset() {
 	*x = TerminalAttachInit{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[45]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3355,7 +3035,7 @@ func (x *TerminalAttachInit) String() string {
 func (*TerminalAttachInit) ProtoMessage() {}
 
 func (x *TerminalAttachInit) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[45]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3368,7 +3048,7 @@ func (x *TerminalAttachInit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalAttachInit.ProtoReflect.Descriptor instead.
 func (*TerminalAttachInit) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{45}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *TerminalAttachInit) GetAgentId() string {
@@ -3416,7 +3096,7 @@ type TerminalResize struct {
 
 func (x *TerminalResize) Reset() {
 	*x = TerminalResize{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[46]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3428,7 +3108,7 @@ func (x *TerminalResize) String() string {
 func (*TerminalResize) ProtoMessage() {}
 
 func (x *TerminalResize) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[46]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3441,7 +3121,7 @@ func (x *TerminalResize) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalResize.ProtoReflect.Descriptor instead.
 func (*TerminalResize) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{46}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *TerminalResize) GetCols() uint32 {
@@ -3473,7 +3153,7 @@ type AttachTerminalResponse struct {
 
 func (x *AttachTerminalResponse) Reset() {
 	*x = AttachTerminalResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[47]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3485,7 +3165,7 @@ func (x *AttachTerminalResponse) String() string {
 func (*AttachTerminalResponse) ProtoMessage() {}
 
 func (x *AttachTerminalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[47]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3498,7 +3178,7 @@ func (x *AttachTerminalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachTerminalResponse.ProtoReflect.Descriptor instead.
 func (*AttachTerminalResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{47}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *AttachTerminalResponse) GetFrame() isAttachTerminalResponse_Frame {
@@ -3584,7 +3264,7 @@ type TerminalAttachReady struct {
 
 func (x *TerminalAttachReady) Reset() {
 	*x = TerminalAttachReady{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[48]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3596,7 +3276,7 @@ func (x *TerminalAttachReady) String() string {
 func (*TerminalAttachReady) ProtoMessage() {}
 
 func (x *TerminalAttachReady) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[48]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3609,7 +3289,7 @@ func (x *TerminalAttachReady) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalAttachReady.ProtoReflect.Descriptor instead.
 func (*TerminalAttachReady) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{48}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *TerminalAttachReady) GetAgent() *AgentInstance {
@@ -3649,7 +3329,7 @@ type TerminalClosed struct {
 
 func (x *TerminalClosed) Reset() {
 	*x = TerminalClosed{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[49]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3661,7 +3341,7 @@ func (x *TerminalClosed) String() string {
 func (*TerminalClosed) ProtoMessage() {}
 
 func (x *TerminalClosed) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[49]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3674,7 +3354,7 @@ func (x *TerminalClosed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalClosed.ProtoReflect.Descriptor instead.
 func (*TerminalClosed) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{49}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *TerminalClosed) GetReason() string {
@@ -3697,7 +3377,7 @@ type SubscribeEventsRequest struct {
 
 func (x *SubscribeEventsRequest) Reset() {
 	*x = SubscribeEventsRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[50]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3709,7 +3389,7 @@ func (x *SubscribeEventsRequest) String() string {
 func (*SubscribeEventsRequest) ProtoMessage() {}
 
 func (x *SubscribeEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[50]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3722,7 +3402,7 @@ func (x *SubscribeEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeEventsRequest.ProtoReflect.Descriptor instead.
 func (*SubscribeEventsRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{50}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *SubscribeEventsRequest) GetMachine() string {
@@ -3769,7 +3449,7 @@ type SubscribeEventsResponse struct {
 
 func (x *SubscribeEventsResponse) Reset() {
 	*x = SubscribeEventsResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[51]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3781,7 +3461,7 @@ func (x *SubscribeEventsResponse) String() string {
 func (*SubscribeEventsResponse) ProtoMessage() {}
 
 func (x *SubscribeEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[51]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3794,7 +3474,7 @@ func (x *SubscribeEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeEventsResponse.ProtoReflect.Descriptor instead.
 func (*SubscribeEventsResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{51}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *SubscribeEventsResponse) GetEvent() *HostEvent {
@@ -3816,7 +3496,7 @@ type ListRecentEventsRequest struct {
 
 func (x *ListRecentEventsRequest) Reset() {
 	*x = ListRecentEventsRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[52]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3828,7 +3508,7 @@ func (x *ListRecentEventsRequest) String() string {
 func (*ListRecentEventsRequest) ProtoMessage() {}
 
 func (x *ListRecentEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[52]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3841,7 +3521,7 @@ func (x *ListRecentEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRecentEventsRequest.ProtoReflect.Descriptor instead.
 func (*ListRecentEventsRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{52}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *ListRecentEventsRequest) GetMachine() string {
@@ -3881,7 +3561,7 @@ type ListRecentEventsResponse struct {
 
 func (x *ListRecentEventsResponse) Reset() {
 	*x = ListRecentEventsResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[53]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3893,7 +3573,7 @@ func (x *ListRecentEventsResponse) String() string {
 func (*ListRecentEventsResponse) ProtoMessage() {}
 
 func (x *ListRecentEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[53]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3906,7 +3586,7 @@ func (x *ListRecentEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRecentEventsResponse.ProtoReflect.Descriptor instead.
 func (*ListRecentEventsResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{53}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *ListRecentEventsResponse) GetEvents() []*HostEvent {
@@ -3936,7 +3616,7 @@ type ReportHookEventRequest struct {
 
 func (x *ReportHookEventRequest) Reset() {
 	*x = ReportHookEventRequest{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[54]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3948,7 +3628,7 @@ func (x *ReportHookEventRequest) String() string {
 func (*ReportHookEventRequest) ProtoMessage() {}
 
 func (x *ReportHookEventRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[54]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3961,7 +3641,7 @@ func (x *ReportHookEventRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportHookEventRequest.ProtoReflect.Descriptor instead.
 func (*ReportHookEventRequest) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{54}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *ReportHookEventRequest) GetAgentId() string {
@@ -4056,7 +3736,7 @@ type ReportHookEventResponse struct {
 
 func (x *ReportHookEventResponse) Reset() {
 	*x = ReportHookEventResponse{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[55]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4068,7 +3748,7 @@ func (x *ReportHookEventResponse) String() string {
 func (*ReportHookEventResponse) ProtoMessage() {}
 
 func (x *ReportHookEventResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[55]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4081,7 +3761,7 @@ func (x *ReportHookEventResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportHookEventResponse.ProtoReflect.Descriptor instead.
 func (*ReportHookEventResponse) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{55}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{49}
 }
 
 type HostEvent struct {
@@ -4091,7 +3771,7 @@ type HostEvent struct {
 	Machine     string                 `protobuf:"bytes,3,opt,name=machine,proto3" json:"machine,omitempty"`
 	AgentId     string                 `protobuf:"bytes,4,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	AgentKind   string                 `protobuf:"bytes,5,opt,name=agent_kind,json=agentKind,proto3" json:"agent_kind,omitempty"`
-	Layer       EventSourceLayer       `protobuf:"varint,6,opt,name=layer,proto3,enum=wuwei.host.v1.EventSourceLayer" json:"layer,omitempty"`
+	Layer       EventSourceLayer       `protobuf:"varint,6,opt,name=layer,proto3,enum=wuwei.host.v2.EventSourceLayer" json:"layer,omitempty"`
 	// Types that are valid to be assigned to Payload:
 	//
 	//	*HostEvent_Lifecycle
@@ -4107,7 +3787,7 @@ type HostEvent struct {
 
 func (x *HostEvent) Reset() {
 	*x = HostEvent{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[56]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4119,7 +3799,7 @@ func (x *HostEvent) String() string {
 func (*HostEvent) ProtoMessage() {}
 
 func (x *HostEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[56]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4132,7 +3812,7 @@ func (x *HostEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostEvent.ProtoReflect.Descriptor instead.
 func (*HostEvent) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{56}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *HostEvent) GetSeq() uint64 {
@@ -4288,7 +3968,7 @@ type AgentLifecycleEvent struct {
 
 func (x *AgentLifecycleEvent) Reset() {
 	*x = AgentLifecycleEvent{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[57]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4300,7 +3980,7 @@ func (x *AgentLifecycleEvent) String() string {
 func (*AgentLifecycleEvent) ProtoMessage() {}
 
 func (x *AgentLifecycleEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[57]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4313,7 +3993,7 @@ func (x *AgentLifecycleEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentLifecycleEvent.ProtoReflect.Descriptor instead.
 func (*AgentLifecycleEvent) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{57}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *AgentLifecycleEvent) GetAction() string {
@@ -4341,7 +4021,7 @@ type AgentStatusEvent struct {
 
 func (x *AgentStatusEvent) Reset() {
 	*x = AgentStatusEvent{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[58]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4353,7 +4033,7 @@ func (x *AgentStatusEvent) String() string {
 func (*AgentStatusEvent) ProtoMessage() {}
 
 func (x *AgentStatusEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[58]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4366,7 +4046,7 @@ func (x *AgentStatusEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentStatusEvent.ProtoReflect.Descriptor instead.
 func (*AgentStatusEvent) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{58}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *AgentStatusEvent) GetStatus() *AgentStatus {
@@ -4405,7 +4085,7 @@ type ToolActivityEvent struct {
 
 func (x *ToolActivityEvent) Reset() {
 	*x = ToolActivityEvent{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[59]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4417,7 +4097,7 @@ func (x *ToolActivityEvent) String() string {
 func (*ToolActivityEvent) ProtoMessage() {}
 
 func (x *ToolActivityEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[59]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4430,7 +4110,7 @@ func (x *ToolActivityEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolActivityEvent.ProtoReflect.Descriptor instead.
 func (*ToolActivityEvent) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{59}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *ToolActivityEvent) GetPhase() string {
@@ -4495,7 +4175,7 @@ type MessageEvent struct {
 
 func (x *MessageEvent) Reset() {
 	*x = MessageEvent{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[60]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4507,7 +4187,7 @@ func (x *MessageEvent) String() string {
 func (*MessageEvent) ProtoMessage() {}
 
 func (x *MessageEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[60]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4520,7 +4200,7 @@ func (x *MessageEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageEvent.ProtoReflect.Descriptor instead.
 func (*MessageEvent) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{60}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *MessageEvent) GetRole() string {
@@ -4571,7 +4251,7 @@ type PermissionPromptEvent struct {
 
 func (x *PermissionPromptEvent) Reset() {
 	*x = PermissionPromptEvent{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[61]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4583,7 +4263,7 @@ func (x *PermissionPromptEvent) String() string {
 func (*PermissionPromptEvent) ProtoMessage() {}
 
 func (x *PermissionPromptEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[61]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4596,7 +4276,7 @@ func (x *PermissionPromptEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionPromptEvent.ProtoReflect.Descriptor instead.
 func (*PermissionPromptEvent) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{61}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *PermissionPromptEvent) GetRequestId() string {
@@ -4643,7 +4323,7 @@ type HeartbeatEvent struct {
 
 func (x *HeartbeatEvent) Reset() {
 	*x = HeartbeatEvent{}
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[62]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4655,7 +4335,7 @@ func (x *HeartbeatEvent) String() string {
 func (*HeartbeatEvent) ProtoMessage() {}
 
 func (x *HeartbeatEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_wuwei_host_v1_host_proto_msgTypes[62]
+	mi := &file_wuwei_host_v2_host_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4668,7 +4348,7 @@ func (x *HeartbeatEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatEvent.ProtoReflect.Descriptor instead.
 func (*HeartbeatEvent) Descriptor() ([]byte, []int) {
-	return file_wuwei_host_v1_host_proto_rawDescGZIP(), []int{62}
+	return file_wuwei_host_v2_host_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *HeartbeatEvent) GetLiveAgents() uint64 {
@@ -4678,14 +4358,14 @@ func (x *HeartbeatEvent) GetLiveAgents() uint64 {
 	return 0
 }
 
-var File_wuwei_host_v1_host_proto protoreflect.FileDescriptor
+var File_wuwei_host_v2_host_proto protoreflect.FileDescriptor
 
-const file_wuwei_host_v1_host_proto_rawDesc = "" +
+const file_wuwei_host_v2_host_proto_rawDesc = "" +
 	"\n" +
-	"\x18wuwei/host/v1/host.proto\x12\rwuwei.host.v1\"\x14\n" +
+	"\x18wuwei/host/v2/host.proto\x12\rwuwei.host.v2\"\x14\n" +
 	"\x12GetHostInfoRequest\"B\n" +
 	"\x13GetHostInfoResponse\x12+\n" +
-	"\x04host\x18\x01 \x01(\v2\x17.wuwei.host.v1.HostInfoR\x04host\"n\n" +
+	"\x04host\x18\x01 \x01(\v2\x17.wuwei.host.v2.HostInfoR\x04host\"n\n" +
 	"\fInstalledCli\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\tavailable\x18\x02 \x01(\bR\tavailable\x12\x12\n" +
@@ -4703,37 +4383,17 @@ const file_wuwei_host_v1_host_proto_rawDesc = "" +
 	"\x0eherdr_embedded\x18\b \x01(\bR\rherdrEmbedded\x12#\n" +
 	"\rhook_endpoint\x18\t \x01(\tR\fhookEndpoint\x12B\n" +
 	"\x0einstalled_clis\x18\n" +
-	" \x03(\v2\x1b.wuwei.host.v1.InstalledCliR\rinstalledClis\"\x15\n" +
-	"\x13ListMachinesRequest\"\xed\x01\n" +
+	" \x03(\v2\x1b.wuwei.host.v2.InstalledCliR\rinstalledClis\"\x15\n" +
+	"\x13ListMachinesRequest\"\x8b\x01\n" +
 	"\vMachineInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x0e\n" +
-	"\x02id\x18\x03 \x01(\tR\x02id\x12\x16\n" +
-	"\x06target\x18\x04 \x01(\tR\x06target\x12\x14\n" +
-	"\x05state\x18\x05 \x01(\tR\x05state\x12\x18\n" +
-	"\aversion\x18\x06 \x01(\tR\aversion\x12\x18\n" +
-	"\asession\x18\a \x01(\tR\asession\x12\x1c\n" +
-	"\ttemporary\x18\b \x01(\bR\ttemporary\x12\x10\n" +
-	"\x03via\x18\t \x01(\bR\x03via\x12\x14\n" +
-	"\x05local\x18\n" +
-	" \x01(\bR\x05local\"N\n" +
+	"\x02id\x18\x03 \x01(\tR\x02id\x12\x14\n" +
+	"\x05state\x18\x04 \x01(\tR\x05state\x12\x18\n" +
+	"\aversion\x18\x05 \x01(\tR\aversion\x12\x14\n" +
+	"\x05local\x18\x06 \x01(\bR\x05local\"N\n" +
 	"\x14ListMachinesResponse\x126\n" +
-	"\bmachines\x18\x01 \x03(\v2\x1a.wuwei.host.v1.MachineInfoR\bmachines\"\x89\x01\n" +
-	"\x11AddMachineRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
-	"\x06target\x18\x02 \x01(\tR\x06target\x12\x10\n" +
-	"\x03via\x18\x03 \x01(\tR\x03via\x12\x18\n" +
-	"\asession\x18\x04 \x01(\tR\asession\x12\x1c\n" +
-	"\ttemporary\x18\x05 \x01(\bR\ttemporary\"J\n" +
-	"\x12AddMachineResponse\x124\n" +
-	"\amachine\x18\x01 \x01(\v2\x1a.wuwei.host.v1.MachineInfoR\amachine\"+\n" +
-	"\x15ConnectMachineRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"N\n" +
-	"\x16ConnectMachineResponse\x124\n" +
-	"\amachine\x18\x01 \x01(\v2\x1a.wuwei.host.v1.MachineInfoR\amachine\"*\n" +
-	"\x14RemoveMachineRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"\x17\n" +
-	"\x15RemoveMachineResponse\"%\n" +
+	"\bmachines\x18\x01 \x03(\v2\x1a.wuwei.host.v2.MachineInfoR\bmachines\"%\n" +
 	"\rToolAllowlist\x12\x14\n" +
 	"\x05tools\x18\x01 \x03(\tR\x05tools\"\xfd\x03\n" +
 	"\x0eCapabilityRule\x12\x12\n" +
@@ -4742,18 +4402,18 @@ const file_wuwei_host_v1_host_proto_rawDesc = "" +
 	"\x05agent\x18\x03 \x01(\tR\x05agent\x12\x1a\n" +
 	"\bworkflow\x18\x04 \x01(\tR\bworkflow\x12\x12\n" +
 	"\x04node\x18\x05 \x01(\tR\x04node\x12@\n" +
-	"\tworkspace\x18\x06 \x01(\x0e2\".wuwei.host.v1.WorkspaceAccessModeR\tworkspace\x12.\n" +
-	"\x03mcp\x18\a \x01(\x0e2\x1c.wuwei.host.v1.McpFilterModeR\x03mcp\x12\x18\n" +
+	"\tworkspace\x18\x06 \x01(\x0e2\".wuwei.host.v2.WorkspaceAccessModeR\tworkspace\x12.\n" +
+	"\x03mcp\x18\a \x01(\x0e2\x1c.wuwei.host.v2.McpFilterModeR\x03mcp\x12\x18\n" +
 	"\aservers\x18\b \x03(\tR\aservers\x12>\n" +
-	"\x05tools\x18\t \x03(\v2(.wuwei.host.v1.CapabilityRule.ToolsEntryR\x05tools\x126\n" +
+	"\x05tools\x18\t \x03(\v2(.wuwei.host.v2.CapabilityRule.ToolsEntryR\x05tools\x126\n" +
 	"\x06skills\x18\n" +
-	" \x01(\x0e2\x1e.wuwei.host.v1.SkillFilterModeR\x06skills\x12\x1f\n" +
+	" \x01(\x0e2\x1e.wuwei.host.v2.SkillFilterModeR\x06skills\x12\x1f\n" +
 	"\vskill_names\x18\v \x03(\tR\n" +
 	"skillNames\x1aV\n" +
 	"\n" +
 	"ToolsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x122\n" +
-	"\x05value\x18\x02 \x01(\v2\x1c.wuwei.host.v1.ToolAllowlistR\x05value:\x028\x01\"\xa9\x01\n" +
+	"\x05value\x18\x02 \x01(\v2\x1c.wuwei.host.v2.ToolAllowlistR\x05value:\x028\x01\"\xa9\x01\n" +
 	"\x0eWorkspaceGrant\x12\x17\n" +
 	"\amcp_url\x18\x01 \x01(\tR\x06mcpUrl\x12\x1b\n" +
 	"\tmcp_token\x18\x02 \x01(\tR\bmcpToken\x12\x1f\n" +
@@ -4763,25 +4423,25 @@ const file_wuwei_host_v1_host_proto_rawDesc = "" +
 	"\n" +
 	"vault_root\x18\x05 \x01(\tR\tvaultRoot\"~\n" +
 	"\x1bDiscoverCapabilitiesRequest\x121\n" +
-	"\x04kind\x18\x01 \x01(\x0e2\x1d.wuwei.host.v1.CapabilityKindR\x04kind\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\x0e2\x1d.wuwei.host.v2.CapabilityKindR\x04kind\x12\x12\n" +
 	"\x04root\x18\x02 \x01(\tR\x04root\x12\x18\n" +
 	"\amachine\x18\x03 \x01(\tR\amachine\"J\n" +
 	"\x16AgentCapabilityCatalog\x12\x18\n" +
 	"\aservers\x18\x01 \x03(\tR\aservers\x12\x16\n" +
 	"\x06skills\x18\x02 \x03(\tR\x06skills\"\xd9\x01\n" +
 	"\x1cDiscoverCapabilitiesResponse\x12U\n" +
-	"\bcatalogs\x18\x01 \x03(\v29.wuwei.host.v1.DiscoverCapabilitiesResponse.CatalogsEntryR\bcatalogs\x1ab\n" +
+	"\bcatalogs\x18\x01 \x03(\v29.wuwei.host.v2.DiscoverCapabilitiesResponse.CatalogsEntryR\bcatalogs\x1ab\n" +
 	"\rCatalogsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12;\n" +
-	"\x05value\x18\x02 \x01(\v2%.wuwei.host.v1.AgentCapabilityCatalogR\x05value:\x028\x01\"\xd7\x01\n" +
+	"\x05value\x18\x02 \x01(\v2%.wuwei.host.v2.AgentCapabilityCatalogR\x05value:\x028\x01\"\xd7\x01\n" +
 	"\x18PreviewLaunchPlanRequest\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x12\n" +
 	"\x04root\x18\x02 \x01(\tR\x04root\x12)\n" +
 	"\x10workspace_scoped\x18\x03 \x01(\bR\x0fworkspaceScoped\x121\n" +
-	"\x04rule\x18\x04 \x01(\v2\x1d.wuwei.host.v1.CapabilityRuleR\x04rule\x123\n" +
-	"\x05grant\x18\x05 \x01(\v2\x1d.wuwei.host.v1.WorkspaceGrantR\x05grant\"J\n" +
+	"\x04rule\x18\x04 \x01(\v2\x1d.wuwei.host.v2.CapabilityRuleR\x04rule\x123\n" +
+	"\x05grant\x18\x05 \x01(\v2\x1d.wuwei.host.v2.WorkspaceGrantR\x05grant\"J\n" +
 	"\x19PreviewLaunchPlanResponse\x12-\n" +
-	"\x04plan\x18\x01 \x01(\v2\x19.wuwei.host.v1.LaunchPlanR\x04plan\"\xf7\x02\n" +
+	"\x04plan\x18\x01 \x01(\v2\x19.wuwei.host.v2.LaunchPlanR\x04plan\"\xf7\x02\n" +
 	"\n" +
 	"LaunchPlan\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12'\n" +
@@ -4790,7 +4450,7 @@ const file_wuwei_host_v1_host_proto_rawDesc = "" +
 	"\rdenied_skills\x18\x04 \x03(\tR\fdeniedSkills\x12\x1d\n" +
 	"\n" +
 	"extra_args\x18\x05 \x03(\tR\textraArgs\x12P\n" +
-	"\renv_overrides\x18\x06 \x03(\v2+.wuwei.host.v1.LaunchPlan.EnvOverridesEntryR\fenvOverrides\x12*\n" +
+	"\renv_overrides\x18\x06 \x03(\v2+.wuwei.host.v2.LaunchPlan.EnvOverridesEntryR\fenvOverrides\x12*\n" +
 	"\x11uses_stdio_bridge\x18\a \x01(\bR\x0fusesStdioBridge\x1a?\n" +
 	"\x11EnvOverridesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
@@ -4805,7 +4465,7 @@ const file_wuwei_host_v1_host_proto_rawDesc = "" +
 	"\rAgentInstance\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x18\n" +
 	"\amachine\x18\x02 \x01(\tR\amachine\x122\n" +
-	"\x06source\x18\x03 \x01(\x0e2\x1a.wuwei.host.v1.AgentSourceR\x06source\x12\x12\n" +
+	"\x06source\x18\x03 \x01(\x0e2\x1a.wuwei.host.v2.AgentSourceR\x06source\x12\x12\n" +
 	"\x04kind\x18\x04 \x01(\tR\x04kind\x12\x18\n" +
 	"\aaddress\x18\x05 \x01(\tR\aaddress\x12\x10\n" +
 	"\x03pid\x18\x06 \x01(\rR\x03pid\x12\x12\n" +
@@ -4814,16 +4474,16 @@ const file_wuwei_host_v1_host_proto_rawDesc = "" +
 	"\x03cwd\x18\t \x01(\tR\x03cwd\x12\x14\n" +
 	"\x05state\x18\n" +
 	" \x01(\tR\x05state\x122\n" +
-	"\x06status\x18\v \x01(\v2\x1a.wuwei.host.v1.AgentStatusR\x06status\x12\x12\n" +
+	"\x06status\x18\v \x01(\v2\x1a.wuwei.host.v2.AgentStatusR\x06status\x12\x12\n" +
 	"\x04turn\x18\f \x01(\x04R\x04turn\x12\x12\n" +
 	"\x04cols\x18\r \x01(\rR\x04cols\x12\x12\n" +
 	"\x04rows\x18\x0e \x01(\rR\x04rows\x12@\n" +
-	"\x06labels\x18\x0f \x03(\v2(.wuwei.host.v1.AgentInstance.LabelsEntryR\x06labels\x12\x1d\n" +
+	"\x06labels\x18\x0f \x03(\v2(.wuwei.host.v2.AgentInstance.LabelsEntryR\x06labels\x12\x1d\n" +
 	"\n" +
 	"vault_root\x18\x10 \x01(\tR\tvaultRoot\x12\x19\n" +
 	"\bgroup_id\x18\x11 \x01(\tR\agroupId\x12\"\n" +
 	"\fcontrollable\x18\x12 \x01(\bR\fcontrollable\x12:\n" +
-	"\ttransport\x18\x13 \x01(\x0e2\x1c.wuwei.host.v1.TransportModeR\ttransport\x12\x1d\n" +
+	"\ttransport\x18\x13 \x01(\x0e2\x1c.wuwei.host.v2.TransportModeR\ttransport\x12\x1d\n" +
 	"\n" +
 	"created_ms\x18\x14 \x01(\x04R\tcreatedMs\x12\x1d\n" +
 	"\n" +
@@ -4842,12 +4502,12 @@ const file_wuwei_host_v1_host_proto_rawDesc = "" +
 	"\x11include_unmanaged\x18\x04 \x01(\bR\x10includeUnmanaged\x12)\n" +
 	"\x10include_finished\x18\x05 \x01(\bR\x0fincludeFinished\"\x82\x01\n" +
 	"\x12ListAgentsResponse\x124\n" +
-	"\x06agents\x18\x01 \x03(\v2\x1c.wuwei.host.v1.AgentInstanceR\x06agents\x126\n" +
-	"\bmachines\x18\x02 \x03(\v2\x1a.wuwei.host.v1.MachineInfoR\bmachines\",\n" +
+	"\x06agents\x18\x01 \x03(\v2\x1c.wuwei.host.v2.AgentInstanceR\x06agents\x126\n" +
+	"\bmachines\x18\x02 \x03(\v2\x1a.wuwei.host.v2.MachineInfoR\bmachines\",\n" +
 	"\x0fGetAgentRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\"F\n" +
 	"\x10GetAgentResponse\x122\n" +
-	"\x05agent\x18\x01 \x01(\v2\x1c.wuwei.host.v1.AgentInstanceR\x05agent\"\xef\x06\n" +
+	"\x05agent\x18\x01 \x01(\v2\x1c.wuwei.host.v2.AgentInstanceR\x05agent\"\xef\x06\n" +
 	"\x11SpawnAgentRequest\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x18\n" +
@@ -4856,16 +4516,16 @@ const file_wuwei_host_v1_host_proto_rawDesc = "" +
 	"\x03cwd\x18\x05 \x01(\tR\x03cwd\x12\x12\n" +
 	"\x04name\x18\x06 \x01(\tR\x04name\x12\x16\n" +
 	"\x06prompt\x18\a \x01(\tR\x06prompt\x12D\n" +
-	"\x06labels\x18\b \x03(\v2,.wuwei.host.v1.SpawnAgentRequest.LabelsEntryR\x06labels\x12;\n" +
-	"\x03env\x18\t \x03(\v2).wuwei.host.v1.SpawnAgentRequest.EnvEntryR\x03env\x12\x1d\n" +
+	"\x06labels\x18\b \x03(\v2,.wuwei.host.v2.SpawnAgentRequest.LabelsEntryR\x06labels\x12;\n" +
+	"\x03env\x18\t \x03(\v2).wuwei.host.v2.SpawnAgentRequest.EnvEntryR\x03env\x12\x1d\n" +
 	"\n" +
 	"vault_root\x18\n" +
 	" \x01(\tR\tvaultRoot\x12\x19\n" +
 	"\bgroup_id\x18\v \x01(\tR\agroupId\x12\x17\n" +
 	"\acard_id\x18\f \x01(\tR\x06cardId\x12:\n" +
-	"\ttransport\x18\r \x01(\x0e2\x1c.wuwei.host.v1.TransportModeR\ttransport\x12`\n" +
-	"\x10capability_rules\x18\x0e \x03(\v25.wuwei.host.v1.SpawnAgentRequest.CapabilityRulesEntryR\x0fcapabilityRules\x12F\n" +
-	"\x0fworkspace_grant\x18\x0f \x01(\v2\x1d.wuwei.host.v1.WorkspaceGrantR\x0eworkspaceGrant\x12.\n" +
+	"\ttransport\x18\r \x01(\x0e2\x1c.wuwei.host.v2.TransportModeR\ttransport\x12`\n" +
+	"\x10capability_rules\x18\x0e \x03(\v25.wuwei.host.v2.SpawnAgentRequest.CapabilityRulesEntryR\x0fcapabilityRules\x12F\n" +
+	"\x0fworkspace_grant\x18\x0f \x01(\v2\x1d.wuwei.host.v2.WorkspaceGrantR\x0eworkspaceGrant\x12.\n" +
 	"\x13standalone_cli_mode\x18\x10 \x01(\bR\x11standaloneCliMode\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
@@ -4875,20 +4535,20 @@ const file_wuwei_host_v1_host_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aa\n" +
 	"\x14CapabilityRulesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x123\n" +
-	"\x05value\x18\x02 \x01(\v2\x1d.wuwei.host.v1.CapabilityRuleR\x05value:\x028\x01\"H\n" +
+	"\x05value\x18\x02 \x01(\v2\x1d.wuwei.host.v2.CapabilityRuleR\x05value:\x028\x01\"H\n" +
 	"\x12SpawnAgentResponse\x122\n" +
-	"\x05agent\x18\x01 \x01(\v2\x1c.wuwei.host.v1.AgentInstanceR\x05agent\"-\n" +
+	"\x05agent\x18\x01 \x01(\v2\x1c.wuwei.host.v2.AgentInstanceR\x05agent\"-\n" +
 	"\x10KillAgentRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\"\x13\n" +
 	"\x11KillAgentResponse\"\xaf\x01\n" +
 	"\x11LabelAgentRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12D\n" +
-	"\x06labels\x18\x02 \x03(\v2,.wuwei.host.v1.LabelAgentRequest.LabelsEntryR\x06labels\x1a9\n" +
+	"\x06labels\x18\x02 \x03(\v2,.wuwei.host.v2.LabelAgentRequest.LabelsEntryR\x06labels\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"H\n" +
 	"\x12LabelAgentResponse\x122\n" +
-	"\x05agent\x18\x01 \x01(\v2\x1c.wuwei.host.v1.AgentInstanceR\x05agent\"\xc4\x01\n" +
+	"\x05agent\x18\x01 \x01(\v2\x1c.wuwei.host.v2.AgentInstanceR\x05agent\"\xc4\x01\n" +
 	"\x11SendPromptRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x12\n" +
@@ -4918,7 +4578,7 @@ const file_wuwei_host_v1_host_proto_rawDesc = "" +
 	"\x12ReadOutputResponse\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x12\n" +
 	"\x04turn\x18\x02 \x01(\x04R\x04turn\x122\n" +
-	"\x06status\x18\x03 \x01(\v2\x1a.wuwei.host.v1.AgentStatusR\x06status\"\x87\x01\n" +
+	"\x06status\x18\x03 \x01(\v2\x1a.wuwei.host.v2.AgentStatusR\x06status\"\x87\x01\n" +
 	"\x18RespondPermissionRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1d\n" +
 	"\n" +
@@ -4927,10 +4587,10 @@ const file_wuwei_host_v1_host_proto_rawDesc = "" +
 	"\x05allow\x18\x04 \x01(\bR\x05allow\"\x1b\n" +
 	"\x19RespondPermissionResponse\"\xcb\x01\n" +
 	"\x15AttachTerminalRequest\x127\n" +
-	"\x04init\x18\x01 \x01(\v2!.wuwei.host.v1.TerminalAttachInitH\x00R\x04init\x12\x1f\n" +
+	"\x04init\x18\x01 \x01(\v2!.wuwei.host.v2.TerminalAttachInitH\x00R\x04init\x12\x1f\n" +
 	"\n" +
 	"input_data\x18\x02 \x01(\fH\x00R\tinputData\x127\n" +
-	"\x06resize\x18\x03 \x01(\v2\x1d.wuwei.host.v1.TerminalResizeH\x00R\x06resize\x12\x16\n" +
+	"\x06resize\x18\x03 \x01(\v2\x1d.wuwei.host.v2.TerminalResizeH\x00R\x06resize\x12\x16\n" +
 	"\x05focus\x18\x04 \x01(\bH\x00R\x05focusB\a\n" +
 	"\x05frame\"\x9f\x01\n" +
 	"\x12TerminalAttachInit\x12\x19\n" +
@@ -4943,14 +4603,14 @@ const file_wuwei_host_v1_host_proto_rawDesc = "" +
 	"\x04cols\x18\x01 \x01(\rR\x04cols\x12\x12\n" +
 	"\x04rows\x18\x02 \x01(\rR\x04rows\"\xf4\x01\n" +
 	"\x16AttachTerminalResponse\x12:\n" +
-	"\x05ready\x18\x01 \x01(\v2\".wuwei.host.v1.TerminalAttachReadyH\x00R\x05ready\x12!\n" +
+	"\x05ready\x18\x01 \x01(\v2\".wuwei.host.v2.TerminalAttachReadyH\x00R\x05ready\x12!\n" +
 	"\voutput_data\x18\x02 \x01(\fH\x00R\n" +
 	"outputData\x129\n" +
-	"\aresized\x18\x03 \x01(\v2\x1d.wuwei.host.v1.TerminalResizeH\x00R\aresized\x127\n" +
-	"\x06closed\x18\x04 \x01(\v2\x1d.wuwei.host.v1.TerminalClosedH\x00R\x06closedB\a\n" +
+	"\aresized\x18\x03 \x01(\v2\x1d.wuwei.host.v2.TerminalResizeH\x00R\aresized\x127\n" +
+	"\x06closed\x18\x04 \x01(\v2\x1d.wuwei.host.v2.TerminalClosedH\x00R\x06closedB\a\n" +
 	"\x05frame\"\x92\x01\n" +
 	"\x13TerminalAttachReady\x122\n" +
-	"\x05agent\x18\x01 \x01(\v2\x1c.wuwei.host.v1.AgentInstanceR\x05agent\x12\x12\n" +
+	"\x05agent\x18\x01 \x01(\v2\x1c.wuwei.host.v2.AgentInstanceR\x05agent\x12\x12\n" +
 	"\x04cols\x18\x02 \x01(\rR\x04cols\x12\x12\n" +
 	"\x04rows\x18\x03 \x01(\rR\x04rows\x12\x1f\n" +
 	"\vcan_control\x18\x04 \x01(\bR\n" +
@@ -4960,21 +4620,21 @@ const file_wuwei_host_v1_host_proto_rawDesc = "" +
 	"\x16SubscribeEventsRequest\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12I\n" +
-	"\x06labels\x18\x03 \x03(\v21.wuwei.host.v1.SubscribeEventsRequest.LabelsEntryR\x06labels\x12+\n" +
+	"\x06labels\x18\x03 \x03(\v21.wuwei.host.v2.SubscribeEventsRequest.LabelsEntryR\x06labels\x12+\n" +
 	"\x11include_unmanaged\x18\x04 \x01(\bR\x10includeUnmanaged\x12\x1b\n" +
 	"\tafter_seq\x18\x05 \x01(\x04R\bafterSeq\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"I\n" +
 	"\x17SubscribeEventsResponse\x12.\n" +
-	"\x05event\x18\x01 \x01(\v2\x18.wuwei.host.v1.HostEventR\x05event\"\x81\x01\n" +
+	"\x05event\x18\x01 \x01(\v2\x18.wuwei.host.v2.HostEventR\x05event\"\x81\x01\n" +
 	"\x17ListRecentEventsRequest\x12\x18\n" +
 	"\amachine\x18\x01 \x01(\tR\amachine\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x14\n" +
 	"\x05limit\x18\x03 \x01(\rR\x05limit\x12\x1b\n" +
 	"\tafter_seq\x18\x04 \x01(\x04R\bafterSeq\"L\n" +
 	"\x18ListRecentEventsResponse\x120\n" +
-	"\x06events\x18\x01 \x03(\v2\x18.wuwei.host.v1.HostEventR\x06events\"\xe2\x03\n" +
+	"\x06events\x18\x01 \x03(\v2\x18.wuwei.host.v2.HostEventR\x06events\"\xe2\x03\n" +
 	"\x16ReportHookEventRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1d\n" +
 	"\n" +
@@ -4993,7 +4653,7 @@ const file_wuwei_host_v1_host_proto_rawDesc = "" +
 	"\x03cwd\x18\n" +
 	" \x01(\tR\x03cwd\x12\x19\n" +
 	"\bis_error\x18\v \x01(\bR\aisError\x12O\n" +
-	"\bmetadata\x18\f \x03(\v23.wuwei.host.v1.ReportHookEventRequest.MetadataEntryR\bmetadata\x1a;\n" +
+	"\bmetadata\x18\f \x03(\v23.wuwei.host.v2.ReportHookEventRequest.MetadataEntryR\bmetadata\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x19\n" +
@@ -5005,22 +4665,22 @@ const file_wuwei_host_v1_host_proto_rawDesc = "" +
 	"\bagent_id\x18\x04 \x01(\tR\aagentId\x12\x1d\n" +
 	"\n" +
 	"agent_kind\x18\x05 \x01(\tR\tagentKind\x125\n" +
-	"\x05layer\x18\x06 \x01(\x0e2\x1f.wuwei.host.v1.EventSourceLayerR\x05layer\x12B\n" +
+	"\x05layer\x18\x06 \x01(\x0e2\x1f.wuwei.host.v2.EventSourceLayerR\x05layer\x12B\n" +
 	"\tlifecycle\x18\n" +
-	" \x01(\v2\".wuwei.host.v1.AgentLifecycleEventH\x00R\tlifecycle\x12H\n" +
-	"\x0estatus_changed\x18\v \x01(\v2\x1f.wuwei.host.v1.AgentStatusEventH\x00R\rstatusChanged\x126\n" +
-	"\x04tool\x18\f \x01(\v2 .wuwei.host.v1.ToolActivityEventH\x00R\x04tool\x127\n" +
-	"\amessage\x18\r \x01(\v2\x1b.wuwei.host.v1.MessageEventH\x00R\amessage\x12F\n" +
+	" \x01(\v2\".wuwei.host.v2.AgentLifecycleEventH\x00R\tlifecycle\x12H\n" +
+	"\x0estatus_changed\x18\v \x01(\v2\x1f.wuwei.host.v2.AgentStatusEventH\x00R\rstatusChanged\x126\n" +
+	"\x04tool\x18\f \x01(\v2 .wuwei.host.v2.ToolActivityEventH\x00R\x04tool\x127\n" +
+	"\amessage\x18\r \x01(\v2\x1b.wuwei.host.v2.MessageEventH\x00R\amessage\x12F\n" +
 	"\n" +
-	"permission\x18\x0e \x01(\v2$.wuwei.host.v1.PermissionPromptEventH\x00R\n" +
+	"permission\x18\x0e \x01(\v2$.wuwei.host.v2.PermissionPromptEventH\x00R\n" +
 	"permission\x12=\n" +
-	"\theartbeat\x18\x0f \x01(\v2\x1d.wuwei.host.v1.HeartbeatEventH\x00R\theartbeatB\t\n" +
+	"\theartbeat\x18\x0f \x01(\v2\x1d.wuwei.host.v2.HeartbeatEventH\x00R\theartbeatB\t\n" +
 	"\apayload\"a\n" +
 	"\x13AgentLifecycleEvent\x12\x16\n" +
 	"\x06action\x18\x01 \x01(\tR\x06action\x122\n" +
-	"\x05agent\x18\x02 \x01(\v2\x1c.wuwei.host.v1.AgentInstanceR\x05agent\"p\n" +
+	"\x05agent\x18\x02 \x01(\v2\x1c.wuwei.host.v2.AgentInstanceR\x05agent\"p\n" +
 	"\x10AgentStatusEvent\x122\n" +
-	"\x06status\x18\x01 \x01(\v2\x1a.wuwei.host.v1.AgentStatusR\x06status\x12\x12\n" +
+	"\x06status\x18\x01 \x01(\v2\x1a.wuwei.host.v2.AgentStatusR\x06status\x12\x12\n" +
 	"\x04turn\x18\x02 \x01(\x04R\x04turn\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\"\xe0\x01\n" +
 	"\x11ToolActivityEvent\x12\x14\n" +
@@ -5087,254 +4747,236 @@ const file_wuwei_host_v1_host_proto_rawDesc = "" +
 	"\x1aEVENT_SOURCE_LAYER_PROCESS\x10\x02\x12\x1b\n" +
 	"\x17EVENT_SOURCE_LAYER_HOOK\x10\x03\x12!\n" +
 	"\x1dEVENT_SOURCE_LAYER_TRANSCRIPT\x10\x04\x12\x1f\n" +
-	"\x1bEVENT_SOURCE_LAYER_PROTOCOL\x10\x052\x81\x0f\n" +
+	"\x1bEVENT_SOURCE_LAYER_PROTOCOL\x10\x052\xf3\f\n" +
 	"\vHostService\x12T\n" +
-	"\vGetHostInfo\x12!.wuwei.host.v1.GetHostInfoRequest\x1a\".wuwei.host.v1.GetHostInfoResponse\x12W\n" +
-	"\fListMachines\x12\".wuwei.host.v1.ListMachinesRequest\x1a#.wuwei.host.v1.ListMachinesResponse\x12Q\n" +
+	"\vGetHostInfo\x12!.wuwei.host.v2.GetHostInfoRequest\x1a\".wuwei.host.v2.GetHostInfoResponse\x12W\n" +
+	"\fListMachines\x12\".wuwei.host.v2.ListMachinesRequest\x1a#.wuwei.host.v2.ListMachinesResponse\x12Q\n" +
 	"\n" +
-	"AddMachine\x12 .wuwei.host.v1.AddMachineRequest\x1a!.wuwei.host.v1.AddMachineResponse\x12]\n" +
-	"\x0eConnectMachine\x12$.wuwei.host.v1.ConnectMachineRequest\x1a%.wuwei.host.v1.ConnectMachineResponse\x12Z\n" +
-	"\rRemoveMachine\x12#.wuwei.host.v1.RemoveMachineRequest\x1a$.wuwei.host.v1.RemoveMachineResponse\x12Q\n" +
+	"ListAgents\x12 .wuwei.host.v2.ListAgentsRequest\x1a!.wuwei.host.v2.ListAgentsResponse\x12K\n" +
+	"\bGetAgent\x12\x1e.wuwei.host.v2.GetAgentRequest\x1a\x1f.wuwei.host.v2.GetAgentResponse\x12Q\n" +
 	"\n" +
-	"ListAgents\x12 .wuwei.host.v1.ListAgentsRequest\x1a!.wuwei.host.v1.ListAgentsResponse\x12K\n" +
-	"\bGetAgent\x12\x1e.wuwei.host.v1.GetAgentRequest\x1a\x1f.wuwei.host.v1.GetAgentResponse\x12Q\n" +
+	"SpawnAgent\x12 .wuwei.host.v2.SpawnAgentRequest\x1a!.wuwei.host.v2.SpawnAgentResponse\x12N\n" +
+	"\tKillAgent\x12\x1f.wuwei.host.v2.KillAgentRequest\x1a .wuwei.host.v2.KillAgentResponse\x12Q\n" +
 	"\n" +
-	"SpawnAgent\x12 .wuwei.host.v1.SpawnAgentRequest\x1a!.wuwei.host.v1.SpawnAgentResponse\x12N\n" +
-	"\tKillAgent\x12\x1f.wuwei.host.v1.KillAgentRequest\x1a .wuwei.host.v1.KillAgentResponse\x12Q\n" +
+	"LabelAgent\x12 .wuwei.host.v2.LabelAgentRequest\x1a!.wuwei.host.v2.LabelAgentResponse\x12Q\n" +
 	"\n" +
-	"LabelAgent\x12 .wuwei.host.v1.LabelAgentRequest\x1a!.wuwei.host.v1.LabelAgentResponse\x12Q\n" +
+	"SendPrompt\x12 .wuwei.host.v2.SendPromptRequest\x1a!.wuwei.host.v2.SendPromptResponse\x12K\n" +
+	"\bSendKeys\x12\x1e.wuwei.host.v2.SendKeysRequest\x1a\x1f.wuwei.host.v2.SendKeysResponse\x12]\n" +
+	"\x0eInterruptAgent\x12$.wuwei.host.v2.InterruptAgentRequest\x1a%.wuwei.host.v2.InterruptAgentResponse\x12Q\n" +
 	"\n" +
-	"SendPrompt\x12 .wuwei.host.v1.SendPromptRequest\x1a!.wuwei.host.v1.SendPromptResponse\x12K\n" +
-	"\bSendKeys\x12\x1e.wuwei.host.v1.SendKeysRequest\x1a\x1f.wuwei.host.v1.SendKeysResponse\x12]\n" +
-	"\x0eInterruptAgent\x12$.wuwei.host.v1.InterruptAgentRequest\x1a%.wuwei.host.v1.InterruptAgentResponse\x12Q\n" +
-	"\n" +
-	"ReadOutput\x12 .wuwei.host.v1.ReadOutputRequest\x1a!.wuwei.host.v1.ReadOutputResponse\x12f\n" +
-	"\x11RespondPermission\x12'.wuwei.host.v1.RespondPermissionRequest\x1a(.wuwei.host.v1.RespondPermissionResponse\x12a\n" +
-	"\x0eAttachTerminal\x12$.wuwei.host.v1.AttachTerminalRequest\x1a%.wuwei.host.v1.AttachTerminalResponse(\x010\x01\x12b\n" +
-	"\x0fSubscribeEvents\x12%.wuwei.host.v1.SubscribeEventsRequest\x1a&.wuwei.host.v1.SubscribeEventsResponse0\x01\x12c\n" +
-	"\x10ListRecentEvents\x12&.wuwei.host.v1.ListRecentEventsRequest\x1a'.wuwei.host.v1.ListRecentEventsResponse\x12`\n" +
-	"\x0fReportHookEvent\x12%.wuwei.host.v1.ReportHookEventRequest\x1a&.wuwei.host.v1.ReportHookEventResponse\x12o\n" +
-	"\x14DiscoverCapabilities\x12*.wuwei.host.v1.DiscoverCapabilitiesRequest\x1a+.wuwei.host.v1.DiscoverCapabilitiesResponse\x12f\n" +
-	"\x11PreviewLaunchPlan\x12'.wuwei.host.v1.PreviewLaunchPlanRequest\x1a(.wuwei.host.v1.PreviewLaunchPlanResponseB\xaa\x01\n" +
-	"\x11com.wuwei.host.v1B\tHostProtoP\x01Z4wuwei.local/app/internal/hostpb/wuwei/host/v1;hostv1\xa2\x02\x03WHX\xaa\x02\rWuwei.Host.V1\xca\x02\rWuwei\\Host\\V1\xe2\x02\x19Wuwei\\Host\\V1\\GPBMetadata\xea\x02\x0fWuwei::Host::V1b\x06proto3"
+	"ReadOutput\x12 .wuwei.host.v2.ReadOutputRequest\x1a!.wuwei.host.v2.ReadOutputResponse\x12f\n" +
+	"\x11RespondPermission\x12'.wuwei.host.v2.RespondPermissionRequest\x1a(.wuwei.host.v2.RespondPermissionResponse\x12a\n" +
+	"\x0eAttachTerminal\x12$.wuwei.host.v2.AttachTerminalRequest\x1a%.wuwei.host.v2.AttachTerminalResponse(\x010\x01\x12b\n" +
+	"\x0fSubscribeEvents\x12%.wuwei.host.v2.SubscribeEventsRequest\x1a&.wuwei.host.v2.SubscribeEventsResponse0\x01\x12c\n" +
+	"\x10ListRecentEvents\x12&.wuwei.host.v2.ListRecentEventsRequest\x1a'.wuwei.host.v2.ListRecentEventsResponse\x12`\n" +
+	"\x0fReportHookEvent\x12%.wuwei.host.v2.ReportHookEventRequest\x1a&.wuwei.host.v2.ReportHookEventResponse\x12o\n" +
+	"\x14DiscoverCapabilities\x12*.wuwei.host.v2.DiscoverCapabilitiesRequest\x1a+.wuwei.host.v2.DiscoverCapabilitiesResponse\x12f\n" +
+	"\x11PreviewLaunchPlan\x12'.wuwei.host.v2.PreviewLaunchPlanRequest\x1a(.wuwei.host.v2.PreviewLaunchPlanResponseB\xaa\x01\n" +
+	"\x11com.wuwei.host.v2B\tHostProtoP\x01Z4wuwei.local/app/internal/hostpb/wuwei/host/v2;hostv2\xa2\x02\x03WHX\xaa\x02\rWuwei.Host.V2\xca\x02\rWuwei\\Host\\V2\xe2\x02\x19Wuwei\\Host\\V2\\GPBMetadata\xea\x02\x0fWuwei::Host::V2b\x06proto3"
 
 var (
-	file_wuwei_host_v1_host_proto_rawDescOnce sync.Once
-	file_wuwei_host_v1_host_proto_rawDescData []byte
+	file_wuwei_host_v2_host_proto_rawDescOnce sync.Once
+	file_wuwei_host_v2_host_proto_rawDescData []byte
 )
 
-func file_wuwei_host_v1_host_proto_rawDescGZIP() []byte {
-	file_wuwei_host_v1_host_proto_rawDescOnce.Do(func() {
-		file_wuwei_host_v1_host_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_wuwei_host_v1_host_proto_rawDesc), len(file_wuwei_host_v1_host_proto_rawDesc)))
+func file_wuwei_host_v2_host_proto_rawDescGZIP() []byte {
+	file_wuwei_host_v2_host_proto_rawDescOnce.Do(func() {
+		file_wuwei_host_v2_host_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_wuwei_host_v2_host_proto_rawDesc), len(file_wuwei_host_v2_host_proto_rawDesc)))
 	})
-	return file_wuwei_host_v1_host_proto_rawDescData
+	return file_wuwei_host_v2_host_proto_rawDescData
 }
 
-var file_wuwei_host_v1_host_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_wuwei_host_v1_host_proto_msgTypes = make([]protoimpl.MessageInfo, 73)
-var file_wuwei_host_v1_host_proto_goTypes = []any{
-	(WorkspaceAccessMode)(0),             // 0: wuwei.host.v1.WorkspaceAccessMode
-	(McpFilterMode)(0),                   // 1: wuwei.host.v1.McpFilterMode
-	(SkillFilterMode)(0),                 // 2: wuwei.host.v1.SkillFilterMode
-	(CapabilityKind)(0),                  // 3: wuwei.host.v1.CapabilityKind
-	(AgentSource)(0),                     // 4: wuwei.host.v1.AgentSource
-	(TransportMode)(0),                   // 5: wuwei.host.v1.TransportMode
-	(EventSourceLayer)(0),                // 6: wuwei.host.v1.EventSourceLayer
-	(*GetHostInfoRequest)(nil),           // 7: wuwei.host.v1.GetHostInfoRequest
-	(*GetHostInfoResponse)(nil),          // 8: wuwei.host.v1.GetHostInfoResponse
-	(*InstalledCli)(nil),                 // 9: wuwei.host.v1.InstalledCli
-	(*HostInfo)(nil),                     // 10: wuwei.host.v1.HostInfo
-	(*ListMachinesRequest)(nil),          // 11: wuwei.host.v1.ListMachinesRequest
-	(*MachineInfo)(nil),                  // 12: wuwei.host.v1.MachineInfo
-	(*ListMachinesResponse)(nil),         // 13: wuwei.host.v1.ListMachinesResponse
-	(*AddMachineRequest)(nil),            // 14: wuwei.host.v1.AddMachineRequest
-	(*AddMachineResponse)(nil),           // 15: wuwei.host.v1.AddMachineResponse
-	(*ConnectMachineRequest)(nil),        // 16: wuwei.host.v1.ConnectMachineRequest
-	(*ConnectMachineResponse)(nil),       // 17: wuwei.host.v1.ConnectMachineResponse
-	(*RemoveMachineRequest)(nil),         // 18: wuwei.host.v1.RemoveMachineRequest
-	(*RemoveMachineResponse)(nil),        // 19: wuwei.host.v1.RemoveMachineResponse
-	(*ToolAllowlist)(nil),                // 20: wuwei.host.v1.ToolAllowlist
-	(*CapabilityRule)(nil),               // 21: wuwei.host.v1.CapabilityRule
-	(*WorkspaceGrant)(nil),               // 22: wuwei.host.v1.WorkspaceGrant
-	(*DiscoverCapabilitiesRequest)(nil),  // 23: wuwei.host.v1.DiscoverCapabilitiesRequest
-	(*AgentCapabilityCatalog)(nil),       // 24: wuwei.host.v1.AgentCapabilityCatalog
-	(*DiscoverCapabilitiesResponse)(nil), // 25: wuwei.host.v1.DiscoverCapabilitiesResponse
-	(*PreviewLaunchPlanRequest)(nil),     // 26: wuwei.host.v1.PreviewLaunchPlanRequest
-	(*PreviewLaunchPlanResponse)(nil),    // 27: wuwei.host.v1.PreviewLaunchPlanResponse
-	(*LaunchPlan)(nil),                   // 28: wuwei.host.v1.LaunchPlan
-	(*AgentStatus)(nil),                  // 29: wuwei.host.v1.AgentStatus
-	(*AgentInstance)(nil),                // 30: wuwei.host.v1.AgentInstance
-	(*ListAgentsRequest)(nil),            // 31: wuwei.host.v1.ListAgentsRequest
-	(*ListAgentsResponse)(nil),           // 32: wuwei.host.v1.ListAgentsResponse
-	(*GetAgentRequest)(nil),              // 33: wuwei.host.v1.GetAgentRequest
-	(*GetAgentResponse)(nil),             // 34: wuwei.host.v1.GetAgentResponse
-	(*SpawnAgentRequest)(nil),            // 35: wuwei.host.v1.SpawnAgentRequest
-	(*SpawnAgentResponse)(nil),           // 36: wuwei.host.v1.SpawnAgentResponse
-	(*KillAgentRequest)(nil),             // 37: wuwei.host.v1.KillAgentRequest
-	(*KillAgentResponse)(nil),            // 38: wuwei.host.v1.KillAgentResponse
-	(*LabelAgentRequest)(nil),            // 39: wuwei.host.v1.LabelAgentRequest
-	(*LabelAgentResponse)(nil),           // 40: wuwei.host.v1.LabelAgentResponse
-	(*SendPromptRequest)(nil),            // 41: wuwei.host.v1.SendPromptRequest
-	(*SendPromptResponse)(nil),           // 42: wuwei.host.v1.SendPromptResponse
-	(*SendKeysRequest)(nil),              // 43: wuwei.host.v1.SendKeysRequest
-	(*SendKeysResponse)(nil),             // 44: wuwei.host.v1.SendKeysResponse
-	(*InterruptAgentRequest)(nil),        // 45: wuwei.host.v1.InterruptAgentRequest
-	(*InterruptAgentResponse)(nil),       // 46: wuwei.host.v1.InterruptAgentResponse
-	(*ReadOutputRequest)(nil),            // 47: wuwei.host.v1.ReadOutputRequest
-	(*ReadOutputResponse)(nil),           // 48: wuwei.host.v1.ReadOutputResponse
-	(*RespondPermissionRequest)(nil),     // 49: wuwei.host.v1.RespondPermissionRequest
-	(*RespondPermissionResponse)(nil),    // 50: wuwei.host.v1.RespondPermissionResponse
-	(*AttachTerminalRequest)(nil),        // 51: wuwei.host.v1.AttachTerminalRequest
-	(*TerminalAttachInit)(nil),           // 52: wuwei.host.v1.TerminalAttachInit
-	(*TerminalResize)(nil),               // 53: wuwei.host.v1.TerminalResize
-	(*AttachTerminalResponse)(nil),       // 54: wuwei.host.v1.AttachTerminalResponse
-	(*TerminalAttachReady)(nil),          // 55: wuwei.host.v1.TerminalAttachReady
-	(*TerminalClosed)(nil),               // 56: wuwei.host.v1.TerminalClosed
-	(*SubscribeEventsRequest)(nil),       // 57: wuwei.host.v1.SubscribeEventsRequest
-	(*SubscribeEventsResponse)(nil),      // 58: wuwei.host.v1.SubscribeEventsResponse
-	(*ListRecentEventsRequest)(nil),      // 59: wuwei.host.v1.ListRecentEventsRequest
-	(*ListRecentEventsResponse)(nil),     // 60: wuwei.host.v1.ListRecentEventsResponse
-	(*ReportHookEventRequest)(nil),       // 61: wuwei.host.v1.ReportHookEventRequest
-	(*ReportHookEventResponse)(nil),      // 62: wuwei.host.v1.ReportHookEventResponse
-	(*HostEvent)(nil),                    // 63: wuwei.host.v1.HostEvent
-	(*AgentLifecycleEvent)(nil),          // 64: wuwei.host.v1.AgentLifecycleEvent
-	(*AgentStatusEvent)(nil),             // 65: wuwei.host.v1.AgentStatusEvent
-	(*ToolActivityEvent)(nil),            // 66: wuwei.host.v1.ToolActivityEvent
-	(*MessageEvent)(nil),                 // 67: wuwei.host.v1.MessageEvent
-	(*PermissionPromptEvent)(nil),        // 68: wuwei.host.v1.PermissionPromptEvent
-	(*HeartbeatEvent)(nil),               // 69: wuwei.host.v1.HeartbeatEvent
-	nil,                                  // 70: wuwei.host.v1.CapabilityRule.ToolsEntry
-	nil,                                  // 71: wuwei.host.v1.DiscoverCapabilitiesResponse.CatalogsEntry
-	nil,                                  // 72: wuwei.host.v1.LaunchPlan.EnvOverridesEntry
-	nil,                                  // 73: wuwei.host.v1.AgentInstance.LabelsEntry
-	nil,                                  // 74: wuwei.host.v1.SpawnAgentRequest.LabelsEntry
-	nil,                                  // 75: wuwei.host.v1.SpawnAgentRequest.EnvEntry
-	nil,                                  // 76: wuwei.host.v1.SpawnAgentRequest.CapabilityRulesEntry
-	nil,                                  // 77: wuwei.host.v1.LabelAgentRequest.LabelsEntry
-	nil,                                  // 78: wuwei.host.v1.SubscribeEventsRequest.LabelsEntry
-	nil,                                  // 79: wuwei.host.v1.ReportHookEventRequest.MetadataEntry
+var file_wuwei_host_v2_host_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
+var file_wuwei_host_v2_host_proto_msgTypes = make([]protoimpl.MessageInfo, 67)
+var file_wuwei_host_v2_host_proto_goTypes = []any{
+	(WorkspaceAccessMode)(0),             // 0: wuwei.host.v2.WorkspaceAccessMode
+	(McpFilterMode)(0),                   // 1: wuwei.host.v2.McpFilterMode
+	(SkillFilterMode)(0),                 // 2: wuwei.host.v2.SkillFilterMode
+	(CapabilityKind)(0),                  // 3: wuwei.host.v2.CapabilityKind
+	(AgentSource)(0),                     // 4: wuwei.host.v2.AgentSource
+	(TransportMode)(0),                   // 5: wuwei.host.v2.TransportMode
+	(EventSourceLayer)(0),                // 6: wuwei.host.v2.EventSourceLayer
+	(*GetHostInfoRequest)(nil),           // 7: wuwei.host.v2.GetHostInfoRequest
+	(*GetHostInfoResponse)(nil),          // 8: wuwei.host.v2.GetHostInfoResponse
+	(*InstalledCli)(nil),                 // 9: wuwei.host.v2.InstalledCli
+	(*HostInfo)(nil),                     // 10: wuwei.host.v2.HostInfo
+	(*ListMachinesRequest)(nil),          // 11: wuwei.host.v2.ListMachinesRequest
+	(*MachineInfo)(nil),                  // 12: wuwei.host.v2.MachineInfo
+	(*ListMachinesResponse)(nil),         // 13: wuwei.host.v2.ListMachinesResponse
+	(*ToolAllowlist)(nil),                // 14: wuwei.host.v2.ToolAllowlist
+	(*CapabilityRule)(nil),               // 15: wuwei.host.v2.CapabilityRule
+	(*WorkspaceGrant)(nil),               // 16: wuwei.host.v2.WorkspaceGrant
+	(*DiscoverCapabilitiesRequest)(nil),  // 17: wuwei.host.v2.DiscoverCapabilitiesRequest
+	(*AgentCapabilityCatalog)(nil),       // 18: wuwei.host.v2.AgentCapabilityCatalog
+	(*DiscoverCapabilitiesResponse)(nil), // 19: wuwei.host.v2.DiscoverCapabilitiesResponse
+	(*PreviewLaunchPlanRequest)(nil),     // 20: wuwei.host.v2.PreviewLaunchPlanRequest
+	(*PreviewLaunchPlanResponse)(nil),    // 21: wuwei.host.v2.PreviewLaunchPlanResponse
+	(*LaunchPlan)(nil),                   // 22: wuwei.host.v2.LaunchPlan
+	(*AgentStatus)(nil),                  // 23: wuwei.host.v2.AgentStatus
+	(*AgentInstance)(nil),                // 24: wuwei.host.v2.AgentInstance
+	(*ListAgentsRequest)(nil),            // 25: wuwei.host.v2.ListAgentsRequest
+	(*ListAgentsResponse)(nil),           // 26: wuwei.host.v2.ListAgentsResponse
+	(*GetAgentRequest)(nil),              // 27: wuwei.host.v2.GetAgentRequest
+	(*GetAgentResponse)(nil),             // 28: wuwei.host.v2.GetAgentResponse
+	(*SpawnAgentRequest)(nil),            // 29: wuwei.host.v2.SpawnAgentRequest
+	(*SpawnAgentResponse)(nil),           // 30: wuwei.host.v2.SpawnAgentResponse
+	(*KillAgentRequest)(nil),             // 31: wuwei.host.v2.KillAgentRequest
+	(*KillAgentResponse)(nil),            // 32: wuwei.host.v2.KillAgentResponse
+	(*LabelAgentRequest)(nil),            // 33: wuwei.host.v2.LabelAgentRequest
+	(*LabelAgentResponse)(nil),           // 34: wuwei.host.v2.LabelAgentResponse
+	(*SendPromptRequest)(nil),            // 35: wuwei.host.v2.SendPromptRequest
+	(*SendPromptResponse)(nil),           // 36: wuwei.host.v2.SendPromptResponse
+	(*SendKeysRequest)(nil),              // 37: wuwei.host.v2.SendKeysRequest
+	(*SendKeysResponse)(nil),             // 38: wuwei.host.v2.SendKeysResponse
+	(*InterruptAgentRequest)(nil),        // 39: wuwei.host.v2.InterruptAgentRequest
+	(*InterruptAgentResponse)(nil),       // 40: wuwei.host.v2.InterruptAgentResponse
+	(*ReadOutputRequest)(nil),            // 41: wuwei.host.v2.ReadOutputRequest
+	(*ReadOutputResponse)(nil),           // 42: wuwei.host.v2.ReadOutputResponse
+	(*RespondPermissionRequest)(nil),     // 43: wuwei.host.v2.RespondPermissionRequest
+	(*RespondPermissionResponse)(nil),    // 44: wuwei.host.v2.RespondPermissionResponse
+	(*AttachTerminalRequest)(nil),        // 45: wuwei.host.v2.AttachTerminalRequest
+	(*TerminalAttachInit)(nil),           // 46: wuwei.host.v2.TerminalAttachInit
+	(*TerminalResize)(nil),               // 47: wuwei.host.v2.TerminalResize
+	(*AttachTerminalResponse)(nil),       // 48: wuwei.host.v2.AttachTerminalResponse
+	(*TerminalAttachReady)(nil),          // 49: wuwei.host.v2.TerminalAttachReady
+	(*TerminalClosed)(nil),               // 50: wuwei.host.v2.TerminalClosed
+	(*SubscribeEventsRequest)(nil),       // 51: wuwei.host.v2.SubscribeEventsRequest
+	(*SubscribeEventsResponse)(nil),      // 52: wuwei.host.v2.SubscribeEventsResponse
+	(*ListRecentEventsRequest)(nil),      // 53: wuwei.host.v2.ListRecentEventsRequest
+	(*ListRecentEventsResponse)(nil),     // 54: wuwei.host.v2.ListRecentEventsResponse
+	(*ReportHookEventRequest)(nil),       // 55: wuwei.host.v2.ReportHookEventRequest
+	(*ReportHookEventResponse)(nil),      // 56: wuwei.host.v2.ReportHookEventResponse
+	(*HostEvent)(nil),                    // 57: wuwei.host.v2.HostEvent
+	(*AgentLifecycleEvent)(nil),          // 58: wuwei.host.v2.AgentLifecycleEvent
+	(*AgentStatusEvent)(nil),             // 59: wuwei.host.v2.AgentStatusEvent
+	(*ToolActivityEvent)(nil),            // 60: wuwei.host.v2.ToolActivityEvent
+	(*MessageEvent)(nil),                 // 61: wuwei.host.v2.MessageEvent
+	(*PermissionPromptEvent)(nil),        // 62: wuwei.host.v2.PermissionPromptEvent
+	(*HeartbeatEvent)(nil),               // 63: wuwei.host.v2.HeartbeatEvent
+	nil,                                  // 64: wuwei.host.v2.CapabilityRule.ToolsEntry
+	nil,                                  // 65: wuwei.host.v2.DiscoverCapabilitiesResponse.CatalogsEntry
+	nil,                                  // 66: wuwei.host.v2.LaunchPlan.EnvOverridesEntry
+	nil,                                  // 67: wuwei.host.v2.AgentInstance.LabelsEntry
+	nil,                                  // 68: wuwei.host.v2.SpawnAgentRequest.LabelsEntry
+	nil,                                  // 69: wuwei.host.v2.SpawnAgentRequest.EnvEntry
+	nil,                                  // 70: wuwei.host.v2.SpawnAgentRequest.CapabilityRulesEntry
+	nil,                                  // 71: wuwei.host.v2.LabelAgentRequest.LabelsEntry
+	nil,                                  // 72: wuwei.host.v2.SubscribeEventsRequest.LabelsEntry
+	nil,                                  // 73: wuwei.host.v2.ReportHookEventRequest.MetadataEntry
 }
-var file_wuwei_host_v1_host_proto_depIdxs = []int32{
-	10, // 0: wuwei.host.v1.GetHostInfoResponse.host:type_name -> wuwei.host.v1.HostInfo
-	9,  // 1: wuwei.host.v1.HostInfo.installed_clis:type_name -> wuwei.host.v1.InstalledCli
-	12, // 2: wuwei.host.v1.ListMachinesResponse.machines:type_name -> wuwei.host.v1.MachineInfo
-	12, // 3: wuwei.host.v1.AddMachineResponse.machine:type_name -> wuwei.host.v1.MachineInfo
-	12, // 4: wuwei.host.v1.ConnectMachineResponse.machine:type_name -> wuwei.host.v1.MachineInfo
-	0,  // 5: wuwei.host.v1.CapabilityRule.workspace:type_name -> wuwei.host.v1.WorkspaceAccessMode
-	1,  // 6: wuwei.host.v1.CapabilityRule.mcp:type_name -> wuwei.host.v1.McpFilterMode
-	70, // 7: wuwei.host.v1.CapabilityRule.tools:type_name -> wuwei.host.v1.CapabilityRule.ToolsEntry
-	2,  // 8: wuwei.host.v1.CapabilityRule.skills:type_name -> wuwei.host.v1.SkillFilterMode
-	3,  // 9: wuwei.host.v1.DiscoverCapabilitiesRequest.kind:type_name -> wuwei.host.v1.CapabilityKind
-	71, // 10: wuwei.host.v1.DiscoverCapabilitiesResponse.catalogs:type_name -> wuwei.host.v1.DiscoverCapabilitiesResponse.CatalogsEntry
-	21, // 11: wuwei.host.v1.PreviewLaunchPlanRequest.rule:type_name -> wuwei.host.v1.CapabilityRule
-	22, // 12: wuwei.host.v1.PreviewLaunchPlanRequest.grant:type_name -> wuwei.host.v1.WorkspaceGrant
-	28, // 13: wuwei.host.v1.PreviewLaunchPlanResponse.plan:type_name -> wuwei.host.v1.LaunchPlan
-	72, // 14: wuwei.host.v1.LaunchPlan.env_overrides:type_name -> wuwei.host.v1.LaunchPlan.EnvOverridesEntry
-	4,  // 15: wuwei.host.v1.AgentInstance.source:type_name -> wuwei.host.v1.AgentSource
-	29, // 16: wuwei.host.v1.AgentInstance.status:type_name -> wuwei.host.v1.AgentStatus
-	73, // 17: wuwei.host.v1.AgentInstance.labels:type_name -> wuwei.host.v1.AgentInstance.LabelsEntry
-	5,  // 18: wuwei.host.v1.AgentInstance.transport:type_name -> wuwei.host.v1.TransportMode
-	30, // 19: wuwei.host.v1.ListAgentsResponse.agents:type_name -> wuwei.host.v1.AgentInstance
-	12, // 20: wuwei.host.v1.ListAgentsResponse.machines:type_name -> wuwei.host.v1.MachineInfo
-	30, // 21: wuwei.host.v1.GetAgentResponse.agent:type_name -> wuwei.host.v1.AgentInstance
-	74, // 22: wuwei.host.v1.SpawnAgentRequest.labels:type_name -> wuwei.host.v1.SpawnAgentRequest.LabelsEntry
-	75, // 23: wuwei.host.v1.SpawnAgentRequest.env:type_name -> wuwei.host.v1.SpawnAgentRequest.EnvEntry
-	5,  // 24: wuwei.host.v1.SpawnAgentRequest.transport:type_name -> wuwei.host.v1.TransportMode
-	76, // 25: wuwei.host.v1.SpawnAgentRequest.capability_rules:type_name -> wuwei.host.v1.SpawnAgentRequest.CapabilityRulesEntry
-	22, // 26: wuwei.host.v1.SpawnAgentRequest.workspace_grant:type_name -> wuwei.host.v1.WorkspaceGrant
-	30, // 27: wuwei.host.v1.SpawnAgentResponse.agent:type_name -> wuwei.host.v1.AgentInstance
-	77, // 28: wuwei.host.v1.LabelAgentRequest.labels:type_name -> wuwei.host.v1.LabelAgentRequest.LabelsEntry
-	30, // 29: wuwei.host.v1.LabelAgentResponse.agent:type_name -> wuwei.host.v1.AgentInstance
-	29, // 30: wuwei.host.v1.ReadOutputResponse.status:type_name -> wuwei.host.v1.AgentStatus
-	52, // 31: wuwei.host.v1.AttachTerminalRequest.init:type_name -> wuwei.host.v1.TerminalAttachInit
-	53, // 32: wuwei.host.v1.AttachTerminalRequest.resize:type_name -> wuwei.host.v1.TerminalResize
-	55, // 33: wuwei.host.v1.AttachTerminalResponse.ready:type_name -> wuwei.host.v1.TerminalAttachReady
-	53, // 34: wuwei.host.v1.AttachTerminalResponse.resized:type_name -> wuwei.host.v1.TerminalResize
-	56, // 35: wuwei.host.v1.AttachTerminalResponse.closed:type_name -> wuwei.host.v1.TerminalClosed
-	30, // 36: wuwei.host.v1.TerminalAttachReady.agent:type_name -> wuwei.host.v1.AgentInstance
-	78, // 37: wuwei.host.v1.SubscribeEventsRequest.labels:type_name -> wuwei.host.v1.SubscribeEventsRequest.LabelsEntry
-	63, // 38: wuwei.host.v1.SubscribeEventsResponse.event:type_name -> wuwei.host.v1.HostEvent
-	63, // 39: wuwei.host.v1.ListRecentEventsResponse.events:type_name -> wuwei.host.v1.HostEvent
-	79, // 40: wuwei.host.v1.ReportHookEventRequest.metadata:type_name -> wuwei.host.v1.ReportHookEventRequest.MetadataEntry
-	6,  // 41: wuwei.host.v1.HostEvent.layer:type_name -> wuwei.host.v1.EventSourceLayer
-	64, // 42: wuwei.host.v1.HostEvent.lifecycle:type_name -> wuwei.host.v1.AgentLifecycleEvent
-	65, // 43: wuwei.host.v1.HostEvent.status_changed:type_name -> wuwei.host.v1.AgentStatusEvent
-	66, // 44: wuwei.host.v1.HostEvent.tool:type_name -> wuwei.host.v1.ToolActivityEvent
-	67, // 45: wuwei.host.v1.HostEvent.message:type_name -> wuwei.host.v1.MessageEvent
-	68, // 46: wuwei.host.v1.HostEvent.permission:type_name -> wuwei.host.v1.PermissionPromptEvent
-	69, // 47: wuwei.host.v1.HostEvent.heartbeat:type_name -> wuwei.host.v1.HeartbeatEvent
-	30, // 48: wuwei.host.v1.AgentLifecycleEvent.agent:type_name -> wuwei.host.v1.AgentInstance
-	29, // 49: wuwei.host.v1.AgentStatusEvent.status:type_name -> wuwei.host.v1.AgentStatus
-	20, // 50: wuwei.host.v1.CapabilityRule.ToolsEntry.value:type_name -> wuwei.host.v1.ToolAllowlist
-	24, // 51: wuwei.host.v1.DiscoverCapabilitiesResponse.CatalogsEntry.value:type_name -> wuwei.host.v1.AgentCapabilityCatalog
-	21, // 52: wuwei.host.v1.SpawnAgentRequest.CapabilityRulesEntry.value:type_name -> wuwei.host.v1.CapabilityRule
-	7,  // 53: wuwei.host.v1.HostService.GetHostInfo:input_type -> wuwei.host.v1.GetHostInfoRequest
-	11, // 54: wuwei.host.v1.HostService.ListMachines:input_type -> wuwei.host.v1.ListMachinesRequest
-	14, // 55: wuwei.host.v1.HostService.AddMachine:input_type -> wuwei.host.v1.AddMachineRequest
-	16, // 56: wuwei.host.v1.HostService.ConnectMachine:input_type -> wuwei.host.v1.ConnectMachineRequest
-	18, // 57: wuwei.host.v1.HostService.RemoveMachine:input_type -> wuwei.host.v1.RemoveMachineRequest
-	31, // 58: wuwei.host.v1.HostService.ListAgents:input_type -> wuwei.host.v1.ListAgentsRequest
-	33, // 59: wuwei.host.v1.HostService.GetAgent:input_type -> wuwei.host.v1.GetAgentRequest
-	35, // 60: wuwei.host.v1.HostService.SpawnAgent:input_type -> wuwei.host.v1.SpawnAgentRequest
-	37, // 61: wuwei.host.v1.HostService.KillAgent:input_type -> wuwei.host.v1.KillAgentRequest
-	39, // 62: wuwei.host.v1.HostService.LabelAgent:input_type -> wuwei.host.v1.LabelAgentRequest
-	41, // 63: wuwei.host.v1.HostService.SendPrompt:input_type -> wuwei.host.v1.SendPromptRequest
-	43, // 64: wuwei.host.v1.HostService.SendKeys:input_type -> wuwei.host.v1.SendKeysRequest
-	45, // 65: wuwei.host.v1.HostService.InterruptAgent:input_type -> wuwei.host.v1.InterruptAgentRequest
-	47, // 66: wuwei.host.v1.HostService.ReadOutput:input_type -> wuwei.host.v1.ReadOutputRequest
-	49, // 67: wuwei.host.v1.HostService.RespondPermission:input_type -> wuwei.host.v1.RespondPermissionRequest
-	51, // 68: wuwei.host.v1.HostService.AttachTerminal:input_type -> wuwei.host.v1.AttachTerminalRequest
-	57, // 69: wuwei.host.v1.HostService.SubscribeEvents:input_type -> wuwei.host.v1.SubscribeEventsRequest
-	59, // 70: wuwei.host.v1.HostService.ListRecentEvents:input_type -> wuwei.host.v1.ListRecentEventsRequest
-	61, // 71: wuwei.host.v1.HostService.ReportHookEvent:input_type -> wuwei.host.v1.ReportHookEventRequest
-	23, // 72: wuwei.host.v1.HostService.DiscoverCapabilities:input_type -> wuwei.host.v1.DiscoverCapabilitiesRequest
-	26, // 73: wuwei.host.v1.HostService.PreviewLaunchPlan:input_type -> wuwei.host.v1.PreviewLaunchPlanRequest
-	8,  // 74: wuwei.host.v1.HostService.GetHostInfo:output_type -> wuwei.host.v1.GetHostInfoResponse
-	13, // 75: wuwei.host.v1.HostService.ListMachines:output_type -> wuwei.host.v1.ListMachinesResponse
-	15, // 76: wuwei.host.v1.HostService.AddMachine:output_type -> wuwei.host.v1.AddMachineResponse
-	17, // 77: wuwei.host.v1.HostService.ConnectMachine:output_type -> wuwei.host.v1.ConnectMachineResponse
-	19, // 78: wuwei.host.v1.HostService.RemoveMachine:output_type -> wuwei.host.v1.RemoveMachineResponse
-	32, // 79: wuwei.host.v1.HostService.ListAgents:output_type -> wuwei.host.v1.ListAgentsResponse
-	34, // 80: wuwei.host.v1.HostService.GetAgent:output_type -> wuwei.host.v1.GetAgentResponse
-	36, // 81: wuwei.host.v1.HostService.SpawnAgent:output_type -> wuwei.host.v1.SpawnAgentResponse
-	38, // 82: wuwei.host.v1.HostService.KillAgent:output_type -> wuwei.host.v1.KillAgentResponse
-	40, // 83: wuwei.host.v1.HostService.LabelAgent:output_type -> wuwei.host.v1.LabelAgentResponse
-	42, // 84: wuwei.host.v1.HostService.SendPrompt:output_type -> wuwei.host.v1.SendPromptResponse
-	44, // 85: wuwei.host.v1.HostService.SendKeys:output_type -> wuwei.host.v1.SendKeysResponse
-	46, // 86: wuwei.host.v1.HostService.InterruptAgent:output_type -> wuwei.host.v1.InterruptAgentResponse
-	48, // 87: wuwei.host.v1.HostService.ReadOutput:output_type -> wuwei.host.v1.ReadOutputResponse
-	50, // 88: wuwei.host.v1.HostService.RespondPermission:output_type -> wuwei.host.v1.RespondPermissionResponse
-	54, // 89: wuwei.host.v1.HostService.AttachTerminal:output_type -> wuwei.host.v1.AttachTerminalResponse
-	58, // 90: wuwei.host.v1.HostService.SubscribeEvents:output_type -> wuwei.host.v1.SubscribeEventsResponse
-	60, // 91: wuwei.host.v1.HostService.ListRecentEvents:output_type -> wuwei.host.v1.ListRecentEventsResponse
-	62, // 92: wuwei.host.v1.HostService.ReportHookEvent:output_type -> wuwei.host.v1.ReportHookEventResponse
-	25, // 93: wuwei.host.v1.HostService.DiscoverCapabilities:output_type -> wuwei.host.v1.DiscoverCapabilitiesResponse
-	27, // 94: wuwei.host.v1.HostService.PreviewLaunchPlan:output_type -> wuwei.host.v1.PreviewLaunchPlanResponse
-	74, // [74:95] is the sub-list for method output_type
-	53, // [53:74] is the sub-list for method input_type
-	53, // [53:53] is the sub-list for extension type_name
-	53, // [53:53] is the sub-list for extension extendee
-	0,  // [0:53] is the sub-list for field type_name
+var file_wuwei_host_v2_host_proto_depIdxs = []int32{
+	10, // 0: wuwei.host.v2.GetHostInfoResponse.host:type_name -> wuwei.host.v2.HostInfo
+	9,  // 1: wuwei.host.v2.HostInfo.installed_clis:type_name -> wuwei.host.v2.InstalledCli
+	12, // 2: wuwei.host.v2.ListMachinesResponse.machines:type_name -> wuwei.host.v2.MachineInfo
+	0,  // 3: wuwei.host.v2.CapabilityRule.workspace:type_name -> wuwei.host.v2.WorkspaceAccessMode
+	1,  // 4: wuwei.host.v2.CapabilityRule.mcp:type_name -> wuwei.host.v2.McpFilterMode
+	64, // 5: wuwei.host.v2.CapabilityRule.tools:type_name -> wuwei.host.v2.CapabilityRule.ToolsEntry
+	2,  // 6: wuwei.host.v2.CapabilityRule.skills:type_name -> wuwei.host.v2.SkillFilterMode
+	3,  // 7: wuwei.host.v2.DiscoverCapabilitiesRequest.kind:type_name -> wuwei.host.v2.CapabilityKind
+	65, // 8: wuwei.host.v2.DiscoverCapabilitiesResponse.catalogs:type_name -> wuwei.host.v2.DiscoverCapabilitiesResponse.CatalogsEntry
+	15, // 9: wuwei.host.v2.PreviewLaunchPlanRequest.rule:type_name -> wuwei.host.v2.CapabilityRule
+	16, // 10: wuwei.host.v2.PreviewLaunchPlanRequest.grant:type_name -> wuwei.host.v2.WorkspaceGrant
+	22, // 11: wuwei.host.v2.PreviewLaunchPlanResponse.plan:type_name -> wuwei.host.v2.LaunchPlan
+	66, // 12: wuwei.host.v2.LaunchPlan.env_overrides:type_name -> wuwei.host.v2.LaunchPlan.EnvOverridesEntry
+	4,  // 13: wuwei.host.v2.AgentInstance.source:type_name -> wuwei.host.v2.AgentSource
+	23, // 14: wuwei.host.v2.AgentInstance.status:type_name -> wuwei.host.v2.AgentStatus
+	67, // 15: wuwei.host.v2.AgentInstance.labels:type_name -> wuwei.host.v2.AgentInstance.LabelsEntry
+	5,  // 16: wuwei.host.v2.AgentInstance.transport:type_name -> wuwei.host.v2.TransportMode
+	24, // 17: wuwei.host.v2.ListAgentsResponse.agents:type_name -> wuwei.host.v2.AgentInstance
+	12, // 18: wuwei.host.v2.ListAgentsResponse.machines:type_name -> wuwei.host.v2.MachineInfo
+	24, // 19: wuwei.host.v2.GetAgentResponse.agent:type_name -> wuwei.host.v2.AgentInstance
+	68, // 20: wuwei.host.v2.SpawnAgentRequest.labels:type_name -> wuwei.host.v2.SpawnAgentRequest.LabelsEntry
+	69, // 21: wuwei.host.v2.SpawnAgentRequest.env:type_name -> wuwei.host.v2.SpawnAgentRequest.EnvEntry
+	5,  // 22: wuwei.host.v2.SpawnAgentRequest.transport:type_name -> wuwei.host.v2.TransportMode
+	70, // 23: wuwei.host.v2.SpawnAgentRequest.capability_rules:type_name -> wuwei.host.v2.SpawnAgentRequest.CapabilityRulesEntry
+	16, // 24: wuwei.host.v2.SpawnAgentRequest.workspace_grant:type_name -> wuwei.host.v2.WorkspaceGrant
+	24, // 25: wuwei.host.v2.SpawnAgentResponse.agent:type_name -> wuwei.host.v2.AgentInstance
+	71, // 26: wuwei.host.v2.LabelAgentRequest.labels:type_name -> wuwei.host.v2.LabelAgentRequest.LabelsEntry
+	24, // 27: wuwei.host.v2.LabelAgentResponse.agent:type_name -> wuwei.host.v2.AgentInstance
+	23, // 28: wuwei.host.v2.ReadOutputResponse.status:type_name -> wuwei.host.v2.AgentStatus
+	46, // 29: wuwei.host.v2.AttachTerminalRequest.init:type_name -> wuwei.host.v2.TerminalAttachInit
+	47, // 30: wuwei.host.v2.AttachTerminalRequest.resize:type_name -> wuwei.host.v2.TerminalResize
+	49, // 31: wuwei.host.v2.AttachTerminalResponse.ready:type_name -> wuwei.host.v2.TerminalAttachReady
+	47, // 32: wuwei.host.v2.AttachTerminalResponse.resized:type_name -> wuwei.host.v2.TerminalResize
+	50, // 33: wuwei.host.v2.AttachTerminalResponse.closed:type_name -> wuwei.host.v2.TerminalClosed
+	24, // 34: wuwei.host.v2.TerminalAttachReady.agent:type_name -> wuwei.host.v2.AgentInstance
+	72, // 35: wuwei.host.v2.SubscribeEventsRequest.labels:type_name -> wuwei.host.v2.SubscribeEventsRequest.LabelsEntry
+	57, // 36: wuwei.host.v2.SubscribeEventsResponse.event:type_name -> wuwei.host.v2.HostEvent
+	57, // 37: wuwei.host.v2.ListRecentEventsResponse.events:type_name -> wuwei.host.v2.HostEvent
+	73, // 38: wuwei.host.v2.ReportHookEventRequest.metadata:type_name -> wuwei.host.v2.ReportHookEventRequest.MetadataEntry
+	6,  // 39: wuwei.host.v2.HostEvent.layer:type_name -> wuwei.host.v2.EventSourceLayer
+	58, // 40: wuwei.host.v2.HostEvent.lifecycle:type_name -> wuwei.host.v2.AgentLifecycleEvent
+	59, // 41: wuwei.host.v2.HostEvent.status_changed:type_name -> wuwei.host.v2.AgentStatusEvent
+	60, // 42: wuwei.host.v2.HostEvent.tool:type_name -> wuwei.host.v2.ToolActivityEvent
+	61, // 43: wuwei.host.v2.HostEvent.message:type_name -> wuwei.host.v2.MessageEvent
+	62, // 44: wuwei.host.v2.HostEvent.permission:type_name -> wuwei.host.v2.PermissionPromptEvent
+	63, // 45: wuwei.host.v2.HostEvent.heartbeat:type_name -> wuwei.host.v2.HeartbeatEvent
+	24, // 46: wuwei.host.v2.AgentLifecycleEvent.agent:type_name -> wuwei.host.v2.AgentInstance
+	23, // 47: wuwei.host.v2.AgentStatusEvent.status:type_name -> wuwei.host.v2.AgentStatus
+	14, // 48: wuwei.host.v2.CapabilityRule.ToolsEntry.value:type_name -> wuwei.host.v2.ToolAllowlist
+	18, // 49: wuwei.host.v2.DiscoverCapabilitiesResponse.CatalogsEntry.value:type_name -> wuwei.host.v2.AgentCapabilityCatalog
+	15, // 50: wuwei.host.v2.SpawnAgentRequest.CapabilityRulesEntry.value:type_name -> wuwei.host.v2.CapabilityRule
+	7,  // 51: wuwei.host.v2.HostService.GetHostInfo:input_type -> wuwei.host.v2.GetHostInfoRequest
+	11, // 52: wuwei.host.v2.HostService.ListMachines:input_type -> wuwei.host.v2.ListMachinesRequest
+	25, // 53: wuwei.host.v2.HostService.ListAgents:input_type -> wuwei.host.v2.ListAgentsRequest
+	27, // 54: wuwei.host.v2.HostService.GetAgent:input_type -> wuwei.host.v2.GetAgentRequest
+	29, // 55: wuwei.host.v2.HostService.SpawnAgent:input_type -> wuwei.host.v2.SpawnAgentRequest
+	31, // 56: wuwei.host.v2.HostService.KillAgent:input_type -> wuwei.host.v2.KillAgentRequest
+	33, // 57: wuwei.host.v2.HostService.LabelAgent:input_type -> wuwei.host.v2.LabelAgentRequest
+	35, // 58: wuwei.host.v2.HostService.SendPrompt:input_type -> wuwei.host.v2.SendPromptRequest
+	37, // 59: wuwei.host.v2.HostService.SendKeys:input_type -> wuwei.host.v2.SendKeysRequest
+	39, // 60: wuwei.host.v2.HostService.InterruptAgent:input_type -> wuwei.host.v2.InterruptAgentRequest
+	41, // 61: wuwei.host.v2.HostService.ReadOutput:input_type -> wuwei.host.v2.ReadOutputRequest
+	43, // 62: wuwei.host.v2.HostService.RespondPermission:input_type -> wuwei.host.v2.RespondPermissionRequest
+	45, // 63: wuwei.host.v2.HostService.AttachTerminal:input_type -> wuwei.host.v2.AttachTerminalRequest
+	51, // 64: wuwei.host.v2.HostService.SubscribeEvents:input_type -> wuwei.host.v2.SubscribeEventsRequest
+	53, // 65: wuwei.host.v2.HostService.ListRecentEvents:input_type -> wuwei.host.v2.ListRecentEventsRequest
+	55, // 66: wuwei.host.v2.HostService.ReportHookEvent:input_type -> wuwei.host.v2.ReportHookEventRequest
+	17, // 67: wuwei.host.v2.HostService.DiscoverCapabilities:input_type -> wuwei.host.v2.DiscoverCapabilitiesRequest
+	20, // 68: wuwei.host.v2.HostService.PreviewLaunchPlan:input_type -> wuwei.host.v2.PreviewLaunchPlanRequest
+	8,  // 69: wuwei.host.v2.HostService.GetHostInfo:output_type -> wuwei.host.v2.GetHostInfoResponse
+	13, // 70: wuwei.host.v2.HostService.ListMachines:output_type -> wuwei.host.v2.ListMachinesResponse
+	26, // 71: wuwei.host.v2.HostService.ListAgents:output_type -> wuwei.host.v2.ListAgentsResponse
+	28, // 72: wuwei.host.v2.HostService.GetAgent:output_type -> wuwei.host.v2.GetAgentResponse
+	30, // 73: wuwei.host.v2.HostService.SpawnAgent:output_type -> wuwei.host.v2.SpawnAgentResponse
+	32, // 74: wuwei.host.v2.HostService.KillAgent:output_type -> wuwei.host.v2.KillAgentResponse
+	34, // 75: wuwei.host.v2.HostService.LabelAgent:output_type -> wuwei.host.v2.LabelAgentResponse
+	36, // 76: wuwei.host.v2.HostService.SendPrompt:output_type -> wuwei.host.v2.SendPromptResponse
+	38, // 77: wuwei.host.v2.HostService.SendKeys:output_type -> wuwei.host.v2.SendKeysResponse
+	40, // 78: wuwei.host.v2.HostService.InterruptAgent:output_type -> wuwei.host.v2.InterruptAgentResponse
+	42, // 79: wuwei.host.v2.HostService.ReadOutput:output_type -> wuwei.host.v2.ReadOutputResponse
+	44, // 80: wuwei.host.v2.HostService.RespondPermission:output_type -> wuwei.host.v2.RespondPermissionResponse
+	48, // 81: wuwei.host.v2.HostService.AttachTerminal:output_type -> wuwei.host.v2.AttachTerminalResponse
+	52, // 82: wuwei.host.v2.HostService.SubscribeEvents:output_type -> wuwei.host.v2.SubscribeEventsResponse
+	54, // 83: wuwei.host.v2.HostService.ListRecentEvents:output_type -> wuwei.host.v2.ListRecentEventsResponse
+	56, // 84: wuwei.host.v2.HostService.ReportHookEvent:output_type -> wuwei.host.v2.ReportHookEventResponse
+	19, // 85: wuwei.host.v2.HostService.DiscoverCapabilities:output_type -> wuwei.host.v2.DiscoverCapabilitiesResponse
+	21, // 86: wuwei.host.v2.HostService.PreviewLaunchPlan:output_type -> wuwei.host.v2.PreviewLaunchPlanResponse
+	69, // [69:87] is the sub-list for method output_type
+	51, // [51:69] is the sub-list for method input_type
+	51, // [51:51] is the sub-list for extension type_name
+	51, // [51:51] is the sub-list for extension extendee
+	0,  // [0:51] is the sub-list for field type_name
 }
 
-func init() { file_wuwei_host_v1_host_proto_init() }
-func file_wuwei_host_v1_host_proto_init() {
-	if File_wuwei_host_v1_host_proto != nil {
+func init() { file_wuwei_host_v2_host_proto_init() }
+func file_wuwei_host_v2_host_proto_init() {
+	if File_wuwei_host_v2_host_proto != nil {
 		return
 	}
-	file_wuwei_host_v1_host_proto_msgTypes[44].OneofWrappers = []any{
+	file_wuwei_host_v2_host_proto_msgTypes[38].OneofWrappers = []any{
 		(*AttachTerminalRequest_Init)(nil),
 		(*AttachTerminalRequest_InputData)(nil),
 		(*AttachTerminalRequest_Resize)(nil),
 		(*AttachTerminalRequest_Focus)(nil),
 	}
-	file_wuwei_host_v1_host_proto_msgTypes[47].OneofWrappers = []any{
+	file_wuwei_host_v2_host_proto_msgTypes[41].OneofWrappers = []any{
 		(*AttachTerminalResponse_Ready)(nil),
 		(*AttachTerminalResponse_OutputData)(nil),
 		(*AttachTerminalResponse_Resized)(nil),
 		(*AttachTerminalResponse_Closed)(nil),
 	}
-	file_wuwei_host_v1_host_proto_msgTypes[56].OneofWrappers = []any{
+	file_wuwei_host_v2_host_proto_msgTypes[50].OneofWrappers = []any{
 		(*HostEvent_Lifecycle)(nil),
 		(*HostEvent_StatusChanged)(nil),
 		(*HostEvent_Tool)(nil),
@@ -5346,18 +4988,18 @@ func file_wuwei_host_v1_host_proto_init() {
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
-			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wuwei_host_v1_host_proto_rawDesc), len(file_wuwei_host_v1_host_proto_rawDesc)),
+			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wuwei_host_v2_host_proto_rawDesc), len(file_wuwei_host_v2_host_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   73,
+			NumMessages:   67,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
-		GoTypes:           file_wuwei_host_v1_host_proto_goTypes,
-		DependencyIndexes: file_wuwei_host_v1_host_proto_depIdxs,
-		EnumInfos:         file_wuwei_host_v1_host_proto_enumTypes,
-		MessageInfos:      file_wuwei_host_v1_host_proto_msgTypes,
+		GoTypes:           file_wuwei_host_v2_host_proto_goTypes,
+		DependencyIndexes: file_wuwei_host_v2_host_proto_depIdxs,
+		EnumInfos:         file_wuwei_host_v2_host_proto_enumTypes,
+		MessageInfos:      file_wuwei_host_v2_host_proto_msgTypes,
 	}.Build()
-	File_wuwei_host_v1_host_proto = out.File
-	file_wuwei_host_v1_host_proto_goTypes = nil
-	file_wuwei_host_v1_host_proto_depIdxs = nil
+	File_wuwei_host_v2_host_proto = out.File
+	file_wuwei_host_v2_host_proto_goTypes = nil
+	file_wuwei_host_v2_host_proto_depIdxs = nil
 }

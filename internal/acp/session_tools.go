@@ -28,14 +28,14 @@ type SessionTools struct {
 	Issue    string              `json:"tools_issue,omitempty"`
 }
 
-func ReadSessionTools(ctx context.Context, machine string, req SessionToolRequest) SessionTools {
+func ReadSessionTools(ctx context.Context, req SessionToolRequest) SessionTools {
 	ctx, cancel := context.WithTimeout(ctx, 2200*time.Millisecond)
 	defer cancel()
 	payload, err := json.Marshal(req)
 	if err != nil {
 		return SessionTools{Issue: "reader"}
 	}
-	raw, err := runSessionReader(ctx, machine, toolReader, payload, 2)
+	raw, err := runSessionReader(ctx, toolReader, payload)
 	var data SessionTools
 	if err != nil || json.Unmarshal(raw, &data) != nil {
 		return SessionTools{Issue: "reader"}

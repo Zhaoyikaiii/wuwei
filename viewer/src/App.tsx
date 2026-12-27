@@ -1,5 +1,6 @@
 import {flushSync} from 'react-dom'
 import {inboxKey} from './inboxModel'
+import type {HerdrInboxItem} from './mygo'
 import {milestone, trackVault} from './performanceStats'
 import {groupLabel} from './groupState'
 import type {MarkTarget} from './Annotations'
@@ -69,7 +70,7 @@ import {PersonalCanvas, usePersonalCanvas} from './PersonalCanvas'
 import {selectedText} from './AuxiliaryModel'
 import {useAgentCards} from './useAgentCards'
 import {useCanvasTerminals} from './useCanvasTerminals'
-import {useMCPTunnels} from './useMCPTunnels'
+import {useMCPStatus} from './useMCPStatus'
 import {useAutoMCPRepair} from './mcpRepair'
 import {Desktop, events, type IndexEvent} from './mygo'
 import {requestWorkspacePdf} from './workspaceSearch'
@@ -323,7 +324,7 @@ function Workspace() {
     document.querySelector<HTMLTextAreaElement>('.personal-composer textarea')?.focus()
   }, [captureSelection])
   const inbox = useHerdrInbox(walk.root, group.id, agents, mobile || dialog === 'inbox', mobile ? mobileStatus : undefined)
-  const mcpTunnels = useMCPTunnels(walk.root)
+  const mcpStatus = useMCPStatus(walk.root)
   const terminals = terminalActivity(agents.herdr, agents.cards)
   const visibleRef = useRef(walk.visible); visibleRef.current = walk.visible
   const canvasTerminals = useCanvasTerminals(walk.root, group.id, mobile ? null : agents.herdr, agents.herdrScope, () => visibleRef.current, () => walk.viewportCenter.current)
@@ -360,7 +361,7 @@ function Workspace() {
   }, [])
   const openCreated = useCallback((path: string, placement: Placement) => { setMenu(null); closeDrawer(); walk.created(path, placement) }, [closeDrawer, walk.created])
   const desk = useWorkspace(walk.root, group.id, update, data.nodes, refresh, search, walk.open, openCreated, openSchema, openSettings)
-  useAutoMCPRepair(mcpTunnels.snapshot, desk.setIssue)
+  useAutoMCPRepair(mcpStatus.snapshot, desk.setIssue)
 
   useEffect(() => {
     const views = desk.info.views
@@ -435,6 +436,22 @@ function Workspace() {
       desk.setIssue(tr('打开终端失败 · {0}', errorText(e)))
     }
   }, [desk, group.launch, clearPeekTimer, workflowsOpen, workflowsMinimized, minimizeWorkflows, agents])
+
+  const showRemoteTerminal = useEffectEvent((event: Event) => {
+    const {terminal, current_vault} = (event as CustomEvent<HerdrInboxItem>).detail
+    setMenu(null)
+    if (workflowsOpen && !workflowsMinimized) minimizeWorkflows()
+    if (current_vault && terminal.group_id === group.id && terminal.state === 'live') {
+      void agents.openTerminalInPanel(terminal).catch(e => desk.setIssue(errorText(e)))
+    } else {
+      inbox.setTarget(inboxKey(terminal))
+      setDialog('inbox')
+    }
+  })
+  useEffect(() => {
+    window.addEventListener('wuwei:show-remote-terminal', showRemoteTerminal)
+    return () => window.removeEventListener('wuwei:show-remote-terminal', showRemoteTerminal)
+  }, [])
 
   const openShellTerminal = useCallback(() => openGroupTerminal(true), [openGroupTerminal])
 
@@ -1518,7 +1535,7 @@ function Workspace() {
         items.push({
           id: 'inbox.select:' + inboxKey(t), category: 'workspace', icon: 'terminal',
           title: tr('终端') + ' · ' + (t.title || t.name || t.agent || t.program || t.address),
-          description: [t.machine || tr('本机'), row.current_vault && t.group_id ? names.get(t.group_id) : t.vault, t.cwd].filter(Boolean).join(' · '),
+          description: [t.machine || tr('服务端'), row.current_vault && t.group_id ? names.get(t.group_id) : t.vault, t.cwd].filter(Boolean).join(' · '),
           keywords: ['terminal', 'herdr', 'inbox', t.agent || ''],
           run: () => { inbox.setTarget(inboxKey(t)); setDialog('inbox') },
         })
@@ -1671,7 +1688,7 @@ function Workspace() {
 
   if (mobile) return <Desk value={desk}>
     <MobileShell key={JSON.stringify([walk.root, inboxRequest])} view={view} vault={vaultLabel} groups={walk.allGroups} agents={agents} inbox={inbox}
-      onCanvas={switchView} mcp={mcpTunnels} issue={indexIssue || desk.issue || gitSync.outcome?.error}
+      onCanvas={switchView} mcp={mcpStatus} issue={indexIssue || desk.issue || gitSync.outcome?.error}
       retryPull={gitBarQuery.error || portable.pull.error
         ? () => void (gitBarQuery.error ? gitBarQuery.refetch() : portable.pull.refetch()) : undefined} />
   </Desk>
@@ -1766,7 +1783,8 @@ function Workspace() {
                   )}
                   {effectiveSidebar === 'settings' && (
                     <SettingsPanel key={'settings-' + desk.root} tab={settingsTab} setTab={setSettingsTab}
-                      walk={walk} agents={agents} mcpTunnels={mcpTunnels}
+                      walk={walk} agents={agents} mcpStatus={mcpStatus} inbox={inbox}
+                      openSessions={machine => { inbox.setTarget(''); inbox.setTargetMachine(machine); setDialog('inbox') }}
                       vault={{...indexProps, ...vaultControls, error: vaultError, openGit: () => setDialog('git'),
                         openSchema: () => openSchema(), openHelp: () => setDialog('help')}}
                       appearance={<Appearance />} />
@@ -1968,17 +1986,17 @@ function Workspace() {
                       <code>{tr('远端')}</code>
                     </button>
                   )}
-                  {mcpTunnels.snapshot && (
+                  {mcpStatus.snapshot && (
                     <button
                       type="button"
                       className="statusbar-btn statusbar-mcp"
-                      data-tone={mcpTunnels.summary.tone}
+                      data-tone={mcpStatus.summary.tone}
                       aria-pressed={sidebar === 'settings' && settingsTab === 'mcp'}
-                      title={mcpTunnels.summary.tooltip}
+                      title={mcpStatus.summary.tooltip}
                       onClick={() => openSettings('mcp')}
                     >
-                      <i className="mcp-dot" data-tone={mcpTunnels.summary.tone} aria-hidden="true" />
-                      <span>{mcpTunnels.summary.label}</span>
+                      <i className="mcp-dot" data-tone={mcpStatus.summary.tone} aria-hidden="true" />
+                      <span>{mcpStatus.summary.label}</span>
                     </button>
                   )}
                   {portable.openError && <button className="text-button" title={portable.openError}

@@ -2,7 +2,7 @@ package wuwei
 
 import (
 	"bytes"
-	"context"
+	_ "embed"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -12,8 +12,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
+
+//go:embed agent_files.py
+var agentFileScript string
 
 func TestLocalAgentFiles(t *testing.T) {
 	for _, tc := range []struct{ kind, client, path, name, body string }{
@@ -106,6 +108,46 @@ func TestLocalAgentFiles(t *testing.T) {
 	for _, req := range []AgentFileRequest{{Action: "remove"}, {Local: true, Machine: "workspace", Action: "remove"}, {Local: true, Action: "install"}} {
 		if _, err := ManageAgentFiles(t.Context(), nil, req); err == nil {
 			t.Fatal(req)
+		}
+	}
+}
+
+func TestProbeManagedWuwei(t *testing.T) {
+	const endpoint = "http://127.0.0.1:4319/mcp"
+	req := AgentFileRequest{Client: "codex", Machine: "demo", wuweiURL: endpoint, wuweiToken: "expected"}
+	for _, tc := range []struct {
+		status, config string
+	}{
+		{"missing", "[mcp_servers.other]\ncommand='unrelated'"},
+		{"disabled", "[mcp_servers.wuwei]\nenabled=false"},
+		{"custom", "[mcp_servers.wuwei]\ncommand='never-execute'"},
+		{"custom", "[mcp_servers.wuwei]\nurl='https://example.com/mcp'"},
+		{"address", "[mcp_servers.wuwei]\nurl='http://127.0.0.1:4318/mcp'\nhttp_headers={Authorization='Bearer expected'}"},
+		{"auth", "[mcp_servers.wuwei]\nurl='" + endpoint + "'\nhttp_headers={Authorization='Bearer wrong'}"},
+		{"verified", "[mcp_servers.wuwei]\nurl='" + endpoint + "'\nhttp_headers={Authorization='Bearer expected',Extra='private'}"},
+	} {
+		calls := 0
+		peer := func(op fileOp) (fileReply, error) {
+			switch op.Action {
+			case "read":
+				if op.Path != ".codex/config.toml" {
+					t.Fatal(op.Path)
+				}
+				return fileReply{Data: []byte(tc.config)}, nil
+			case "probe":
+				calls++
+				if op.Probe.URL != endpoint || op.Probe.Command != "" || len(op.Probe.Headers) != 1 || op.Probe.Headers["Authorization"] != "Bearer expected" {
+					t.Fatal("probe used unmanaged parameters")
+				}
+				return fileReply{Protocol: "2025-06-18"}, nil
+			default:
+				t.Fatal("unexpected operation", op.Action)
+				return fileReply{}, nil
+			}
+		}
+		status, err := (mcpConfigDirs{}).probeWuwei(t.Context(), req, peer)
+		if err != nil || status != tc.status || (calls == 1) != (status == "verified") || calls > 1 {
+			t.Fatalf("wanted %s, got %s, calls=%d err=%v", tc.status, status, calls, err)
 		}
 	}
 }
@@ -228,36 +270,11 @@ func TestWuweiConnectionRepair(t *testing.T) {
 }
 
 func TestAgentFileRoundtrip(t *testing.T) {
-	// 在隔离的 HOME 中验证覆盖与移除。显式指定 SSH 时也只写入远端临时目录。
 	var peer remoteFiles
 	var home string
-	if target := os.Getenv("WUWEI_FILE_TEST_SSH"); target != "" {
-		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-		defer cancel()
-		ssh := func(cmd string) string {
-			c := exec.CommandContext(ctx, "ssh", "-T", "-o", "ClearAllForwardings=yes", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "--", target, cmd)
-			out, err := c.Output()
-			if err != nil {
-				t.Fatal(err)
-			}
-			return strings.TrimSpace(string(out))
-		}
-		home = ssh("mktemp -d /tmp/wuwei-test.XXXXXXXXXX")
-		if !strings.HasPrefix(home, "/tmp/wuwei-test.") || !agentFileName.MatchString(strings.TrimPrefix(home, "/tmp/")) {
-			t.Fatal("unexpected test path")
-		}
-		defer ssh("python3 -c 'import shutil; shutil.rmtree(\"" + home + "\")'")
-		old := agentFileScript
-		agentFileScript = "import os\nos.environ[\"HOME\"]=\"" + home + "\"\n" + old
-		var err error
-		peer, err = sshAgentFiles(ctx, target)
-		defer func() { agentFileScript = old }()
-		if err != nil {
-			t.Fatal(err)
-		}
-	} else {
+	{
 		if runtime.GOOS == "windows" {
-			t.Skip("set WUWEI_FILE_TEST_SSH to test a POSIX peer")
+			t.Skip("POSIX fixture")
 		}
 		if _, err := exec.LookPath("python3"); err != nil {
 			t.Skip("python3 unavailable")
@@ -343,9 +360,9 @@ func TestAgentFileRoundtrip(t *testing.T) {
 					}
 				}
 			}
-			if target := os.Getenv("WUWEI_FILE_TEST_SSH"); target != "" && tc.kind == "mcp" {
+			if tc.kind == "mcp" {
 				// 与已有服务并存，确保一键接入不会覆盖其他配置。
-				res, err := InstallRemoteHTTPMCP(t.Context(), target, target, tc.client, "http://127.0.0.1:4318/mcp", "test-only")
+				res, err := installClientMCP(peer, "client", tc.client, "http://127.0.0.1:4318/mcp", "test-only")
 				if err != nil || !strings.HasPrefix(res.ConfigPath, home+"/") || res.BackupPath == "" {
 					t.Fatalf("remote setup failed: %v", err)
 				}

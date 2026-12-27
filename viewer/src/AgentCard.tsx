@@ -236,7 +236,7 @@ export function AgentCard({card, liveTerm, active, vaultRoot, controller, cards,
               <button type="button" className="primary-button" onClick={() => void controller.sendHerdrKeys(card.id, card.terminal!, ['enter'])}>{tr('确认 Enter')}</button>
               <button type="button" className="plain-button" onClick={() => void controller.sendHerdrKeys(card.id, card.terminal!, ['y', 'enter'])}>{tr('确认 y')}</button>
               <button type="button" className="plain-button" onClick={() => void controller.sendHerdrKeys(card.id, card.terminal!, ['esc'])}>{tr('取消 Esc')}</button>
-              <button type="button" className="agent-yolo-quick" onClick={() => void controller.focusHerdr(card.id, card.terminal!, 'focus')}>{tr('切到 Herdr 处理')}</button>
+              {!card.terminal?.includes('/') && <button type="button" className="agent-yolo-quick" onClick={() => void controller.focusHerdr(card.id, card.terminal!, 'focus')}>{tr('切到 Herdr 处理')}</button>}
             </div>
           </div>
         )}

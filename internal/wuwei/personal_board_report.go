@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 )
 
 // The report is a projection of the selected session's recent structured
@@ -34,7 +34,7 @@ type reportCall struct {
 
 // ListRecentEvents is ordered by the host. Tool events carry no turn number.
 // Refuse to attribute them without an explicit boundary in this same window.
-func turnReport(events []*hostv1.HostEvent, agent agentSummary, cwd, root string) *boardReport {
+func turnReport(events []*hostv2.HostEvent, agent agentSummary, cwd, root string) *boardReport {
 	r := &boardReport{}
 	if agent.Turn == 0 {
 		return r

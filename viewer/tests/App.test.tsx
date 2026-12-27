@@ -46,6 +46,7 @@ beforeEach(async () => {
     }
     if (path === '/api/library') vault = JSON.parse(String(init.body)).root
     const responses: Record<string, unknown> = {
+      '/api/mcp/status': {available: true, port: 4317, clients: []},
       '/api/status': {root: vault, vectors: {}, revision: 1}, '/api/library': {root: vault},
       '/api/graph': {nodes: [], edges: []}, '/api/canvas/view-paths': [],
       '/api/canvas/workspace': {aliases: {}, folders: [], tags: [], relations: [], views: [{name: 'Board', entity: 'task'}],

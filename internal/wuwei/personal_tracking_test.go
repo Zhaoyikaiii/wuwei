@@ -13,7 +13,7 @@ func trackingTurn(t *testing.T, h *libraryHost) (*personalTurn, agentSummary, pe
 	t.Helper()
 	root := h.activeRoot()
 	turn := &personalTurn{root: root, dir: h.personalChatDir(root), lookupAllowed: true, ctx: t.Context()}
-	agent := agentSummary{ID: "devbox/t2", Machine: "devbox", Created: 124, State: "working"}
+	agent := agentSummary{ID: "t2", Machine: "devbox", Created: 124, State: "working"}
 	link := personal.AgentLink{Path: "tasks/ship.md", Task: "发布", Machine: agent.Machine, Created: agent.Created, SyncStatus: "todo"}
 	return turn, agent, link
 }

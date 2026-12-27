@@ -11,7 +11,6 @@ use crate::{
         host_event::Payload,
         host_service_server::{HostService, HostServiceServer},
     },
-    remote::{RemoteManager, provision_remote, validate_ssh_target},
 };
 use std::{
     collections::HashSet,
@@ -35,7 +34,6 @@ pub struct HostServiceImpl {
     pub hook_endpoint: String,
     pub bus: EventBus,
     pub herdr: Arc<dyn HerdrBackend>,
-    pub remote: RemoteManager,
     pub launcher_exe: PathBuf,
 }
 
@@ -93,55 +91,16 @@ impl HostServiceImpl {
             || name == self.local()
     }
 
-    async fn provision(&self, target: &str, via: bool) -> Result<(), String> {
-        if target.is_empty() {
-            return Ok(());
-        }
-        if !via {
-            validate_ssh_target(target)?;
-        }
-        let warning = match provision_remote(target, via, &self.launcher_exe).await {
-            Ok(outcome) => outcome.warning,
-            Err(e) => Some(e),
-        };
-        if let Some(warning) = warning {
-            eprintln!("wuwei-hostd: remote provisioning: {warning}");
-        }
-        Ok(())
-    }
-
-    async fn federate(&self, machine: &pb::MachineInfo) {
-        if !machine.local
-            && !machine.via
-            && !machine.target.is_empty()
-            && let Err(e) = self
-                .remote
-                .connect_peer(machine.clone(), self.bus.clone())
-                .await
-        {
-            eprintln!("wuwei-hostd: federation for {}: {e}", machine.name);
-        }
-    }
-
     async fn agents(&self, req: pb::ListAgentsRequest) -> Result<pb::ListAgentsResponse, Status> {
         let scan = req.include_unmanaged && self.is_local(&req.machine);
-        let remote = if req.machine.is_empty() {
-            req.include_unmanaged
-        } else {
-            !self.is_local(&req.machine) && self.remote.get_client(&req.machine).is_some()
-        };
+        if !self.is_local(&req.machine) {
+            return Err(Status::not_found("unknown local machine"));
+        }
         let (mut agents, machines) = match self.herdr.list_terminals().await {
             Ok(list) => list,
-            Err(_) if scan || remote => (Vec::new(), Vec::new()),
+            Err(_) if scan => (Vec::new(), Vec::new()),
             Err(e) => return Err(backend_error(e)),
         };
-        if req.machine != "local" {
-            self.remote.reconcile_machines(
-                machines.clone(),
-                self.bus.clone(),
-                Some(self.launcher_exe.clone()),
-            );
-        }
         if scan {
             let local = self.local();
             let pids: HashSet<_> = agents
@@ -169,16 +128,7 @@ impl HostServiceImpl {
                 && (req.group_id.is_empty() || req.group_id == a.group_id)
                 && (req.include_finished || a.state != "finished")
         });
-        if remote {
-            // The peer applies its own path semantics to vault_root. Keep
-            // Herdr's addresses first when it already knows the same process.
-            agents.extend(
-                self.remote
-                    .list_remote_agents(&req.machine, req.clone())
-                    .await,
-            );
-            deduplicate_agents(&mut agents);
-        }
+        deduplicate_agents(&mut agents);
         Ok(pb::ListAgentsResponse { agents, machines })
     }
 }
@@ -205,58 +155,6 @@ impl HostService for HostServiceImpl {
     ) -> Reply<pb::ListMachinesResponse> {
         let machines = self.herdr.list_machines().await.map_err(backend_error)?;
         Ok(Response::new(pb::ListMachinesResponse { machines }))
-    }
-    async fn add_machine(
-        &self,
-        req: Request<pb::AddMachineRequest>,
-    ) -> Reply<pb::AddMachineResponse> {
-        let req = req.into_inner();
-        if !req.via.is_empty() && !req.target.is_empty() {
-            return Err(Status::invalid_argument("give either target or via"));
-        }
-        let via = !req.via.is_empty();
-        self.provision(if via { &req.via } else { &req.target }, via)
-            .await
-            .map_err(Status::invalid_argument)?;
-        let machine = self.herdr.add_machine(req).await.map_err(backend_error)?;
-        self.federate(&machine).await;
-        Ok(Response::new(pb::AddMachineResponse {
-            machine: Some(machine),
-        }))
-    }
-    async fn connect_machine(
-        &self,
-        req: Request<pb::ConnectMachineRequest>,
-    ) -> Reply<pb::ConnectMachineResponse> {
-        let name = req.into_inner().name;
-        if let Ok(machines) = self.herdr.list_machines().await
-            && let Some(machine) = machines.iter().find(|m| m.name == name && !m.local)
-        {
-            self.provision(&machine.target, machine.via)
-                .await
-                .map_err(Status::invalid_argument)?;
-        }
-        let machine = self
-            .herdr
-            .connect_machine(name)
-            .await
-            .map_err(backend_error)?;
-        self.federate(&machine).await;
-        Ok(Response::new(pb::ConnectMachineResponse {
-            machine: Some(machine),
-        }))
-    }
-    async fn remove_machine(
-        &self,
-        req: Request<pb::RemoveMachineRequest>,
-    ) -> Reply<pb::RemoveMachineResponse> {
-        let name = req.into_inner().name;
-        self.remote.disconnect(&name);
-        self.herdr
-            .remove_machine(name)
-            .await
-            .map_err(backend_error)?;
-        Ok(Response::new(pb::RemoveMachineResponse {}))
     }
     async fn list_agents(
         &self,
@@ -286,15 +184,12 @@ impl HostService for HostServiceImpl {
         req: Request<pb::SpawnAgentRequest>,
     ) -> Reply<pb::SpawnAgentResponse> {
         let mut req = req.into_inner();
-        let hook = if self.is_local(&req.machine) {
-            req.machine.clear();
-            Some(self.hook_endpoint.clone())
-        } else {
-            self.remote.hook_url(&req.machine)
-        };
-        if let Some(url) = hook {
-            req.env.insert("WUWEI_HOSTD_HOOK_URL".into(), url);
+        if !self.is_local(&req.machine) {
+            return Err(Status::not_found("unknown local machine"));
         }
+        req.machine.clear();
+        req.env
+            .insert("WUWEI_HOSTD_HOOK_URL".into(), self.hook_endpoint.clone());
         let agent = self
             .herdr
             .spawn_terminal(req, self.launcher_exe.clone())
@@ -303,10 +198,7 @@ impl HostService for HostServiceImpl {
         Ok(Response::new(pb::SpawnAgentResponse { agent: Some(agent) }))
     }
     async fn kill_agent(&self, req: Request<pb::KillAgentRequest>) -> Reply<pb::KillAgentResponse> {
-        let mut req = req.into_inner();
-        if let Some(mut client) = self.remote.route_agent(&mut req.agent_id) {
-            return client.kill_agent(req).await;
-        }
+        let req = req.into_inner();
         self.herdr
             .kill_terminal(req.agent_id)
             .await
@@ -329,12 +221,9 @@ impl HostService for HostServiceImpl {
         &self,
         req: Request<pb::SendPromptRequest>,
     ) -> Reply<pb::SendPromptResponse> {
-        let mut r = req.into_inner();
+        let r = req.into_inner();
         if r.agent_id.is_empty() {
             return Err(Status::invalid_argument("agent_id is required"));
-        }
-        if let Some(mut client) = self.remote.route_agent(&mut r.agent_id) {
-            return client.send_prompt(r).await;
         }
         let local = self.local();
         let native =
@@ -415,10 +304,7 @@ impl HostService for HostServiceImpl {
         &self,
         req: Request<pb::RespondPermissionRequest>,
     ) -> Reply<pb::RespondPermissionResponse> {
-        let mut r = req.into_inner();
-        if let Some(mut client) = self.remote.route_agent(&mut r.agent_id) {
-            return client.respond_permission(r).await;
-        }
+        let r = req.into_inner();
         // The PTY transport only has keys, not a structured permission reply RPC.
         let key = match r.option_id.as_str() {
             "allow" | "yes" => "y",
@@ -545,15 +431,9 @@ impl HostService for HostServiceImpl {
         &self,
         req: Request<pb::DiscoverCapabilitiesRequest>,
     ) -> Reply<pb::DiscoverCapabilitiesResponse> {
-        let mut r = req.into_inner();
-        if !r.machine.is_empty() && !self.is_local(&r.machine) {
-            let machine = std::mem::take(&mut r.machine);
-            return self
-                .remote
-                .discover_remote_capabilities(&machine, r)
-                .await
-                .map(Response::new)
-                .map_err(backend_error);
+        let r = req.into_inner();
+        if !self.is_local(&r.machine) {
+            return Err(Status::not_found("unknown local machine"));
         }
         let catalogs =
             blocking(move || capabilities::discover_capabilities(r.kind(), root(&r.root)))
@@ -692,6 +572,9 @@ pub async fn start_grpc_server(
 }
 
 pub async fn run_daemon(listen: SocketAddr, hook_listen: SocketAddr) -> Result<(), String> {
+    if !listen.ip().is_loopback() || !hook_listen.ip().is_loopback() {
+        return Err("daemon only serves loopback. Use connect-ws on other machines.".into());
+    }
     let hostname = sysinfo::System::host_name().unwrap_or_else(|_| "local".into());
     let machine_id = std::env::var("WUWEI_MACHINE_ID").unwrap_or_else(|_| hostname.clone());
     let launcher_exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -711,7 +594,6 @@ pub async fn run_daemon(listen: SocketAddr, hook_listen: SocketAddr) -> Result<(
         hook_endpoint: hook_endpoint.clone(),
         bus,
         herdr: herdr.clone(),
-        remote: RemoteManager::new(),
         launcher_exe,
     };
     let (addr, mut server) = start_grpc_server(listen, svc)
@@ -726,7 +608,7 @@ pub async fn run_daemon(listen: SocketAddr, hook_listen: SocketAddr) -> Result<(
         }
         tokio::select!{
             r=tokio::signal::ctrl_c()=>r.map_err(|e|e.to_string()),
-            _=ssh_session_closed(), if std::env::var_os("WUWEI_HOSTD_EXIT_ON_EOF").is_some()=>Ok(()),
+            _=parent_closed(), if std::env::var_os("WUWEI_HOSTD_EXIT_ON_EOF").is_some()=>Ok(()),
             _=&mut server=>Err("gRPC server stopped".into()),
             _=&mut hook=>Err("hook server stopped".into()),
         }
@@ -737,9 +619,8 @@ pub async fn run_daemon(listen: SocketAddr, hook_listen: SocketAddr) -> Result<(
     result
 }
 
-// A non-PTY SSH session does not guarantee SIGHUP. The controller holds
-// stdin open for this daemon's lifetime, including while the tunnel is idle.
-async fn ssh_session_closed() {
+// A private daemon exits with its parent process.
+async fn parent_closed() {
     let (tx, rx) = tokio::sync::oneshot::channel();
     std::thread::spawn(move || {
         let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
@@ -763,7 +644,6 @@ mod tests {
             hostname: "local".into(),
             hook_endpoint: "http://127.0.0.1:4567/hook".into(),
             herdr: Arc::new(MockHerdrBackend::new(bus.clone())),
-            remote: RemoteManager::new(),
             launcher_exe: "wuwei-hostd".into(),
             bus,
         }
@@ -806,280 +686,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tonic_federation() {
-        if std::env::var_os("WUWEI_TEST_IDLE_CLI").is_some() {
-            // A real, idle process for both daemons' unmanaged scans.
-            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
-            return;
-        }
-        timeout(Duration::from_secs(25), exercise_federation())
-            .await
-            .unwrap();
-    }
-
-    async fn exercise_federation() {
-        let temp = tempfile::tempdir().unwrap();
-        let cli = temp
-            .path()
-            .join(format!("codex{}", std::env::consts::EXE_SUFFIX));
-        std::fs::copy(std::env::current_exe().unwrap(), &cli).unwrap();
-        let mut idle = tokio::process::Command::new(cli)
-            .args(["--exact", "server::tests::tonic_federation"])
-            .env("WUWEI_TEST_IDLE_CLI", "1")
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        let pid = idle.id().unwrap();
-        let local_bus = EventBus::new();
-        let remote_bus = EventBus::new();
-        let svc = service(local_bus.clone());
-        let manager = svc.remote.clone();
-        let bind = "127.0.0.1:0".parse().unwrap();
-        let (local_addr, local_server) = start_grpc_server(bind, svc).await.unwrap();
-        let mut peer = service(remote_bus.clone());
-        let remote_hook = "http://127.0.0.1:4568/hook";
-        peer.hook_endpoint = remote_hook.into();
-        let (remote_addr, remote_server) = start_grpc_server(bind, peer).await.unwrap();
-        let mut local = HostServiceClient::connect(format!("http://{local_addr}"))
-            .await
-            .unwrap();
-        let endpoint = format!("http://{remote_addr}");
-        let mut remote = HostServiceClient::connect(endpoint.clone()).await.unwrap();
-        let machine = local
-            .add_machine(pb::AddMachineRequest {
-                name: "devbox".into(),
-                ..Default::default()
-            })
-            .await
-            .unwrap()
-            .into_inner()
-            .machine
-            .unwrap();
-        manager
-            .attach_peer_endpoint(machine.clone(), endpoint.clone(), local_bus.clone())
-            .await
-            .unwrap();
-        manager
-            .attach_peer_endpoint(machine, endpoint, local_bus.clone())
-            .await
-            .unwrap();
-        assert_eq!(manager.list_connected_names(), ["devbox"]);
-        assert_eq!(manager.hook_url("devbox").as_deref(), Some(remote_hook));
-
-        let spawn = pb::SpawnAgentRequest {
-            kind: "codex".into(),
-            ..Default::default()
-        };
-        let here = local
-            .spawn_agent(spawn.clone())
-            .await
-            .unwrap()
-            .into_inner()
-            .agent
-            .unwrap();
-        let there = remote
-            .spawn_agent(spawn)
-            .await
-            .unwrap()
-            .into_inner()
-            .agent
-            .unwrap();
-        assert_eq!(here.agent_id, there.agent_id);
-        assert_eq!(here.pid, there.pid);
-        let id = format!("devbox/{}", there.agent_id);
-        let agents = local
-            .list_agents(pb::ListAgentsRequest {
-                include_unmanaged: true,
-                ..Default::default()
-            })
-            .await
-            .unwrap()
-            .into_inner()
-            .agents;
-        assert!(
-            agents
-                .iter()
-                .any(|a| a.agent_id == here.agent_id && a.machine == "local")
-        );
-        assert!(
-            agents
-                .iter()
-                .any(|a| a.agent_id == id && a.machine == "devbox" && a.address == id)
-        );
-        for machine in ["local", "devbox"] {
-            assert!(agents.iter().any(|a| a.machine == machine
-                && a.source() == pb::AgentSource::UnmanagedProcess
-                && a.agent_id == format!("proc:{machine}:{pid}")));
-        }
-        idle.wait().await.unwrap();
-        let only_remote = local
-            .list_agents(pb::ListAgentsRequest {
-                machine: "devbox".into(),
-                ..Default::default()
-            })
-            .await
-            .unwrap()
-            .into_inner()
-            .agents;
-        assert_eq!(only_remote.len(), 1);
-        assert_eq!(only_remote[0].agent_id, id);
-
-        let skill = temp.path().join(".claude/skills/peer-fixture");
-        std::fs::create_dir_all(&skill).unwrap();
-        std::fs::write(skill.join("SKILL.md"), "peer skill").unwrap();
-        let caps = pb::DiscoverCapabilitiesRequest {
-            root: temp.path().to_str().unwrap().into(),
-            kind: pb::CapabilityKind::All as i32,
-            machine: "devbox".into(),
-        };
-        let result = local
-            .discover_capabilities(caps.clone())
-            .await
-            .unwrap()
-            .into_inner();
-        assert!(
-            result.catalogs["claude"]
-                .skills
-                .iter()
-                .any(|s| s == "peer-fixture")
-        );
-        assert_eq!(
-            result,
-            remote
-                .discover_capabilities(pb::DiscoverCapabilitiesRequest {
-                    machine: String::new(),
-                    ..caps.clone()
-                })
-                .await
-                .unwrap()
-                .into_inner()
-        );
-
-        let mut events = local
-            .subscribe_events(pb::SubscribeEventsRequest {
-                machine: "devbox".into(),
-                ..Default::default()
-            })
-            .await
-            .unwrap()
-            .into_inner();
-        let created = events.message().await.unwrap().unwrap().event.unwrap();
-        assert_eq!(created.agent_id, id);
-        assert!(
-            matches!(created.payload, Some(Payload::Lifecycle(l)) if l.agent.as_ref() == Some(&only_remote[0]))
-        );
-        remote_bus.publish(pb::HostEvent {
-            machine: "local".into(),
-            seq: 90_000,
-            payload: Some(Payload::Heartbeat(pb::HeartbeatEvent::default())),
-            ..Default::default()
-        });
-        remote
-            .report_hook_event(pb::ReportHookEventRequest {
-                agent_id: there.agent_id.clone(),
-                hook_name: "PreToolUse".into(),
-                tool_name: "read".into(),
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        let hook = events.message().await.unwrap().unwrap().event.unwrap();
-        assert_eq!(hook.machine, "devbox");
-        assert_eq!(hook.agent_id, id);
-        assert_eq!(hook.seq, created.seq + 1);
-        assert!(matches!(hook.payload, Some(Payload::Tool(t)) if t.tool_name == "read"));
-
-        for (external, internal) in [
-            ("proc:devbox:123", "proc:local:123"),
-            ("codex-structured:devbox:/a:b", "codex-structured:/a:b"),
-            ("agy-conv:devbox:thread", "agy-conv:thread"),
-        ] {
-            let mut routed = external.to_string();
-            assert!(manager.route_agent(&mut routed).is_some());
-            assert_eq!(routed, internal);
-        }
-        let reply = local
-            .send_prompt(pb::SendPromptRequest {
-                agent_id: id.clone(),
-                text: "proceed? ".into(),
-                ..Default::default()
-            })
-            .await
-            .unwrap()
-            .into_inner();
-        assert_eq!(reply.reply_text, "proceed? ");
-        local
-            .respond_permission(pb::RespondPermissionRequest {
-                agent_id: id.clone(),
-                allow: true,
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        let output = remote
-            .read_output(pb::ReadOutputRequest {
-                agent_id: there.agent_id.clone(),
-                ..Default::default()
-            })
-            .await
-            .unwrap()
-            .into_inner();
-        assert_eq!(output.text, "proceed? yenter");
-        local
-            .kill_agent(pb::KillAgentRequest { agent_id: id })
-            .await
-            .unwrap();
-        let get = pb::GetAgentRequest {
-            agent_id: there.agent_id,
-        };
-        let killed = remote
-            .get_agent(get.clone())
-            .await
-            .unwrap()
-            .into_inner()
-            .agent
-            .unwrap();
-        assert_eq!(killed.state, "finished");
-        assert_eq!(killed.turn, 1);
-        assert_eq!(
-            local
-                .get_agent(get)
-                .await
-                .unwrap()
-                .into_inner()
-                .agent
-                .unwrap(),
-            here
-        );
-        local
-            .remove_machine(pb::RemoveMachineRequest {
-                name: "devbox".into(),
-            })
-            .await
-            .unwrap();
-        assert!(manager.list_connected_names().is_empty());
-        assert_eq!(
-            local.discover_capabilities(caps).await.unwrap_err().code(),
-            tonic::Code::Unavailable
-        );
-        local_server.abort();
-        remote_server.abort();
-    }
-
-    #[tokio::test]
-    async fn rejects_option_injection_before_herdr() {
+    async fn rejects_remote_launch_on_local_service() {
         let svc = service(EventBus::new());
         let err = svc
-            .add_machine(Request::new(pb::AddMachineRequest {
-                target: "-oProxyCommand=bad".into(),
+            .spawn_agent(Request::new(pb::SpawnAgentRequest {
+                machine: "other".into(),
                 ..Default::default()
             }))
             .await
             .unwrap_err();
-        assert_eq!(err.code(), tonic::Code::InvalidArgument);
-        assert_eq!(svc.herdr.list_machines().await.unwrap().len(), 1);
+        assert_eq!(err.code(), tonic::Code::NotFound);
     }
 
     #[tokio::test]
@@ -1107,35 +723,14 @@ mod tests {
         assert_eq!(info.machine_id, "test-host");
         assert_eq!(info.herdr_version, "mock");
         assert!(info.hook_endpoint.ends_with("/hook"));
-        client
-            .add_machine(pb::AddMachineRequest {
-                name: "other".into(),
-                ..Default::default()
-            })
+        let machines = client
+            .list_machines(pb::ListMachinesRequest {})
             .await
-            .unwrap();
-        client
-            .connect_machine(pb::ConnectMachineRequest {
-                name: "other".into(),
-            })
-            .await
-            .unwrap();
-        assert_eq!(
-            client
-                .list_machines(pb::ListMachinesRequest {})
-                .await
-                .unwrap()
-                .into_inner()
-                .machines
-                .len(),
-            2
-        );
-        client
-            .remove_machine(pb::RemoveMachineRequest {
-                name: "other".into(),
-            })
-            .await
-            .unwrap();
+            .unwrap()
+            .into_inner()
+            .machines;
+        assert_eq!(machines.len(), 1);
+        assert!(machines[0].local);
 
         let list = pb::ListAgentsRequest {
             vault_root: "vault".into(),

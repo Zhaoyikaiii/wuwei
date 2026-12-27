@@ -6,12 +6,9 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -80,11 +77,7 @@ func (m *Manager) SessionReports(ctx context.Context, root string, req SessionRe
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	client, err := m.herdrClient(ctx)
-	if err != nil {
-		return nil, err
-	}
-	list, err := client.listTerminals(ctx)
+	list, err := m.allTerminals(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +87,7 @@ func (m *Manager) SessionReports(ctx context.Context, root string, req SessionRe
 		for key := range refs {
 			keys = append(keys, key)
 		}
-		data, err := readSessionReports(ctx, machine, keys, req.Highlights)
+		data, err := m.opts.Hub.readSessionReports(ctx, machine, keys, req.Highlights)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -115,14 +108,19 @@ func (m *Manager) SessionReports(ctx context.Context, root string, req SessionRe
 }
 
 // 仅将已关联的会话 ID 发送到所属机器，原始日志始终留在目标机器。
-func readSessionReports(ctx context.Context, machine string, keys []sessionSource, highlights bool) ([]SessionReport, error) {
+func (h *WSHub) readSessionReports(ctx context.Context, machine string, keys []sessionSource, highlights bool) ([]SessionReport, error) {
 	ctx, cancel := context.WithTimeout(ctx, 9*time.Second)
 	defer cancel()
 	payload, err := json.Marshal(map[string]any{"sessions": keys, "highlights": highlights})
 	if err != nil {
 		return nil, err
 	}
-	raw, err := runSessionReader(ctx, machine, sessionReader, payload, 8)
+	var raw []byte
+	if machine != "" {
+		raw, err = h.Call(ctx, machine, "host.reports", json.RawMessage(payload))
+	} else {
+		raw, err = runSessionReader(ctx, sessionReader, payload)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -138,26 +136,12 @@ func readSessionReports(ctx context.Context, machine string, keys []sessionSourc
 
 // Run fixed, embedded code on the owner. Session data is always JSON on
 // stdin, never interpolated into the program or interpreted by a shell.
-func runSessionReader(ctx context.Context, machine, script string, payload []byte, seconds int) ([]byte, error) {
+func runSessionReader(ctx context.Context, script string, payload []byte) ([]byte, error) {
 	python := "python3"
-	if machine == "" && runtime.GOOS == "windows" {
+	if runtime.GOOS == "windows" {
 		python = "python.exe"
 	}
-	exe := python
-	args := []string{"-I", "-X", "utf8", "-c", sessionFiles + "\n" + script}
-	if machine != "" {
-		bin, ok := findHerdr(enrichedPath(os.Getenv("PATH")))
-		if !ok {
-			return nil, errors.New("未检测到 Herdr")
-		}
-		exe = bin
-		prefix := []string{"exec", "--on", machine, "--timeout", strconv.Itoa(seconds), "--stdin", python}
-		if strings.HasPrefix(strings.ToLower(filepath.Base(bin)), "wuwei-hostd") {
-			prefix = append([]string{"hc"}, prefix...)
-		}
-		args = append(prefix, args...)
-	}
-	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd := exec.CommandContext(ctx, python, "-I", "-X", "utf8", "-c", sessionFiles+"\n"+script)
 	hideUsageWindow(cmd)
 	cmd.Stdin = bytes.NewReader(payload)
 	return cmd.Output()

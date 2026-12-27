@@ -364,7 +364,11 @@ func codexEnvironment(env []string, cfg ProviderConfig, pathEnv string) ([]strin
 }
 
 func withPath(environ []string, pathVal string) []string {
-	out, ok := slices.Clone(environ), false
+	out := slices.DeleteFunc(slices.Clone(environ), func(entry string) bool {
+		key, _, _ := strings.Cut(entry, "=")
+		return strings.EqualFold(key, "WUWEI_HOSTD_TOKEN")
+	})
+	ok := false
 	for i, e := range out {
 		if strings.HasPrefix(e, "PATH=") {
 			out[i], ok = "PATH="+pathVal, true

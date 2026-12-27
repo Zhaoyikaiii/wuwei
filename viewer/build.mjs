@@ -21,6 +21,8 @@ const result = await build({
   target: 'es2022',
   define: {
     'process.env.NODE_ENV': '"production"',
+    // An HTTPS client window also has a MyGo runtime, but no local bindings.
+    ...(!desktop && {'globalThis.mygo': 'undefined'}),
     WUWEI_API_ORIGIN: JSON.stringify(desktop ? '' : (process.env.WUWEI_API_ORIGIN?.replace(/\/$/, '') ?? 'http://127.0.0.1:4317')),
   },
   metafile: true,

@@ -4,4 +4,4 @@ package wuwei
 
 import "os/exec"
 
-func hideWorkspaceSSH(*exec.Cmd) {}
+func hideProbeWindow(*exec.Cmd) {}

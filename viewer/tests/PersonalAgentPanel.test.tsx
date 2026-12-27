@@ -913,6 +913,7 @@ test('the global button captures the active note selection and the shortcut togg
     const path = new URL(url).pathname
     if (path.startsWith('/api/personal/')) return fetchPanel(url, options)
     const responses: Record<string, unknown> = {
+      '/api/mcp/status': {available: true, port: 4317, clients: []},
       '/api/status': {root: '/work', name: 'Work', vectors: {}, revision: 1},
       '/api/graph': {nodes: [{title: 'Plan', path: 'Plan.md'}], edges: []},
       '/api/canvas/workspace': {aliases: {}, folders: [], tags: [], schema: '', views: [], relations: []},

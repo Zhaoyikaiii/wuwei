@@ -49,7 +49,7 @@ function validateCommitMessage(raw) {
         `格式: <type>[optional scope][!]: <description>`,
         `允许的 type: ${ALLOWED_TYPES.join(', ')}`,
         `示例:`,
-        `  feat(hostd): auto-provision remote wuwei-hostd over SSH`,
+        `  feat(hostd): connect clients over WebSocket`,
         `  fix(acp): handle fallback when wuwei-hostd is disabled`,
         `  chore(ci): enforce rust clippy and tests in pre-commit`,
       ].join('\n'),

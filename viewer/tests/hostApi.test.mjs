@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {agentApi} from '../src/api.ts'
-import {appendHostEvent, formatEventTime, groupAgentsByMachine, hostApi, summarizeHostEvent} from '../src/hostApi.ts'
+import {appendHostEvent, formatEventTime, groupAgentsByMachine, hostApi, hostdEndpoint, summarizeHostEvent} from '../src/hostApi.ts'
 
 function mockHost(t, handler) {
   globalThis.WUWEI_API_ORIGIN = ''
@@ -52,6 +52,7 @@ test('events deduplicate positive sequences without losing uint64 precision, and
   const original = [{seq: '1'}]
   assert.equal(appendHostEvent(original, {seq: 1}), original)
   assert.equal(appendHostEvent(original, {seq: '2', heartbeat: {live_agents: '4'}}), original)
+  assert.equal(appendHostEvent(original, {seq: 1, machine:'devbox', agent_id:'devbox/t1'}).length, 2)
   const first = {seq: '9007199254740992'}, next = {seq: '9007199254740993'}
   const list = appendHostEvent(appendHostEvent(original, first), next, 2)
   assert.deepEqual(list, [first, next])
@@ -93,35 +94,17 @@ test('host reads encode filters, forward cancellation and return unwrapped proto
   ])
 })
 
-test('machine list forwards cancellation and machine changes use the host command routes', async t => {
+test('machine list returns the server and live clients and forwards cancellation', async t => {
   const signal = new AbortController().signal
-  const request = {name: 'devbox', target: 'user@host', session: 'work', temporary: true}
-  const added = {name: request.name, target: request.target, temporary: true}
-  const connected = {...added, state: 'connected'}
-  const machines = [{name: 'desk', local: true}, added]
-  const calls = []
+  const machines = [{name: 'desk', local: true}, {name: 'devbox', state: 'connected'}]
   mockHost(t, (path, body, init) => {
-    if (!calls.length) {
-      assert.equal(init.method || 'GET', 'GET')
-      assert.equal(init.signal, signal)
-    } else {
-      assert.equal(init.method, 'POST')
-      assert.equal(init.headers['Content-Type'], 'application/json')
-      assert.equal(init.headers['X-Wuwei-Request'], '1')
-    }
-    calls.push([path, body])
-    return Response.json([machines, added, connected, {ok: true}][calls.length - 1], {status: calls.length === 2 ? 201 : 200})
+    assert.equal(path, '/api/host/machines')
+    assert.equal(init.method || 'GET', 'GET')
+    assert.equal(init.signal, signal)
+    assert.equal(body, undefined)
+    return Response.json(machines)
   })
   assert.deepEqual(await hostApi.machines(signal), machines)
-  assert.deepEqual(await hostApi.addMachine(request), added)
-  assert.deepEqual(await hostApi.connectMachine(request.name), connected)
-  assert.equal(await hostApi.removeMachine(request.name), undefined)
-  assert.deepEqual(calls, [
-    ['/api/host/machines', undefined],
-    ['/api/host/machines/add', request],
-    ['/api/host/machines/connect', {name: request.name}],
-    ['/api/host/machines/remove', {name: request.name}],
-  ])
 })
 
 test('capability discovery omits the local machine and encodes remote names', async t => {
@@ -184,6 +167,8 @@ test('host streams handle default and named frames, malformed JSON, errors and d
   assert.equal(source.url, 'http://127.0.0.1:4317/api/host/events?stream=1&agent_id=a%2F1&unmanaged=1&after_seq=9007199254740993')
   const frame = (name, data) => source.dispatchEvent(new MessageEvent(name, {data}))
   frame('message', '{"seq":"9007199254740994"}')
+  frame('message', '{"seq":"1","machine":"devbox","agent_id":"devbox/t1"}')
+  frame('message', '{"seq":"1","machine":"devbox","agent_id":"devbox/t1"}')
   frame('message', '{')
   frame('event', '{"seq":"9007199254740995"}')
   source.dispatchEvent(new Event('error'))
@@ -196,5 +181,15 @@ test('host streams handle default and named frames, malformed JSON, errors and d
   source.dispatchEvent(new Event('error'))
   assert.equal(closed, true)
   assert.equal(errors, 1)
-  assert.deepEqual(received, [{seq: '9007199254740994'}, {seq: '9007199254740995'}, {seq: '9007199254740996'}])
+  assert.deepEqual(received, [
+    {seq: '9007199254740994'}, {seq:'1', machine:'devbox', agent_id:'devbox/t1'},
+    {seq: '9007199254740995'}, {seq: '9007199254740996'},
+  ])
+})
+
+test('hostd connection command uses the public HTTPS host without viewer credentials', () => {
+  assert.equal(hostdEndpoint('https://user:secret@notes.example:8443/'), 'wss://notes.example:8443/api/hostd/ws')
+  for (const origin of ['https://localhost', 'http://127.0.0.1:4317', 'http://notes.example', 'https://[::1]:4317']) {
+    assert.equal(hostdEndpoint(origin), '')
+  }
 })

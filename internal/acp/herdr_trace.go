@@ -147,7 +147,7 @@ func trimTraceTail(s string) string {
 func (m *Manager) readHerdrScreen(ctx context.Context, terminal string) (string, error) {
 	rctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	c, err := m.herdrClient(rctx)
+	c, err := m.terminalClient(rctx, terminal)
 	if err != nil {
 		return "", err
 	}

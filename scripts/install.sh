@@ -205,12 +205,12 @@ main() {
   else
     check_install_dir
     src="$extract_dir/linux-amd64"
-    for dir in "$src" "$src/hostd-dist" "$install_dir" "$install_dir/hostd-dist"; do
+    for dir in "$src" "$install_dir"; do
       [ ! -L "$dir" ] || fail "refusing a symlink at $dir"
     done
     # Preflight the complete release before replacing any existing file.
     set -- "$src/wuwei" "$src/wuwei-hostd" "$src/wuwei.desktop" "$src/wuwei.png" \
-      "$src/LICENSE" "$src/THIRD-PARTY-NOTICES.md" "$src"/hostd-dist/wuwei-hostd-*
+      "$src/LICENSE" "$src/THIRD-PARTY-NOTICES.md"
     for file do
       [ -f "$file" ] && [ ! -L "$file" ] || fail "missing or invalid release file: $file"
       dst="$install_dir/${file#"$src"/}"
@@ -219,7 +219,6 @@ main() {
       fi
     done
     chmod 755 "$src/wuwei" "$src/wuwei-hostd"
-    mkdir -p "$install_dir/hostd-dist"
     for file do
       mv -f "$file" "$install_dir/${file#"$src"/}"
     done

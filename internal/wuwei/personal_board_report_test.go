@@ -8,27 +8,27 @@ import (
 	"testing"
 
 	"google.golang.org/grpc"
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 )
 
 func TestBoardReportFromSelectedTurn(t *testing.T) {
 	h := lookupLibrary(t)
 	call := personalTestAPI(t, h)
-	req := trackedBoardRequest(t, h, "devbox/t8")
+	req := trackedBoardRequest(t, h, "t8")
 	call("config", map[string]any{"ignored_paths": []string{"private"}}, 200, nil)
-	var events []*hostv1.HostEvent
-	add := func(tool *hostv1.ToolActivityEvent, turn uint64) *hostv1.HostEvent {
-		e := &hostv1.HostEvent{AgentId: req.ID, Machine: req.Machine, TimestampMs: req.Created + uint64(len(events))}
+	var events []*hostv2.HostEvent
+	add := func(tool *hostv2.ToolActivityEvent, turn uint64) *hostv2.HostEvent {
+		e := &hostv2.HostEvent{AgentId: req.ID, Machine: req.Machine, TimestampMs: req.Created + uint64(len(events))}
 		if tool == nil {
-			e.Payload = &hostv1.HostEvent_StatusChanged{StatusChanged: &hostv1.AgentStatusEvent{Turn: turn, Status: &hostv1.AgentStatus{State: "working"}}}
+			e.Payload = &hostv2.HostEvent_StatusChanged{StatusChanged: &hostv2.AgentStatusEvent{Turn: turn, Status: &hostv2.AgentStatus{State: "working"}}}
 		} else {
-			e.Payload = &hostv1.HostEvent_Tool{Tool: tool}
+			e.Payload = &hostv2.HostEvent_Tool{Tool: tool}
 		}
 		events = append(events, e)
 		return e
 	}
-	tool := func(name, phase, id, input string) *hostv1.HostEvent {
-		return add(&hostv1.ToolActivityEvent{ToolName: name, Phase: phase, ToolCallId: id, InputJson: input, OutputJson: "private output"}, 0)
+	tool := func(name, phase, id, input string) *hostv2.HostEvent {
+		return add(&hostv2.ToolActivityEvent{ToolName: name, Phase: phase, ToolCallId: id, InputJson: input, OutputJson: "private output"}, 0)
 	}
 	add(nil, 1)
 	tool("Edit", "completed", "", `{"file_path":"previous.md"}`)
@@ -51,10 +51,10 @@ func TestBoardReportFromSelectedTurn(t *testing.T) {
 	tool("Edit", "completed", "", `{"file_path":"wrong.md"}`)
 	installMockHost(t, grpc.UnaryInterceptor(func(_ context.Context, in any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
 		switch in.(type) {
-		case *hostv1.GetAgentRequest:
-			return &hostv1.GetAgentResponse{Agent: &hostv1.AgentInstance{AgentId: req.ID, Machine: req.Machine, CreatedMs: req.Created, State: "done", Cwd: "/project", Turn: 3, Source: hostv1.AgentSource_AGENT_SOURCE_MANAGED_HERDR}}, nil
-		case *hostv1.ListRecentEventsRequest:
-			return &hostv1.ListRecentEventsResponse{Events: events}, nil
+		case *hostv2.GetAgentRequest:
+			return &hostv2.GetAgentResponse{Agent: &hostv2.AgentInstance{AgentId: req.ID, Machine: req.Machine, CreatedMs: req.Created, State: "done", Cwd: "/project", Turn: 3, Source: hostv2.AgentSource_AGENT_SOURCE_MANAGED_HERDR}}, nil
+		case *hostv2.ListRecentEventsRequest:
+			return &hostv2.ListRecentEventsResponse{Events: events}, nil
 		}
 		return next(context.Background(), in)
 	}))
@@ -74,10 +74,10 @@ func TestBoardReportFromSelectedTurn(t *testing.T) {
 }
 
 func TestBoardReportRequiresTurnBoundary(t *testing.T) {
-	tool := &hostv1.HostEvent{AgentId: "a", Machine: "box", TimestampMs: 5, Payload: &hostv1.HostEvent_Tool{Tool: &hostv1.ToolActivityEvent{
+	tool := &hostv2.HostEvent{AgentId: "a", Machine: "box", TimestampMs: 5, Payload: &hostv2.HostEvent_Tool{Tool: &hostv2.ToolActivityEvent{
 		ToolName: "Write", Phase: "completed", InputJson: `{"file_path":"private.md"}`}}}
 	for _, turn := range []uint64{0, 2} {
-		r := turnReport([]*hostv1.HostEvent{tool}, agentSummary{ID: "a", Machine: "box", Created: 1, Turn: turn}, "/project", "/vault")
+		r := turnReport([]*hostv2.HostEvent{tool}, agentSummary{ID: "a", Machine: "box", Created: 1, Turn: turn}, "/project", "/vault")
 		raw, _ := json.Marshal(r)
 		if r.Scoped || r.Completed > 0 || strings.Contains(string(raw), "private") {
 			t.Fatal(string(raw))
@@ -130,11 +130,11 @@ func TestBoardReportDisplayPaths(t *testing.T) {
 
 func TestBoardReportCreditsWorkingAtZero(t *testing.T) {
 	agent := agentSummary{ID: "a", Machine: "m", Created: 1, Turn: 1, State: "done"}
-	status := func(state string, turn uint64) *hostv1.HostEvent {
-		return &hostv1.HostEvent{AgentId: "a", Machine: "m", TimestampMs: 2, Payload: &hostv1.HostEvent_StatusChanged{StatusChanged: &hostv1.AgentStatusEvent{Turn: turn, Status: &hostv1.AgentStatus{State: state}}}}
+	status := func(state string, turn uint64) *hostv2.HostEvent {
+		return &hostv2.HostEvent{AgentId: "a", Machine: "m", TimestampMs: 2, Payload: &hostv2.HostEvent_StatusChanged{StatusChanged: &hostv2.AgentStatusEvent{Turn: turn, Status: &hostv2.AgentStatus{State: state}}}}
 	}
-	tool := &hostv1.HostEvent{AgentId: "a", Machine: "m", TimestampMs: 2, Payload: &hostv1.HostEvent_Tool{Tool: &hostv1.ToolActivityEvent{ToolName: "Bash", Phase: "completed", InputJson: `{"command":"go test ./..."}`}}}
-	r := turnReport([]*hostv1.HostEvent{tool, status("working", 0), tool, status("done", 1), tool}, agent, "/work", "/vault")
+	tool := &hostv2.HostEvent{AgentId: "a", Machine: "m", TimestampMs: 2, Payload: &hostv2.HostEvent_Tool{Tool: &hostv2.ToolActivityEvent{ToolName: "Bash", Phase: "completed", InputJson: `{"command":"go test ./..."}`}}}
+	r := turnReport([]*hostv2.HostEvent{tool, status("working", 0), tool, status("done", 1), tool}, agent, "/work", "/vault")
 	if !r.Scoped || r.Completed != 1 || len(r.Tests) != 1 {
 		t.Fatal(r)
 	}

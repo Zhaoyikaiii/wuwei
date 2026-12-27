@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"wuwei.local/app/internal/hostclient"
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 )
 
 // TestLiveRustHostd exercises the compiled Rust wuwei-hostd binary end-to-end
@@ -51,14 +51,14 @@ func TestLiveRustHostd(t *testing.T) {
 	t.Logf("HostInfo: machine=%s host=%s herdr_embedded=%v herdr=%s/%s clis=%d hook=%s",
 		info.MachineId, info.Hostname, info.HerdrEmbedded, info.HerdrCoreName, info.HerdrVersion, len(info.InstalledClis), info.HookEndpoint)
 
-	agents, err := client.ListAgents(ctx, &hostv1.ListAgentsRequest{IncludeUnmanaged: true})
+	agents, err := client.ListAgents(ctx, &hostv2.ListAgentsRequest{IncludeUnmanaged: true})
 	if err != nil {
 		t.Fatalf("ListAgents: %v", err)
 	}
 	t.Logf("Discovered agents=%d machines=%d", len(agents.Agents), len(agents.Machines))
 
-	caps, err := client.DiscoverCapabilities(ctx, &hostv1.DiscoverCapabilitiesRequest{
-		Kind: hostv1.CapabilityKind_CAPABILITY_KIND_ALL,
+	caps, err := client.DiscoverCapabilities(ctx, &hostv2.DiscoverCapabilitiesRequest{
+		Kind: hostv2.CapabilityKind_CAPABILITY_KIND_ALL,
 		Root: filepath.Join("..", ".."),
 	})
 	if err != nil {
@@ -73,12 +73,12 @@ func TestLiveRustHostd(t *testing.T) {
 
 	streamCtx, streamCancel := context.WithCancel(ctx)
 	defer streamCancel()
-	stream, err := client.SubscribeEvents(streamCtx, &hostv1.SubscribeEventsRequest{IncludeUnmanaged: true})
+	stream, err := client.SubscribeEvents(streamCtx, &hostv2.SubscribeEventsRequest{IncludeUnmanaged: true})
 	if err != nil {
 		t.Fatalf("SubscribeEvents: %v", err)
 	}
 
-	if err := client.ReportHookEvent(ctx, &hostv1.ReportHookEventRequest{
+	if err := client.ReportHookEvent(ctx, &hostv2.ReportHookEventRequest{
 		AgentId:   "codex-live-check",
 		AgentKind: "codex",
 		HookName:  "PreToolUse",
@@ -88,7 +88,7 @@ func TestLiveRustHostd(t *testing.T) {
 		t.Fatalf("ReportHookEvent: %v", err)
 	}
 
-	evCh := make(chan *hostv1.HostEvent, 4)
+	evCh := make(chan *hostv2.HostEvent, 4)
 	go func() {
 		for {
 			resp, err := stream.Recv()

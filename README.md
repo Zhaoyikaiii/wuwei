@@ -85,6 +85,6 @@ just web examples/CS329Z
 
 Open the [local web viewer](http://127.0.0.1:5173/). To [build and launch the desktop app](docs/reference.md#build-the-desktop-app), put Go's binary directory on your `PATH` and replace the last line with `just run`. In PowerShell, use `$env:RUSTUP_TOOLCHAIN = "1.100.1"` in place of `export`.
 
-Desktop releases include `wuwei-hostd`. To build it with embedded Herdr from source, install Zig 0.16.0 and run `just build-hostd-release` after `just setup`.
+Desktop releases include `wuwei-hostd`. To build it with embedded Herdr from source, install Zig 0.16.0 and run `just build-hostd-release` after `just setup`. To run on other machines, [connect hostd over WebSocket](docs/reference.md#connect-a-machine-over-websocket).
 
 Run `just fmt` to format Go code, `just lint` for static checks, `just lint-complexity` for advisory warnings and `just test` for tests. Run the [browser regression suite](viewer/README.md#前端检查) separately.

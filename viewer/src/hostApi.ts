@@ -1,5 +1,4 @@
 import {tr} from './i18n.ts'
-import type {AddMachineRequest} from './mygo.ts'
 
 declare const WUWEI_API_ORIGIN: string
 
@@ -14,8 +13,8 @@ export interface HostInfo {
   hook_endpoint?: string; installed_clis?: HostInstalledCli[]
 }
 export interface HostMachine {
-  name?: string; host?: string; id?: string; target?: string; state?: string; version?: string
-  session?: string; temporary?: boolean; via?: boolean; local?: boolean
+  name?: string; host?: string; id?: string; state?: string; version?: string
+  local?: boolean
 }
 export interface HostAgentStatus {
   state?: string; kind?: string; message?: string; title?: string; progress?: number; app?: string
@@ -67,6 +66,14 @@ type EventFilters = {machine?: string; agent_id?: string; after_seq?: UInt64}
 type PromptRequest = {agent_id: string; text: string; wait?: boolean; force?: boolean; model?: string}
 type PlanRequest = {agent: string; root?: string; group?: string; workflow?: string; node?: string}
 
+// A loopback origin belongs to the viewer and cannot be copied to another machine.
+export function hostdEndpoint(origin = (typeof WUWEI_API_ORIGIN !== 'undefined' && WUWEI_API_ORIGIN) || globalThis.location?.origin) {
+  if (!origin?.startsWith('https://')) return ''
+  const url = new URL(origin)
+  if (['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return ''
+  return 'wss://' + url.host + '/api/hostd/ws'
+}
+
 function hostUrl(path: string, params: Record<string, string | number | boolean | undefined> = {}) {
   const origin = typeof WUWEI_API_ORIGIN !== 'undefined' ? WUWEI_API_ORIGIN : ''
   const query = new URLSearchParams()
@@ -94,28 +101,26 @@ function post<T>(path: string, data: object) {
 export const hostApi = {
   info: (signal?: AbortSignal) => request<HostInfo>(hostUrl('info'), {signal}),
   machines: (signal?: AbortSignal) => request<HostMachine[]>(hostUrl('machines'), {signal}),
-  addMachine: (req: AddMachineRequest) => post<HostMachine>('machines/add', req),
-  connectMachine: (name: string) => post<HostMachine>('machines/connect', {name}),
-  async removeMachine(name: string): Promise<void> { await post('machines/remove', {name}) },
   agents: (params: AgentFilters, signal?: AbortSignal) => request<HostAgentsResponse>(hostUrl('agents', params), {signal}),
   recentEvents: (params: EventFilters & {limit?: number}, signal?: AbortSignal) =>
     request<{events?: HostEvent[]}>(hostUrl('events', params), {signal}),
-  subscribeEvents(params: EventFilters & {unmanaged?: boolean}, onEvent: (ev: HostEvent) => void, onError?: () => void) {
+  subscribeEvents(params: EventFilters & {unmanaged?: boolean; after_ws?: UInt64}, onEvent: (ev: HostEvent) => void, onError?: () => void) {
     if (typeof EventSource === 'undefined') {
       onError?.()
       return () => {}
     }
     const source = new EventSource(hostUrl('events', {stream: 1, ...params}))
     // EventSource retries the original URL. Ignore replay even after the UI clears its history.
-    let lastSeq = BigInt(params.after_seq || 0)
+    const cursors = {local: BigInt(params.after_seq || 0), ws: BigInt(params.after_ws ?? 0)}
     const receive = (frame: Event) => {
       let ev: HostEvent
       try {
         ev = JSON.parse((frame as MessageEvent).data)
         if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return
         const seq = BigInt(ev.seq || 0)
-        if (seq > 0n && seq <= lastSeq) return
-        if (seq > 0n) lastSeq = seq
+        const source = eventSource(ev)
+        if (seq > 0n && seq <= cursors[source]) return
+        if (seq > 0n) cursors[source] = seq
       } catch { return }
       onEvent(ev)
     }
@@ -174,9 +179,13 @@ export function summarizeHostEvent(ev: HostEvent): {layer: string; summary: stri
   return {layer, summary: ev.agent_kind || '—'}
 }
 
+export function eventSource(ev: HostEvent) {
+  return ev.machine && ev.agent_id?.startsWith(ev.machine + '/') ? 'ws' : 'local'
+}
+
 export function appendHostEvent(list: HostEvent[], ev: HostEvent, max = 80): HostEvent[] {
   if (max <= 0) return []
-  if (ev.heartbeat || (Number(ev.seq) > 0 && list.some(item => String(item.seq) === String(ev.seq)))) return list
+  if (ev.heartbeat || (Number(ev.seq) > 0 && list.some(item => eventSource(item) === eventSource(ev) && String(item.seq) === String(ev.seq)))) return list
   return [...list, ev].slice(-max)
 }
 

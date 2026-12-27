@@ -5,7 +5,7 @@ import (
 	"syscall"
 )
 
-func hideWorkspaceSSH(cmd *exec.Cmd) {
+func hideProbeWindow(cmd *exec.Cmd) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}

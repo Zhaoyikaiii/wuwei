@@ -8,8 +8,8 @@ const profile = {machine: 'workspace', command: 'codex', cwd: '/data/workspace/w
 const root = 'D:/notes'
 
 test('断线后只接续原机器和工作组的活动终端，拒绝授权时停止重试', () => {
-  const card = {terminal:'tty', machine:'ssh'}
-  const term = {address:'tty', machine:'ssh', group_id:'books'}
+  const card = {terminal:'tty', machine:'devbox'}
+  const term = {address:'tty', machine:'devbox', group_id:'books'}
   for (const patch of [{machine:''}, {group_id:'other'}, {address:'old'}, {state:'finished'}]) {
     assert.equal(liveTerminal([{...term,...patch}], 'books', card), undefined)
     assert.equal(liveTerminal([term,{...term,...patch}], 'books', card), term)

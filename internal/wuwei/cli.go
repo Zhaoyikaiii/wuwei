@@ -69,7 +69,7 @@ func Run(args []string) error {
 	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	var port int
-	var root, viewer, token, tunnels string
+	var root, viewer, token string
 	libraries := &libraryHost{}
 	flags.StringVar(&libraries.data, "data", "", "Index cache directory (default: per-user cache)")
 	flags.StringVar(&libraries.modelDir, "model", "", "Optional local BGE model directory")
@@ -79,7 +79,6 @@ func Run(args []string) error {
 		flags.IntVar(&port, "port", 0, "Serve Streamable HTTP MCP on 127.0.0.1:<port>/mcp instead of stdio")
 		flags.StringVar(&token, "token", "", "Optional Bearer token for HTTP MCP (defaults to WUWEI_MCP_TOKEN or desktop mcp_token)")
 		flags.StringVar(&libraries.stateDir, "desktop-dir", "", "Shared desktop state directory for workspace grants, desktop-state.json, and mcp_token")
-		flags.StringVar(&tunnels, "tunnel", "", "Optional comma-separated SSH host targets to expose this HTTP MCP endpoint on via managed reverse tunnels")
 	} else {
 		flags.Usage = func() {
 			fmt.Fprintln(flags.Output(), "Usage: wuwei [server flags] | wuwei <mcp|schema|new|lint|doctor|personal|version> [flags]")
@@ -141,8 +140,8 @@ func Run(args []string) error {
 			return err
 		}
 		token = cmp.Or(strings.TrimSpace(token), strings.TrimSpace(os.Getenv("WUWEI_MCP_TOKEN")))
-		if token == "" && libraries.stateDir != "" {
-			token = loadOrCreateMCPToken(libraries.stateDir)
+		if token == "" {
+			token = loadOrCreateMCPToken(libraries.workspaceStateDir())
 		}
 		libraries.watchWorkspaceStateDir(ctx)
 		listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
@@ -152,20 +151,10 @@ func Run(args []string) error {
 		defer listener.Close()
 		actualPort := listener.Addr().(*net.TCPAddr).Port
 		libraries.setMCPInfo(actualPort, token)
-		tm := libraries.enableMCPTunnels()
-		for _, rawTarget := range strings.Split(tunnels, ",") {
-			target := strings.TrimSpace(rawTarget)
-			if target == "" {
-				continue
-			}
-			if err := tm.SetTunnel(target, target, true, actualPort); err != nil {
-				log.Printf("Wuwei MCP tunnel %q: %v", target, err)
-			}
-		}
-		defer tm.Close()
 		mux := http.NewServeMux()
 		mux.Handle("/mcp", dynamicMCPHandler(libraries.activeApp, token))
 		libraries.workspaceRoutes(mux)
+		mux.Handle("GET /api/hostd/ws", libraries.hostdWS())
 		log.Printf("Wuwei MCP  http://%s/mcp", listener.Addr())
 		return serveHTTP(ctx, cancel, listener, mux, 0)
 	}
@@ -188,8 +177,6 @@ func Run(args []string) error {
 	}
 	log.Printf("Wuwei  http://%s", listener.Addr())
 	handler := libraries.handler(strconv.Itoa(port), trustedOrigin)
-	tm := libraries.enableMCPTunnels()
-	defer tm.Close()
 	return serveHTTP(ctx, cancel, listener, handler, 90*time.Second)
 }
 func serveHTTP(ctx context.Context, cancel context.CancelFunc, listener net.Listener, handler http.Handler, idleTimeout time.Duration) error {
@@ -211,45 +198,84 @@ func serveHTTP(ctx context.Context, cancel context.CancelFunc, listener net.List
 	return err
 }
 func generateMCPToken() string {
-	return loadOrCreateMCPToken("")
+	var b [32]byte
+	rand.Read(b[:])
+	return hex.EncodeToString(b[:])
 }
 
 // loadOrCreateMCPToken returns a stable Bearer token for the dynamic HTTP MCP
 // endpoint, honoring WUWEI_MCP_TOKEN first and otherwise persisting to dataDir/mcp_token.
 func loadOrCreateMCPToken(dataDir string) string {
-	if tok := strings.TrimSpace(os.Getenv("WUWEI_MCP_TOKEN")); tok != "" {
+	if tok := loadOrCreateToken(dataDir, "mcp_token", "WUWEI_MCP_TOKEN"); tok != "" {
 		return tok
 	}
-	tokenPath := ""
-	if strings.TrimSpace(dataDir) != "" {
-		tokenPath = filepath.Join(dataDir, "mcp_token")
-		if raw, err := os.ReadFile(tokenPath); err == nil {
-			if tok := strings.TrimSpace(string(raw)); tok != "" {
-				return tok
-			}
-		}
+	return generateMCPToken()
+}
+
+func loadOrCreateHostdToken(dataDir string) string {
+	return loadOrCreateToken(dataDir, "hostd_token", "WUWEI_HOSTD_TOKEN")
+}
+
+func loadOrCreateToken(dataDir, name, env string) string {
+	if tok := strings.TrimSpace(os.Getenv(env)); tok != "" {
+		return tok
 	}
-	var b [32]byte
-	if _, err := rand.Read(b[:]); err != nil {
+	token := generateMCPToken()
+	if strings.TrimSpace(dataDir) == "" {
+		return token
+	}
+	path := filepath.Join(dataDir, name)
+	read := func() string {
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			return ""
+		}
+		if info.Mode().Perm() != 0600 && os.Chmod(path, 0600) != nil {
+			return ""
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(raw))
+	}
+	if tok := read(); tok != "" {
+		return tok
+	}
+	if err := os.MkdirAll(dataDir, 0700); err != nil {
 		return ""
 	}
-	tok := hex.EncodeToString(b[:])
-	if tokenPath != "" {
-		if err := os.MkdirAll(filepath.Dir(tokenPath), 0700); err == nil {
-			_ = os.WriteFile(tokenPath, []byte(tok+"\n"), 0600)
-		}
+	f, err := os.CreateTemp(dataDir, "."+name+"-*")
+	if err != nil {
+		return ""
 	}
-	return tok
+	defer os.Remove(f.Name())
+	_, err = f.WriteString(token + "\n")
+	if closeErr := f.Close(); err != nil || closeErr != nil {
+		return ""
+	}
+	// Publish only a complete private file. Concurrent first starts share the winner.
+	if err = os.Link(f.Name(), path); err == nil {
+		return token
+	}
+	if errors.Is(err, os.ErrExist) {
+		return read()
+	}
+	return ""
 }
 
 func dynamicMCPHandler(resolve func() (*application, error), token string) http.Handler {
+	return dynamicMCPEndpoint(resolve, token, false)
+}
+
+func dynamicMCPEndpoint(resolve func() (*application, error), token string, jsonResponse bool) http.Handler {
 	streamable := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		root := ""
 		if a, err := resolve(); err == nil && a != nil {
 			root = a.root
 		}
 		return newDynamicMCPServer(resolve, root)
-	}, &mcp.StreamableHTTPOptions{SessionTimeout: 2 * time.Hour})
+	}, &mcp.StreamableHTTPOptions{SessionTimeout: 2 * time.Hour, JSONResponse: jsonResponse})
 	var h http.Handler = streamable
 	if token != "" {
 		want := []byte("Bearer " + token)
@@ -321,10 +347,10 @@ func StartDynamicMCP(ctx context.Context, l *Library) (*acp.MCPInfo, error) {
 	actualPort := listener.Addr().(*net.TCPAddr).Port
 	token := loadOrCreateMCPToken(l.host.workspaceStateDir())
 	l.host.setMCPInfo(actualPort, token)
-	l.host.enableMCPTunnels()
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", dynamicMCPHandler(l.host.activeApp, token))
 	l.host.workspaceRoutes(mux)
+	mux.Handle("GET /api/hostd/ws", l.host.hostdWS())
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()

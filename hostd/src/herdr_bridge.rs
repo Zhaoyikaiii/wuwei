@@ -40,9 +40,6 @@ pub struct AttachedTerminal {
 pub trait HerdrBackend: Send + Sync {
     fn core_meta(&self) -> (String, String, bool);
     fn list_machines(&self) -> Call<'_, Vec<pb::MachineInfo>>;
-    fn add_machine(&self, req: pb::AddMachineRequest) -> Call<'_, pb::MachineInfo>;
-    fn connect_machine(&self, name: String) -> Call<'_, pb::MachineInfo>;
-    fn remove_machine(&self, name: String) -> Call<'_, ()>;
     fn list_terminals(&self) -> Call<'_, Terminals>;
     fn get_terminal(&self, address: String) -> Call<'_, pb::AgentInstance>;
     fn spawn_terminal(
@@ -197,7 +194,7 @@ impl Routes {
     }
 }
 
-struct Rpc {
+pub(crate) struct Rpc {
     local: pb::MachineInfo,
     tx: mpsc::Sender<Frame>,
     routes: Arc<Mutex<Routes>>,
@@ -227,7 +224,20 @@ impl Drop for Opening<'_> {
 
 impl Rpc {
     async fn connect() -> Result<Arc<Self>, String> {
-        let mut cmd = Command::new(herdr_executable()?);
+        Self::connect_at(&herdr_executable()?).await
+    }
+
+    pub(crate) fn version(&self) -> &str {
+        &self.local.version
+    }
+
+    pub(crate) async fn closed(&self) {
+        self.tx.closed().await
+    }
+
+    pub(crate) async fn connect_at(path: &Path) -> Result<Arc<Self>, String> {
+        let mut cmd = Command::new(path);
+        cmd.env_remove("WUWEI_HOSTD_TOKEN");
         cmd.arg("connect")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -237,8 +247,11 @@ impl Rpc {
         let mut child = cmd.spawn().map_err(|e| format!("Herdr connect: {e}"))?;
         let stdin = child.stdin.take().ok_or("no Herdr stdin")?;
         let stdout = child.stdout.take().ok_or("no Herdr stdout")?;
+        // A cold macOS core can spend 10s in launchd. Dropping the connect
+        // child during that handshake leaves a launchd job behind on each retry.
+        let startup = if cfg!(target_os = "macos") { 15 } else { 5 };
         timeout(
-            Duration::from_secs(5),
+            Duration::from_secs(startup),
             Self::start(stdout, stdin, Some(child)),
         )
         .await
@@ -281,7 +294,6 @@ impl Rpc {
             state: "connected".into(),
             id: string(&hello["core"]["id"]),
             version: string(&hello["version"]),
-            ..Default::default()
         };
         let routes = Arc::new(Mutex::new(Routes::default()));
         let (tx, mut rx) = mpsc::channel::<Frame>(128);
@@ -343,9 +355,14 @@ impl Rpc {
             .map_err(|_| DISCONNECTED.into())
     }
 
-    async fn call(&self, method: &str, params: Value) -> Result<Value, String> {
+    pub(crate) async fn call(&self, method: &str, params: Value) -> Result<Value, String> {
+        if params["terminal"].as_str().is_some_and(|t| t.contains('/')) {
+            return Err("not a local terminal".into());
+        }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let seconds = if params["wait"] == true {
+        let seconds = if method == "terminal.send" && params["wait"] != true {
+            75
+        } else if params["wait"] == true {
             params["timeout"].as_u64().unwrap_or(180) + 30
         } else {
             30
@@ -484,32 +501,6 @@ fn array(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
-fn machine(v: &Value) -> pb::MachineInfo {
-    pb::MachineInfo {
-        name: string(&v["name"]),
-        host: string(&v["host"]),
-        id: string(&v["id"]),
-        target: string(&v["target"]),
-        state: string(&v["state"]),
-        version: string(&v["version"]),
-        session: string(&v["session"]),
-        temporary: v["temporary"] == true,
-        via: v["via"] == true,
-        local: v["local"] == true,
-    }
-}
-
-fn machines(v: &Value, local: &pb::MachineInfo) -> Vec<pb::MachineInfo> {
-    std::iter::once(local.clone())
-        .chain(
-            array(&v["machines"])
-                .iter()
-                .map(machine)
-                .filter(|m| m.name != local.name && !m.local),
-        )
-        .collect()
-}
-
 fn status(v: &Value) -> Option<pb::AgentStatus> {
     if v.is_null() {
         return None;
@@ -626,15 +617,6 @@ fn rule_json(rule: &pb::CapabilityRule) -> Value {
            "skills":skills,"skill_names":rule.skill_names})
 }
 
-// Keep the command and every user argument out of the shell source.
-const REMOTE_LAUNCH: &str = r#"agent=$1
-target=$2
-shift 2
-if [ -x "$HOME/.local/bin/wuwei-hostd" ]; then
-    exec "$HOME/.local/bin/wuwei-hostd" launch --agent "$agent" --target "$target" -- "$@"
-fi
-exec "$target" "$@""#;
-
 fn run_params(
     mut req: pb::SpawnAgentRequest,
     launcher: &Path,
@@ -646,7 +628,7 @@ fn run_params(
         || matches!(req.machine.as_str(), "local" | "本机");
     let mut params = json!({"keep":true,"no_parent":true,"outlive_parent":true});
     if !here {
-        params["on"] = req.machine.into();
+        return Err("unknown local machine".into());
     }
     if !req.name.is_empty() {
         params["name"] = req.name.into();
@@ -665,7 +647,7 @@ fn run_params(
             req.env.insert(k.into(), v);
         }
     }
-    if here && !req.vault_root.is_empty() {
+    if !req.vault_root.is_empty() {
         if req.cwd.is_empty() {
             req.cwd = req.vault_root.clone();
         }
@@ -675,7 +657,7 @@ fn run_params(
     if !req.cwd.is_empty() {
         params["cwd"] = req.cwd.into();
     }
-    if here && !hook_url.is_empty() {
+    if !hook_url.is_empty() {
         req.env
             .insert("WUWEI_HOSTD_HOOK_URL".into(), hook_url.into());
     }
@@ -739,34 +721,20 @@ fn run_params(
         if req.standalone_cli_mode || !req.env.contains_key("WUWEI_WORKSPACE_ID") {
             req.env.insert("WUWEI_CLI_MODE".into(), "standalone".into());
         }
-        if here {
-            argv.extend([
-                launcher
-                    .to_str()
-                    .ok_or("launcher path is not UTF-8")?
-                    .into(),
-                "launch".into(),
-                "--agent".into(),
-                req.kind,
-            ]);
-            if !req.command.is_empty() {
-                argv.extend(["--target".into(), req.command]);
-            }
-            if !args.is_empty() {
-                argv.push("--".into());
-            }
-        } else {
-            if req.command.is_empty() {
-                req.command = req.kind.clone();
-            }
-            argv.extend([
-                "sh".into(),
-                "-c".into(),
-                REMOTE_LAUNCH.into(),
-                "wuwei-launch".into(),
-                req.kind,
-                req.command,
-            ]);
+        argv.extend([
+            launcher
+                .to_str()
+                .ok_or("launcher path is not UTF-8")?
+                .into(),
+            "launch".into(),
+            "--agent".into(),
+            req.kind,
+        ]);
+        if !req.command.is_empty() {
+            argv.extend(["--target".into(), req.command]);
+        }
+        if !args.is_empty() {
+            argv.push("--".into());
         }
     } else if !req.command.is_empty() {
         if args.is_empty()
@@ -835,6 +803,9 @@ impl Facts<'_> {
     fn snapshot(&mut self, v: &Value) {
         let mut old = std::mem::take(&mut self.agents);
         for t in array(&v["terminals"]) {
+            if t["address"].as_str().is_none_or(|a| a.contains('/')) {
+                continue;
+            }
             let a = terminal(t, "", self.local);
             old.remove(&a.address);
             lifecycle(self.bus, &a, "discovered");
@@ -854,6 +825,9 @@ impl Facts<'_> {
         let Some(addr) = p["terminal"].as_str() else {
             return;
         };
+        if addr.contains('/') {
+            return;
+        }
         let Some(kind) = p["type"].as_str() else {
             return;
         };
@@ -912,7 +886,7 @@ impl Facts<'_> {
     }
 }
 
-async fn watch(rpc: &Arc<Rpc>, bus: &EventBus) -> Result<(), String> {
+pub(crate) async fn watch(rpc: &Arc<Rpc>, bus: &EventBus) -> Result<(), String> {
     let (snapshot, mut stream) = rpc.open("events.subscribe", json!({})).await?;
     let mut facts = Facts {
         bus,
@@ -1039,6 +1013,36 @@ fn attached(
     )
 }
 
+impl Rpc {
+    // Read hc's local registry without invoking terminal.list, which
+    // also contacts previously configured machines.
+    pub(crate) async fn snapshot(self: &Arc<Self>) -> Result<Value, String> {
+        let (mut snapshot, _stream) = self.open("events.subscribe", json!({})).await?;
+        let terms = snapshot["terminals"]
+            .as_array_mut()
+            .ok_or("missing terminals")?;
+        terms.retain(|t| t["address"].as_str().is_some_and(|a| !a.contains('/')));
+        Ok(json!({"terminals":terms}))
+    }
+
+    pub(crate) async fn attach(
+        self: &Arc<Self>,
+        init: pb::TerminalAttachInit,
+    ) -> Result<AttachedTerminal, String> {
+        if init.agent_id.contains('/') {
+            return Err("not a local terminal".into());
+        }
+        let (v,stream)=self.open("terminal.attach",json!({
+            "terminal":init.agent_id,"cols":init.cols,"rows":init.rows,"history":init.history_lines,
+            "observe":init.observe_only,"resize_notifications":true
+        })).await?;
+        let a = terminal(&v["terminal"], &init.agent_id, &self.local.name);
+        let (attached, rx, tx) = attached(a, &init);
+        tokio::spawn(relay(stream, rx, tx, !attached.ready.can_control));
+        Ok(attached)
+    }
+}
+
 impl HerdrBackend for FramedHerdrBackend {
     fn core_meta(&self) -> (String, String, bool) {
         let local = self.local.lock().unwrap();
@@ -1052,57 +1056,18 @@ impl HerdrBackend for FramedHerdrBackend {
     fn list_machines(&self) -> Call<'_, Vec<pb::MachineInfo>> {
         Box::pin(async move {
             let rpc = self.rpc().await?;
-            Ok(machines(
-                &rpc.call("machine.list", json!({})).await?,
-                &rpc.local,
-            ))
-        })
-    }
-    fn add_machine(&self, req: pb::AddMachineRequest) -> Call<'_, pb::MachineInfo> {
-        Box::pin(async move {
-            let mut p = json!({"temporary":req.temporary});
-            for (k, v) in [
-                ("name", req.name),
-                ("target", req.target),
-                ("via", req.via),
-                ("session", req.session),
-            ] {
-                if !v.is_empty() {
-                    p[k] = v.into();
-                }
-            }
-            Ok(machine(&self.rpc().await?.call("machine.add", p).await?))
-        })
-    }
-    fn connect_machine(&self, name: String) -> Call<'_, pb::MachineInfo> {
-        Box::pin(async move {
-            Ok(machine(
-                &self
-                    .rpc()
-                    .await?
-                    .call("machine.connect", json!({"machine":name}))
-                    .await?,
-            ))
-        })
-    }
-    fn remove_machine(&self, name: String) -> Call<'_, ()> {
-        Box::pin(async move {
-            self.rpc()
-                .await?
-                .call("machine.rm", json!({"machine":name}))
-                .await?;
-            Ok(())
+            Ok(vec![rpc.local.clone()])
         })
     }
     fn list_terminals(&self) -> Call<'_, Terminals> {
         Box::pin(async move {
             let rpc = self.rpc().await?;
-            let v = rpc.call("terminal.list", json!({})).await?;
-            let agents = array(&v["terminals"])
+            let snapshot = rpc.snapshot().await?;
+            let agents = array(&snapshot["terminals"])
                 .iter()
                 .map(|t| terminal(t, "", &rpc.local.name))
                 .collect();
-            Ok((agents, machines(&v, &rpc.local)))
+            Ok((agents, vec![rpc.local.clone()]))
         })
     }
     fn get_terminal(&self, address: String) -> Call<'_, pb::AgentInstance> {
@@ -1221,14 +1186,7 @@ impl HerdrBackend for FramedHerdrBackend {
     fn attach_terminal(&self, init: pb::TerminalAttachInit) -> Call<'_, AttachedTerminal> {
         Box::pin(async move {
             let rpc = self.rpc().await?;
-            let (v,stream)=rpc.open("terminal.attach",json!({
-                "terminal":init.agent_id,"cols":init.cols,"rows":init.rows,"history":init.history_lines,
-                "observe":init.observe_only,"resize_notifications":true
-            })).await?;
-            let a = terminal(&v["terminal"], &init.agent_id, &rpc.local.name);
-            let (attached, rx, tx) = attached(a, &init);
-            tokio::spawn(relay(stream, rx, tx, !attached.ready.can_control));
-            Ok(attached)
+            rpc.attach(init).await
         })
     }
 }
@@ -1280,55 +1238,6 @@ impl HerdrBackend for MockHerdrBackend {
                 .collect())
         })
     }
-    fn add_machine(&self, req: pb::AddMachineRequest) -> Call<'_, pb::MachineInfo> {
-        Box::pin(async move {
-            let mut state = self.state.lock().unwrap();
-            let name = if req.name.is_empty() {
-                req.target.clone()
-            } else {
-                req.name
-            };
-            if state.machines.contains_key(&name) {
-                return Err("machine already exists".into());
-            }
-            let m = pb::MachineInfo {
-                name,
-                target: req.target,
-                session: req.session,
-                temporary: req.temporary,
-                via: !req.via.is_empty(),
-                state: "connected".into(),
-                ..Default::default()
-            };
-            state.machines.insert(m.name.clone(), m.clone());
-            Ok(m)
-        })
-    }
-    fn connect_machine(&self, name: String) -> Call<'_, pb::MachineInfo> {
-        Box::pin(async move {
-            self.state
-                .lock()
-                .unwrap()
-                .machines
-                .get(&name)
-                .cloned()
-                .ok_or("machine not found".into())
-        })
-    }
-    fn remove_machine(&self, name: String) -> Call<'_, ()> {
-        Box::pin(async move {
-            if name == "local" {
-                return Err("cannot remove local machine".into());
-            }
-            self.state
-                .lock()
-                .unwrap()
-                .machines
-                .remove(&name)
-                .ok_or("machine not found")?;
-            Ok(())
-        })
-    }
     fn list_terminals(&self) -> Call<'_, Terminals> {
         Box::pin(async move {
             let s = self.state.lock().unwrap();
@@ -1358,18 +1267,8 @@ impl HerdrBackend for MockHerdrBackend {
             let mut s = self.state.lock().unwrap();
             let prompt = req.prompt.clone();
             let mut v = run_params(req, &launcher_exe, "local", "")?;
-            if v["on"]
-                .as_str()
-                .is_some_and(|m| !s.machines.contains_key(m))
-            {
-                return Err("machine not found".into());
-            }
             s.next += 1;
-            let prefix = v["on"]
-                .as_str()
-                .map(|m| format!("{m}/"))
-                .unwrap_or_default();
-            v["address"] = format!("{prefix}t{}", s.next).into();
+            v["address"] = format!("t{}", s.next).into();
             v["pid"] = (10000 + s.next).into();
             v["created_ms"] = now_ms().into();
             v["status"] = "idle".into();
@@ -1516,85 +1415,13 @@ mod tests {
     use super::*;
     use tokio::io::DuplexStream;
 
-    #[cfg(unix)]
     #[test]
-    fn remote_launch_executes_installed_host_or_falls_back_to_target() {
-        use std::os::unix::fs::PermissionsExt;
-        let home = tempfile::tempdir().unwrap();
-        let run = || {
-            let output = std::process::Command::new("sh")
-                .env("HOME", home.path())
-                .args([
-                    "-c",
-                    REMOTE_LAUNCH,
-                    "wuwei-launch",
-                    "codex",
-                    "printf",
-                    "%s",
-                    "a b'$()",
-                ])
-                .output()
-                .unwrap();
-            assert!(output.status.success());
-            String::from_utf8(output.stdout).unwrap()
-        };
-        assert_eq!(run(), "a b'$()");
-        let launcher = home.path().join(".local/bin/wuwei-hostd");
-        std::fs::create_dir_all(launcher.parent().unwrap()).unwrap();
-        std::fs::write(&launcher, "#!/bin/sh\nprintf '<%s>' \"$@\"\n").unwrap();
-        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert_eq!(
-            run(),
-            "<launch><--agent><codex><--target><printf><--><%s><a b'$()>"
-        );
-    }
-
-    #[test]
-    fn remote_launch_keeps_shell_arguments_and_secrets_separate() {
+    fn local_launch_rejects_other_hosts() {
         let request = pb::SpawnAgentRequest {
             machine: "devbox".into(),
-            kind: "codex".into(),
-            command: "/opt/my cli".into(),
-            args: vec!["-p".into(), "a 'quote' $(echo hello)".into(), "".into()],
-            workspace_grant: Some(pb::WorkspaceGrant {
-                mcp_token: "grant-token".into(),
-                ..Default::default()
-            }),
-            env: HashMap::from([("WUWEI_HOSTD_HOOK_URL".into(), "remote-hook".into())]),
             ..Default::default()
         };
-        let launcher = Path::new(r"C:\Wuwei\wuwei-hostd.exe");
-        let params = run_params(request.clone(), launcher, "here", "local-hook").unwrap();
-        assert_eq!(params["on"], "devbox");
-        assert_eq!(params["env"]["WUWEI_HOSTD_HOOK_URL"], "remote-hook");
-        assert_eq!(params["env"]["WUWEI_MCP_TOKEN"], "grant-token");
-        assert_eq!(
-            params["argv"],
-            json!([
-                "sh",
-                "-c",
-                REMOTE_LAUNCH,
-                "wuwei-launch",
-                "codex",
-                "/opt/my cli",
-                "-p",
-                "a 'quote' $(echo hello)",
-                ""
-            ])
-        );
-        let params = run_params(
-            pb::SpawnAgentRequest {
-                command: String::new(),
-                workspace_grant: None,
-                capability_rules: HashMap::from([("codex".into(), pb::CapabilityRule::default())]),
-                ..request
-            },
-            launcher,
-            "here",
-            "",
-        )
-        .unwrap();
-        assert_eq!(params["argv"][5], "codex");
+        assert!(run_params(request, Path::new("hostd"), "here", "").is_err());
     }
 
     #[test]
@@ -1771,10 +1598,10 @@ mod tests {
         assert_eq!((close.channel, close.kind), (9, CLOSE));
         let serve = async {
             let req = request(&mut peer).await;
-            reply(&mut peer, &req["id"], json!({"machines":[]})).await;
+            reply(&mut peer, &req["id"], json!({"templates":[]})).await;
         };
-        let (response, ()) = tokio::join!(rpc.call("machine.list", json!({})), serve);
-        assert_eq!(response.unwrap(), json!({"machines":[]}));
+        let (response, ()) = tokio::join!(rpc.call("templates.list", json!({})), serve);
+        assert_eq!(response.unwrap(), json!({"templates":[]}));
     }
 
     #[tokio::test]
@@ -1848,12 +1675,12 @@ mod tests {
             reply(
                 &mut peer,
                 &req["id"],
-                json!({"channel":3,"terminals":[{"address":"remote/t1","agent":"agy"}]}),
+                json!({"channel":3,"terminals":[{"address":"t1","agent":"agy"},{"address":"legacy/t2"}]}),
             )
             .await;
-            let data=br#"{"method":"event","params":{"type":"status","terminal":"remote/t1","data":{"status":{"state":"working","msg":"abc"}}}}
-{"method":"event","params":{"type":"turn","terminal":"remote/t1","data":{"turn":5,"state":"done"}}}
-{"method":"event","params":{"type":"labels","terminal":"remote/t1","data":{"labels":{"wuwei_group":"g"}}}}
+            let data=br#"{"method":"event","params":{"type":"status","terminal":"t1","data":{"status":{"state":"working","msg":"abc"}}}}
+{"method":"event","params":{"type":"turn","terminal":"t1","data":{"turn":5,"state":"done"}}}
+{"method":"event","params":{"type":"labels","terminal":"t1","data":{"labels":{"wuwei_group":"g"}}}}
 {"method":"missed","params":{"terminals":[]}}
 "#;
             for chunk in [&data[..20], &data[20..]] {
@@ -1878,7 +1705,7 @@ mod tests {
         };
         let (result, ()) = tokio::join!(watch(&rpc, &bus), serve);
         result.unwrap();
-        let events = bus.recent("remote", "remote/t1", 0, 0);
+        let events = bus.recent("", "t1", 0, 0);
         assert_eq!(events.len(), 5);
         assert!(matches!(&events[2].payload,Some(Payload::StatusChanged(s)) if s.turn==5));
         assert!(
@@ -1890,16 +1717,10 @@ mod tests {
     #[tokio::test]
     async fn mock_lifecycle_and_observe_only() {
         let mock = MockHerdrBackend::new(EventBus::new());
-        mock.add_machine(pb::AddMachineRequest {
-            name: "other".into(),
-            ..Default::default()
-        })
-        .await
-        .unwrap();
         let a = mock
             .spawn_terminal(
                 pb::SpawnAgentRequest {
-                    machine: "other".into(),
+                    machine: "local".into(),
                     kind: "shell".into(),
                     ..Default::default()
                 },
@@ -1907,7 +1728,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(a.agent_id, "other/t1");
+        assert_eq!(a.agent_id, "t1");
         let mut stream = mock
             .attach_terminal(pb::TerminalAttachInit {
                 agent_id: a.agent_id.clone(),

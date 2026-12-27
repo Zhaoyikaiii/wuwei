@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 )
 
 // Version is an optimistic concurrency check, not a credential. Re-read both
@@ -24,7 +24,7 @@ type sessionControls struct {
 	thread  string
 }
 
-func availableControls(ctx context.Context, agent *hostv1.AgentInstance) *sessionControls {
+func availableControls(ctx context.Context, agent *hostv2.AgentInstance) *sessionControls {
 	info, ok := personalAgent(agent)
 	if !ok || !info.Herdr || !info.Control || !agentProvider(info.Kind) || info.Created == 0 || agent.State != "live" {
 		return nil
@@ -83,12 +83,12 @@ func (h *libraryHost) personalSessionAction(w http.ResponseWriter, r *http.Reque
 	defer h.sessionActionMu.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
-	c, err := h.ensureAgent().HostClient(ctx)
+	c, err := h.ensureAgent().AgentHost(ctx)
 	if err != nil {
 		apiError(w, http.StatusServiceUnavailable, errHostUnavailable)
 		return
 	}
-	get := func(id, version string) (*hostv1.AgentInstance, *sessionControls) {
+	get := func(id, version string) (*hostv2.AgentInstance, *sessionControls) {
 		agent, err := c.GetAgent(ctx, id)
 		if err != nil || agent.GetAgentId() != id {
 			return nil, nil
@@ -118,7 +118,7 @@ func (h *libraryHost) personalSessionAction(w http.ResponseWriter, r *http.Reque
 			}
 			destination, text = req.Target, req.Text
 		}
-		sent, sendErr := c.SendPrompt(ctx, &hostv1.SendPromptRequest{AgentId: destination, Text: text})
+		sent, sendErr := c.SendPrompt(ctx, &hostv2.SendPromptRequest{AgentId: destination, Text: text})
 		if sendErr != nil || !sent.GetAccepted() {
 			err = errSessionResult
 		}
@@ -147,7 +147,7 @@ func (h *libraryHost) personalSessionAction(w http.ResponseWriter, r *http.Reque
 		if remote, _, ok := strings.Cut(agent.Address, "/"); ok {
 			machine = remote
 		}
-		child, spawnErr := c.SpawnAgent(ctx, &hostv1.SpawnAgentRequest{
+		child, spawnErr := c.SpawnAgent(ctx, &hostv2.SpawnAgentRequest{
 			Machine: machine, Kind: provider, Command: provider, Args: args, Prompt: req.Text,
 			Cwd: agent.Cwd, VaultRoot: agent.VaultRoot, GroupId: agent.GroupId,
 			Labels:            map[string]string{"wuwei_origin": agent.AgentId, "wuwei_operation": req.Action},

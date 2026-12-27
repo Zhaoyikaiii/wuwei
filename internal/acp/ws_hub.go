@@ -1,0 +1,547 @@
+package acp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+const (
+	wsVersion  = 1
+	wsLimit    = 4 << 20
+	wsPing     = 20 * time.Second
+	wsTimeout  = 60 * time.Second
+	wsDeadline = 5 * time.Second
+)
+
+var (
+	wsMachineName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$`)
+	errWSOffline  = errors.New("hostd disconnected")
+)
+
+// WSFrame is a v1 text message. IDs are scoped to a single connection.
+// Only res carries ok. Stream data is ordered by seq starting at one.
+type WSFrame struct {
+	Type           string          `json:"type"`
+	Version        int             `json:"version"`
+	ID             uint64          `json:"id,omitempty"`
+	Method         string          `json:"method,omitempty"`
+	OK             *bool           `json:"ok,omitempty"`
+	Error          string          `json:"error,omitempty"`
+	Params         json.RawMessage `json:"params,omitempty"`
+	Data           json.RawMessage `json:"data,omitempty"`
+	Seq            uint64          `json:"seq,omitempty"`
+	Name           string          `json:"name,omitempty"`
+	Host           string          `json:"host,omitempty"`
+	OS             string          `json:"os,omitempty"`
+	Arch           string          `json:"arch,omitempty"`
+	HostdVersion   string          `json:"hostd_version,omitempty"`
+	HCVersion      string          `json:"hc_version,omitempty"`
+	Capabilities   []string        `json:"capabilities,omitempty"`
+	ServerName     string          `json:"server_name,omitempty"`
+	MCPPort        uint16          `json:"mcp_port,omitempty"`
+	PingIntervalMS int64           `json:"ping_interval_ms,omitempty"`
+}
+
+// WSHub belongs to the server, not a vault. The zero value is ready to use.
+type WSHub struct {
+	mu      sync.RWMutex
+	peers   map[string]*wsPeer
+	events  wsEvents
+	devices wsDevices
+}
+
+type wsPeer struct {
+	machine           HerdrMachine
+	ctx               context.Context
+	stop              context.CancelFunc
+	queue             chan []byte
+	pong              chan time.Time
+	lastSeen, latency atomic.Int64
+	mu                sync.Mutex
+	next              uint64
+	pending           map[uint64]*wsRequest
+	inbound           map[uint64]context.CancelFunc
+}
+
+type wsRequest struct {
+	reply  chan WSFrame
+	chunks chan json.RawMessage
+	seq    uint64
+	done   chan struct{}
+}
+
+func (h *WSHub) peer(name string) *wsPeer {
+	if h == nil || name == "" {
+		return nil
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.peers[name]
+}
+
+func (h *WSHub) Online(name string) bool { return h.peer(name) != nil }
+
+func (h *WSHub) HasPeers() bool {
+	if h == nil {
+		return false
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return len(h.peers) > 0
+}
+
+func (h *WSHub) snapshot() []*wsPeer {
+	if h == nil {
+		return nil
+	}
+	h.mu.RLock()
+	peers := make([]*wsPeer, 0, len(h.peers))
+	for _, p := range h.peers {
+		peers = append(peers, p)
+	}
+	h.mu.RUnlock()
+	slices.SortFunc(peers, func(a, b *wsPeer) int { return strings.Compare(a.machine.Name, b.machine.Name) })
+	return peers
+}
+
+func (h *WSHub) Machines() []HerdrMachine {
+	machines := []HerdrMachine{}
+	for _, p := range h.snapshot() {
+		machines = append(machines, p.status())
+	}
+	return machines
+}
+
+func readWS(ctx context.Context, conn *websocket.Conn) (WSFrame, error) {
+	kind, raw, err := conn.Read(ctx)
+	var f WSFrame
+	if err != nil {
+		return f, err
+	}
+	if kind != websocket.MessageText || json.Unmarshal(raw, &f) != nil || f.Version != wsVersion {
+		return f, errors.New("invalid hostd frame")
+	}
+	return f, nil
+}
+
+// WSRelay can return one JSON response or flush a subscription incrementally.
+type WSRelay func(context.Context, string, json.RawMessage, func(any) error) (any, error)
+
+// ServeWS upgrades an already authenticated daemon request. The caller's
+// lifetime closes hijacked sockets even when http.Server.Shutdown cannot.
+func (h *WSHub) ServeWS(parent context.Context, w http.ResponseWriter, r *http.Request, changed func(), release func(context.Context, *websocket.Conn, WSFrame), reverse WSRelay) {
+	conn, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.CloseNow()
+	conn.SetReadLimit(wsLimit)
+	ctx, stop := context.WithCancel(parent)
+	defer stop()
+	opening, cancel := context.WithTimeout(ctx, wsDeadline)
+	hello, err := readWS(opening, conn)
+	cancel()
+	if err == nil && hello.Type == "upgrade" {
+		release(ctx, conn, hello)
+		return
+	}
+	if err != nil || hello.Type != "hello" || !validMachineName(hello.Name) ||
+		len(hello.Host) > 255 || len(hello.OS) > 64 || len(hello.Arch) > 64 || len(hello.HostdVersion) > 128 || len(hello.HCVersion) > 128 {
+		return
+	}
+	machine := HerdrMachine{
+		Name: hello.Name, Host: hello.Host, OS: hello.OS, Arch: hello.Arch,
+		CanUpgrade:   slices.Contains(hello.Capabilities, "host.upgrade"),
+		HostdVersion: hello.HostdVersion, ConnectedMS: time.Now().UnixMilli(),
+		Version: hello.HCVersion, State: "connected", Transport: "ws", MCPPort: hello.MCPPort,
+	}
+	p := &wsPeer{machine: machine,
+		ctx: ctx, stop: stop, queue: make(chan []byte, 32), pong: make(chan time.Time, 1), pending: make(map[uint64]*wsRequest), inbound: make(map[uint64]context.CancelFunc)}
+	p.lastSeen.Store(machine.ConnectedMS)
+	h.mu.Lock()
+	if h.peers == nil {
+		h.peers = make(map[string]*wsPeer)
+	}
+	old := h.peers[hello.Name]
+	h.peers[hello.Name] = p
+	delete(h.devices.offline, hello.Name)
+	h.mu.Unlock()
+	if old != nil {
+		old.stop()
+	}
+	defer func() {
+		stop()
+		h.mu.Lock()
+		current := h.peers[hello.Name] == p
+		if current {
+			delete(h.peers, hello.Name)
+			h.rememberOffline(p.status())
+		}
+		h.mu.Unlock()
+		p.mu.Lock()
+		for id := range p.pending {
+			p.finish(id)
+		}
+		p.mu.Unlock()
+		if current {
+			h.saveDevices()
+			if changed != nil {
+				changed()
+			}
+		}
+	}()
+	h.saveDevices()
+	go p.writeLoop(conn)
+	if changed != nil {
+		changed()
+	}
+	for ctx.Err() == nil {
+		f, err := readWS(ctx, conn)
+		if err != nil {
+			return
+		}
+		now := time.Now()
+		p.lastSeen.Store(now.UnixMilli())
+		switch f.Type {
+		case "pong":
+			select {
+			case p.pong <- now:
+			default:
+			}
+			h.checkpointDevices(now)
+		case "ping":
+			_ = p.enqueue(WSFrame{Type: "pong"})
+		case "res", "stream_chunk", "stream_end":
+			if f.ID == 0 {
+				return
+			}
+			p.deliver(f)
+		case "req":
+			if f.ID == 0 || reverse == nil || f.Method != "mcp.http" {
+				return
+			}
+			p.reverse(f, reverse)
+		case "cancel":
+			p.mu.Lock()
+			cancel := p.inbound[f.ID]
+			p.mu.Unlock()
+			if cancel != nil {
+				cancel()
+			}
+		case "event":
+			if f.Method == "host.event" && h.peer(hello.Name) == p {
+				h.events.publish(p, f.Data)
+			}
+			if changed != nil {
+				changed()
+			}
+		default:
+			return
+		}
+	}
+}
+
+// Calls in the opposite direction have a separate ID space. A workspace
+// request may itself need a terminal snapshot on this very connection.
+func (p *wsPeer) reverse(f WSFrame, handler WSRelay) {
+	p.mu.Lock()
+	if len(p.inbound) >= 64 || p.inbound[f.ID] != nil {
+		p.mu.Unlock()
+		_ = p.enqueue(WSFrame{Type: "res", ID: f.ID, OK: new(false), Error: "busy"})
+		return
+	}
+	ctx, cancel := context.WithCancel(p.ctx)
+	p.inbound[f.ID] = cancel
+	p.mu.Unlock()
+	go func() {
+		defer func() {
+			cancel()
+			p.mu.Lock()
+			delete(p.inbound, f.ID)
+			p.mu.Unlock()
+		}()
+		var seq uint64
+		emit := func(chunk any) error {
+			data, err := json.Marshal(chunk)
+			if err != nil {
+				return err
+			}
+			seq++
+			if err = p.enqueue(WSFrame{Type: "stream_chunk", ID: f.ID, Seq: seq, Data: data}); err != nil {
+				cancel()
+			}
+			return err
+		}
+		value, err := handler(ctx, p.machine.Name, f.Params, emit)
+		if seq > 0 {
+			_ = p.enqueue(WSFrame{Type: "stream_end", ID: f.ID})
+			return
+		}
+		data, marshalErr := json.Marshal(value)
+		ok := err == nil && marshalErr == nil
+		if err := p.enqueue(WSFrame{Type: "res", ID: f.ID, OK: &ok, Data: data}); err != nil {
+			_ = p.enqueue(WSFrame{Type: "res", ID: f.ID, OK: new(false), Error: "MCP response too large"})
+		}
+	}()
+}
+
+func (p *wsPeer) status() HerdrMachine {
+	m := p.machine
+	m.LastSeenMS = p.lastSeen.Load()
+	m.LatencyMS = p.latency.Load()
+	return m
+}
+
+func (p *wsPeer) writeLoop(conn *websocket.Conn) {
+	defer p.stop()
+	write := func(raw []byte) error {
+		ctx, cancel := context.WithTimeout(p.ctx, wsDeadline)
+		defer cancel()
+		return conn.Write(ctx, websocket.MessageText, raw)
+	}
+	welcome, _ := json.Marshal(WSFrame{Version: wsVersion, Type: "welcome", ServerName: "wuwei", PingIntervalMS: wsPing.Milliseconds()})
+	ping, _ := json.Marshal(WSFrame{Version: wsVersion, Type: "ping"})
+	if write(welcome) != nil {
+		return
+	}
+	sent := time.Now()
+	if write(ping) != nil {
+		return
+	}
+	ticker := time.NewTicker(wsPing)
+	defer ticker.Stop()
+	watchdog := time.NewTimer(wsTimeout)
+	defer watchdog.Stop()
+	for {
+		select {
+		case <-p.ctx.Done():
+			return
+		case <-watchdog.C:
+			return
+		case arrived := <-p.pong:
+			if sent.IsZero() || arrived.Before(sent) {
+				continue
+			}
+			p.latency.Store(max(1, arrived.Sub(sent).Round(time.Millisecond).Milliseconds()))
+			sent = time.Time{}
+			watchdog.Reset(wsTimeout)
+		case <-ticker.C:
+			// Pong has no sequence number. Keep at most one outstanding ping.
+			if !sent.IsZero() {
+				continue
+			}
+			sent = time.Now()
+			if write(ping) != nil {
+				return
+			}
+		case raw := <-p.queue:
+			if write(raw) != nil {
+				return
+			}
+		}
+	}
+}
+
+func (p *wsPeer) enqueue(f WSFrame) error {
+	f.Version = wsVersion
+	raw, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	if len(raw) > wsLimit {
+		return errors.New("hostd frame too large")
+	}
+	select {
+	case <-p.ctx.Done():
+		return errWSOffline
+	case p.queue <- raw:
+		return nil
+	default:
+		// A dropped cancel would orphan a stream. Retire the stalled peer.
+		p.stop()
+		return errors.New("hostd write queue full")
+	}
+}
+
+// finish and deliver serialize channel sends and closes under the peer lock.
+// Neither waits for a consumer or writes to the network.
+func (p *wsPeer) finish(id uint64) {
+	req := p.pending[id]
+	delete(p.pending, id)
+	close(req.done)
+	if req.chunks != nil {
+		close(req.chunks)
+	}
+}
+
+func (p *wsPeer) cancel(id uint64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.pending[id] != nil {
+		p.finish(id)
+		_ = p.enqueue(WSFrame{Type: "cancel", ID: id})
+	}
+}
+
+func (p *wsPeer) deliver(f WSFrame) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	req := p.pending[f.ID]
+	if req == nil {
+		return
+	}
+	if req.chunks == nil {
+		if f.Type == "res" {
+			req.reply <- f
+		}
+	} else if f.Type == "stream_chunk" {
+		req.seq++
+		if f.Seq == req.seq && len(f.Data) > 0 {
+			select {
+			case req.chunks <- f.Data:
+				return
+			default:
+			}
+		}
+		// An incomplete byte stream would corrupt the display.
+		_ = p.enqueue(WSFrame{Type: "cancel", ID: f.ID})
+	} else if f.Type == "res" && f.OK != nil && *f.OK {
+		return
+	}
+	p.finish(f.ID)
+}
+
+func (p *wsPeer) start(ctx context.Context, method string, params any, stream bool) (uint64, *wsRequest, error) {
+	if p == nil {
+		return 0, nil, errWSOffline
+	}
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return 0, nil, err
+	}
+	req := &wsRequest{done: make(chan struct{})}
+	if stream {
+		req.chunks = make(chan json.RawMessage, 16)
+	} else {
+		req.reply = make(chan WSFrame, 1)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return 0, nil, err
+	}
+	if p.ctx.Err() != nil {
+		return 0, nil, errWSOffline
+	}
+	if len(p.pending) >= 256 {
+		return 0, nil, errors.New("too many hostd requests")
+	}
+	p.next++
+	if err := p.enqueue(WSFrame{Type: "req", ID: p.next, Method: method, Params: raw}); err != nil {
+		return 0, nil, err
+	}
+	p.pending[p.next] = req
+	return p.next, req, nil
+}
+
+func (h *WSHub) Call(ctx context.Context, machine, method string, params any) (json.RawMessage, error) {
+	return h.peer(machine).call(ctx, method, params)
+}
+
+func (p *wsPeer) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	id, req, err := p.start(ctx, method, params, false)
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case <-ctx.Done():
+		p.cancel(id)
+		return nil, ctx.Err()
+	case <-p.ctx.Done():
+		return nil, errWSOffline
+	case <-req.done:
+		select {
+		case f := <-req.reply:
+			if f.OK == nil || !*f.OK {
+				return nil, errors.New(firstNonEmpty(f.Error, "hostd RPC failed"))
+			}
+			return f.Data, nil
+		default:
+			return nil, errWSOffline
+		}
+	}
+}
+
+func (h *WSHub) OpenStream(ctx context.Context, machine, method string, params any) (<-chan json.RawMessage, func(), error) {
+	_, chunks, cancel, err := h.peer(machine).openStream(ctx, method, params)
+	return chunks, cancel, err
+}
+
+func (p *wsPeer) openStream(ctx context.Context, method string, params any) (uint64, <-chan json.RawMessage, func(), error) {
+	id, req, err := p.start(ctx, method, params, true)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	cancel := func() { p.cancel(id) }
+	go func() {
+		select {
+		case <-ctx.Done():
+			cancel()
+		case <-p.ctx.Done():
+			p.mu.Lock()
+			if p.pending[id] != nil {
+				p.finish(id)
+			}
+			p.mu.Unlock()
+		case <-req.done:
+		}
+	}()
+	return id, req.chunks, cancel, nil
+}
+
+func (m HerdrMachine) MCPURL() string {
+	if m.MCPPort == 0 {
+		return ""
+	}
+	return fmt.Sprintf("http://127.0.0.1:%d/mcp", m.MCPPort)
+}
+
+// Pin a multi-step file operation to a single hostd instance.
+func (h *WSHub) Files(name string) (HerdrMachine, func(context.Context, any) (json.RawMessage, error), error) {
+	p := h.peer(name)
+	if p == nil {
+		return HerdrMachine{}, nil, errWSOffline
+	}
+	return p.machine, func(ctx context.Context, op any) (json.RawMessage, error) { return p.call(ctx, "host.files", op) }, nil
+}
+
+// Upgrade checks the connection shown in the confirmation dialog and sends
+// only the server-selected version and digest on that same socket.
+func (h *WSHub) Upgrade(ctx context.Context, name string, connected int64, version, digest string) error {
+	peer := h.peer(name)
+	if peer == nil || connected != peer.machine.ConnectedMS || !peer.machine.CanUpgrade {
+		return ErrDeviceChanged
+	}
+	raw, err := peer.call(ctx, "host.upgrade", map[string]string{"version": version, "sha256": digest})
+	if err != nil {
+		return err
+	}
+	var result struct {
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(raw, &result) != nil || result.Version != version {
+		return errors.New("invalid upgrade response")
+	}
+	return nil
+}

@@ -85,6 +85,6 @@ just web examples/CS329Z
 
 打开[本地网页版](http://127.0.0.1:5173/)。要[构建并启动桌面版](docs/reference.zh-CN.md#构建桌面版)，将最后一行换成 `just run`，并确保 Go 的可执行文件目录在 `PATH` 中。PowerShell 中用 `$env:RUSTUP_TOOLCHAIN = "1.100.1"` 代替 `export`。
 
-桌面发行包已包含 `wuwei-hostd`。要从源码构建内嵌 Herdr 的版本，请安装 Zig 0.16.0，在 `just setup` 后运行 `just build-hostd-release`。
+桌面发行包已包含 `wuwei-hostd`。要从源码构建内嵌 Herdr 的版本，请安装 Zig 0.16.0，在 `just setup` 后运行 `just build-hostd-release`。要在其他机器上执行任务，请[通过 WebSocket 连接 hostd](docs/reference.zh-CN.md#通过-websocket-连接执行机器)。
 
 用 `just fmt` 格式化 Go 代码，`just lint` 做静态检查，`just lint-complexity` 查看复杂度提醒，`just test` 运行测试。[浏览器回归测试](viewer/README.md#前端检查)需单独运行。

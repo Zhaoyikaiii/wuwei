@@ -1,8 +1,8 @@
 import {useEffect, useRef, useState} from 'react'
-import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
-import {copyText, errorText, native} from './api'
+import {useMutation, useQuery} from '@tanstack/react-query'
+import {copyText, errorText} from './api'
 import {
-  appendHostEvent, formatEventTime, groupAgentsByMachine, hostApi, summarizeHostEvent,
+  appendHostEvent, eventSource, formatEventTime, groupAgentsByMachine, hostApi, summarizeHostEvent,
   type HostAgent, type HostAgentsResponse, type HostEvent, type HostInfo,
 } from './hostApi'
 import {tr} from './i18n'
@@ -13,24 +13,21 @@ export function HostMonitorPanel({root}: {root: string}) {
   const agents = useQuery({
     queryKey: ['host-agents', root, includeUnmanaged],
     queryFn: ({signal}) => hostApi.agents({root, unmanaged: includeUnmanaged}, signal),
-    enabled: info.isSuccess, refetchInterval: 15000, gcTime: 0,
+    refetchInterval: 15000, gcTime: 0,
   })
   return <section className="settings-section host-monitor-panel">
     <div className="host-monitor-head">
-      <h3>{tr('宿主机代理与实时事件')}</h3>
+      <h3>{tr('当前知识库的代理')}</h3>
       <label><input type="checkbox" checked={includeUnmanaged} onChange={e => setIncludeUnmanaged(e.target.checked)} />
         {tr('包含外部进程')}</label>
       <button className="text-button" type="button" disabled={info.isFetching || agents.isFetching}
-        onClick={() => {void info.refetch(); if (info.isSuccess) void agents.refetch()}}>{tr('刷新')}</button>
+        onClick={() => {void info.refetch(); void agents.refetch()}}>{tr('刷新')}</button>
     </div>
-    {info.isError ? <p className="host-monitor-offline" role="status">{tr('请启动 bin/wuwei-hostd 或设置 WUWEI_HOSTD_ADDR，然后刷新。')}</p>
-      : !info.data ? <p role="status">{tr('正在读取状态…')}</p> : <>
-        <HostDetails info={info.data} />
-        {agents.isError && <p role="status">{tr('无法读取代理列表，请刷新重试。')}</p>}
-        {agents.isPending && <p role="status">{tr('正在读取状态…')}</p>}
-        <Agents key={root} root={root} data={agents.data} />
-        <LiveEvents unmanaged={includeUnmanaged} refreshed={info.dataUpdatedAt} />
-      </>}
+    {info.data && <HostDetails info={info.data} />}
+    {agents.isError && <p role="status">{tr('无法读取代理列表，请刷新重试。')}</p>}
+    {agents.isPending && <p role="status">{tr('正在读取状态…')}</p>}
+    <Agents key={root} root={root} data={agents.data} />
+    <LiveEvents unmanaged={includeUnmanaged} refreshed={info.dataUpdatedAt} />
   </section>
 }
 
@@ -56,36 +53,25 @@ function HostDetails({info}: {info: HostInfo}) {
 const agentName = (a: HostAgent) => a.name || a.address || a.title || a.agent_id
 
 function MachineHeader({machine, local, count}: {machine: string; local: boolean; count: number}) {
-  const cache = useQueryClient()
-  const connect = useMutation({
-    mutationFn: hostApi.connectMachine,
-    onSuccess: () => Promise.all([
-      ['host-info'], ['host-agents'], ['host-machines'], ['agent-catalog', machine], ['herdr'],
-    ].map(queryKey => cache.invalidateQueries({queryKey}))),
-  })
-  return <>
-    <div className="host-monitor-line">
-      <strong className="host-monitor-fill" title={machine}>{local ? (native ? tr('本机 · {0}', machine) : tr('服务端 · {0}', machine)) : machine}</strong>
-      <code>{count}</code>
-      {!local && <button type="button" className="text-button" disabled={connect.isPending}
-        aria-label={tr('同步并重连 {0}', machine)} onClick={() => connect.mutate(machine)}>
-        {connect.isPending ? tr('处理中…') : tr('同步/重连')}
-      </button>}
-    </div>
-    {connect.error && <p role="alert">{errorText(connect.error)}</p>}
-  </>
+  return <div className="host-monitor-line">
+    <strong className="host-monitor-fill" title={machine}>{local ? tr('服务端 · {0}', machine) : tr('客户端 · {0}', machine)}</strong>
+    <code>{count}</code>
+  </div>
 }
 
 function Agents({root, data}: {root: string; data?: HostAgentsResponse}) {
   const agents = data?.agents || []
-  const groups = groupAgentsByMachine(agents, data?.machines || [])
+  const groups = groupAgentsByMachine(agents, data?.machines || []).filter(group => group.agents.length)
   const codex = 'codex-structured:' + root
-  const [target, setTarget] = useState(codex)
+  const local = data?.machines?.some(m => m.local)
+  const [selected, setTarget] = useState<string>()
+  const target = selected ?? (local ? codex : '')
   const [conversation, setConversation] = useState('')
   const [text, setText] = useState('')
   const input = useRef<HTMLInputElement>(null)
   const targets = agents.filter(a => a.controllable && a.agent_id)
-  const available = target === codex || target === 'agy-conv:' || target === conversation || targets.some(a => a.agent_id === target)
+  const available = !!target && ((local && (target === codex || target === 'agy-conv:' || target === conversation)) ||
+    targets.some(a => a.agent_id === target))
   const send = useMutation({
     mutationFn: hostApi.sendPrompt,
     onSuccess: (result, req) => {
@@ -120,23 +106,23 @@ function Agents({root, data}: {root: string; data?: HostAgentsResponse}) {
         </div>)}
       </div>)}
     </div>}
-    {data && !agents.length && <p>{tr('暂无运行中的代理')}</p>}
+    {data && !agents.length && <p>{tr('当前知识库没有运行中的代理')}</p>}
     <form className="host-monitor-prompt" onSubmit={e => {
       e.preventDefault()
       if (canSend) send.mutate({agent_id: target, text: text.trim()})
     }}>
       <select aria-label={tr('目标代理')} title={target} value={target} disabled={send.isPending} onChange={e => select(e.target.value)}>
-        {!available && <option disabled value={target}>{target}</option>}
+        {!available && <option disabled value={target}>{target || tr('目标代理')}</option>}
         {targets.map(a => <option key={a.agent_id} value={a.agent_id}>{a.kind} · {a.agent_id}</option>)}
-        <option value={codex}>Codex · structured</option>
-        <option value="agy-conv:">{tr('agy · 新会话')}</option>
-        {conversation && <option value={conversation}>{conversation}</option>}
+        {local && <option value={codex}>Codex · structured</option>}
+        {local && <option value="agy-conv:">{tr('agy · 新会话')}</option>}
+        {local && conversation && <option value={conversation}>{conversation}</option>}
       </select>
       <input ref={input} aria-label={tr('输入消息')} placeholder={tr('输入消息')} value={text}
         disabled={send.isPending} onChange={e => setText(e.target.value)} />
       <button className="primary-button" type="submit" disabled={!canSend}>{tr('发送')}</button>
     </form>
-    {!available && data && <p role="status">{tr('目标代理已不可用，请重新选择。')}</p>}
+    {target && !available && data && <p role="status">{tr('目标代理已不可用，请重新选择。')}</p>}
     {!send.isIdle && <p className="host-monitor-reply" role="status">
       {send.isPending ? tr('发送中…') : send.error ? errorText(send.error) : send.data?.reply_text ||
         (!send.data?.accepted ? tr('消息未被接受') : send.data.turn ? tr('已接受 · 第 {0} 轮', send.data.turn) : tr('已发送'))}
@@ -148,8 +134,8 @@ function LiveEvents({unmanaged, refreshed}: {unmanaged: boolean; refreshed: numb
   const [paused, setPaused] = useState(false)
   const [disconnected, setDisconnected] = useState(false)
   const [events, setEvents] = useState<HostEvent[]>([])
-  const cursor = useRef<HostEvent['seq']>(undefined)
-  const lastSnapshot = useRef(0)
+  const cursor = useRef({local: 0n, ws: 0n})
+  const lastSnapshot = useRef(-1)
   useEffect(() => {
     if (paused) return
     const controller = new AbortController()
@@ -157,7 +143,8 @@ function LiveEvents({unmanaged, refreshed}: {unmanaged: boolean; refreshed: numb
     let close: (() => void) | undefined
     const receive = (ev: HostEvent) => {
       setDisconnected(false)
-      if (ev.seq) cursor.current = ev.seq
+      const source = eventSource(ev)
+      if (ev.seq && BigInt(ev.seq) > cursor.current[source]) cursor.current[source] = BigInt(ev.seq)
       if (!ev.heartbeat) setEvents(list => appendHostEvent(list, ev))
     }
     async function connect() {
@@ -167,15 +154,12 @@ function LiveEvents({unmanaged, refreshed}: {unmanaged: boolean; refreshed: numb
         if (signal.aborted) return
         if (recent) {
           lastSnapshot.current = refreshed
-          // A restarted daemon has a new sequence space. Drop the previous cursor on refresh.
-          if (BigInt(recent.events?.at(-1)?.seq || 0) < BigInt(cursor.current || 0)) {
-            cursor.current = undefined
-            setEvents([])
-          }
-          if (cursor.current === undefined) recent.events?.forEach(receive)
+          cursor.current = {local: 0n, ws: 0n}
+          setEvents([])
+          recent.events?.forEach(receive)
         }
       }
-      close = hostApi.subscribeEvents({unmanaged, after_seq: cursor.current}, receive, () => setDisconnected(true))
+      close = hostApi.subscribeEvents({unmanaged, after_seq: String(cursor.current.local), after_ws: String(cursor.current.ws)}, receive, () => setDisconnected(true))
     }
     void connect().catch(() => {if (!signal.aborted) setDisconnected(true)})
     return () => {controller.abort(); close?.()}
@@ -194,7 +178,7 @@ function LiveEvents({unmanaged, refreshed}: {unmanaged: boolean; refreshed: numb
     <div className="host-monitor-list">
       {visible.slice().reverse().map((ev, i) => {
         const {layer, summary, detail} = summarizeHostEvent(ev)
-        return <div className="host-monitor-event" key={Number(ev.seq) > 0 ? ev.seq : 'unsequenced-' + i}>
+        return <div className="host-monitor-event" key={Number(ev.seq) > 0 ? eventSource(ev) + '-' + ev.seq : 'unsequenced-' + i}>
           <span title={String(ev.seq || '—')}>#{ev.seq || '—'}</span>
           <time>{formatEventTime(ev.timestamp_ms)}</time>
           <span>{layer}</span>

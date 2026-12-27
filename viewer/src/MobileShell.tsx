@@ -1,6 +1,6 @@
 import {Activity, useEffect, useMemo, useState, type ReactNode} from 'react'
 import {useQuery} from '@tanstack/react-query'
-import {native, queryVault, readVaultNote, type HerdrTerminal, type PersonalChatAgent} from './api'
+import {queryVault, readVaultNote, type HerdrTerminal, type PersonalChatAgent} from './api'
 import {isLiveTerminal} from './agentLabels'
 import {Desk, useDesk} from './desk'
 import {groupLabel, type Group} from './groupState'
@@ -10,6 +10,8 @@ import {tr, type Message} from './i18n'
 import type {useHerdrInbox} from './Inbox'
 import {inboxKey, inboxMachine, markInboxRead, type InboxRow, type InboxStatus} from './inboxModel'
 import {MobileSession} from './MobileSession'
+import {MachineList} from './Machines'
+import {AgentFiles} from './AgentFiles'
 import {useMobileNotifications} from './mobileNotifications'
 import type {HerdrInboxItem} from './mygo'
 import {sessionState} from './PersonalSessions'
@@ -18,7 +20,7 @@ import {ProjectHub} from './ProjectHub'
 import {Reading} from './Reading'
 import {Modal} from './Search'
 import type {AgentController} from './useAgentCards'
-import type {MCPTunnelsController} from './useMCPTunnels'
+import type {MCPStatusController} from './useMCPStatus'
 import {readVisits, recordVisits, visitsKey} from './workspaceHistory'
 
 const canvasKey = 'wuwei.mobile.canvas'
@@ -63,7 +65,7 @@ type Props = {
   groups: Group[]
   agents: AgentController
   inbox: Inbox
-  mcp: MCPTunnelsController
+  mcp: MCPStatusController
   issue?: string
   retryPull?: () => void
   onCanvas: () => void
@@ -118,19 +120,22 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [selected, select] = useState<{row: InboxRow; target?: PersonalChatAgent}>()
   const [statusOpen, setStatusOpen] = useState(false)
+  const [skills, setSkills] = useState<string>()
   const [note, openNote] = useState('')
   const [search, setSearch] = useState('')
   const notifications = useMobileNotifications(desk.root, vault, log.events)
   const {herdr} = agents
   const known = herdr?.machines || []
-  const local = herdr?.core_name || known.find(m => m.local)?.name || tr('本机')
-  const machines = new Set(['', ...known.filter(m => !m.local).map(m => m.name), ...rows.map(r => r.terminal.machine || '')])
+  const local = herdr?.core_name || known.find(m => m.local)?.name || tr('服务端')
+  const machines = new Set(['', ...known.map(m => m.local ? '' : m.name), ...rows.map(r => r.terminal.machine || '')])
+  for (const name of mcp.connected || []) machines.add(name)
   const states = new Map(rows.map(r => [r.terminal.machine, r.machine_state]))
   const offline = query.isError || herdr?.available === false
-  const online = (name: string) => !offline && inboxMachine(name, known, states.get(name)).online
+  const online = (name: string) => !offline && (name && mcp.connected
+    ? mcp.connected.has(name) : inboxMachine(name, known, states.get(name)).online)
   const connected = [...machines].filter(online).length
   const connection = offline ? tr('已断开') : query.isPending ? tr('连接中') : tr('{0} 台在线', connected)
-  const warning = issue || retryPull || mcp.error || ['warn','error'].includes(mcp.summary.tone)
+  const warning = issue || retryPull || mcp.error || mcp.summary.tone === 'error'
   const names = new Map(groups.map(g => [g.id, groupLabel(g)]))
   const times = new Map(log.seen.map(s => [s.key, s.since]))
   const byKey = new Map(rows.map(row => [inboxKey(row.terminal), row]))
@@ -177,7 +182,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
       <div className="mobile-machines" role="group" aria-label={tr('按机器筛选')}>
         <button type="button" aria-pressed={machine === '*'} onClick={() => setMachine('*')}>{tr('全部机器')}</button>
         {[...machines].map(id => <button type="button" key={id} aria-pressed={machine === id} onClick={() => setMachine(id)}>
-          <i data-online={online(id)} /><code>{id || local}</code>
+          <i data-online={online(id)} /><code title={id || local}>{id || tr('服务端')}</code>
         </button>)}
       </div>
       <div className="mobile-switch">
@@ -249,23 +254,29 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
         <Icon name={icon} />{tr(id)}{id === '会话' && <Badge count={unread || count} />}
       </button>)}
     </nav>
-    {statusOpen && <Detail title={tr('连接状态')} back={() => setStatusOpen(false)} refresh={refresh} busy={query.isFetching}>
-      <div className="mobile-info">
-        <h2>{connection}</h2>
-        <dl>{[...machines].map(id => <div key={id}>
-          <dt><code>{id || local}</code></dt><dd>{online(id) ? tr('已连接') : tr('已断开')}</dd>
-        </div>)}</dl>
+    {skills !== undefined && <Modal title={tr('Skill 管理')} close={() => setSkills(undefined)} className="mobile-detail mobile-skills">
+      <header className="mobile-header">
+        <button type="button" className="mobile-back" onClick={() => setSkills(undefined)}><Icon name="left" />{tr('返回')}</button>
+        <strong>{tr('Skill 管理')}</strong>
+      </header>
+      <div className="mobile-scroll">
+        <AgentFiles kind="skill" snapshot={mcp.snapshot} machine={skills} setMachine={setSkills} root={desk.root || ''}
+          openVault={() => setSkills(undefined)} />
+      </div>
+    </Modal>}
+    {statusOpen && skills === undefined && <Detail title={tr('连接状态')} back={() => setStatusOpen(false)} refresh={refresh} busy={query.isFetching}>
+      <div className="mobile-info mobile-machine-status">
+        <MachineList herdr={herdr} mcp={mcp} inbox={inbox} skills={setSkills} sessions={id => {
+          setTab('会话'); setMachine(id); setHistory(false); setFilter('all'); setStatusOpen(false)
+        }} />
         <p>{tr('上次刷新')} <time>{query.dataUpdatedAt ? localTime(query.dataUpdatedAt) : '—'}</time></p>
-        {!native && <p>{tr('写入模式')} · <code>{tr('服务端单写者')}</code></p>}
-        <p><code>{mcp.summary.label}</code></p>
-        {mcp.error && <p>{mcp.error}</p>}
         {issue && <p>{issue}</p>}
         {retryPull && <button type="button" className="text-button" onClick={retryPull}>{tr('拉取失败 · 重试')}</button>}
       </div>
     </Detail>}
     {selected && session && <MobileSession key={session} session={session} selected={selected.row} target={selected.target}
       current={current} title={nameOf((current ?? selected.row).terminal)}
-      connected={!!current && !offline && inboxMachine(current.terminal.machine, known, current.machine_state).online} refresh={refresh} inbox={inbox}
+      connected={!!current && online(current.terminal.machine || '') && inboxMachine(current.terminal.machine, known, current.machine_state).online} refresh={refresh} inbox={inbox}
       machine={machineLabel(selected.row.terminal, local)} group={names.get(selected.row.terminal.group_id || '')} close={() => select(undefined)} />}
     {note && <NoteReader initial={note} close={() => openNote('')} search={q => { openNote(''); setSearch(q); setTab('笔记') }} />}
   </main>

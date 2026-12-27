@@ -1,3 +1,4 @@
+import {machineOption} from './machineModel'
 import {useMutation} from '@tanstack/react-query'
 import {useState} from 'react'
 import {providerName} from './agentLabels'
@@ -35,7 +36,8 @@ export function LaunchSettings({walk, agents, back}: {
   })
   const [draft, setProfile] = useState<LaunchProfile>()
   const profile = draft ?? walk.group.launch ?? localShell
-  const remotes = agents.herdr?.machines?.filter(m => !m.local) || []
+  const machines = agents.herdr?.machines || []
+  const remotes = machines.filter(m => !m.local)
   const missing = walk.root && profile.machine && !remotes.some(m => m.name === profile.machine)
   return <>
     {back && <div className="terminal-picker-head">
@@ -60,9 +62,9 @@ export function LaunchSettings({walk, agents, back}: {
       {walk.root && <>
         <label>{tr('目标机器')}
           <select autoFocus={!!back} value={profile.machine} onChange={e => setProfile({...profile, machine: e.target.value, cwd: '', repository: undefined, yolo: false})}>
-            <option value="">{tr('本机')}</option>
+            <option value="" disabled={machines.length > 0 && !machines.some(m => m.local)}>{tr('服务端')}</option>
             {missing && <option disabled value={profile.machine}>{profile.machine} · {tr('不可用')}</option>}
-            {remotes.map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
+            {remotes.map(m => <option key={m.name} value={m.name}>{machineOption(m)}</option>)}
           </select>
         </label>
         <label>{tr('Git 仓库目录（仅本机配置）')}

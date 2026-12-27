@@ -5,5 +5,7 @@ pub mod events;
 pub mod herdr_bridge;
 pub mod mcp_bridge;
 pub mod proto;
-pub mod remote;
 pub mod server;
+pub mod upgrade;
+pub mod ws_client;
+mod ws_mcp;

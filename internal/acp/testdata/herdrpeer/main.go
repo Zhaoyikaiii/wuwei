@@ -30,7 +30,6 @@ type peer struct {
 	msg      string
 	turn     int
 	screen   string
-	machines []map[string]any
 	labels   map[string]map[string]string
 	channels map[uint32]*attachChan
 }
@@ -86,9 +85,6 @@ func main() {
 		status:   "idle",
 		turn:     3,
 		screen:   "baseline line\n",
-		machines: []map[string]any{
-			{"name": "workspace", "host": "linux-box", "id": "m-ws", "target": "workspace", "via": true, "state": "connected", "version": "0.1.23"},
-		},
 		labels: map[string]map[string]string{
 			"t5": {"wuwei_vault": os.Getenv("WUWEI_TEST_HERDR_VAULT"), "wuwei_group": "g1"},
 		},
@@ -159,61 +155,20 @@ func (p *peer) handleRPC(payload []byte) {
 	}
 	p.logCall("rpc " + req.Method + " " + string(req.Params))
 	switch req.Method {
-	case "machine.list":
-		p.mu.Lock()
-		ms := append([]map[string]any(nil), p.machines...)
-		p.mu.Unlock()
-		p.reply(req.ID, map[string]any{"machines": ms}, "")
-	case "machine.add":
-		var in struct {
-			Name   string `json:"name"`
-			Target string `json:"target"`
-			Via    string `json:"via"`
-		}
-		_ = json.Unmarshal(req.Params, &in)
-		name := in.Name
-		if name == "" {
-			name = in.Target
-		}
-		m := map[string]any{"name": name, "host": name, "id": "m-" + name, "target": in.Target, "state": "connected", "version": "0.1.23", "via": in.Via != ""}
-		p.mu.Lock()
-		p.machines = append(p.machines, m)
-		p.mu.Unlock()
-		p.reply(req.ID, m, "")
-	case "machine.connect":
-		var in struct {
-			Machine string `json:"machine"`
-		}
-		_ = json.Unmarshal(req.Params, &in)
-		p.reply(req.ID, map[string]any{"name": in.Machine, "host": in.Machine, "state": "connected", "version": "0.1.23"}, "")
-	case "machine.rm":
-		var in struct {
-			Machine string `json:"machine"`
-		}
-		_ = json.Unmarshal(req.Params, &in)
-		p.mu.Lock()
-		var kept []map[string]any
-		for _, m := range p.machines {
-			if m["name"] != in.Machine {
-				kept = append(kept, m)
-			}
-		}
-		p.machines = kept
-		p.mu.Unlock()
-		p.reply(req.ID, map[string]any{"removed": true}, "")
 	case "templates.list":
 		p.reply(req.ID, map[string]any{
 			"templates": []map[string]any{
 				{"name": "reviewer", "description": "Code reviewer", "command": "codex"},
 			},
 		}, "")
-	case "terminal.list":
+	case "events.subscribe":
 		p.mu.Lock()
-		ms := append([]map[string]any(nil), p.machines...)
+		p.nextCh++
+		ch := p.nextCh
 		l5 := mapsClone(p.labels["t5"])
-		l13 := mapsClone(p.labels["workspace/t13"])
+		l13 := mapsClone(p.labels["t13"])
 		var spawned []map[string]any
-		for _, addr := range []string{"t9", "workspace/t9"} {
+		for _, addr := range []string{"t9"} {
 			if labels := p.labels[addr]; labels["wuwei_binding"] != "" {
 				spawned = append(spawned, map[string]any{"address": addr, "state": "live", "labels": mapsClone(labels)})
 			}
@@ -221,10 +176,11 @@ func (p *peer) handleRPC(payload []byte) {
 		p.mu.Unlock()
 		p.reply(req.ID, map[string]any{
 			"hidden_finished": 0,
-			"machines":        ms,
+			"channel":         ch, "seq": 1,
 			"terminals": append(spawned, []map[string]any{
+				{"address": "legacy/t1", "state": "live"},
 				{"address": "t5", "agent": "codex", "title": "Vault Codex", "cwd": filepath.Join(p.vault, "sub"), "where": "wuwei / 1", "state": "live", "status": "idle", "turn": 3, "cols": 100, "rows": 32, "labels": l5},
-				{"address": "workspace/t13", "pid": 313, "created_ms": 1234, "agent": "agy", "title": "Linux Agent", "cwd": "/data/workspace/app", "state": "live", "status": "working", "turn": 1, "cols": 120, "rows": 40, "labels": l13},
+				{"address": "t13", "pid": 313, "created_ms": 1234, "agent": "agy", "title": "Linux Agent", "cwd": "/data/workspace/app", "state": "live", "status": "working", "turn": 1, "cols": 120, "rows": 40, "labels": l13},
 			}...),
 		}, "")
 	case "terminal.label":
@@ -262,7 +218,7 @@ func (p *peer) handleRPC(payload []byte) {
 			Terminal string `json:"terminal"`
 		}
 		_ = json.Unmarshal(req.Params, &in)
-		if in.Terminal == "workspace/wf-test" {
+		if in.Terminal == "wf-test" {
 			p.reply(req.ID, map[string]any{
 				"address": in.Terminal, "name": "wf-test", "pid": 3456, "state": "live", "status": "working",
 			}, "")
@@ -272,6 +228,10 @@ func (p *peer) handleRPC(payload []byte) {
 		st, msg, turn := p.status, p.msg, p.turn
 		labels := mapsClone(p.labels[in.Terminal])
 		p.mu.Unlock()
+		if in.Terminal == "t13" {
+			p.reply(req.ID, map[string]any{"address": "t13", "pid": 313, "created_ms": 1234, "agent": "agy", "state": "live", "status": "working", "turn": 1, "labels": labels}, "")
+			return
+		}
 		p.reply(req.ID, map[string]any{
 			"labels":  labels,
 			"address": in.Terminal,
@@ -402,12 +362,6 @@ func (p *peer) handleRPC(payload []byte) {
 		delete(p.labels, in.Terminal)
 		p.mu.Unlock()
 		p.reply(req.ID, map[string]any{"ok": true}, "")
-	case "events.subscribe":
-		p.mu.Lock()
-		p.nextCh++
-		ch := p.nextCh
-		p.mu.Unlock()
-		p.reply(req.ID, map[string]any{"channel": ch, "seq": 1, "terminals": []any{}}, "")
 	default:
 		p.reply(req.ID, nil, "unknown method: "+req.Method)
 	}

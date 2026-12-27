@@ -146,7 +146,7 @@ func TestAgentHTTPRoutesDynamicMCPAndSSEStream(t *testing.T) {
 	t.Setenv("WUWEI_HERDR_APP_BIN", peer)
 	t.Setenv("WUWEI_TEST_HERDR_STATE", stateDir)
 	t.Setenv("WUWEI_TEST_HERDR_VAULT", h.current.root)
-	// 机器增删应交给测试替身，避免调用开发机上正在运行的 hostd。
+	// 隔离本机测试替身，避免调用正在运行的 hostd。
 	t.Setenv("WUWEI_HOSTD_DISABLE", "1")
 
 	server := httptest.NewTestServer(t, h.handler("4317", ""))
@@ -276,19 +276,19 @@ func TestAgentHTTPRoutesDynamicMCPAndSSEStream(t *testing.T) {
 
 	var herdr acp.HerdrStatus
 	call(http.MethodGet, "/api/agent/herdr?group=g1", "", &herdr)
-	if !herdr.Available || !herdr.AppAvailable || len(herdr.Machines) != 2 || len(herdr.Terminals) != 1 || !herdr.Terminals[0].InVault {
+	if !herdr.Available || !herdr.AppAvailable || len(herdr.Machines) != 1 || len(herdr.Terminals) != 1 || !herdr.Terminals[0].InVault {
 		t.Fatalf("unexpected scoped herdr status: %+v", herdr)
 	}
 	var external []acp.HerdrTerminal
 	call(http.MethodGet, "/api/agent/herdr/external?group=g1", "", &external)
-	if len(external) != 1 || external[0].Address != "workspace/t13" {
+	if len(external) != 1 || external[0].Address != "t13" {
 		t.Fatalf("unexpected external terminals: %+v", external)
 	}
-	call(http.MethodPost, "/api/agent/herdr/bind", `{"terminal":"workspace/t13","group_id":"g1"}`, nil)
-	call(http.MethodPost, "/api/agent/herdr/unbind", `{"terminal":"workspace/t13"}`, nil)
-	// This unbound remote terminal has no card or generation. The inbox
+	call(http.MethodPost, "/api/agent/herdr/bind", `{"terminal":"t13","group_id":"g1"}`, nil)
+	call(http.MethodPost, "/api/agent/herdr/unbind", `{"terminal":"t13"}`, nil)
+	// This unbound terminal has no card or generation. The inbox
 	// viewer gets a private read-only stream at its existing dimensions.
-	watch, _ := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/agent/herdr/watch?terminal=workspace%2Ft13&pid=313&created_ms=1234", nil)
+	watch, _ := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/agent/herdr/watch?terminal=t13&pid=313&created_ms=1234", nil)
 	watch.Host = "127.0.0.1:4317"
 	stream, err := clientHTTP.Do(watch)
 	if err != nil {
@@ -309,13 +309,13 @@ func TestAgentHTTPRoutesDynamicMCPAndSSEStream(t *testing.T) {
 		_, _ = reader.ReadString('\n')
 	}
 	stream.Body.Close()
-	call(http.MethodPost, "/api/agent/herdr/keys", `{"terminal":"workspace/t13","instance":{"pid":313,"created_ms":1234,"turn":1,"status":"working"},"text":"Hello CLI"}`, nil)
+	call(http.MethodPost, "/api/agent/herdr/keys", `{"terminal":"t13","instance":{"pid":313,"created_ms":1234,"turn":1,"status":"working"},"text":"Hello CLI"}`, nil)
 	var spawned acp.HerdrTerminal
-	call(http.MethodPost, "/api/agent/herdr/spawn", `{"machine":"workspace","cwd":"/data/workspace/app","group_id":"g1"}`, &spawned)
-	if spawned.Address != "workspace/t9" || spawned.Machine != "workspace" {
+	call(http.MethodPost, "/api/agent/herdr/spawn", `{"cwd":"/data/workspace/app","group_id":"g1"}`, &spawned)
+	if spawned.Address != "t9" || spawned.Machine != "" {
 		t.Fatalf("unexpected spawned terminal: %+v", spawned)
 	}
-	// Test the remote shell's actual environment and terminal.list verification.
+	// Test the shell's actual environment and registry verification.
 	log, err := os.ReadFile(filepath.Join(stateDir, "calls.log"))
 	if err != nil {
 		t.Fatal(err)
@@ -332,7 +332,7 @@ func TestAgentHTTPRoutesDynamicMCPAndSSEStream(t *testing.T) {
 		}
 	}
 	token := run.Env["WUWEI_MCP_TOKEN"]
-	if token == "" || token == mcpInfo.Token || run.Env["WUWEI_MCP_URL"] != mcpInfo.URL+"/workspace" || run.Env["WUWEI_CONTEXT_URL"] != mcpInfo.URL+"/workspace/context" || run.Env["WUWEI_WORKSPACE_ID"] != "g1" || run.Env["WUWEI_VAULT_ROOT"] != "" || run.Labels["wuwei_binding"] == "" {
+	if token == "" || token == mcpInfo.Token || run.Env["WUWEI_MCP_URL"] != mcpInfo.URL+"/workspace" || run.Env["WUWEI_CONTEXT_URL"] != mcpInfo.URL+"/workspace/context" || run.Env["WUWEI_WORKSPACE_ID"] != "g1" || run.Env["WUWEI_VAULT_ROOT"] != h.current.root || run.Labels["wuwei_binding"] == "" {
 		t.Fatal("wrong shell environment")
 	}
 	checkContext := func(status int) {
@@ -350,17 +350,14 @@ func TestAgentHTTPRoutesDynamicMCPAndSSEStream(t *testing.T) {
 		}
 		if status == 200 {
 			var view workspaceView
-			if json.NewDecoder(res.Body).Decode(&view) != nil || view.GroupID != "g1" || view.Terminal != "workspace/t9" || len(view.Terminals) != 2 || view.ActiveNote != "Note.md" {
+			if json.NewDecoder(res.Body).Decode(&view) != nil || view.GroupID != "g1" || view.Terminal != "t9" || len(view.Terminals) != 2 || view.ActiveNote != "Note.md" {
 				t.Fatalf("wrong shell context %+v", view)
 			}
 		}
 	}
 	checkContext(200)
-	call(http.MethodPost, "/api/agent/herdr/kill", `{"terminal":"workspace/t9"}`, nil)
+	call(http.MethodPost, "/api/agent/herdr/kill", `{"terminal":"t9"}`, nil)
 	checkContext(401)
-	call(http.MethodPost, "/api/agent/herdr/machine/add", `{"target":"box2","name":"box2"}`, nil)
-	call(http.MethodPost, "/api/agent/herdr/machine/connect", `{"name":"box2"}`, nil)
-	call(http.MethodPost, "/api/agent/herdr/machine/remove", `{"name":"box2"}`, nil)
 	call(http.MethodPost, "/api/agent/herdr/focus", `{"terminal":"t5","mode":"peek"}`, nil)
 	call(http.MethodPost, "/api/agent/herdr/keys", `{"terminal":"t5","keys":["Enter"]}`, nil)
 

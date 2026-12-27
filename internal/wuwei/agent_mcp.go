@@ -326,7 +326,17 @@ func previewMCP(client, name string, entry map[string]any) (string, error) {
 	return string(data), err
 }
 
+// Antigravity creates an empty mcp_config.json before its first server is added.
+// Keep the original bytes for version checks and backups.
+func mcpConfigInput(client string, data []byte) []byte {
+	if client == "agy" && len(bytes.TrimSpace(data)) == 0 {
+		return nil
+	}
+	return data
+}
+
 func mcpEntries(client string, data []byte) (map[string]any, error) {
+	data = mcpConfigInput(client, data)
 	if data == nil {
 		return nil, nil
 	}
@@ -356,6 +366,7 @@ func mcpEntries(client string, data []byte) (map[string]any, error) {
 
 func editMCPEntry(client string, data []byte, name string, server any) ([]byte, error) {
 	if client != "codex" {
+		data = mcpConfigInput(client, data)
 		config := map[string]json.RawMessage{}
 		servers := map[string]json.RawMessage{}
 		if data != nil && (json.Unmarshal(data, &config) != nil || config == nil) {

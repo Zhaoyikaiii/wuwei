@@ -9,6 +9,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 var errWorkflowAgentExited = errors.New("original workflow agent has exited")
@@ -34,6 +37,9 @@ func isOnlyAgentExited(err error) bool {
 }
 
 func herdrTerminalNotFound(err error) bool {
+	if status.Code(err) == codes.NotFound {
+		return true
+	}
 	rpc, ok := errors.AsType[*herdrRPCError](err)
 	if !ok {
 		return false
@@ -90,7 +96,11 @@ type remotePause struct {
 }
 
 func (r remotePause) resume() error { return r.release() }
-func (r remotePause) close()        { r.client.releaseWorkflow() }
+func (r remotePause) close() {
+	if r.client != nil {
+		r.client.releaseWorkflow()
+	}
+}
 
 // A lost STOP reply leaves recovery work without establishing a pause.
 // Unlike a partially suspended Windows tree, this still needs observation.
@@ -141,6 +151,9 @@ func (m *Manager) pauseWorkflowAgent(ctx context.Context, control *HerdrTraceCon
 	if localWindowsWorkflow(term) {
 		return pauseLocalWindowsAgent(snap.PID, control.dispatchedAt)
 	}
+	if machine := terminalMachine(term.Address); machine != "" {
+		return m.pauseWSWorkflow(ctx, machine, snap)
+	}
 	original, err := m.herdrClient(ctx)
 	if err != nil {
 		return nil, err
@@ -152,9 +165,6 @@ func (m *Manager) pauseWorkflowAgent(ctx context.Context, control *HerdrTraceCon
 	// group on its owning machine so child tools pause with the agent.
 	signal := func(ctx context.Context, client *herdrRPC, name string) (uncertain bool, err error) {
 		params := map[string]any{"argv": []string{"/bin/kill", name, "--", "-" + strconv.Itoa(snap.PID)}, "timeout": 4}
-		if term.Machine != "" {
-			params["on"] = term.Machine
-		}
 		var result struct {
 			Code *int `json:"code"`
 		}
@@ -194,9 +204,14 @@ func (m *Manager) pauseWorkflowAgent(ctx context.Context, control *HerdrTraceCon
 		return err
 	}
 	pause := remotePause{client: original, release: release}
-	if uncertain, err := signal(ctx, original, "-STOP"); err != nil {
+	uncertain, err := signal(ctx, original, "-STOP")
+	return finishPause(pause, uncertain, err)
+}
+
+func finishPause(pause remotePause, uncertain bool, err error) (workflowPause, error) {
+	if err != nil {
 		if uncertain {
-			rollbackErr := retryWorkflowResume(release)
+			rollbackErr := retryWorkflowResume(pause.release)
 			err = errors.Join(err, rollbackErr)
 			if rollbackErr != nil && !isOnlyAgentExited(rollbackErr) {
 				return &uncertainRemotePause{remotePause: pause}, err
@@ -206,4 +221,36 @@ func (m *Manager) pauseWorkflowAgent(ctx context.Context, control *HerdrTraceCon
 		return nil, err
 	}
 	return pause, nil
+}
+
+func (m *Manager) pauseWSWorkflow(ctx context.Context, machine string, snap herdrTermSnap) (workflowPause, error) {
+	signal := func(ctx context.Context, name string) (bool, error) {
+		c := &wsTerminal{peer: m.opts.Hub.peer(machine)}
+		current, err := c.getTerminal(ctx, snap.Address)
+		if err != nil {
+			return false, err
+		}
+		if current.PID != snap.PID || current.CreatedMS != snap.CreatedMS || current.Name != snap.Name || current.State != "live" {
+			return false, errWorkflowAgentExited
+		}
+		var result struct{ Code *int }
+		if err := c.do(ctx, "signal", snap.Address, map[string]any{"signal": name}, &result); err != nil {
+			return true, err
+		}
+		if result.Code == nil {
+			return true, errors.New("missing signal result")
+		}
+		if *result.Code != 0 {
+			return false, fmt.Errorf("signal %s failed: %d", name, *result.Code)
+		}
+		return false, nil
+	}
+	pause := remotePause{release: func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
+		defer cancel()
+		_, err := signal(ctx, "-CONT")
+		return err
+	}}
+	uncertain, err := signal(ctx, "-STOP")
+	return finishPause(pause, uncertain, err)
 }

@@ -3,6 +3,7 @@ import {useQuery} from '@tanstack/react-query'
 import {agentApi, onHerdrEvent, readStorage, type HerdrTerminal} from './api'
 import {canLink, sameCandidate, inboxMachine} from './inboxModel'
 import {machineAccent} from './HerdrHub'
+import {platform} from './machineModel'
 import {herdrSummary, isLiveTerminal, terminalLabels} from './agentLabels'
 import {groupLabel} from './groupState'
 import {tr} from './i18n.ts'
@@ -27,6 +28,8 @@ export function useHerdrInbox(root: string, groupId: string, agents: AgentContro
   const log = state.log
   const [banner, setBanner] = useState(0)
   const [target, setTarget] = useState('')
+  const [targetMachine, setTargetMachine] = useState<string>()
+  useEffect(() => { if (!open) setTargetMachine(undefined) }, [open])
   function updateLog(next: InboxLog) {
     if (next === log) return
     setState({root, log: next})
@@ -69,7 +72,7 @@ export function useHerdrInbox(root: string, groupId: string, agents: AgentContro
   useEffect(() => { setTarget(''); setBanner(0) }, [root])
   const unread = log.events.filter(e => !e.read).length
   const count = enabled && !isError ? rows.filter(row => row.filter === 'attention' && !log.muted.includes(row.terminal.group_id || '')).length : 0
-  return {query, rows, background, count, log, updateLog, unread, target, setTarget,
+  return {query, rows, background, count, log, updateLog, unread, target, setTarget, targetMachine, setTargetMachine,
     alert: banner && log.events[0]?.at === banner && !log.events[0].read ? log.events[0] : undefined, setBanner}
 }
 
@@ -85,7 +88,7 @@ function machineInfo(machine: ReturnType<typeof inboxMachine>) {
   const {name, host, state, online} = machine
   const status = online ? tr('已连接') : state === 'connecting' ? tr('连接中')
     : state === 'unknown' ? tr('连接状态未知') : tr('已断开')
-  const title = name ? tr('远端 · {0}', name) : tr('本机')
+  const title = name ? tr('客户端 · {0}', name) : tr('服务端')
   const detail = [title, host !== name && host, status].filter(Boolean).join(' · ')
   return {...machine, title, detail, status}
 }
@@ -113,7 +116,7 @@ export function HerdrInbox({open, onOpenChange, ...props}: Props & {open: boolea
     </button>
     {!open && alert && !projects?.managed.has(alert.key) && <button type="button" className="inbox-banner" aria-live="polite" onClick={() => {
       setBanner(0); onOpenChange(true)
-    }}>{alert.machine ? tr('远端 · {0}', alert.machine) : tr('本机')} · {({...terminalLabels(), done: tr('已完成'), finished: tr('已退出')})[alert.status]} · {alert.title}</button>}
+    }}>{alert.machine ? tr('客户端 · {0}', alert.machine) : tr('服务端')} · {({...terminalLabels(), done: tr('已完成'), finished: tr('已退出')})[alert.status]} · {alert.title}</button>}
     <div popover="auto" id="herdr-inbox" ref={bubble} className="toolbar-bubble herdr-inbox"
       role="dialog" aria-label={tr('Herdr 收件箱')} onToggle={e => onOpenChange(e.newState === 'open')}
       onKeyDown={e => {
@@ -130,29 +133,27 @@ export function HerdrInbox({open, onOpenChange, ...props}: Props & {open: boolea
 }
 
 function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props & {close: () => void}) {
-  const {rows, query, log, updateLog, count, unread, target} = inbox
+  const {rows, query, log, updateLog, count, unread, target, targetMachine} = inbox
   // Match the badge on open, then leave the user's tab and filters alone during refreshes.
   // A palette selection must remain visible even when another session needs attention.
-  const [showHistory, setHistory] = useState(!target && (unread > 0 || count === 0))
+  const [showHistory, setHistory] = useState(targetMachine === undefined && !target && (unread > 0 || count === 0))
   const [onlyUnread, setOnlyUnread] = useState(unread > 0)
-  const [filter, setFilter] = useState<InboxFilter>(target || !count ? 'all' : 'attention')
+  const [filter, setFilter] = useState<InboxFilter>(targetMachine !== undefined || target || !count ? 'all' : 'attention')
   const [scopeId, setScope] = useState('')
-  const [machine, setMachine] = useState('*')
+  const [machine, setMachine] = useState(targetMachine ?? '*')
   const [search, setSearch] = useState('')
   const [pending, setPending] = useState<{term: HerdrTerminal; verified: boolean; events?: InboxEvent[]} | null>(null)
   const [notice, setNotice] = useState('')
   const [selected, setSelected] = useState(target)
   const [destination, setDestination] = useState(walk.group.id)
   const [linking, setLinking] = useState(false)
-  const [connecting, setConnecting] = useState('')
   const list = useRef<HTMLDivElement>(null)
-  const busy = linking || !!pending || !!connecting
+  const busy = linking || !!pending
   const groups = new Map(walk.groups.map(g => [g.id, groupLabel(g)]))
   const names = new Map(walk.allGroups.map(g => [g.id, groupLabel(g)]))
   const muted = log.muted.includes(scopeId)
-  const known = agents.herdr?.machines
-  const machines = new Set(['', ...rows.map(r => r.terminal.machine || '')])
-  for (const m of known || []) if (!m.local) machines.add(m.name)
+  const known = agents.herdr?.machines || []
+  const machines = new Set([...known.map(m => m.local ? '' : m.name), ...rows.map(r => r.terminal.machine || '')])
   if (showHistory) for (const e of log.events) machines.add(e.machine)
   if (machine !== '*') machines.add(machine)
   const states = new Map(rows.map(r => [r.terminal.machine, r.machine_state]))
@@ -191,17 +192,6 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
     void agents.refreshHerdr()
     void query.refetch({cancelRefetch: false})
   }
-  async function reconnect(name: string) {
-    if (busy || !info(name).reconnect) return
-    setConnecting(name)
-    setNotice('')
-    try {
-      await agents.connectMachine(name)
-      await query.refetch()
-    } catch (e) { setNotice(e instanceof Error ? e.message : String(e)) }
-    finally { setConnecting('') }
-  }
-
   const visit = (row: InboxRow, event?: InboxEvent) => {
     if (busy) return
     if (!reachable(row) || !canVisit(row, groups)) {
@@ -310,7 +300,7 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
         }} />
       <select aria-label={tr('按机器筛选')} value={machine} title={source?.detail || tr('全部机器')} onChange={e => { setMachine(e.target.value); setNotice('') }}>
         <option value="*">{tr('全部机器')}</option>
-        {[...machines].sort().map(m => <option key={m} value={m}>{info(m).title} · {info(m).status}</option>)}
+        {[...machines].sort().map(m => <option key={m} value={m}>{[info(m).title, platform(known.find(peer => m ? !peer.local && peer.name === m : peer.local)), info(m).status].filter(Boolean).join(' · ')}</option>)}
       </select>
     </div>
     <div className="inbox-scopes">
@@ -340,7 +330,6 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
     </div>}
     {source && <div className="inbox-source">
       <span title={source.detail}>{source.detail}</span>
-      {source.reconnect && <button className="text-button" disabled={busy} onClick={() => void reconnect(source.name)}>{tr('重新连接')}</button>}
     </div>}
     {query.isError && <div role="alert" className="inbox-alert">
       {stale ? tr('刷新失败，以下为上次结果') : unavailable ? herdrSummary(agents.herdr) : tr('无法读取 Herdr 终端')}
@@ -393,7 +382,6 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
           </button>
           {expanded && !jump && <div className="inbox-link">
             <div>{origin.detail}{t.cwd && ' · ' + t.cwd}</div>
-            {origin.reconnect && !source && <button className="text-button" disabled={busy} onClick={() => void reconnect(origin.name)}>{tr('重新连接 {0}', origin.name)}</button>}
             {bind && t.machine && <div>{tr('关联后会话仍在 {0} 上运行', t.machine)}</div>}
             {bind ? <>
               <select aria-label={tr('关联工作组')} value={destination} disabled={busy} onChange={e => setDestination(e.target.value)}>
@@ -412,6 +400,6 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
         </div>
       })}
     </div>
-    <footer role="status">{connecting ? tr('正在连接 {0}…', connecting) : busy ? tr('正在处理…') : notice || (showHistory ? tr('仅本机保存当前库最近 100 条通知') : tr('当前工作组 · {0}', groupLabel(walk.group)))}</footer>
+    <footer role="status">{busy ? tr('正在处理…') : notice || (showHistory ? tr('仅本机保存当前库最近 100 条通知') : tr('当前工作组 · {0}', groupLabel(walk.group)))}</footer>
   </>
 }

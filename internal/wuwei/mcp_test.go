@@ -449,7 +449,7 @@ func (b bearerRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestMCPStreamableHTTP(t *testing.T) {
-	// 验证 Streamable HTTP /mcp 的鉴权与读写闭环，供远端机器经 SSH 反向隧道写入本机主库。
+	// 验证 Streamable HTTP /mcp 的鉴权与读写闭环，供客户端经 WS 连接服务端主库。
 	root, data := t.TempDir(), t.TempDir()
 	writeLibraryFile(t, root, "note.md", "# Remote\n\ninitial")
 	host := &libraryHost{ctx: t.Context(), data: data, modelDir: filepath.Join(data, "absent")}
@@ -474,7 +474,7 @@ func TestMCPStreamableHTTP(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(mcpHTTPHandler(a, tc.serverToken))
 			defer srv.Close()
-			// 用真实服务验证本机检测及 SSH Python 辅助程序，不向错误信息暴露令牌。
+			// 用真实服务验证本机检测及 hostd 的 Python 辅助程序，不向错误信息暴露令牌。
 			entry := map[string]any{"url": srv.URL + "/mcp", "http_headers": map[string]string{"Authorization": "Bearer " + tc.clientToken}}
 			peers := []remoteFiles{nil}
 			if _, err := exec.LookPath("python3"); err == nil && runtime.GOOS != "windows" {

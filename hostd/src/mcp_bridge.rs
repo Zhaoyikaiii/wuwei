@@ -52,7 +52,7 @@ fn validate_local_endpoint(
     unavailable: &str,
 ) -> Result<String, String> {
     // Check the literal address before URL parsing can normalize it. This
-    // keeps grants confined to the loopback SSH tunnel and rejects query,
+    // keeps grants confined to the loopback MCP endpoint and rejects query,
     // fragment, redirect and alternate-host spellings.
     let port = url
         .strip_prefix("http://127.0.0.1:")

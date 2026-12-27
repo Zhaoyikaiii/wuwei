@@ -127,13 +127,13 @@ test('跨设备仅恢复有效卡片位置、当前工作组与任务清单', ()
 })
 
 test('接续远程终端只匹配用户选择的机器，默认组还必须匹配明确目录', () => {
-  const term={machine:'ssh',cwd:'/project',address:'a',state:'live',group_id:'work'}
+  const term={machine:'devbox',cwd:'/project',address:'a',state:'live',group_id:'work'}
   for (const [name,changes,group,cwd,count] of [
     ['remote',{},'work','',1],['wrong machine',{machine:'other'},'work','',0],
     ['other group',{},'second','',0],['finished',{state:'finished'},'work','',0],
     ['ambiguous default',{group_id:'default'},'default','',0],
     ['other directory',{group_id:'default'},'default','/notes',0],
     ['same directory',{group_id:'default'},'default','/project',1],
-  ]) assert.equal(handoffTerminals([{...term,...changes}],group,'ssh',cwd).length,count,name)
+  ]) assert.equal(handoffTerminals([{...term,...changes}],group,'devbox',cwd).length,count,name)
   assert.equal(handoffTerminals([{...term,machine:''}],'work','','').length,0)
 })

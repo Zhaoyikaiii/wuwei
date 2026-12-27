@@ -7,8 +7,8 @@ import {afterEach, beforeEach, expect, test, vi} from 'vitest'
 import App from '../src/App'
 import {activityTime, executionStep, HerdrActivity, HerdrActivityUI, herdrParts} from '../src/HerdrActivity'
 import {setLanguage} from '../src/i18n'
-import type {PersonalExecution} from '../src/api'
-import type {HerdrInboxItem} from '../src/mygo'
+import {agentApi, type PersonalExecution} from '../src/api'
+import type {HerdrInboxItem, MCPStatusSnapshot} from '../src/mygo'
 
 vi.mock('../src/GlobalCanvas', () => ({default: () => <div className="global-plot" />}))
 vi.mock('../src/useToolbarBubble', () => ({useToolbarBubble: () => ({})}))
@@ -90,6 +90,10 @@ beforeEach(() => {
       return Response.json({items:q === '指南' ? [{title:'指南',path:'guide.md'}] : []})
     }
     const responses: Record<string, unknown> = {
+      '/api/mcp/status': {available:true, port:4317, bundled_version:'0.1.0', clients:[
+        {name:'ykmac-mini',state:'connected',transport:'ws',mcp_port:4318,hostd_version:'0.1.0',version:'0.1.23',connected_ms:1000,last_seen_ms:4000,latency_ms:17},
+        {name:'yk-3',state:'connected',transport:'ws',mcp_port:4318,os:'wsl',arch:'x86_64',hostd_version:'0.2.0'},
+      ]},
       '/api/status': {root:'/work', name:'Demo', vectors:{}, revision:1},
       '/api/canvas/workspace': {aliases:{}, folders:[], tags:[], relations:[], views:[], schema:''},
       '/api/graph': {nodes:[],edges:[]}, '/api/workspace/actions': [], '/api/agent/providers': [],
@@ -303,6 +307,216 @@ test('insecure pages omit the browser opt-in and keep diagnostics in the status 
   await click('.mobile-connection')
   expect(el('.mobile-detail').textContent).toContain('MCP')
   expect(el('.mobile-detail').textContent).toContain('ykmac-mini')
+})
+
+test('connection panel counts live sessions across machines and opens a filtered inbox', async () => {
+  await render('/?view=mobile')
+  await click('.mobile-connection')
+  expect(el('.machine-totals').textContent).toContain('3 个活动终端')
+  expect(el('.machine-list').textContent).toContain('WSL · x64')
+  expect(buttons('.machine-open').map(b => b.textContent)).toEqual(['vm2 个活动终端', 'ykmac-mini1 个活动终端', 'yk-30 个活动终端'])
+  await click('.machine-open', 'ykmac-mini')
+  expect(el('.mobile-detail')).toBeNull()
+  expect(el('.mobile-machines [aria-pressed=true]').textContent).toContain('ykmac-mini')
+  expect(buttons('.mobile-row')).toHaveLength(1)
+})
+
+test('losing a socket excludes stale sessions and reconnecting restores the same row', async () => {
+  await render('/?view=mobile')
+  await click('.mobile-connection')
+  const key = ['mcp-status', '/work']
+  const snapshot = client.getQueryData<MCPStatusSnapshot>(key)!
+  client.setQueryData(key, {...snapshot, clients:snapshot.clients.filter(c => c.name !== 'ykmac-mini'),
+    offline:[{name:'ykmac-mini',transport:'ws',state:'disconnected',last_seen_ms:4000,hostd_version:'0.1.0'}]})
+  await tick()
+  expect(el('.mobile-connection').textContent).toContain('2 台在线')
+  expect(el('.machine-totals').textContent).toContain('2 个活动终端')
+  expect(el('.machine-row[data-offline] .machine-open').textContent).toContain('ykmac-miniWS · 已断开')
+  expect(el('.machine-row[data-offline] .machine-open').disabled).toBe(true)
+  expect(el('.machine-row[data-offline] .machine-meta').textContent).not.toContain('MCP')
+  expect(el('.machine-row[data-offline] .device-time').textContent).toContain('最近在线')
+  await click('.device-forget')
+  expect(el('.device-review')).toBeTruthy()
+  client.setQueryData(key, snapshot)
+  await tick()
+  expect(el('.device-review')).toBeNull()
+  expect(el('.machine-row[data-offline]')).toBeNull()
+  expect(buttons('.machine-row')).toHaveLength(3)
+  expect(el('.mobile-connection').textContent).toContain('3 台在线')
+  expect(el('.machine-totals').textContent).toContain('3 个活动终端')
+})
+
+test('device history comes from the server on first load and forgetting a record uses its last seen time', async () => {
+  const initial = {available:true, clients:[], bundled_version:'0.2.0',
+    offline:[{name:'old-pc', transport:'ws', state:'disconnected', hostd_version:'0.1.0', last_seen_ms:6000}]}
+  vi.spyOn(agentApi,'mcpStatus').mockResolvedValue(initial)
+  const change = vi.spyOn(agentApi,'updateDevice').mockResolvedValue({available:true, clients:[]})
+  await render('/?view=mobile')
+  await click('.mobile-connection')
+  expect(el('.machine-list').textContent).toContain('1 台离线')
+  expect(el('.machine-row[data-offline] .machine-skill')).toBeNull()
+  expect(el('.machine-row[data-offline] .device-difference')).toBeNull()
+  expect(el('.machine-row[data-offline] .machine-open').disabled).toBe(true)
+  expect(el('.machine-row[data-offline] .device-time time').getAttribute('datetime')).toBe(new Date(6000).toISOString())
+  await click('.device-forget')
+  await click('.device-review button','取消')
+  expect(change).not.toHaveBeenCalled()
+  await click('.device-forget')
+  await click('.device-review .primary-button')
+  expect(change.mock.calls.map(([req]) => req)).toEqual([{action:'forget',name:'old-pc',last_seen_ms:6000}])
+  expect(el('.machine-row[data-offline]')).toBeNull()
+  expect(el('.machine-list').textContent).toContain('还没有客户端连接')
+})
+
+test('device details distinguish the daemon from Herdr and allow setting and clearing the comparison version', async () => {
+  const change = vi.spyOn(agentApi,'updateDevice')
+  await render('/?view=mobile')
+  await click('.mobile-connection')
+  const snapshot = client.getQueryData<MCPStatusSnapshot>(['mcp-status','/work'])!
+  change.mockImplementation(async req => ({...snapshot,target_version:req.version}))
+  expect(el('.device-details summary').textContent).toContain('hostd 0.1.0')
+  expect(el('.device-details summary').textContent).toContain('往返 17 ms')
+  await click('.device-details summary')
+  expect(el('.device-details dl').textContent).toContain('Herdr0.1.23')
+  expect(buttons('.device-details dl time').map(t => t.getAttribute('datetime'))).toEqual([1000,4000].map(ms => new Date(ms).toISOString()))
+  expect(el('.device-versions summary').textContent).toContain('1 台不同')
+  await click('.device-versions summary')
+  await act(async () => {
+    const version = el('.device-versions input')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(version,'0.3.0')
+    version.dispatchEvent(new Event('input',{bubbles:true}))
+  })
+  await click('.device-versions button','保存')
+  expect(el('.device-versions summary').textContent).toContain('2 台不同')
+  await click('.device-versions button','跟随内置版本')
+  expect(el('.device-versions summary').textContent).toContain('1 台不同')
+  expect(change.mock.calls.map(([req]) => req)).toEqual([{action:'version',version:'0.3.0'},{action:'version',version:''}])
+})
+
+test('upgrade confirms the exact release and connection and waits for the verified reconnection', async () => {
+  const clientInfo = {name:'mac',transport:'ws',state:'connected',hostd_version:'0.1.0',connected_ms:555}
+  const offer = {status:'ready',version:'0.1.1',sha256:'a'.repeat(64),size:1048576}
+  const start = {available:true,bundled_version:'0.1.1',clients:[clientInfo],upgrades:{mac:offer}}
+  const key = ['mcp-status','/work']
+  vi.spyOn(agentApi,'mcpStatus').mockResolvedValue(start)
+  const upgrade = vi.spyOn(agentApi,'upgradeDevice').mockResolvedValue({...start,upgrades:{mac:{...offer,status:'downloading'}}})
+  await render('/?view=mobile')
+  await click('.mobile-connection')
+  await click('.device-upgrade button','更新到')
+  expect(el('.upgrade-review').textContent).toContain('0.1.0 → 0.1.1')
+  expect(el('.upgrade-review').textContent).toContain('1.0 MiB')
+  await click('.upgrade-review .plain-button')
+  expect(upgrade).not.toHaveBeenCalled()
+  await click('.device-upgrade button','更新到')
+  client.setQueryData(key,{...start,clients:[{...clientInfo,connected_ms:666}]})
+  await tick()
+  expect(el('.upgrade-review')).toBeNull()
+  await click('.device-upgrade button','更新到')
+  await click('.upgrade-review .primary-button')
+  expect(upgrade.mock.calls.map(([req])=>req)).toEqual([{name:'mac',connected_ms:666,version:'0.1.1',sha256:offer.sha256}])
+  expect(el('.device-upgrade').textContent).toContain('正在下载并校验')
+  client.setQueryData(key,{...start,clients:[],offline:[{...clientInfo,connected_ms:undefined,state:'disconnected',last_seen_ms:800}],upgrades:{mac:{...offer,status:'restarting'}}})
+  await tick()
+  expect(el('.device-upgrade').textContent).toContain('等待新版 hostd 重连')
+  expect(el('.device-forget')).toBeNull()
+  client.setQueryData(key,{...start,clients:[{...clientInfo,connected_ms:999,hostd_version:'0.1.1'}],upgrades:{mac:{...offer,status:'updated'}}})
+  await tick()
+  expect(el('.device-upgrade').textContent).toContain('更新完成，已重连')
+  expect(el('.device-upgrade button')).toBeNull()
+})
+
+test('an unavailable package or a newer hostd never presents an install button', async () => {
+  await render('/?view=mobile')
+  await click('.mobile-connection')
+  const key = ['mcp-status','/work']
+  const snapshot = client.getQueryData<MCPStatusSnapshot>(key)!
+  client.setQueryData(key,{...snapshot,upgrades:{
+    'ykmac-mini':{status:'unavailable',version:'0.1.1'},'yk-3':{status:'newer',version:'0.1.1'},
+  }})
+  await tick()
+  expect(el('.device-upgrade button')).toBeNull()
+  expect(el('.machine-list').textContent).toContain('已阻止降级')
+  expect(el('.machine-list').textContent).toContain('尚无已签名的目标版本')
+})
+
+async function openSkills() {
+  await render('/?view=mobile')
+  await click('.mobile-connection')
+  await click('[aria-label="管理 yk-3 的 Skill"]')
+  expect(el('.mobile-skills .agent-machine-switch [aria-pressed=true]').textContent).toBe('yk-3')
+}
+
+async function chooseSource(value: string) {
+  const field = document.querySelector<HTMLSelectElement>('.skill-source select')!
+  await act(async () => {
+    field.value = value
+    field.dispatchEvent(new Event('change',{bubbles:true}))
+  })
+  await tick()
+}
+
+test('skill installation requires confirmation and an offline destination never becomes the server', async () => {
+  const skills = vi.spyOn(agentApi,'skills').mockResolvedValue({})
+  await openSkills()
+  await click('.agent-file-connect button','安装')
+  expect(el('.skill-review').textContent).toContain('Codex · yk-3')
+  await click('.skill-review button','取消')
+  expect(skills.mock.calls.map(([req]) => req.action)).toEqual(['list'])
+  await click('.agent-file-connect button','安装')
+  const key = ['mcp-status','/work']
+  const snapshot = client.getQueryData<MCPStatusSnapshot>(key)!
+  client.setQueryData(key,{...snapshot,clients:snapshot.clients.filter(c => c.name !== 'yk-3')})
+  await tick()
+  expect(el('.skill-review')).toBeNull()
+  expect(el('.agent-files [role=alert]').textContent).toContain('yk-3')
+  client.setQueryData(key,snapshot)
+  await tick()
+  await click('.agent-file-connect button','安装')
+  await click('.skill-review .primary-button')
+  expect(skills.mock.calls.map(([req]) => req).filter(r => r.action !== 'list')).toEqual([{
+    action:'install-wuwei',client:'codex',machine:'yk-3',name:'.codex/skills/wuwei-skill',expected:'missing',
+  }])
+  await click('.mobile-skills .mobile-back')
+  expect(el('.mobile-machine-status')).toBeTruthy()
+})
+
+test('skill sync uses both displayed revisions and removes selections when switching sources', async () => {
+  const name = '.codex/skills/demo'
+  const skills = vi.spyOn(agentApi,'skills').mockImplementation(async req => req.action === 'list' ? {
+    items:{[name]:'old'}, sources:req.source ? {[name]:'new'} : undefined, changes:{[name]:['run.sh']},
+  } : {backed_up:true})
+  await openSkills()
+  await click('.skill-modes button','对比与同步')
+  await chooseSource('ykmac-mini')
+  expect(el('.skill-direction').textContent).toContain('ykmac-mini → yk-3')
+  expect(el('.skill-items').textContent).toContain('1 个文件不同')
+  await click('.skill-items input[type=checkbox]')
+  expect(el('.agent-file-heading').textContent).toContain('同步所选')
+  await chooseSource('')
+  expect(el('.agent-file-heading').textContent).not.toContain('同步所选')
+  expect(el('.skill-items input[type=checkbox]')).toBeNull()
+  await chooseSource('ykmac-mini')
+  await click('.skill-items button','同步')
+  expect(el('.skill-review').textContent).toContain('old → new')
+  await click('.skill-review .primary-button')
+  expect(skills.mock.calls.map(([req]) => req).filter(r => r.action === 'sync')).toEqual([{
+    action:'sync',name,client:'codex',machine:'yk-3',source:'ykmac-mini',expected:'old',source_version:'new',
+  }])
+  expect(el('.agent-files [role=status]').textContent).toContain('已备份')
+})
+
+test('skill history restores only the selected backup for the displayed target', async () => {
+  const name = '.codex/skills/demo'
+  const skills = vi.spyOn(agentApi,'skills').mockResolvedValue({
+    items:{[name]:'old'}, history:[{id:'change-a',time:10,client:'codex',kind:'skill',name}],
+  })
+  await openSkills()
+  await click('.skill-modes button','版本历史')
+  await click('.skill-items button','恢复')
+  await click('.skill-review .primary-button')
+  expect(skills.mock.calls.map(([req]) => req).find(r => r.action === 'restore')).toEqual({
+    action:'restore',name,client:'codex',machine:'yk-3',expected:'old',backup_id:'change-a',
+  })
 })
 
 test('Android uses the notification worker and taps open the feed from another tab', async () => {

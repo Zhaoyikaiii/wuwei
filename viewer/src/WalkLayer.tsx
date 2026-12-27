@@ -687,7 +687,7 @@ export const WalkLayer = memo(function WalkLayer({board, plane, overview = false
                     }
                     board.terminals!.remove(card.id)
                   }}
-                  onOpenHerdr={board.agents?.herdr?.app_available === false ? undefined : () => {
+                  onOpenHerdr={card.terminal.includes('/') || board.agents?.herdr?.app_available === false ? undefined : () => {
                     void agentApi.focusHerdr(card.terminal, 'focus').catch(() => {})
                   }}
                   onReconnect={rebuild => board.terminals!.reconnect(card, rebuild)}

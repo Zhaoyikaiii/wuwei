@@ -13,7 +13,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 	"wuwei.local/app/internal/index"
 	"wuwei.local/app/internal/personal"
 )
@@ -98,7 +98,7 @@ func (h *libraryHost) personalAgents(w http.ResponseWriter, r *http.Request, cfg
 	ids = ids[:min(len(ids), 24)]
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	c, err := h.ensureAgent().HostClient(ctx)
+	c, err := h.ensureAgent().AgentHost(ctx)
 	if err != nil {
 		apiError(w, http.StatusServiceUnavailable, errHostUnavailable)
 		return
@@ -110,9 +110,9 @@ func (h *libraryHost) personalAgents(w http.ResponseWriter, r *http.Request, cfg
 	// Existing history cards ask for specific IDs, including finished sessions.
 	herdr := r.URL.Query().Get("herdr") == "1"
 	roster := herdr && len(ids) == 0
-	found := map[string]*hostv1.AgentInstance{}
+	found := map[string]*hostv2.AgentInstance{}
 	if roster || len(ids) > 2 {
-		list, err := c.ListAgents(ctx, &hostv1.ListAgentsRequest{IncludeUnmanaged: !herdr, IncludeFinished: !roster})
+		list, err := c.ListAgents(ctx, &hostv2.ListAgentsRequest{IncludeUnmanaged: !herdr, IncludeFinished: !roster})
 		if err != nil {
 			apiError(w, http.StatusServiceUnavailable, errHostUnavailable)
 			return

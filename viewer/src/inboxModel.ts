@@ -12,7 +12,7 @@ export function inboxMachine(name: string | undefined, machines: HerdrMachine[] 
   const machine = machines.find(m => name ? !m.local && m.name === name : m.local)
   const state = name ? snapshotState || machine?.state || 'unknown' : 'connected'
   return {name: name || '', host: machine?.host || machine?.name, state,
-    online: state === 'connected', reconnect: !!name && !!machine && !['connected', 'connecting'].includes(state)}
+    online: state === 'connected'}
 }
 
 type Observed = {key: string; turn: number; status: InboxStatus; since: number}

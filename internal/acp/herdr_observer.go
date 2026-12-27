@@ -37,14 +37,17 @@ type herdrSize struct {
 }
 
 type herdrObserver struct {
-	id      string
-	ctx     context.Context
-	cancel  context.CancelFunc
-	expiry  *time.Timer
-	frames  chan HerdrFrame
-	err     error // read only after frames closes
-	mu      sync.Mutex
-	stream  *herdrStream
+	id     string
+	ctx    context.Context
+	cancel context.CancelFunc
+	expiry *time.Timer
+	frames chan HerdrFrame
+	err    error // read only after frames closes
+	mu     sync.Mutex
+	stream interface {
+		Resize(uint16, uint16) error
+		WriteData([]byte) error
+	}
 	control bool
 }
 
@@ -81,11 +84,33 @@ func (w *herdrObserver) handleControl(req HerdrWatchRequest) error {
 
 func (m *Manager) observeHerdr(w *herdrObserver, terminal string, size *herdrSize) {
 	defer close(w.frames)
-	c, err := m.herdrClient(w.ctx)
+	client, err := m.terminalClient(w.ctx, terminal)
 	if err != nil {
 		w.err = err
 		return
 	}
+	if remote, ok := client.(*wsTerminal); ok {
+		ctx, cancel := context.WithTimeout(w.ctx, 8*time.Second)
+		defer cancel()
+		if _, err := remote.getTerminal(ctx, terminal); err != nil {
+			w.err = err
+			return
+		}
+		frames, err := remote.watch(w.ctx, ctx, terminal, w, size)
+		if err != nil {
+			w.err = err
+			return
+		}
+		for frame := range frames {
+			select {
+			case w.frames <- frame:
+			case <-w.ctx.Done():
+				return
+			}
+		}
+		return
+	}
+	c := client.(*herdrRPC)
 	observe := size == nil
 	cols, rows := 0, 0
 	if size != nil {

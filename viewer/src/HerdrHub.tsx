@@ -1,7 +1,8 @@
+import {machineOption} from './machineModel'
 import {launchArgs, yoloArgs} from './workspaceTerminal'
 import {tr} from './i18n.ts'
 import {useMemo, useRef, useState, type RefObject} from 'react'
-import {errorText, native, type HerdrMachine, type HerdrTerminal} from './api'
+import {errorText, type HerdrMachine, type HerdrTerminal} from './api'
 import {Icon} from './Icon'
 import {Modal} from './Search'
 import {TerminalMenu, type MenuPoint, type TerminalAction} from './TerminalMenu'
@@ -23,7 +24,7 @@ export function machineAccent(name: string, local?: boolean): string {
 }
 
 export function machineLabel(term: Pick<HerdrTerminal, 'machine'>, coreName?: string): string {
-  return term.machine || coreName || (native ? tr('本机') : tr('服务端'))
+  return term.machine || coreName || tr('服务端')
 }
 
 // Management and resume both claim sessions by address. The process or owner may have changed since the last poll.
@@ -101,7 +102,6 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
   const view = useRef<HTMLElement>(null)
   const machines = herdr?.machines || []
   const boundTerminals = herdr?.terminals || []
-  const templates = herdr?.templates || []
   const localMachine = machines.find((m) => m.local)
   const otherGroups = useMemo(() => allGroups.filter((g) => g.id !== groupId), [allGroups, groupId])
   const groupNamesById = useMemo(() => new Map(allGroups.map((g) => [g.id, groupLabel(g)])), [allGroups])
@@ -198,6 +198,8 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
   }
 
   const targetMachine = spawnMachine === '__local__' ? '' : spawnMachine
+  const templates = targetMachine ? [] : herdr?.templates || []
+  const canSpawn = machines.some(m => targetMachine ? !m.local && m.name === targetMachine : m.local)
   const args = yoloArgs(profile, targetMachine, spawnCmd.trim())
   const handleSpawn = async (dest: 'canvas' | 'panel') => {
     if (busy) return
@@ -278,7 +280,7 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
         <div className="herdr-hub-empty">
           <Icon name="terminal" />
           <strong>{tr('未检测到 Herdr (hc)')}</strong>
-          <p>{tr('安装并启动 herdr-core (hc) 后，即可在当前工作区启动或关联本机及 SSH 远端机器的终端。')}</p>
+          <p>{tr('启动服务端 Herdr，或在客户端运行 wuwei-hostd connect-ws。')}</p>
           <button type="button" className="plain-button" onClick={() => void controller.refreshHerdr()}>
             <Icon name="refresh" />{tr('重新检测')}
           </button>
@@ -305,7 +307,7 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
           </div>
           <div className="herdr-hub-actions">
             <button type="button" className="herdr-action-chip" data-active={showSpawn} onClick={() => {
-              const machine = hubMachine || profile?.machine || '__local__'
+              const machine = hubMachine || profile?.machine || (localMachine ? '__local__' : machines[0]?.name || '__local__')
               setSpawnMachine(machine)
               setSpawnCwd(machine === (profile?.machine || '__local__') ? profile?.cwd || '' : '')
               setSpawnCmd(profile && profile.command !== 'shell' ? profile.command : '')
@@ -340,10 +342,10 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
             const online = m.local || m.state === 'connected'
             return (
               <button key={key} type="button" role="tab" aria-selected={selected} className="herdr-machine-pill"
-                title={[m.host || m.name, m.target, m.version && 'hc ' + m.version, m.state].filter(Boolean).join(' · ')}
+                title={[m.host || m.name, m.transport, m.version && 'hc ' + m.version, m.state].filter(Boolean).join(' · ')}
                 onClick={() => setHubMachine(selected ? '' : key)}>
                 <i className="herdr-dot" data-online={online} style={{background: online ? color : undefined}} />
-                <span>{m.local ? tr('本机') : m.name}</span>
+                <span>{m.local ? tr('服务端') : m.name}</span>
                 <small>{countFor(m)}</small>
               </button>
             )
@@ -357,16 +359,16 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
         <div className="herdr-inline-form">
           <div className="herdr-form-title">{tr('在当前工作区启动新终端')}</div>
           <div className="herdr-form-row">
-            <select aria-label={tr('目标机器')} value={spawnMachine} onChange={(e) => { setSpawnMachine(e.target.value); setSpawnCwd('') }}>
+            <select aria-label={tr('目标机器')} value={spawnMachine} onChange={(e) => { setSpawnMachine(e.target.value); setSpawnCwd(''); setSpawnCmd('') }}>
               {spawnMachine !== '__local__' && !machines.some(m => m.name === spawnMachine) &&
                 <option value={spawnMachine} disabled>{spawnMachine} · {tr('不可用')}</option>}
               {machines.map((m) => (
                 <option key={m.local ? '__local__' : m.name} value={m.local ? '__local__' : m.name}>
-                  {m.local ? tr('本机 ({0})', m.name) : `${m.name}${m.state ? ' · ' + m.state : ''}`}
+                  {m.local ? tr('服务端 · {0}', m.name) : machineOption(m)}
                 </option>
               ))}
             </select>
-            <input placeholder={tr('命令或模板（留空启动默认 Shell）')} value={spawnCmd} onChange={(e) => setSpawnCmd(e.target.value)} />
+            <input placeholder={targetMachine ? 'agy / codex / claude / gemini' : tr('命令或模板（留空启动默认 Shell）')} value={spawnCmd} onChange={(e) => setSpawnCmd(e.target.value)} />
           </div>
           <div className="herdr-preset-chips">
             <button type="button" className="herdr-action-chip" data-active={!spawnCmd} onClick={() => setSpawnCmd('')}>{tr('默认 Shell')}</button>
@@ -384,8 +386,8 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
           <div className="herdr-form-actions">
             {args && <small className="terminal-yolo-mark" title={args[0]}>YOLO</small>}
             <button type="button" className="plain-button" onClick={() => setShowSpawn(false)}>{tr('取消')}</button>
-            <button type="button" className="plain-button" disabled={busy} onClick={() => void handleSpawn('panel')}>{tr('侧栏打开')}</button>
-            <button type="button" className="primary-button" disabled={busy} onClick={() => void handleSpawn('canvas')}>{tr('放到画布')}</button>
+            <button type="button" className="plain-button" disabled={busy || !canSpawn} onClick={() => void handleSpawn('panel')}>{tr('侧栏打开')}</button>
+            <button type="button" className="primary-button" disabled={busy || !canSpawn} onClick={() => void handleSpawn('canvas')}>{tr('放到画布')}</button>
           </div>
         </div>
       )}

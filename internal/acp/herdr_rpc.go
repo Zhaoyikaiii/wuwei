@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -699,17 +700,7 @@ func (c *herdrRPC) callWithDelivery(ctx context.Context, method string, params a
 	return true, nil
 }
 
-type herdrMachineWire struct {
-	Name      string `json:"name"`
-	Host      string `json:"host"`
-	ID        string `json:"id"`
-	Target    string `json:"target"`
-	State     string `json:"state"`
-	Version   string `json:"version"`
-	Session   string `json:"session"`
-	Temporary bool   `json:"temporary"`
-	Via       bool   `json:"via"`
-}
+type herdrMachineWire = HerdrMachine
 
 type herdrTemplateWire struct {
 	Name        string `json:"name"`
@@ -723,17 +714,15 @@ type herdrListResult struct {
 }
 
 func (c *herdrRPC) listTerminals(ctx context.Context) (herdrListResult, error) {
-	var res herdrListResult
-	err := c.call(ctx, "terminal.list", map[string]any{}, &res)
-	return res, err
-}
-
-func (c *herdrRPC) listMachines(ctx context.Context) ([]herdrMachineWire, error) {
-	var res struct {
-		Machines []herdrMachineWire `json:"machines"`
+	// terminal.list also contacts every machine configured in hc. Take a
+	// snapshot from the local event registry without polling those machines.
+	st, terms, err := c.subscribeEvents(ctx)
+	if err != nil {
+		return herdrListResult{}, err
 	}
-	err := c.call(ctx, "machine.list", map[string]any{}, &res)
-	return res.Machines, err
+	st.Close()
+	terms = slices.DeleteFunc(terms, func(t herdrTermSnap) bool { return strings.Contains(t.Address, "/") })
+	return herdrListResult{Terminals: terms}, nil
 }
 
 func (c *herdrRPC) listTemplates(ctx context.Context) ([]herdrTemplateWire, error) {
@@ -825,22 +814,6 @@ func (c *herdrRPC) labelTerminal(ctx context.Context, terminal string, labels ma
 		snap.Address = terminal
 	}
 	return snap, err
-}
-
-func (c *herdrRPC) addMachine(ctx context.Context, params map[string]any) (herdrMachineWire, error) {
-	var m herdrMachineWire
-	err := c.call(ctx, "machine.add", params, &m)
-	return m, err
-}
-
-func (c *herdrRPC) connectMachine(ctx context.Context, name string) (herdrMachineWire, error) {
-	var m herdrMachineWire
-	err := c.call(ctx, "machine.connect", map[string]any{"machine": name}, &m)
-	return m, err
-}
-
-func (c *herdrRPC) removeMachine(ctx context.Context, name string) error {
-	return c.call(ctx, "machine.rm", map[string]any{"machine": name}, nil)
 }
 
 func (c *herdrRPC) subscribeEvents(ctx context.Context) (*herdrStream, []herdrTermSnap, error) {

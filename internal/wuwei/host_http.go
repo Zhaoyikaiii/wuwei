@@ -16,8 +16,8 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"wuwei.local/app/internal/hostclient"
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	"wuwei.local/app/internal/acp"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 )
 
 var hostJSON = protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: false}
@@ -65,7 +65,7 @@ func hostResult(w http.ResponseWriter, code int, msg proto.Message, err error) {
 
 // Use Wuwei's usual body limit and single-value check, then let protojson
 // validate field names, enum values and nested protobuf messages.
-func (h *libraryHost) hostRequest(w http.ResponseWriter, r *http.Request, msg proto.Message) *hostclient.Client {
+func (h *libraryHost) hostRequest(w http.ResponseWriter, r *http.Request, msg proto.Message) *acp.AgentHost {
 	if msg != nil {
 		var raw json.RawMessage
 		if !agentBody.decode(w, r, &raw) {
@@ -76,7 +76,7 @@ func (h *libraryHost) hostRequest(w http.ResponseWriter, r *http.Request, msg pr
 			return nil
 		}
 	}
-	c, err := h.ensureAgent().HostClient(r.Context())
+	c, err := h.ensureAgent().AgentHost(r.Context())
 	if err != nil {
 		apiError(w, http.StatusServiceUnavailable, fmt.Errorf("wuwei-hostd unavailable: %w", err))
 		return nil
@@ -103,34 +103,14 @@ func (h *libraryHost) hostRoutes(mux *http.ServeMux) {
 				return
 			}
 			if machines == nil {
-				machines = []*hostv1.MachineInfo{}
+				machines = []*hostv2.MachineInfo{}
 			}
 			writeJSON(w, http.StatusOK, machines)
 		}
 	})
-	mux.HandleFunc("POST /api/host/machines/add", func(w http.ResponseWriter, r *http.Request) {
-		var req hostv1.AddMachineRequest
-		if c := h.hostRequest(w, r, &req); c != nil {
-			machine, err := c.AddMachine(r.Context(), &req)
-			hostResult(w, http.StatusCreated, machine, err)
-		}
-	})
-	mux.HandleFunc("POST /api/host/machines/connect", func(w http.ResponseWriter, r *http.Request) {
-		var req hostv1.ConnectMachineRequest
-		if c := h.hostRequest(w, r, &req); c != nil {
-			machine, err := c.ConnectMachine(r.Context(), req.Name)
-			hostResult(w, http.StatusOK, machine, err)
-		}
-	})
-	mux.HandleFunc("POST /api/host/machines/remove", func(w http.ResponseWriter, r *http.Request) {
-		var req hostv1.RemoveMachineRequest
-		if c := h.hostRequest(w, r, &req); c != nil {
-			hostResult(w, http.StatusOK, nil, c.RemoveMachine(r.Context(), req.Name))
-		}
-	})
 	mux.HandleFunc("GET /api/host/agents", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		req := &hostv1.ListAgentsRequest{
+		req := &hostv2.ListAgentsRequest{
 			Machine: q.Get("machine"), VaultRoot: cmp.Or(strings.TrimSpace(q.Get("root")), h.activeRoot()),
 			GroupId: q.Get("group"), IncludeUnmanaged: hostFlag(q.Get("unmanaged")), IncludeFinished: hostFlag(q.Get("finished")),
 		}
@@ -141,27 +121,27 @@ func (h *libraryHost) hostRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/host/agents/spawn", h.hostSpawn)
 	mux.HandleFunc("POST /api/host/agents/kill", func(w http.ResponseWriter, r *http.Request) {
-		var req hostv1.KillAgentRequest
+		var req hostv2.KillAgentRequest
 		if c := h.hostRequest(w, r, &req); c != nil {
 			hostResult(w, http.StatusOK, nil, c.KillAgent(r.Context(), req.AgentId))
 		}
 	})
 	mux.HandleFunc("POST /api/host/prompt", func(w http.ResponseWriter, r *http.Request) {
-		var req hostv1.SendPromptRequest
+		var req hostv2.SendPromptRequest
 		if c := h.hostRequest(w, r, &req); c != nil {
 			res, err := c.SendPrompt(r.Context(), &req)
 			hostResult(w, http.StatusOK, res, err)
 		}
 	})
 	mux.HandleFunc("POST /api/host/permission", func(w http.ResponseWriter, r *http.Request) {
-		var req hostv1.RespondPermissionRequest
+		var req hostv2.RespondPermissionRequest
 		if c := h.hostRequest(w, r, &req); c != nil {
 			hostResult(w, http.StatusOK, nil, c.RespondPermission(r.Context(), &req))
 		}
 	})
 	mux.HandleFunc("GET /api/host/events", h.hostEvents)
 	mux.HandleFunc("POST /api/host/hook", func(w http.ResponseWriter, r *http.Request) {
-		var req hostv1.ReportHookEventRequest
+		var req hostv2.ReportHookEventRequest
 		if c := h.hostRequest(w, r, &req); c != nil {
 			hostResult(w, http.StatusOK, nil, c.ReportHookEvent(r.Context(), &req))
 		}
@@ -181,7 +161,7 @@ func (h *libraryHost) hostRoutes(mux *http.ServeMux) {
 }
 
 func (h *libraryHost) hostSpawn(w http.ResponseWriter, r *http.Request) {
-	var req hostv1.SpawnAgentRequest
+	var req hostv2.SpawnAgentRequest
 	c := h.hostRequest(w, r, &req)
 	if c == nil {
 		return
@@ -217,7 +197,7 @@ func (h *libraryHost) hostEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	machine, agent := q.Get("machine"), cmp.Or(q.Get("agent_id"), q.Get("agent"))
 	if q.Get("stream") != "1" && !strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
-		res, err := c.ListRecentEvents(r.Context(), &hostv1.ListRecentEventsRequest{
+		res, err := c.ListRecentEvents(r.Context(), &hostv2.ListRecentEventsRequest{
 			Machine: machine, AgentId: agent, AfterSeq: after, Limit: uint32(limit),
 		})
 		hostResult(w, http.StatusOK, res, err)
@@ -229,23 +209,71 @@ func (h *libraryHost) hostEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	stream, err := c.SubscribeEvents(ctx, &hostv1.SubscribeEventsRequest{
-		Machine: machine, AgentId: agent, AfterSeq: after, IncludeUnmanaged: hostFlag(q.Get("unmanaged")),
-	})
-	if err != nil {
-		hostError(w, err)
-		return
+	events := make(chan *hostv2.HostEvent)
+	var wsAfter uint64
+	if value := q.Get("after_ws"); value != "" {
+		wsAfter, err = strconv.ParseUint(value, 10, 64)
+		if err != nil {
+			apiError(w, http.StatusBadRequest, errors.New("invalid after_ws"))
+			return
+		}
+	}
+	remote := h.hostdHub.Subscribe(ctx, wsAfter)
+	if (!strings.Contains(agent, "/") || strings.HasPrefix(agent, "codex-structured:")) && !h.hostdHub.Online(machine) {
+		client, err := h.ensureAgent().HostClient(ctx)
+		if err == nil {
+			stream, e := client.SubscribeEvents(ctx, &hostv2.SubscribeEventsRequest{
+				Machine: machine, AgentId: agent, AfterSeq: after, IncludeUnmanaged: hostFlag(q.Get("unmanaged")),
+			})
+			err = e
+			if err == nil {
+				go func() {
+					defer close(events)
+					for {
+						frame, err := stream.Recv()
+						if err != nil {
+							return
+						}
+						select {
+						case events <- frame.GetEvent():
+						case <-ctx.Done():
+							return
+						}
+					}
+				}()
+			}
+		}
+		if err != nil && len(h.hostdHub.Machines()) == 0 {
+			hostError(w, err)
+			return
+		}
 	}
 	rc := http.NewResponseController(w)
 	if rc.Flush() != nil {
 		return
 	}
 	for {
-		frame, err := stream.Recv()
-		if err != nil {
+		var event *hostv2.HostEvent
+		select {
+		case <-ctx.Done():
 			return
+		case event = <-events:
+			if event == nil {
+				if !h.hostdHub.HasPeers() {
+					return
+				}
+				events = nil
+				continue
+			}
+		case event = <-remote:
+			if event == nil {
+				return
+			}
+			if machine != "" && event.Machine != machine || agent != "" && event.AgentId != agent {
+				continue
+			}
 		}
-		data, err := hostJSON.Marshal(frame.GetEvent())
+		data, err := hostJSON.Marshal(event)
 		if err != nil {
 			return
 		}

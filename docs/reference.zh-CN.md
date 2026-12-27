@@ -156,7 +156,7 @@ Wuwei 内置可自定义的 Neovim 风格键位体系、实时 **which-key** 提
 
 桌面版和网页版均可从卡片的对话图标[打开个人助手并跟进任务](../viewer/README.md#从看板跟进任务)。选择 Herdr 会话后，记录进展和同步状态均需主动勾选。任务完成由你确认。「停止跟进」保留最后的进展，不会中断会话。
 
-打开个人助手，点[今日简报](../viewer/README.md#从今日简报跟进任务)可查看自上次打开以来的变化，或切换到全部任务。点「处理授权」可切到服务所在电脑的 Herdr 终端，由你选择是否授权。点击任务查看笔记、执行记录或所选会话的「验收报告」。点「验收并完成」时，Wuwei 会重新核对这项任务的所有关联会话。报告有变化时会留在详情页，请核对后再验收。
+打开个人助手，点[今日简报](../viewer/README.md#从今日简报跟进任务)可查看自上次打开以来的变化，或切换到全部任务。点「处理授权」可打开对应的 Herdr 终端，由你选择是否授权。点击任务查看笔记、执行记录或所选会话的「验收报告」。点「验收并完成」时，Wuwei 会重新核对这项任务的所有关联会话。报告有变化时会留在详情页，请核对后再验收。
 
 ### 项目总览
 
@@ -174,7 +174,7 @@ Wuwei 内置可自定义的 Neovim 风格键位体系、实时 **which-key** 提
 
 终端归属以 Herdr 的记录为准，工作目录相同也可能未关联。在「跨组会话」的工作组筛选中选择「可关联」，点击目标行，选择工作组，再选「只关联」或「关联并打开」。要将已有终端移入当前组，打开 **工作区终端 → 终端管理 → 其他 / 未关联**。要接续 Codex 或 Claude 的历史会话，选择 **工作区终端 → 恢复会话**。
 
-机器标签显示「本机」或「远端 · 机器名」。在机器筛选里查看连接状态，选择机器后可查看 Herdr 提供的主机名。关联工作组不会迁移终端进程。已登记的远端断开时，可选中机器并点击「重新连接」，再从列表中打开仍在线的会话。
+机器标签显示「本机」或「远端 · 机器名」。在机器筛选里查看连接状态，选择机器后可查看 Herdr 提供的主机名。关联工作组不会迁移终端进程。远端断开后，客户端会自动重连。连接恢复后，可从列表打开仍在运行的会话。
 
 终端卡片连接失败后，如果原终端仍在线且机器、地址和工作组匹配，最多重试五次。认证失败、无权限或进程已结束时停止。自动重连不会重放命令或启动新进程。
 
@@ -226,7 +226,7 @@ Wuwei 内置可自定义的 Neovim 风格键位体系、实时 **which-key** 提
 
 ### 工作组接续与维护
 
-- 在终端选择器的「恢复会话」选择已配置的 SSH 机器和目录。先查看可接续终端，再选择改绑。默认组需匹配目录，其他组按同一工作组 ID 匹配。改绑会撤销原工作区的终端授权。找不到活动进程时，可在目标机器选择 Codex 或 Claude 历史会话。
+- 在终端选择器的「恢复会话」选择在线的 WS 客户端和目录。先查看可接续终端，再选择改绑。默认组需匹配目录，其他组按同一工作组 ID 匹配。改绑会撤销原工作区的终端授权。找不到活动进程时，可在目标机器选择 Codex 或 Claude 历史会话。
 - 「工作区历史 → 工作组任务」可维护目标和清单、查看终端状态和任务笔记、预览总结。锁定清单后仍可使用工作组。
 - 在「设置 → 知识库 → 知识库检查」查看链接、循环关系、重复、孤立和 90 天未更新的笔记。可启用静置 30 秒后检查。规则检查使用知识库 Schema。复制维护指令可让 Agent 结合 AGENTS.md 核实。维护清单先预览，不自动改写笔记。
 
@@ -240,11 +240,63 @@ Wuwei 内置可自定义的 Neovim 风格键位体系、实时 **which-key** 提
 - **同步与手动提交** 静置后仅提交、自动同步和立即同步都会遵守范围。手动提交可调整勾选，按 `Ctrl+Enter` 提交。范围只限制本次选入的文件，已提交的内容仍会随整个分支推送。拉取和合并也涉及整个分支。
 - **Agent 启动与额度面板**：按 `g a` 直接聚焦或启动当前工作区的 AI Agent，按 `SPC g u` 查看本机已安装客户端（Antigravity、Codex、Claude、Gemini）的剩余额度与重置时间。开启工作区访问权限时，`wuwei-hostd` 会为 Claude Code 注入工作区上下文 Hook，关闭访问权限时自动剥离工作区凭证。
 
-从侧栏可直接打开[工作流和工作流设计器](#实体工作流)及 Herdr 终端。在「设置 → 机器与终端」管理远端机器，在「设置 → Agent → Skill」管理技能。
+从侧栏可直接打开[工作流和工作流设计器](#实体工作流)及 Herdr 终端。在「设置 → 机器与终端」查看在线客户端，在「设置 → Agent → Skill」管理技能。
+
+### 通过 WebSocket 连接执行机器
+
+在存放知识库的服务端启动 Wuwei。每台执行机器只需启动一个 `wuwei-hostd connect-ws` 进程。它使用内嵌 Herdr，主动连接服务端，终端输入输出、工具记录、文件操作和 MCP 请求都走这条连接。客户端无需开放入站端口。
+
+升级时请同时更新 Wuwei 和 `wuwei-hostd`。服务端本机使用 v2 回环接口，其他机器只通过 WebSocket 连接。
+
+1. 例如运行 `wuwei -root /srv/notes -data /srv/wuwei -port 4317`。服务端从 `WUWEI_HOSTD_TOKEN` 读取连接令牌，未设置时自动生成 `/srv/wuwei/hostd_token`。这是 `-data` 目录中的私有文件，和 MCP 访问令牌分开保存。
+2. 在受信任的网络入口上，将 `wss://notes.example/api/hostd/ws` 转发到 `http://127.0.0.1:4317/api/hostd/ws`，保留 WebSocket Upgrade 和 Authorization 请求头。只需开放这一路径。将连接令牌安全地放到客户端私有文件中。
+3. 在客户端运行下列命令，替换服务端地址、机器名和令牌路径。每个在线客户端使用唯一的机器名。新连接会替换同名旧连接。
+
+```sh
+wuwei-hostd connect-ws --server wss://notes.example/api/hostd/ws --name devbox --token-file ./hostd_token
+```
+
+在 macOS 上建议将 `wuwei-hostd` 安装在本机磁盘（如 `~/.local/bin/`），确保 `launchd` 能启动内嵌 Herdr。
+
+在「设置 → 机器与终端」查看服务端和 WS 客户端。活动终端总数包括未关联知识库的终端，“当前知识库”只统计本库的活动终端。选择机器名可按机器筛选会话，点击 MCP 端口可打开该机器的接入设置。手机上点击顶部在线数量即可查看设备并筛选会话。
+
+展开客户端的 hostd 版本行，可查看本次连接时间、最近在线时间和 Herdr 版本。服务端在接入时测量一次 WebSocket 往返延迟，此后每 20 秒发送心跳。最近在线时间取自服务端最后一次收到该客户端消息的时间，按浏览器所在时区显示。
+
+服务端在数据目录的 `hostd-devices.json` 保存设备信息和目标版本，所有知识库共用。连接和断开时立即写入，在线期间约每分钟更新一次。服务端重启后，设备在重新连接之前显示为离线。移除离线记录不会删除设备文件或撤销访问权限。同名客户端再次接入时会重新显示。
+
+「hostd 目标版本」默认跟随服务端构建时的 hostd 版本。可以自定义完整版本号，例如 `0.2.0`，也可以恢复默认。保存目标不会自动更新。在线设备有对应的签名包时，点「更新到」并核对设备、版本和摘要。确认后，下载与校验在客户端执行。WS 和 MCP 会短暂中断，Herdr 终端继续运行。服务端在新连接上确认版本和心跳后才会显示更新完成。
+
+#### 发布与升级 hostd
+
+1. 在构建机生成一次 Ed25519 签名密钥。将私钥留在构建机的私有目录，不要放入发布目录或提交到仓库。把对应的 `.pub` 公钥通过可信渠道分发到服务端 `<data>/hostd-releases/release.pub` 和每台客户端可执行文件旁的 `wuwei-hostd.pub`。
+2. 按平台构建 `hostd/Cargo.toml` 中指定版本的程序，使用项目发布文件名，如 `wuwei-hostd-darwin-arm64`、`wuwei-hostd-linux-x86_64` 或 `wuwei-hostd-windows-x86_64.exe`。WSL 选择 Linux 包。对本地包签名，连同生成的同名 `.json` 一起放入服务端 `<data>/hostd-releases/<版本号>/`。每次发布使用新版本号。
+
+```sh
+# 仅首次生成密钥，目录须已存在
+go run ./cmd/hostd-release -init -key ~/.config/wuwei/hostd-release.key
+# 对目录中的各平台程序签名
+go run ./cmd/hostd-release -key ~/.config/wuwei/hostd-release.key -dir ./dist-hostd
+```
+
+设备连接成功后，可直接运行 `wuwei-hostd upgrade --check` 查看签名版本，或 `wuwei-hostd upgrade` 进行安装。首次使用时可传 `--server wss://notes.example/api/hostd/ws --token-file ./hostd_token`。连接进程在程序旁的 `wuwei-hostd.source.json` 只保存服务端地址和令牌文件路径。若使用环境变量，命令行也需提供 `WUWEI_HOSTD_TOKEN`。
+
+升级使用相同的 WS 入口，要求 WSS 或本机回环连接。客户端拒绝降级、平台不匹配、签名或 SHA-256 错误的包，并在替换前运行新程序的 `--version`。命令行安装后，运行中的 `connect-ws` 会检查签名安装记录并重新连接。Windows 若通过外部服务管理器重启，可设置 `WUWEI_HOSTD_SUPERVISED=1` 并在退出码为 75 时重新启动原命令。在 Windows PowerShell 5.1 中，用 `Start-Process -PassThru` 启动后，先读取 `$null = $proc.Handle`，再调用 `$proc.WaitForExit()` 并检查 `$proc.ExitCode`。
+
+终端地址形如 `devbox/t13`。断开时未完成的操作会失效，重连后请核对执行结果。hostd 默认在客户端 `127.0.0.1:4318` 提供 MCP。端口冲突时可加 `--mcp-port 0` 自动选择空闲端口。工具记录、会话统计与配置文件管理需要执行端安装 Python 3。
+
+### 使用服务端的桌面窗口
+
+在有权访问知识库的私有网络中，为网页和 API 配置同一个 HTTPS 入口。运行 `just client`，从 `build/client` 安装对应平台的 Wuwei。将服务端地址（如 `https://notes.example`）单独写入以下文件，重新打开应用生效。
+
+- macOS 使用 `~/Library/Application Support/Wuwei/server.txt`。
+- Windows 使用 `%APPDATA%\Wuwei\server.txt`。
+- Linux 使用 `$XDG_CONFIG_HOME/Wuwei/server.txt`，默认位于 `~/.config/Wuwei/server.txt`。
+
+窗口加载服务端发布的网页，笔记和索引均由服务端管理。窗口不启动本地服务，也不读取令牌。执行机器上的 `hostd` 独立运行，关闭窗口不会中断 WS 连接。AI 客户端可使用其回环 MCP 地址。
 
 ### 接入 AI 客户端
 
-打开知识库，进入「设置 → Agent → MCP」。选择本机或已配置的 SSH 机器，再选择 Codex、Claude Code、Antigravity 或 Cursor，点击「接入 Wuwei」。其他客户端可参考[手动配置](#mcp)。桌面版可执行文件支持 `mcp` 子命令，与应用共用 `Wuwei/desktop` 缓存。
+打开知识库，进入「设置 → Agent → MCP」。选择服务端或在线的 WS 客户端，再选择 Codex、Claude Code、Antigravity 或 Cursor，点击「接入 Wuwei」。其他客户端可参考[手动配置](#mcp)。用 `just desktop` 构建的本地桌面版支持 `mcp` 子命令，与应用共用 `Wuwei/desktop` 缓存。
 
 ### 构建桌面版
 
@@ -256,6 +308,8 @@ just desktop
 ```
 
 正式桌面安装包包含 `wuwei-hostd`。从源码运行并测试内置 Herdr 时，另装 Zig 0.16.0，运行 `just build-hostd-release`，再用 `just test-hostd` 测试。可通过 `WUWEI_HOSTD_BIN` 指定本机可执行文件的绝对路径。
+
+在 macOS 或 Linux 上运行 `just test-ws`，可用隔离的 Herdr 实例验证终端输入输出、MCP 回连和断线重连。
 
 开发时只需运行一次 `just setup`，之后用 `just dev` 构建桌面前端并启动开发版。
 
@@ -829,6 +883,12 @@ flowchart TD
 | `POST /api/library` | 传入绝对路径 `root` 打开笔记库并启动索引，返回 `202`。 |
 | `GET /api/status` | 查看当前库、索引状态、修订号、错误和向量覆盖。`watchError` 记录文件监听错误。 |
 | `GET /api/events` | 通过 SSE 订阅索引更新和 `agent` 事件。 |
+| `GET /api/mcp/status` | 查看服务端 MCP 状态、在线客户端、离线记录和版本设置。 |
+| `POST /api/hostd/upgrade` | 为在线设备提交已确认的更新。提供 `name`、`connected_ms`、`version` 和 `sha256`，通过 MCP 状态中的 `upgrades` 查看进度。 |
+| `POST /api/hostd/devices` | 设置目标版本（`action=version`，`version` 留空恢复默认），或移除离线记录（`action=forget`，需提供 `name` 和 `last_seen_ms`）。 |
+| `POST /api/mcp/probe` | 提交 `client` 和 `machine` 检查 Wuwei 接入。服务端使用空机器名。只返回状态，不修改配置。 |
+| `POST /api/mcp/install` | 为目标机器上的指定应用写入 Wuwei MCP 配置。 |
+| `POST /api/agent/skills` | 选择 `machine`、`client` 和 `action`，列出、预览、安装、同步、移除或恢复 Skill。服务端用空机器名。同步需要指定来源及两端的版本。 |
 | `GET /api/agent/capabilities?kind=mcp`、`GET /api/agent/capabilities?kind=skill` | 按智能体列出本机服务名或 Skill 名。 |
 | `GET /api/agent/providers`、`GET /api/agent/proxy`、`GET /api/agent/config` | 查看本机 Agent、代理和配置。用 `POST /api/agent/config` 保存配置。 |
 | `POST /api/agent/start`、`prompt`、`cancel`、`close` | 共用 `/api/agent/` 前缀，分别用于启动会话、提问、取消本轮和关闭会话。提问返回 `202`，可按 `card_id` 和 `turn_id` 匹配流式事件。 |
@@ -876,9 +936,9 @@ Wuwei 在准备临时文件前和替换前均校验磁盘内容的哈希。共�
 
 ## MCP
 
-在桌面版按[接入 AI 客户端](#接入-ai-客户端)选择机器和客户端。「接入 Wuwei」会将动态 HTTP 服务写入客户端的 `wuwei` 配置。接入前确认目标机器和当前知识库。远端接入需要可用的 SSH 隧道。
+在桌面版按[接入 AI 客户端](#接入-ai-客户端)选择机器和客户端。「接入 Wuwei」会将动态 HTTP 服务写入客户端的 `wuwei` 配置。接入前确认目标机器和当前知识库。远端接入需要客户端的 hostd 在线。
 
-已配置的客户端可点击「检测连接」验证 MCP 握手。若地址或凭证不匹配，请先检查隧道，再点击「一键修复」。Wuwei 会验证新连接，备份配置并更新该条目。对支持的托管隧道，可按机器和客户端开启「自动修复」。
+已配置的客户端可点击「检测连接」验证 MCP 握手。若地址或凭证不匹配，请先查看客户端连接状态，再点击「一键修复」。Wuwei 会验证新连接，备份配置并更新该条目。可按机器和应用开启「自动修复」。
 
 桌面版已内置 MCP 服务。使用命令行时，将下方的可执行文件和知识库路径替换为实际绝对路径，再运行对应客户端的命令。macOS 版的可执行文件位于 `Wuwei.app/Contents/MacOS/Wuwei`。
 
@@ -943,9 +1003,11 @@ args = ["mcp", "-root", "/path/to/notes"]
 
 严格模式下，如果无关的外部修改仍有错误，Wuwei 会将已校验的写入与上次通过的快照合并，再校验整个候选快照。只有规则版本一致且校验通过才发布这些写入，`read_note` 仍会带上 `index_warning`。批量写入失败时，Wuwei 会尝试回滚。若某个文件已被外部保存或替换，Wuwei 会保留该文件，并在有备份时报告备份路径。
 
-点击状态栏的 **MCP**，选择机器和客户端。隧道在线只表示网络可达。「接入配置一致」表示客户端保存的地址和凭证与当前桌面版一致。点击「检测连接」可用客户端配置验证 MCP 握手，不调用工具。如果地址或凭证不匹配，点击「一键修复」会先备份，再更新该客户端的 Wuwei 地址和凭证并验证连接。验证成功后重新打开客户端会话。已停用的服务、自定义地址和 stdio 配置不会自动改写。
+WS 在线表示 hostd 已连接服务端。要验证所选应用，在「设置 → Agent → MCP」选择机器和应用，点击「检测连接」。网页和加载网页的桌面窗口会先核对 Wuwei 地址和凭证，匹配后才向该机器的回环端口发起 MCP 握手。检测不写入配置，不调用工具，跳过自定义地址和 stdio 命令。
 
-远端客户端可以单独开启「自动修复」。桌面版会在自己管理的 SSH 隧道连通时检查该客户端，打开 MCP 设置发现不匹配时也会检查。只有新地址和凭证通过握手后，才备份并更新已有配置，随后用保存的配置再次验证。外部隧道不会触发自动修复。
+本地桌面版还提供配置管理。「接入配置一致」表示客户端保存的地址和凭证与当前桌面版一致。点击「检测连接」可用客户端配置验证 MCP 握手，不调用工具。如果地址或凭证不匹配，点击「一键修复」会先备份，再更新该客户端的 Wuwei 地址和凭证并验证连接。验证成功后重新打开客户端会话。已停用的服务、自定义地址和 stdio 配置不会自动改写。
+
+远端客户端可以单独开启「自动修复」。桌面版会在 hostd 连接服务端时检查该客户端，打开 MCP 设置发现不匹配时也会检查。只有新地址和凭证通过握手后，才备份并更新已有配置，随后用保存的配置再次验证。
 
 桌面版的动态 HTTP MCP 会话在切库后可继续读取和订阅当前库。写入前需要重新连接并调用 `describe_schema`，切回原库也一样。设置中复制的全库配置会授予全库访问权限，请勿将它用于需要隔离的终端。
 
@@ -955,7 +1017,15 @@ args = ["mcp", "-root", "/path/to/notes"]
 
 外部服务支持 Codex、Claude Code 和 Antigravity。选择「仅使用所选」后勾选服务，留空会排除所有用户配置中的服务。在 Codex 下还可按服务输入工具名，用逗号分隔。已有的工具限制仍然有效。列表读取本机用户配置中的服务名，不启动服务。远端按执行机器的同名配置匹配。Claude Code 和 Antigravity 将选中的服务定义放入临时配置，进程退出后清理。请只选可信的服务。
 
-#### 设置 → Skill
+#### 设置 → Agent → Skill
+
+在「机器与终端」点设备旁的 Skill，也可从手机顶部的在线数量进入。选择目标设备和 Codex 或 Claude Code。「已安装」显示用户目录中的 Skill。短标识来自整个目录的文件内容。「检查版本」读取入口声明的版本和配置问题，点击名称可预览 `SKILL.md`。点击 `wuwei-skill` 旁的「安装」可安装内置指南。
+
+在「对比与同步」选择来源设备。点击两端同名的 Skill 可对比入口正文和变化的文件名。选中一个或多个项目，核对确认窗口中的来源、目标和版本，再点「同步」。两台客户端之间的文件由服务端中转，无需安装到服务端。批量任务逐项执行，遇错停止并显示已完成数量。更新、移除和恢复前会备份目标目录。可在「版本历史」中恢复，恢复时原版本会移出历史。
+
+管理范围为用户目录中的 `.codex/skills`、`.agents/skills` 和 `.claude/skills`。同步跳过 `.git`，不复制符号链接、特殊文件或超过 16 MiB 或 2048 个文件的目录。WS 单条消息上限为 4 MiB，含编码后的文件和元数据。只同步可信来源的目录。
+
+#### 设置 → Agent → 加载规则 → Skill
 
 为 Codex 或 Claude Code 选择「仅使用所选」「禁用所选」或「全部禁用」。列表扫描 Codex 用户目录下的 `skills`、用户及项目的 `.agents/skills` 和 Claude 的用户及项目 `.claude/skills` 中的直接子目录。启动时按执行机器和工作目录重新发现。内置、插件及其他目录的 Skill 不在扫描范围内。Claude Code 的「全部禁用」还会关闭斜杠命令。
 
@@ -979,7 +1049,7 @@ args = ["mcp", "-root", "/path/to/notes"]
 - Codex 通过进程级配置读取 `WUWEI_MCP_URL` 和 `WUWEI_MCP_TOKEN`，并停用用户配置中名为 `wuwei`、`theforest` 或指向本机全库服务的条目。不要另外配置使用其他名字的全库工具，也不要占用 `wuwei_workspace` 这个名称。
 - Claude Code 在本次会话使用专属 MCP 配置，默认不加载其他常规 MCP 配置。Antigravity CLI 使用独立进程、临时主目录及 stdio 桥接，沿用已有的 Antigravity 应用目录。它看不到通常主目录下的其他全局配置。
 - 新终端的 PATH 优先使用 Wuwei 启动器。全局 PATH、Shell 初始化文件和项目配置都不会改动。请使用普通命令名，绝对路径、别名或自行重设 PATH 可能绕过启动器。工作组令牌不会写进启动参数或 MCP 文件。
-- 对于通过标准 SSH 目标连接的远端 Linux 或 macOS，Wuwei 自动建立仅服务于该终端的反向转发。系统 OpenSSH 须已信任该主机，允许非交互登录和端口转发。自定义连接方式（via）或未提供 SSH 目标的主机仍需自行提供到同一端口的连接。
+- 远端终端通过本机的 hostd 访问工作组 MCP。请求和订阅通知复用同一条 WebSocket 连接。工作组凭证与终端所在的机器和工作组绑定。
 
 - 每轮先调用 `inspect_workspace`。它返回创建终端时绑定的工作组 ID、名称、当前笔记、卡片、内容哈希、本组终端和版本。PDF 卡片的 `pdf_page` 表示当前页码，从 1 开始。切换前台工作组不会改变绑定。
 - 订阅 `wuwei://workspace`。收到更新后重新读取资源，比较 `version` 和各卡片的 `content_hash`，按需用 `read_note` 读取发生变更的正文。未订阅的客户端需主动刷新。正文以最近成功保存并完成索引的版本为准。索引失败时暂停读取。

@@ -6,15 +6,15 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"google.golang.org/grpc"
+	"github.com/coder/websocket/wsjson"
+	"google.golang.org/protobuf/proto"
 	"wuwei.local/app/internal/acp"
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 )
 
 func TestPersonalExecution(t *testing.T) {
@@ -22,25 +22,25 @@ func TestPersonalExecution(t *testing.T) {
 	host := installMockHost(t)
 	call := personalTestAPI(t, h)
 	call("execution", nil, 400, nil)
-	const id = "devbox/t8"
+	const id = "t8"
 	var got executionSnapshot
-	raw := call("execution?id=devbox%2Ft8", nil, 200, &got)
+	raw := call("execution?id=t8", nil, 200, &got)
 	if got.Agent.ID != id || got.Agent.State != "working" || strings.Contains(raw, "output") || got.ObservedMS <= 0 || got.Events == nil || len(got.Events) != 0 || got.EventsUnavailable {
 		t.Fatal(raw)
 	}
-	host.check(t, &hostv1.GetAgentRequest{AgentId: id})
-	host.check(t, &hostv1.ListRecentEventsRequest{AgentId: id, Limit: 160})
+	host.check(t, &hostv2.GetAgentRequest{AgentId: id})
+	host.check(t, &hostv2.ListRecentEventsRequest{AgentId: id, Limit: 160})
 }
 
 func TestPersonalExecutionEvents(t *testing.T) {
 	const id = "desk/t2"
-	status := func(at, turn uint64, state, kind string) *hostv1.HostEvent {
-		return &hostv1.HostEvent{AgentId: id, TimestampMs: at, Payload: &hostv1.HostEvent_StatusChanged{StatusChanged: &hostv1.AgentStatusEvent{
-			Title: "private title", Turn: turn, Status: &hostv1.AgentStatus{State: state, Kind: kind, Title: "spinner"},
+	status := func(at, turn uint64, state, kind string) *hostv2.HostEvent {
+		return &hostv2.HostEvent{AgentId: id, TimestampMs: at, Payload: &hostv2.HostEvent_StatusChanged{StatusChanged: &hostv2.AgentStatusEvent{
+			Title: "private title", Turn: turn, Status: &hostv2.AgentStatus{State: state, Kind: kind, Title: "spinner"},
 		}}}
 	}
-	tool := func(at uint64, phase string, failed bool) *hostv1.HostEvent {
-		return &hostv1.HostEvent{AgentId: id, TimestampMs: at, Payload: &hostv1.HostEvent_Tool{Tool: &hostv1.ToolActivityEvent{
+	tool := func(at uint64, phase string, failed bool) *hostv2.HostEvent {
+		return &hostv2.HostEvent{AgentId: id, TimestampMs: at, Payload: &hostv2.HostEvent_Tool{Tool: &hostv2.ToolActivityEvent{
 			ToolName: "Read", ToolCallId: "call-1", Phase: phase, InputJson: "private arguments", OutputJson: "private content", IsError: failed,
 		}}}
 	}
@@ -48,10 +48,10 @@ func TestPersonalExecutionEvents(t *testing.T) {
 	unrelated.AgentId = "other/t2"
 	message := mockHostEvent(1)
 	message.AgentId, message.TimestampMs = id, 12
-	permission := &hostv1.HostEvent{AgentId: id, TimestampMs: 13, Payload: &hostv1.HostEvent_Permission{Permission: &hostv1.PermissionPromptEvent{
+	permission := &hostv2.HostEvent{AgentId: id, TimestampMs: 13, Payload: &hostv2.HostEvent_Permission{Permission: &hostv2.PermissionPromptEvent{
 		Title: "允许执行测试？", InputJson: "private prompt",
 	}}}
-	events := executionEvents([]*hostv1.HostEvent{
+	events := executionEvents([]*hostv2.HostEvent{
 		status(1, 1, "done", ""), unrelated, message,
 		status(4, 2, "working", ""), status(3, 2, "working", ""),
 		tool(5, "started", false), status(6, 2, "working", ""), tool(7, "completed", true),
@@ -74,12 +74,12 @@ func TestPersonalExecutionDetail(t *testing.T) {
 
 func TestPersonalExecutionReplies(t *testing.T) {
 	info := agentSummary{Machine: "mac", ID: "mac/t34", Created: 10}
-	message := func(at uint64, machine, role, text string, final bool) *hostv1.HostEvent {
-		return &hostv1.HostEvent{Machine: machine, AgentId: info.ID, TimestampMs: at, Payload: &hostv1.HostEvent_Message{
-			Message: &hostv1.MessageEvent{Role: role, Text: text, Delta: true, Final: final},
+	message := func(at uint64, machine, role, text string, final bool) *hostv2.HostEvent {
+		return &hostv2.HostEvent{Machine: machine, AgentId: info.ID, TimestampMs: at, Payload: &hostv2.HostEvent_Message{
+			Message: &hostv2.MessageEvent{Role: role, Text: text, Delta: true, Final: final},
 		}}
 	}
-	replies := assistantReplies([]*hostv1.HostEvent{
+	replies := assistantReplies([]*hostv2.HostEvent{
 		message(9, "mac", "assistant", "old", true), message(10, "other", "assistant", "other", true),
 		message(11, "mac", "thinking", "private", true), message(12, "mac", "user", "input", true),
 		message(13, "mac", "assistant", "ok\nTOKEN=", false), message(14, "mac", "assistant", "private", true),
@@ -91,30 +91,51 @@ func TestPersonalExecutionReplies(t *testing.T) {
 
 const executionSID = "00000000-1111-2222-3333-444444444444"
 
-func executionAgent(provider string) *hostv1.AgentInstance {
-	return &hostv1.AgentInstance{AgentId: "ykmac-mini/t32", Address: "ykmac-mini/t32", Machine: "ykmac-mini",
-		Kind: provider, Source: hostv1.AgentSource_AGENT_SOURCE_MANAGED_HERDR, Controllable: true, State: "live",
+func executionAgent(provider string) *hostv2.AgentInstance {
+	return &hostv2.AgentInstance{AgentId: "ykmac-mini/t32", Address: "ykmac-mini/t32", Machine: "ykmac-mini",
+		Kind: provider, Source: hostv2.AgentSource_AGENT_SOURCE_MANAGED_HERDR, Controllable: true, State: "live",
 		CreatedMs: 1000, Turn: 34, Labels: map[string]string{"alma.session": provider + ":id:" + executionSID}}
 }
 
-func mockToolRelay(t *testing.T) string {
+func mockToolRelay(t *testing.T, h *libraryHost, a *hostv2.AgentInstance) (string, *acp.AgentHost) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX mock Herdr")
-	}
 	root := t.TempDir()
-	t.Setenv("CODEX_HOME", t.TempDir())
-	t.Setenv("REMOTE_HOME", root)
-	bin := filepath.Join(root, "wuwei-hostd")
-	t.Setenv("WUWEI_HERDR_BIN", bin)
-	const relay = `#!/bin/sh
-set -eu
-test "$1 $2 $3 $4 $5 $6 $7 $8" = "hc exec --on ykmac-mini --timeout 2 --stdin python3"
-shift 7
-CODEX_HOME="$REMOTE_HOME" "$@" > "$REMOTE_HOME/wire"
-cat "$REMOTE_HOME/wire"
-`
-	if err := os.WriteFile(bin, []byte(relay), 0700); err != nil {
+	t.Setenv("CODEX_HOME", root)
+	conn := testWSHost(t, h, a.Machine, func(f acp.WSFrame) any {
+		switch f.Method {
+		case "herdr.status":
+			return map[string]any{"terminals": []map[string]any{{"address": "t32", "agent": a.Kind, "pid": a.Pid, "created_ms": a.CreatedMs, "turn": a.Turn, "cwd": a.Cwd, "title": a.Title, "labels": a.Labels, "state": "live"}}}
+		case "host.tools":
+			if err := os.WriteFile(filepath.Join(root, "request"), f.Params, 0600); err != nil {
+				t.Error(err)
+			}
+			if raw, err := os.ReadFile(filepath.Join(root, "response")); err == nil {
+				return json.RawMessage(raw)
+			}
+			var req acp.SessionToolRequest
+			if err := json.Unmarshal(f.Params, &req); err != nil {
+				t.Error(err)
+			}
+			result := acp.ReadSessionTools(t.Context(), req)
+			raw, _ := json.Marshal(result)
+			if err := os.WriteFile(filepath.Join(root, "wire"), raw, 0600); err != nil {
+				t.Error(err)
+			}
+			return result
+		default:
+			t.Errorf("unexpected method %s", f.Method)
+			return nil
+		}
+	})
+	hook := &hostv2.HostEvent{AgentId: "t32", TimestampMs: 1767225600000,
+		Payload: &hostv2.HostEvent_Tool{Tool: &hostv2.ToolActivityEvent{ToolCallId: "a", ToolName: "exec_command", Phase: "started", InputJson: "PRIVATE"}}}
+	wire, _ := proto.Marshal(hook)
+	data, _ := json.Marshal(wire)
+	if err := wsjson.Write(t.Context(), conn, acp.WSFrame{Version: 1, Type: "event", Method: "host.event", Data: data}); err != nil {
+		t.Fatal(err)
+	}
+	host, err := h.ensureAgent().AgentHost(t.Context())
+	if err != nil {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(root, "sessions", "2026", "01", "01")
@@ -126,16 +147,16 @@ cat "$REMOTE_HOME/wire"
 	if err := os.WriteFile(filepath.Join(dir, "rollout-now-"+executionSID+".jsonl"), []byte(log), 0600); err != nil {
 		t.Fatal(err)
 	}
-	return root
+	return root, host
 }
 
 func TestPersonalExecutionRemoteTools(t *testing.T) {
-	root := mockToolRelay(t)
 	a := executionAgent("codex")
+	root, host := mockToolRelay(t, lookupLibrary(t), a)
 	info, _ := personalAgent(a)
 	controls := availableControls(t.Context(), a)
 	var cache toolCache
-	got := cache.read(t.Context(), a, info, controls)
+	got := cache.read(t.Context(), host, a, info, controls)
 	if got.Issue != "" || len(got.Calls) != 1 || got.Calls[0].Summary != "git status" || got.Calls[0].Output != "ok\n•••" {
 		t.Fatal(got)
 	}
@@ -145,26 +166,14 @@ func TestPersonalExecutionRemoteTools(t *testing.T) {
 	}
 	a.Machine = "yk-3"
 	info, _ = personalAgent(a)
-	if got := cache.read(t.Context(), a, info, controls); got.Issue != "unidentified" || len(got.Calls) != 0 {
+	if got := cache.read(t.Context(), host, a, info, controls); got.Issue != "unidentified" || len(got.Calls) != 0 {
 		t.Fatal(got)
 	}
 }
 
 func TestPersonalExecutionWithTranscript(t *testing.T) {
 	h := lookupLibrary(t)
-	mockToolRelay(t)
-	a := executionAgent("codex")
-	installMockHost(t, grpc.UnaryInterceptor(func(ctx context.Context, request any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
-		switch request.(type) {
-		case *hostv1.GetAgentRequest:
-			return &hostv1.GetAgentResponse{Agent: a}, nil
-		case *hostv1.ListRecentEventsRequest:
-			hook := &hostv1.HostEvent{AgentId: a.AgentId, Machine: a.Machine, TimestampMs: 1767225600000,
-				Payload: &hostv1.HostEvent_Tool{Tool: &hostv1.ToolActivityEvent{ToolCallId: "a", ToolName: "exec_command", Phase: "started", InputJson: "PRIVATE"}}}
-			return &hostv1.ListRecentEventsResponse{Events: []*hostv1.HostEvent{hook}}, nil
-		}
-		return next(ctx, request)
-	}))
+	mockToolRelay(t, h, executionAgent("codex"))
 	call := personalTestAPI(t, h)
 	var out executionSnapshot
 	raw := call("execution?id=ykmac-mini%2Ft32&replies=1", nil, 200, &out)
@@ -176,27 +185,9 @@ func TestPersonalExecutionWithTranscript(t *testing.T) {
 
 func TestPersonalExecutionShellProvider(t *testing.T) {
 	h := lookupLibrary(t)
-	root := mockToolRelay(t)
 	a := executionAgent("zsh")
 	a.Labels, a.Pid, a.Cwd, a.Title = nil, 42, "/home/me", "⠏ Release | workspace"
-	installMockHost(t, grpc.UnaryInterceptor(func(ctx context.Context, request any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
-		switch request.(type) {
-		case *hostv1.GetAgentRequest:
-			return &hostv1.GetAgentResponse{Agent: a}, nil
-		case *hostv1.ListRecentEventsRequest:
-			return &hostv1.ListRecentEventsResponse{}, nil
-		}
-		return next(ctx, request)
-	}))
-	const relay = `#!/bin/sh
-set -eu
-test "$1 $2 $3 $4" = "hc exec --on ykmac-mini"
-cat > "$REMOTE_HOME/request"
-cat "$REMOTE_HOME/response"
-`
-	if err := os.WriteFile(filepath.Join(root, "wuwei-hostd"), []byte(relay), 0700); err != nil {
-		t.Fatal(err)
-	}
+	root, _ := mockToolRelay(t, h, a)
 	call := personalTestAPI(t, h)
 	for _, tc := range []struct {
 		response, provider string
@@ -255,7 +246,7 @@ func TestPersonalExecutionToolIdentity(t *testing.T) {
 		if test.want == "" {
 			info, _ := personalAgent(a)
 			var cache toolCache
-			got := cache.read(t.Context(), a, info, controls)
+			got := cache.read(t.Context(), nil, a, info, controls)
 			if got.Issue == "" || len(got.Calls) > 0 {
 				t.Fatal(got)
 			}
@@ -305,7 +296,8 @@ func TestPersonalExecutionToolCache(t *testing.T) {
 }
 
 func TestPersonalExecutionRemoteNamedCodex(t *testing.T) {
-	root := mockToolRelay(t)
+	a := executionAgent("codex")
+	root, host := mockToolRelay(t, lookupLibrary(t), a)
 	db, err := sql.Open("sqlite", filepath.Join(root, "state_5.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -321,13 +313,12 @@ func TestPersonalExecutionRemoteNamedCodex(t *testing.T) {
 		}
 	}
 	add(executionSID)
-	a := executionAgent("codex")
 	a.Labels = nil
 	a.Cwd, a.Title = "/work/project", "⠏ Release | project"
 	read := func() acp.SessionTools {
 		info, _ := personalAgent(a)
 		var cache toolCache
-		return cache.read(t.Context(), a, info, availableControls(t.Context(), a))
+		return cache.read(t.Context(), host, a, info, availableControls(t.Context(), a))
 	}
 	if got := read(); len(got.Calls) != 1 || got.Calls[0].Summary != "git status" {
 		t.Fatal(got)

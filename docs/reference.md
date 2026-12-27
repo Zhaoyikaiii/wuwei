@@ -182,7 +182,7 @@ Click **Herdr inbox** at the bottom of the canvas or press `SPC w i`. If you hav
 
 Herdr reports which group owns each terminal. Sessions can share a directory without being linked. In the session list, set the group filter to **Available to link**, select a row and choose a destination group. Then choose **Link only** or **Link & open**. To bring an existing terminal into the current group, use **Workspace terminals → Manage terminals → Other / Unlinked**. To resume a previous Codex or Claude session, choose **Workspace terminals → Resume**.
 
-Each session identifies its local or remote machine. The machine filter shows connection states. Selecting a machine also shows its host name when available. Linking a session leaves its process on the original machine. If a registered remote disconnects, select it, choose **Reconnect**, then open an available session.
+Each session identifies its local or remote machine. The machine filter shows connection states. Selecting a machine also shows its host name when available. Linking a session leaves its process on the original machine. Clients reconnect automatically. Once the machine reappears, open a session that is still running.
 
 After an attachment fails, terminal cards try to reconnect up to five times while the same terminal remains live on the matching machine, address and group. Retries stop for authentication or permission failures and finished processes. Reconnection never replays commands or starts a new process.
 
@@ -234,7 +234,7 @@ To default to pushing on close in one clone, run `git config --local branch.main
 
 ### Continuing work and reviewing the vault
 
-- In the terminal picker, open **Resume** and select a configured SSH machine and directory. Check the remote process before rebinding. Default groups match by directory, other groups by group ID. Rebinding revokes the previous workspace grant. Use the target CLI history for a finished Codex or Claude process.
+- In the terminal picker, open **Resume** and select an online WS client and directory. Check the remote process before rebinding. Default groups match by directory, other groups by group ID. Rebinding revokes the previous workspace grant. Use the target CLI history for a finished Codex or Claude process.
 - Under **Workspace history → Tasks**, track goals, check off steps, inspect live terminals and linked task notes, preview a summary, lock or unlock the list.
 - In vault settings, check for broken links, cycles, duplicates, isolated notes and notes unchanged for 90 days. Optional background review waits 30 seconds after opening or indexing. Schema validation runs separately. Copy the review prompt for an agent to check AGENTS.md or preview a checklist before saving.
 
@@ -248,11 +248,63 @@ Choose **Resume** in the terminal picker. Check the machine and directory, then 
 - **Sync and manual commits.** Local idle commits, scheduled sync and Sync now use this scope. For a manual commit, adjust the checkboxes and press `Ctrl+Enter`. The scope controls which files enter new commits. Pull, merge and push still operate on the entire branch, including previously committed content.
 - **Agent launcher and quota.** Press `g a` to focus or launch the workspace AI agent, and `SPC g u` to check remaining quota and reset windows across installed AI clients (Antigravity, Codex, Claude, Gemini). When workspace access is enabled, `wuwei-hostd` injects a workspace context hook for Claude Code and strips workspace credentials automatically when access is turned off.
 
-Open [Workflows and the Workflow Designer](#entity-workflows) or Herdr terminals from the sidebar. Manage remote hosts under **Settings → Machines & terminals** and skills under **Settings → Agent → Skill**.
+Open [Workflows and the Workflow Designer](#entity-workflows) or Herdr terminals from the sidebar. View connected clients under **Settings → Machines & terminals** and skills under **Settings → Agent → Skill**.
+
+### Connect a machine over WebSocket
+
+Run Wuwei on the server that holds the vault. Each execution machine runs one `wuwei-hostd connect-ws` process with embedded Herdr. It initiates one outbound WebSocket connection for terminal I/O, tool activity, file operations and MCP requests. The client requires no inbound ports.
+
+Upgrade Wuwei and `wuwei-hostd` together. The server uses the v2 loopback API for its local daemon. Other machines connect only over WebSocket.
+
+1. For example, start the server with `wuwei -root /srv/notes -data /srv/wuwei -port 4317`. Wuwei reads `WUWEI_HOSTD_TOKEN` or generates a private `hostd_token` file under `-data`, here `/srv/wuwei/hostd_token`. This credential is separate from the MCP token.
+2. On a trusted network endpoint, proxy `wss://notes.example/api/hostd/ws` to `http://127.0.0.1:4317/api/hostd/ws`. Forward the WebSocket upgrade and Authorization headers. Only this route needs to be reachable. Transfer the connection token securely to a private file on the client.
+3. Run the following command on each client with your server URL, a unique machine name and the token file. A new connection replaces an existing one with the same name.
+
+```sh
+wuwei-hostd connect-ws --server wss://notes.example/api/hostd/ws --name devbox --token-file ./hostd_token
+```
+
+On macOS, install `wuwei-hostd` on the local disk (for example, in `~/.local/bin/`) so `launchd` can start embedded Herdr.
+
+Open **Settings → Machines & terminals** to see the server and its WebSocket clients. The live total includes unbound terminals. The vault count only includes live terminals in the current vault. Select a machine to see its sessions or its MCP port to configure that machine. On mobile, tap the online count to see machines and filter sessions.
+
+Expand the hostd row to see when the connection started, when the server last received a message, and the Herdr version. The server measures the WebSocket round trip on connection and sends a heartbeat every 20 seconds. Times use the browser’s time zone.
+
+The server stores device metadata and the target version in `hostd-devices.json` in the data directory, shared across vaults. It saves on connection and disconnection and about once a minute while clients are online. After a restart, recorded clients appear offline until they reconnect. Removing an offline record leaves the device’s files and access unchanged. The device reappears when it reconnects with the same name.
+
+**Target hostd version** defaults to the version bundled at server build time. Enter a full version such as `0.2.0` or switch back to the bundled version. Saving the target does not start an update. When a signed build is available, select **Update to** on the online client and check the machine, version and digest. The client downloads and verifies the build. WS and MCP disconnect briefly while Herdr terminals continue running. The server confirms the new version and a heartbeat after reconnection before reporting success.
+
+#### Publish and upgrade hostd
+
+1. Generate an Ed25519 signing key once in a private directory on the build machine. Keep the private key out of source control and release directories. Use a trusted channel to provision its `.pub` file at `<data>/hostd-releases/release.pub` on the server and as `wuwei-hostd.pub` beside each client executable.
+2. Build the version in `hostd/Cargo.toml` for each platform. Use the release names such as `wuwei-hostd-darwin-arm64`, `wuwei-hostd-linux-x86_64` or `wuwei-hostd-windows-x86_64.exe`. WSL uses the Linux build. Sign the binaries and place them with their generated `.json` files in the server’s `<data>/hostd-releases/<version>/` directory. Use a new version number for each release.
+
+```sh
+# Generate once in an existing private directory
+go run ./cmd/hostd-release -init -key ~/.config/wuwei/hostd-release.key
+# Sign all platform binaries in the build directory
+go run ./cmd/hostd-release -key ~/.config/wuwei/hostd-release.key -dir ./dist-hostd
+```
+
+After connecting, run `wuwei-hostd upgrade --check` to check the signed target or `wuwei-hostd upgrade` to install it. On first use, pass `--server wss://notes.example/api/hostd/ws --token-file ./hostd_token`. The connector saves only the URL and token file path in `wuwei-hostd.source.json` beside the program. If you use an environment variable, supply `WUWEI_HOSTD_TOKEN` to the CLI as well.
+
+Upgrades use the existing WS endpoint over WSS or loopback. The client rejects downgrades, platform mismatches, invalid signatures and SHA-256 mismatches. It runs the new binary with `--version` before replacement. A running `connect-ws` verifies the signed installation receipt after a CLI upgrade and reconnects. On Windows, an external supervisor can set `WUWEI_HOSTD_SUPERVISED=1` and relaunch the command on exit code 75. In Windows PowerShell 5.1, after starting the process with `Start-Process -PassThru`, read `$null = $proc.Handle` before calling `$proc.WaitForExit()` and checking `$proc.ExitCode`.
+
+Terminal addresses look like `devbox/t13`. After a disconnect, check the result of any pending command before retrying. The client MCP endpoint listens on `127.0.0.1:4318` by default. Use `--mcp-port 0` to select a free port. Tool history, session reports and configuration file management require Python 3 on the client.
+
+### Open the server in a desktop window
+
+Serve the viewer and API from the same HTTPS origin on a private network with access to the vault. Run `just client` and install the app for your platform from `build/client`. Put the server origin, for example `https://notes.example`, on its own line in the file for your operating system. Reopen the app to change servers.
+
+- macOS uses `~/Library/Application Support/Wuwei/server.txt`.
+- Windows uses `%APPDATA%\Wuwei\server.txt`.
+- Linux uses `$XDG_CONFIG_HOME/Wuwei/server.txt`, usually `~/.config/Wuwei/server.txt`.
+
+The window loads the server's web viewer. The server manages the notes and index. The window starts no local services and needs no hostd credentials. Each machine runs `hostd` independently, so closing the window leaves the WebSocket connection and the local MCP endpoint available.
 
 ### Connect an AI client
 
-Open a vault and go to **Settings → Agent → MCP**. Select the local machine or a configured SSH host, choose Codex, Claude Code, Antigravity or Cursor, then click **Connect Wuwei**. See [manual MCP configuration](#mcp) for other clients. The desktop executable accepts the `mcp` subcommand and shares the `Wuwei/desktop` cache.
+Open a vault and go to **Settings → Agent → MCP**. Select the server or an online WS client, choose Codex, Claude Code, Antigravity or Cursor, then click **Connect Wuwei**. See [manual MCP configuration](#mcp) for other clients. The local app built with `just desktop` accepts the `mcp` subcommand and shares the `Wuwei/desktop` cache.
 
 ### Build the desktop app
 
@@ -264,6 +316,8 @@ just desktop
 ```
 
 Desktop release bundles include `wuwei-hostd`. To build and test embedded Herdr from source, install Zig 0.16.0, run `just build-hostd-release` and then `just test-hostd`. Set `WUWEI_HOSTD_BIN` to the absolute path of your local binary to select it explicitly.
+
+On macOS or Linux, run `just test-ws` to test terminal I/O, MCP forwarding and reconnection with an isolated Herdr instance.
 
 For development, run `just setup` once, then use `just dev` to build the desktop frontend and launch the development app.
 
@@ -846,6 +900,12 @@ URL-encode query parameters such as paths. A request that encounters a SQLite lo
 | `POST /api/library` | Open a vault and begin indexing. Pass an absolute `root` path. Returns `202`. |
 | `GET /api/status` | Read the active vault, index status, revision, errors, and vector coverage. `watchError` reports file watcher errors. |
 | `GET /api/events` | Subscribe to index updates and `agent` events over SSE. |
+| `GET /api/mcp/status` | Show server MCP status, online clients, offline records and version settings. |
+| `POST /api/hostd/upgrade` | Confirm a signed update for one online client with `name`, `connected_ms`, `version` and `sha256`. Follow `upgrades` in the MCP status response. |
+| `POST /api/hostd/devices` | Set the target with `action=version` and `version` (empty to reset), or remove an offline record with `action=forget`, `name` and `last_seen_ms`. |
+| `POST /api/mcp/probe` | Check the Wuwei entry for `client` on `machine`. Pass an empty machine name for the server. Returns only the status and leaves configuration untouched. |
+| `POST /api/mcp/install` | Write the Wuwei MCP entry for the selected application and machine. |
+| `POST /api/agent/skills` | List, preview, install, sync, remove or restore skills for a `machine` and `client`. Use an empty machine name for the server. Sync requires the source and both revisions. |
 | `GET /api/agent/capabilities?kind=mcp`, `GET /api/agent/capabilities?kind=skill` | List local server or skill names by agent. |
 | `GET /api/agent/providers`, `GET /api/agent/proxy`, `GET /api/agent/config` | Inspect local agents, proxy details and settings. Use `POST /api/agent/config` to save settings. |
 | `POST /api/agent/start`, `prompt`, `cancel`, `close` | Start a session, send a prompt, cancel a turn or close the session. All paths use the `/api/agent/` prefix. A prompt returns `202`. Match streamed events by `card_id` and `turn_id`. |
@@ -893,9 +953,9 @@ Creation takes `path` and `content`. Archiving takes the source `path`, `destina
 
 ## MCP
 
-On desktop, [choose a machine and client](#connect-an-ai-client). **Connect Wuwei** writes a `wuwei` entry for the dynamic HTTP service to the client's configuration. Check the target machine and open vault first. Remote connections need a working SSH tunnel.
+On desktop, [choose a machine and client](#connect-an-ai-client). **Connect Wuwei** writes a `wuwei` entry for the dynamic HTTP service to the client's configuration. Check the target machine and open vault first. For remote access, make sure the client hostd is online.
 
-For an existing entry, **Test connection** checks the MCP handshake. If the address or credentials no longer match, check the tunnel and click **Repair connection**. Wuwei verifies the new connection, backs up the configuration and updates the entry. For supported managed tunnels, you can enable automatic repair per machine and client.
+For an existing entry, **Test connection** checks the MCP handshake. If the address or credentials no longer match, check the client connection and click **Repair connection**. Wuwei verifies the new connection, backs up the configuration and updates the entry. You can enable automatic repair per machine and client.
 
 The desktop app includes the MCP server. For command-line setup, run the command for your client with absolute paths to the executable and vault. On macOS, the executable is inside the app at `Wuwei.app/Contents/MacOS/Wuwei`.
 
@@ -960,9 +1020,11 @@ For a multi-note preview, pass `drafts` to `lint_vault` as a map from vault-rela
 
 In strict mode, unrelated rejected disk changes can remain while Wuwei validates checked writes against the last accepted snapshot. Wuwei publishes those writes only if the schema is unchanged and the combined snapshot passes validation. `read_note` continues to report an `index_warning`. If a batch fails, Wuwei attempts rollback. It preserves files saved or replaced by another editor and reports the backup path when available.
 
-Click **MCP** in the status bar and select a machine and client. Tunnel status shows network availability. **Configuration matches** means the saved endpoint and credentials match the desktop app. **Test connection** performs an MCP handshake without calling tools. For mismatched settings, **Repair connection** backs up the configuration, updates the selected client's Wuwei endpoint and credentials, and tests the connection. Start a new client session after verification. Repair skips disabled servers, custom endpoints and stdio configurations.
+WS status shows whether hostd is connected. Select a machine and application under **Settings → Agent → MCP** and click **Test connection**. The web viewer and its desktop window compare the saved Wuwei endpoint and credentials before attempting an MCP handshake on that machine’s loopback port. This check skips custom endpoints and stdio commands, leaves configuration untouched and calls no tools.
 
-Enable **Auto-repair** separately for each remote machine and client. Wuwei checks the saved configuration when its SSH tunnel connects and when MCP settings show a mismatch. It verifies the new endpoint and credentials before backing up and updating the existing entry, then tests the saved configuration. External tunnels do not trigger automatic changes.
+The local desktop app also manages the configuration. **Configuration matches** means the saved endpoint and credentials match the desktop app. **Test connection** performs an MCP handshake without calling tools. For mismatched settings, **Repair connection** backs up the configuration, updates the selected client's Wuwei endpoint and credentials, and tests the connection. Start a new client session after verification. Repair skips disabled servers, custom endpoints and stdio configurations.
+
+Enable **Auto-repair** separately for each remote machine and client. Wuwei checks the saved configuration when hostd connects and when MCP settings show a mismatch. It verifies the new endpoint and credentials before backing up and updating the existing entry, then tests the saved configuration.
 
 Desktop sessions using dynamic HTTP MCP continue reading and subscribing to the active vault after a switch. Reconnect and call `describe_schema` before writing, even after switching back. The configuration copied from Settings grants vault-wide access. Keep it out of workspace clients.
 
@@ -972,7 +1034,15 @@ Select all supported agents to change Wuwei workspace access. The default allows
 
 Select external servers for Codex, Claude Code or Antigravity with **Use only selected**. An empty selection excludes all user-configured servers. For Codex, optionally enter a comma-separated allowlist of tool names per server. Existing tool restrictions still apply. The list shows local server names without launching servers. Remote sessions resolve names on the execution host. Claude Code and Antigravity use temporary files for selected server definitions. Select only trusted servers.
 
-#### Settings → Skill
+#### Settings → Agent → Skill
+
+Open **Skill** beside a device in **Machines & terminals**. On a phone, tap the online count first. Pick a destination and either Codex or Claude Code. **Installed** shows user skills with a short revision computed from the complete file tree. **Check versions** reads declared versions and checks entry files. Select a name to preview `SKILL.md`. Use **Install** beside `wuwei-skill` for the bundled guide.
+
+Choose a source under **Compare & sync**. Open a skill present on both devices to compare entry files and see which other files changed. Select one or more items, review the source, destination and revisions and confirm. The server relays transfers between two clients without installing the skill on the server. A batch stops at the first error and reports how many items succeeded. Updating, removing or restoring a skill backs up the current target directory. **Version history** can restore a backup. Restoring consumes the selected version.
+
+Management covers `.codex/skills`, `.agents/skills` and `.claude/skills` under the user's home directory. Transfers skip `.git` and reject symbolic links, special files and directories over 16 MiB or 2,048 files. Each WS message, including encoded files and metadata, must fit within 4 MiB. Only sync skills from trusted sources.
+
+#### Settings → Agent → Loading rules → Skill
 
 For Codex and Claude Code, choose **Use only selected**, **Disable selected** or **Disable all**. Discovery looks for direct child directories containing `SKILL.md` in the Codex home skills folder, user and repository `.agents/skills` and Claude user and project skills folders. Launchers repeat discovery on the execution host in the working directory. Built-ins, plugin skills and other directories are outside this scan. Disable all also turns off Claude Code slash commands.
 
@@ -996,7 +1066,7 @@ Run `codex`, `claude` or `agy` in a new Herdr workspace shell to connect to `wuw
 - Codex uses per-process configuration with `WUWEI_MCP_URL` and `WUWEI_MCP_TOKEN`. The launcher disables recognized user entries for the full vault, including `wuwei` and `theforest`. Avoid separate tools with vault access and keep the server name `wuwei_workspace` free.
 - Claude Code uses strict per-session MCP configuration. Antigravity CLI uses an embedded server, a temporary home and a stdio bridge. It reuses existing Antigravity application directories. Other global settings in the regular home directory may be unavailable.
 - Only the new shell's PATH is changed. Absolute paths, aliases or resetting PATH can bypass the launchers. No workspace token is written to arguments or MCP files.
-- For remote Linux and macOS machines with a standard SSH target, Wuwei opens a per-terminal reverse forward using the system OpenSSH client. The host must already be trusted and support noninteractive login and forwarding. Custom transports (via) and machines without a target still need a route to the same loopback port.
+- Remote terminals reach workspace MCP through their local hostd. Requests and subscription notifications share the WebSocket connection. Workspace credentials are bound to the terminal’s machine and workspace.
 
 - Call `inspect_workspace` before each turn. It returns the original group's ID and name, active note, cards, hashes, group terminals and version. PDF cards include the current page in `pdf_page`, starting at 1. Changing the foreground group leaves the binding intact.
 - Subscribe to `wuwei://workspace` and fetch the resource again after an update. Compare `version` and each card's `content_hash`. Use `read_note` with the exact path to fetch changed bodies. Clients without subscriptions must refresh explicitly. Reads use saved, indexed content and fail if indexing fails.

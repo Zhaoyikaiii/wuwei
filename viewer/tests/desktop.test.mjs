@@ -91,7 +91,9 @@ async function vaultRenderer(desktop) {
           if (recent) return renderToStaticMarkup(<VaultControls recent={recent} root={recent[0] || ''} busy={false} />)
           return renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>
             <Desk value={{root: '/notes'}}>
-              <SettingsPanel tab={tab} agents={{configLoaded:true, config:{default_provider:'herdr:agy'},
+              <SettingsPanel tab={tab} mcpStatus={{snapshot:{available:true,port:4317,bundled_version:"0.1.0",clients:[
+                {name:'devbox',host:'workstation',os:'windows',arch:'x86_64',transport:'ws',state:'connected',mcp_port:4321,hostd_version:'0.1.0',latency_ms:42},
+              ]}}} agents={{configLoaded:true, config:{default_provider:'herdr:agy'},
                 providers:[{id:'herdr:agy', name:'Antigravity'}]}} walk={{root: '/notes', group: {id:'dev', name:'Dev'}, groups: []}} vault={{recent: []}} />
             </Desk>
           </QueryClientProvider>)
@@ -193,7 +195,7 @@ test('Agent settings group launch options, MCP and Skill under one top-level tab
       assert.doesNotMatch(html, /agent-machine-switch.*目标机器/s)
     } else {
       assert.doesNotMatch(html, /新会话加载规则|确认移除/)
-      assert.match(html, /agent-machine-switch.*本机/s)
+      assert.match(html, /agent-machine-switch.*服务端.*devbox/s)
       assert.equal(html.match(/aria-label="目标机器"/g)?.length, 1)
       if (section === 'skill') assert.match(html, /wuwei-skill.*安装到本机/s)
       else assert.doesNotMatch(html, /wuwei-skill/)
@@ -215,6 +217,13 @@ test('MCP setup shows live connection status and one-click agent connect without
     assert.match(html, /一键接入/)
     assert.ok(!html.includes('复制 HTTP 配置'))
     assert.ok(!html.includes('复制一键命令'))
+    const machines = render('zh-CN', undefined, 'machines')
+    assert.match(machines, /服务端与客户端.*知识库在此写入.*WS 客户端.*客户端 · devbox.*WS · 已连接.*Windows · x64.*127\.0\.0\.1:4321/s)
+    assert.match(machines, /配置 devbox 的 MCP/)
+    assert.match(machines, /hostd 0\.1\.0.*42 ms.*hostd 目标版本.*1 台一致/s)
+    assert.doesNotMatch(machines, /host-monitor-stream|暂无运行中的代理/)
+    assert.match(machines, /wuwei-hostd connect-ws --server wss:\/\/server\.example\/api\/hostd\/ws/)
+    assert.doesNotMatch(machines, /添加机器|移除机器|重新连接/)
   }
 })
 

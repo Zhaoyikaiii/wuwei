@@ -7,7 +7,7 @@ import {useView} from './store'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {
   agentApi, errorText, onAgentEvent, onHerdrEvent,
-  type AddMachineRequest, type AgentProvider, type HerdrInfo, type HerdrTerminal, type SpawnHerdrRequest,
+  type AgentProvider, type HerdrInfo, type HerdrTerminal, type SpawnHerdrRequest,
 } from './api'
 import type {Config, PermissionPolicy} from './mygo'
 import {applyAgentEvent, beginAgentTurn, promptContext, type AgentCardState} from './agentState'
@@ -37,9 +37,6 @@ export interface AgentController {
   unbindTerminal: (terminal: string) => Promise<void>
   killTerminal: (terminal: string) => Promise<void>
   clearIdleTerminals: (targets: HerdrTerminal[]) => Promise<{ended: string[]; failures: string[]}>
-  addMachine: (req: AddMachineRequest) => Promise<void>
-  connectMachine: (name: string) => Promise<void>
-  removeMachine: (name: string) => Promise<void>
   focusHerdr: (cardId: string, terminal: string, mode: 'focus' | 'peek') => Promise<void>; sendHerdrKeys: (cardId: string, terminal: string, keys: string[]) => Promise<void>
   refreshHerdr: () => Promise<void>
   send: (id: string, text: string, activeNote: string | null, openNotes: string[]) => Promise<void>
@@ -353,22 +350,6 @@ export function useAgentCards(root: string, groupId: string): AgentController {
     return {ended, failures}
   }, [root, groupId, herdrScope, closeEndedTabs, refreshHerdr])
 
-  const addMachine = useCallback(async (req: AddMachineRequest) => {
-    await agentApi.addHerdrMachine(req)
-    await refreshHerdr()
-  }, [refreshHerdr])
-
-  const connectMachine = useCallback(async (name: string) => {
-    await agentApi.connectHerdrMachine(name)
-    await refreshHerdr()
-  }, [refreshHerdr])
-
-  const removeMachine = useCallback(async (name: string) => {
-    await agentApi.removeHerdrMachine(name)
-    setHubMachine((cur) => (cur === name ? '' : cur))
-    await refreshHerdr()
-  }, [refreshHerdr])
-
   const focusHerdr = useCallback(async (cardId: string, terminal: string, mode: 'focus' | 'peek') => {
     try { await agentApi.focusHerdr(terminal, mode) } catch (e) { setCards((prev) => prev.map((c) => (c.id === cardId ? {...c, error: errorText(e)} : c))) }
   }, [])
@@ -405,7 +386,6 @@ export function useAgentCards(root: string, groupId: string): AgentController {
     assistantMode, moveAssistant, bubbleId, showBubble, newBubble, collapseBubble, askAboutMarks,
     hide, togglePanel, openHub, setHubOpen, setHubMachine, askAboutNote, activate, change, close,
     switchProvider, attachTerminal, openTerminalInPanel, spawnTerminal, listExternalTerminals, bindTerminal, unbindTerminal, killTerminal, clearIdleTerminals,
-    addMachine, connectMachine, removeMachine,
     focusHerdr, sendHerdrKeys, refreshHerdr, send, cancel, markSaved, reloadConfig,
   }
 }

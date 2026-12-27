@@ -5,9 +5,8 @@ import {LaunchSettings} from './LaunchSettings'
 import {groupLabel} from './groupState'
 import type {Walk} from './useWalk'
 import {CapabilityPanel} from './CapabilityPanel'
-import {HostMonitorPanel} from './HostMonitorPanel'
+import {MachineSettings, type MachineInbox} from './Machines'
 import {PerformancePanel} from './PerformancePanel'
-import {herdrSummary} from './agentLabels'
 import {useView, type SettingsTab} from './store'
 import {tr} from './i18n.ts'
 import {
@@ -24,8 +23,8 @@ import {Desktop, Library, type ReplaceResult} from './mygo'
 import type {AgentController} from './useAgentCards'
 import {VaultTools} from './VaultTools'
 import {writingChange, writingLimits, type Preferences} from './writingPreferences'
-import {agentApi, errorText, native, openFolder, type HerdrInfo, type Status} from './api'
-import {tunnelStateLabel, tunnelTone, type MCPTunnelsController} from './useMCPTunnels'
+import {errorText, native, openFolder, type Status} from './api'
+import {type MCPStatusController} from './useMCPStatus'
 import {format, type GlobalData} from './globalTypes'
 import {markdownPath} from './vault'
 import {Field} from './Properties'
@@ -79,7 +78,7 @@ function SettingsFinder({open, close, hasVault}: {
     ['writing', tr('写作与搜索'), tr('字号、字体、行宽与行高'), 'font 自动保存 附件 搜索 语义 search autosave attachments'],
     ['appearance', tr('外观'), tr('配色与画布'), 'theme dark 浅色 深色 主题 背景 脑图 language 语言'],
     ['shortcuts', tr('快捷键'), tr('命令与 Leader 键'), 'keybindings keyboard 快捷'],
-    ['machines', tr('机器与终端'), tr('SSH 与终端'), 'herdr remote 远端 重连 主机 监控'],
+    ['machines', tr('机器与终端'), tr('服务端与客户端'), 'herdr hostd ws websocket 远端 主机 监控'],
     ['agent', tr('启动设置'), tr('工作组、目录与 YOLO'), 'agent codex claude shell 模型 model'],
     ['mcp', 'MCP', tr('Agent'), '服务 连接 下发 配置 server'],
     ['skill', 'Skill', tr('Agent'), '技能 安装 下发 更新 wuwei'],
@@ -119,7 +118,9 @@ type SettingsProps = {
   tab: SettingsTab
   setTab: (tab: SettingsTab) => void
   agents: Pick<AgentController, 'herdr' | 'providers' | 'config' | 'configError' | 'configLoaded' | 'reloadConfig' | 'refreshHerdr'>
-  mcpTunnels?: MCPTunnelsController
+  mcpStatus: MCPStatusController
+  inbox: MachineInbox
+  openSessions: (machine: string) => void
   appearance: ReactNode
   vault: VaultProps
 }
@@ -341,7 +342,7 @@ function WritingInput({field, label}: {field: keyof Preferences; label: string})
   </label>
 }
 
-export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, appearance, vault}: SettingsProps) {
+export function SettingsPanel({walk, tab, setTab, agents, mcpStatus, inbox, openSessions, appearance, vault}: SettingsProps) {
   const desk = useDesk()
   const [finding, setFinding] = useState(false)
   const tabs = settingsTabs()
@@ -350,34 +351,14 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, appearance
   const files = tab === 'mcp' || tab === 'skill'
   const {groups, group} = walk
   const bgeHint = tr('下载 tokenizer.json 和 onnx/model.onnx，选择模型目录后，在「索引管理」中建立向量。')
-  const machineHint = tr('安装并启动 Herdr（hc）后，可管理本机和远端 SSH 终端。')
-  const {reloadConfig} = agents
+  const [machine, setMachine] = useState('')
   const [model, setModel] = useState(''), [message, setMessage] = useState('')
-  const [herdrInfo, setHerdrInfo] = useState<HerdrInfo | null>(null)
-  const [herdrError, setHerdrError] = useState('')
-  const [mTarget, setMTarget] = useState(''), [mName, setMName] = useState(''), [mVia, setMVia] = useState(''), [mBusy, setMBusy] = useState(false)
-
   useEffect(() => { setMessage('') }, [tab])
-
-  const refreshHerdrSettings = async () => {
-    const hd = await agentApi.herdr(desk.root || '')
-    setHerdrInfo(hd); setHerdrError('')
-    await Promise.all([reloadConfig(), agents.refreshHerdr(), mcpTunnels?.refresh()])
-  }
 
   useEffect(() => {
     if (!native || tab !== 'writing') return
     Desktop.preferences().then(p => setModel(p.model || '')).catch((e) => setMessage(errorText(e)))
   }, [tab])
-
-  useEffect(() => {
-    if (tab !== 'machines') return
-    let alive = true
-    void agentApi.herdr(desk.root || '').then(hd => { if (alive) setHerdrInfo(hd) })
-      .catch(e => { if (alive) setHerdrError(tr('读取 Herdr 设置失败 · {0}', errorText(e))) })
-    void reloadConfig()
-    return () => { alive = false }
-  }, [desk.root, reloadConfig, tab])
 
   return (
     <aside id="settings-panel" className="settings-sidebar" aria-label={tr('设置')}>
@@ -414,87 +395,9 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, appearance
             </div>
           )}
 
-          {tab === 'machines' && (
-            <div id="settings-content" className="settings-pane" role="tabpanel" aria-label={tr('机器与终端')}>
-              <HostMonitorPanel root={desk.root || ''} />
-              <section className="settings-section">
-                <h3 title={machineHint}>{native ? tr('远端机器与 Herdr 终端') : tr('服务端与客户端')}</h3>
-                {!herdrInfo ? <p role="status">{herdrError || tr('正在读取状态…')}</p> : (
-                  <div className="agent-provider-note" title={machineHint} data-ok={herdrInfo.available}>
-                    <Icon name="terminal" />
-                    <span>{herdrSummary(herdrInfo)}</span>
-                  </div>
-                )}
-                {herdrInfo?.available && (
-                  <div className="settings-machines">
-                    <div className="settings-machine-list">
-                      {(herdrInfo.machines || []).map((m) => {
-                        const tunnel = !m.local ? mcpTunnels?.snapshot?.tunnels?.find((t) => t.name === m.name) : undefined
-                        const tTone = tunnel ? tunnelTone(tunnel) : undefined
-                        return (
-                        <div className="settings-machine-row" key={m.local ? '__local__' : m.name}>
-                          <div className="settings-machine-info">
-                            <strong>{m.local ? (native ? tr('本机 · {0}', m.name) : tr('服务端 · {0}', m.name)) : m.name}</strong>
-                            <small>{[m.host && m.host !== m.name ? m.host : '', m.target, m.state || 'connected', m.version && 'hc ' + m.version].filter(Boolean).join(' · ')}</small>
-                            {m.local && !native && (
-                              <small className="settings-machine-mcp" data-tone="ok">
-                                <i className="mcp-dot" data-tone="ok" aria-hidden="true" />
-                                <span>{tr('单写者 · MCP 源节点')}</span>
-                              </small>
-                            )}
-                            {tunnel && (
-                              <small className="settings-machine-mcp" data-tone={tTone}
-                                title={(!tunnel.enabled || tunnel.state === 'disabled')
-                                  ? tr('未启用反向 SSH MCP 隧道；若客户端已直连远端 HTTPS /mcp，无需开启。')
-                                  : tunnel.error || undefined}>
-                                <i className="mcp-dot" data-tone={tTone} aria-hidden="true" />
-                                <span>{(!tunnel.enabled || tunnel.state === 'disabled')
-                                  ? tr('SSH 隧道未启用')
-                                  : `${tr('SSH 隧道')} :${tunnel.remote_port || 4318} · ${tunnelStateLabel(tunnel)}${tunnel.error ? ' · ' + tunnel.error : ''}`}</span>
-                              </small>
-                            )}
-                          </div>
-                          {!m.local && (
-                            <div className="settings-machine-ops">
-                              <button type="button" className="plain-button" disabled={mBusy} onClick={async () => {
-                                setMBusy(true); setMessage('')
-                                try { await agentApi.connectHerdrMachine(m.name); await refreshHerdrSettings(); setMessage(tr('已重新连接 {0}', m.name)) }
-                                catch (e) { setMessage(errorText(e)) }
-                                finally { setMBusy(false) }
-                              }}>{tr('重连')}</button>
-                              <button type="button" className="plain-button" disabled={mBusy} onClick={async () => {
-                                setMBusy(true); setMessage('')
-                                try { await agentApi.removeHerdrMachine(m.name); await refreshHerdrSettings(); setMessage(tr('已移除 {0}', m.name)) }
-                                catch (e) { setMessage(errorText(e)) }
-                                finally { setMBusy(false) }
-                              }}>{tr('移除')}</button>
-                            </div>
-                          )}
-                        </div>
-                      )})}
-                    </div>
-                    <div className="settings-grid two">
-                      <label>{tr('SSH 目标')}<input title={tr('如 workspace 或 user@10.0.0.7')} value={mTarget} onChange={(e) => setMTarget(e.target.value)} /></label>
-                      <label>{tr('显示名称（可选）')}<input title={tr('留空默认主机名')} value={mName} onChange={(e) => setMName(e.target.value)} /></label>
-                    </div>
-                    <div className="flex-row">
-                      <input aria-label={tr('自定义连接命令')} placeholder={tr('自定义连接命令')} title={tr('--via 自定义连接命令（可选，如 wsl.exe -d Ubuntu -e sh -c）')} value={mVia} onChange={(e) => setMVia(e.target.value)} />
-                      <button type="button" className="plain-button" disabled={mBusy || (!mTarget.trim() && !mVia.trim())} onClick={async () => {
-                        setMBusy(true); setMessage('')
-                        try {
-                          const added = await agentApi.addHerdrMachine({target: mTarget.trim() || undefined, name: mName.trim() || undefined, via: mVia.trim() || undefined})
-                          setMTarget(''); setMName(''); setMVia('')
-                          await refreshHerdrSettings()
-                          setMessage(tr('已接入机器 {0}', added.name))
-                        } catch (e) { setMessage(errorText(e)) }
-                        finally { setMBusy(false) }
-                      }}>{tr('添加机器')}</button>
-                    </div>
-                  </div>
-                )}
-              </section>
-            </div>
-          )}
+          {tab === 'machines' && <MachineSettings root={desk.root || ''} herdr={agents.herdr} refreshHerdr={agents.refreshHerdr}
+            mcp={mcpStatus} inbox={inbox} sessions={openSessions}
+            skills={id => { setMachine(id); setTab('skill') }} configure={id => { setMachine(id); setTab('mcp') }} />}
 
           {active === 'agent' && (
             <div id="settings-content" className="settings-pane" role="tabpanel" aria-label={tr('Agent')}>
@@ -511,7 +414,7 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, appearance
                 {walk.root && <h3>{tr('工作组 · {0}', groupLabel(group))}</h3>}
                 <LaunchSettings key={group.id} walk={walk} agents={agents} />
               </section>}
-              {files && (native || tab === 'mcp') && <AgentFiles kind={tab} group={group} snapshot={mcpTunnels?.snapshot}
+              {files && <AgentFiles kind={tab} group={group} snapshot={mcpStatus.snapshot} machine={machine} setMachine={setMachine}
                 root={desk.root || ''} openVault={() => setTab('vault')} />}
               {tab === 'agent-rules' && <>
                 <div className="agent-machine-switch" role="group" aria-label={tr('加载规则')}>
@@ -520,7 +423,6 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpTunnels, appearance
                 </div>
                 <CapabilityPanel key={ruleKind} kind={ruleKind} root={desk.root || ''} groups={groups} />
               </>}
-              {!native && tab === 'skill' && <CapabilityPanel kind="skill" root={desk.root || ''} groups={groups} />}
             </div>
           )}
         </div>

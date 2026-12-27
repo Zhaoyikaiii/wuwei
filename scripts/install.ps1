@@ -104,13 +104,7 @@ function Install-Wuwei {
     $sourceDir = Join-Path $extractDir 'windows-amd64'
     # The default directory also holds desktop state and WebView2 profiles.
     # Only update release files, never the directory or its other contents.
-    $distDir = Join-Path $installDir 'hostd-dist'
-    Assert-WuweiPath $distDir $true
-    $helpers = @(Get-ChildItem -LiteralPath (Join-Path $sourceDir 'hostd-dist') -File -Filter 'wuwei-hostd-*')
-    if (-not $helpers.Count) { Fail-Wuwei "Missing hostd-dist binaries in $asset." }
-    $files = @('wuwei-hostd.exe', 'LICENSE', 'THIRD-PARTY-NOTICES.md')
-    foreach ($helper in $helpers) { $files += Join-Path 'hostd-dist' $helper.Name }
-    $files += 'Wuwei.exe'
+    $files = @('wuwei-hostd.exe', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'Wuwei.exe')
     foreach ($file in $files) {
       if (-not (Test-Path -LiteralPath (Join-Path $sourceDir $file) -PathType Leaf)) {
         Fail-Wuwei "Missing $file in $asset."
@@ -125,7 +119,6 @@ function Install-Wuwei {
       Fail-Wuwei "Wuwei is currently running from $targetExe. Please close Wuwei and re-run this command."
     }
 
-    [IO.Directory]::CreateDirectory($distDir) | Out-Null
     foreach ($file in $files) {
       $source = Join-Path $sourceDir $file
       $target = Join-Path $installDir $file

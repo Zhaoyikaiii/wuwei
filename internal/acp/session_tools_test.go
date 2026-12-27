@@ -46,7 +46,7 @@ func readToolFixture(t *testing.T, provider, log string, count int) SessionTools
 	payload, _ := json.Marshal(req)
 	// Check the bytes emitted by the owning machine, including any fields
 	// that Go's JSON decoder would silently discard.
-	raw, err := runSessionReader(t.Context(), "", toolReader, payload, 2)
+	raw, err := runSessionReader(t.Context(), toolReader, payload)
 	if err != nil || strings.Contains(string(raw), "PRIVATE") {
 		t.Fatalf("reader failed or emitted sensitive data: %v", err)
 	}
@@ -154,11 +154,11 @@ func TestSessionToolsLimitAndRedaction(t *testing.T) {
 func TestSessionToolsRejectAmbiguous(t *testing.T) {
 	req, root := toolFixture(t, "claude", "")
 	toolFile(t, filepath.Join(root, "projects/other", toolSID+".jsonl"), "")
-	if data := ReadSessionTools(t.Context(), "", req); data.Issue != "ambiguous" || len(data.Calls) > 0 {
+	if data := ReadSessionTools(t.Context(), req); data.Issue != "ambiguous" || len(data.Calls) > 0 {
 		t.Fatal(data)
 	}
 	req.Thread = "../" + toolSID
-	if data := ReadSessionTools(t.Context(), "", req); data.Issue != "unidentified" || len(data.Calls) > 0 {
+	if data := ReadSessionTools(t.Context(), req); data.Issue != "unidentified" || len(data.Calls) > 0 {
 		t.Fatal(data)
 	}
 }
@@ -194,7 +194,7 @@ subprocess.check_output = process_info
 	} {
 		t.Setenv("OPEN_FILES", tc.files)
 		payload, _ := json.Marshal(req)
-		raw, err := runSessionReader(t.Context(), "", fakeProcess+toolReader, payload, 2)
+		raw, err := runSessionReader(t.Context(), fakeProcess+toolReader, payload)
 		var data SessionTools
 		if err != nil || json.Unmarshal(raw, &data) != nil || data.Issue != tc.issue ||
 			(tc.issue == "" && len(data.Calls) != 2) || (tc.issue != "" && len(data.Calls) > 0) {
@@ -224,7 +224,7 @@ func TestSessionToolsCodexWrappedStdin(t *testing.T) {
 func TestSessionToolsRejectMismatchedRolloutHeader(t *testing.T) {
 	req, _ := toolFixture(t, "codex", `{"type":"session_meta","payload":{"id":"00000000-1111-2222-3333-444444444445"}}`+"\n"+
 		strings.Repeat(" ", 8<<20)+"\n"+`{"timestamp":"2026-01-01T00:00:00Z","type":"response_item","payload":{"type":"function_call","name":"Read","call_id":"a"}}`)
-	if data := ReadSessionTools(t.Context(), "", req); data.Issue != "ambiguous" || len(data.Calls) != 0 {
+	if data := ReadSessionTools(t.Context(), req); data.Issue != "ambiguous" || len(data.Calls) != 0 {
 		t.Fatal("accepted a different thread's rollout")
 	}
 }
@@ -259,7 +259,7 @@ subprocess.check_output = process_info
 func shellReader(t *testing.T, req SessionToolRequest, setup, issue string, count int) SessionTools {
 	t.Helper()
 	payload, _ := json.Marshal(req)
-	raw, err := runSessionReader(t.Context(), "", shellProcesses+setup+toolReader, payload, 2)
+	raw, err := runSessionReader(t.Context(), shellProcesses+setup+toolReader, payload)
 	var data SessionTools
 	if err != nil || strings.Contains(string(raw), "PRIVATE") || json.Unmarshal(raw, &data) != nil ||
 		data.Issue != issue || len(data.Calls) != count {
@@ -420,7 +420,7 @@ func TestSessionToolsLongRolloutIdentityAndBoundary(t *testing.T) {
 	tail := record + "\n" + strings.Repeat(" ", (8<<20)-len(record)-1)
 	for _, bad := range []string{header + strings.Repeat(" ", 256<<10), `{"type":"session_meta","payload":{}}`, "broken", "{}"} {
 		req, _ := toolFixture(t, "codex", bad+"\n"+tail)
-		if data := ReadSessionTools(t.Context(), "", req); data.Issue != "ambiguous" || len(data.Calls) != 0 {
+		if data := ReadSessionTools(t.Context(), req); data.Issue != "ambiguous" || len(data.Calls) != 0 {
 			t.Fatal(data)
 		}
 	}

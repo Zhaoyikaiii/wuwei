@@ -45,7 +45,7 @@ func TestWorkspaceHostdLaunchers(t *testing.T) {
 		} {
 			params := map[string]any{"argv": tc.argv}
 			env := map[string]string{}
-			if err := configureWorkspaceCLI(params, env, true); err != nil {
+			if err := configureWorkspaceCLI(params, env); err != nil {
 				t.Fatal(err)
 			}
 			if got := params["argv"].([]string); !slices.Equal(got, tc.want) {
@@ -70,7 +70,7 @@ func TestWorkspaceHostdLaunchers(t *testing.T) {
 			t.Setenv("WUWEI_HOSTD_DISABLE", tc.disable)
 			params := map[string]any{"argv": []string{"codex", "hello"}}
 			env := map[string]string{}
-			if err := configureWorkspaceCLI(params, env, true); err != nil {
+			if err := configureWorkspaceCLI(params, env); err != nil {
 				t.Fatal(err)
 			}
 			pythonDir, _, _ := strings.Cut(env["PATH"], ";")
@@ -207,9 +207,7 @@ func testWorkspaceUnixLaunchers(t *testing.T, installed, disabled bool) {
 			{"argv": []string{"sh", "-c", name + " 'two words'"}},
 		} {
 			env := map[string]string{}
-			if err := configureWorkspaceCLI(params, env, false); err != nil {
-				t.Fatal(err)
-			}
+			configureUnixWorkspaceCLI(params, env)
 			args := params["argv"].([]string)
 			cmd := exec.Command(shell, args[1:]...)
 			cmd.Env = append(os.Environ(), "WUWEI_CLI_SOURCE="+env["WUWEI_CLI_SOURCE"], "WUWEI_HOSTD_DISABLE="+env["WUWEI_HOSTD_DISABLE"])

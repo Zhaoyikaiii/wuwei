@@ -28,28 +28,24 @@ func (id HerdrInstance) matches(address string, t herdrTermSnap) bool {
 
 // Check the same core that will receive the command. Only exact inbox
 // addresses qualify, never aliases resolved by terminal.get.
-func (m *Manager) inboxTerminal(ctx context.Context, address string, id HerdrInstance) (*herdrRPC, herdrTermSnap, error) {
-	c, err := m.herdrClient(ctx)
+func (m *Manager) inboxTerminal(ctx context.Context, address string, id HerdrInstance) (terminalClient, herdrTermSnap, error) {
+	if id.PID <= 0 || id.CreatedMS == 0 {
+		return nil, herdrTermSnap{}, errInboxChanged
+	}
+	c, err := m.terminalClient(ctx, address)
 	if err != nil {
 		return nil, herdrTermSnap{}, err
 	}
-	list, err := c.listTerminals(ctx)
+	if _, remote := c.(*wsTerminal); remote {
+		t, err := c.getTerminal(ctx, address)
+		if err != nil || !id.matches(address, t) {
+			return nil, herdrTermSnap{}, errInboxChanged
+		}
+		return c, t, nil
+	}
+	list, err := c.(*herdrRPC).listTerminals(ctx)
 	if err != nil {
 		return nil, herdrTermSnap{}, err
-	}
-	if name := terminalMachine(address); name != "" {
-		machines := list.Machines
-		if len(machines) == 0 {
-			machines, err = c.listMachines(ctx)
-			if err != nil {
-				return nil, herdrTermSnap{}, err
-			}
-		}
-		if !slices.ContainsFunc(machines, func(machine herdrMachineWire) bool {
-			return machine.Name == name && machine.State == "connected"
-		}) {
-			return nil, herdrTermSnap{}, errors.New("目标机器已断开")
-		}
 	}
 	for _, t := range list.Terminals {
 		if id.matches(address, t) {
@@ -122,7 +118,10 @@ func (m *Manager) WatchInboxTerminal(ctx context.Context, address string, id Her
 	if err != nil {
 		return nil, err
 	}
-	st, err := c.attachTerminal(open, address, 0, 0, 300, true)
+	if remote, ok := c.(*wsTerminal); ok {
+		return remote.watch(ctx, open, address, nil, nil)
+	}
+	st, err := c.(*herdrRPC).attachTerminal(open, address, 0, 0, 300, true)
 	if err != nil {
 		return nil, err
 	}

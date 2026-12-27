@@ -1,19 +1,15 @@
 syntax = "proto3";
 
-package wuwei.host.v1;
+package wuwei.host.v2;
 
-option go_package = "wuwei.local/app/internal/hostpb/wuwei/host/v1;hostv1";
+option go_package = "wuwei.local/app/internal/hostpb/wuwei/host/v2;hostv2";
 
-// HostService is the unified machine-level control, discovery, event,
-// capability, and communication plane served by the Rust `wuwei-hostd` daemon
-// (with embedded `herdr-core`).
+// HostService is the loopback API between Wuwei and its local hostd.
+// Outbound machines connect to the server over WebSocket.
 service HostService {
   // Machine & Herdr core management
   rpc GetHostInfo(GetHostInfoRequest) returns (GetHostInfoResponse);
   rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
-  rpc AddMachine(AddMachineRequest) returns (AddMachineResponse);
-  rpc ConnectMachine(ConnectMachineRequest) returns (ConnectMachineResponse);
-  rpc RemoveMachine(RemoveMachineRequest) returns (RemoveMachineResponse);
 
   // Unified Agent discovery (Herdr-managed + unmanaged machine processes + native)
   rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse);
@@ -76,44 +72,14 @@ message MachineInfo {
   string name = 1;
   string host = 2;
   string id = 3;
-  string target = 4;
-  string state = 5;
-  string version = 6;
-  string session = 7;
-  bool temporary = 8;
-  bool via = 9;
-  bool local = 10;
+  string state = 4;
+  string version = 5;
+  bool local = 6;
 }
 
 message ListMachinesResponse {
   repeated MachineInfo machines = 1;
 }
-
-message AddMachineRequest {
-  string name = 1;
-  string target = 2;
-  string via = 3;
-  string session = 4;
-  bool temporary = 5;
-}
-
-message AddMachineResponse {
-  MachineInfo machine = 1;
-}
-
-message ConnectMachineRequest {
-  string name = 1;
-}
-
-message ConnectMachineResponse {
-  MachineInfo machine = 1;
-}
-
-message RemoveMachineRequest {
-  string name = 1;
-}
-
-message RemoveMachineResponse {}
 
 // ============================================================================
 // Capability Management (MCP & Skill Policy)

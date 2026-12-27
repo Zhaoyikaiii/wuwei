@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 	"wuwei.local/app/internal/index"
 	"wuwei.local/app/internal/personal"
 )
@@ -44,7 +44,7 @@ var codexSpinner = regexp.MustCompile("^[\\x{2800}-\\x{28ff}] +")
 // Prefer an explicit session binding. For a locally named Codex thread, require
 // the exact terminal title, working directory and a single non-archived match.
 // Never choose a session by recency, or by a substring of its display name.
-func sessionThread(ctx context.Context, a *hostv1.AgentInstance, provider string) string {
+func sessionThread(ctx context.Context, a *hostv2.AgentInstance, provider string) string {
 	if label := a.Labels["alma.session"]; label != "" {
 		kind, id, ok := strings.Cut(label, ":id:")
 		if ok && (kind == provider || kind == "claude-code" && provider == "claude") && sessionUUID.MatchString(id) {
@@ -74,7 +74,7 @@ func sessionThread(ctx context.Context, a *hostv1.AgentInstance, provider string
 	return id
 }
 
-func codexThreadName(a *hostv1.AgentInstance) string {
+func codexThreadName(a *hostv2.AgentInstance) string {
 	if !filepath.IsAbs(a.Cwd) {
 		return ""
 	}

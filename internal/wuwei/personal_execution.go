@@ -12,7 +12,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 	"wuwei.local/app/internal/personal"
 )
 
@@ -62,7 +62,7 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	c, err := h.ensureAgent().HostClient(ctx)
+	c, err := h.ensureAgent().AgentHost(ctx)
 	if err != nil {
 		apiError(w, http.StatusServiceUnavailable, errHostUnavailable)
 		return
@@ -82,7 +82,7 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 
 	info, _ := personalAgent(agent)
 	out := executionSnapshot{Agent: info.chat(), executionActivity: info.executionActivity()}
-	recent, eventErr := c.ListRecentEvents(ctx, &hostv1.ListRecentEventsRequest{AgentId: id, Limit: 160})
+	recent, eventErr := c.ListRecentEvents(ctx, &hostv2.ListRecentEventsRequest{AgentId: id, Limit: 160})
 	out.EventsUnavailable = eventErr != nil
 	out.Events = executionEvents(recent.GetEvents(), id, info.Created)
 	if info.Herdr && r.URL.Query().Get("replies") == "1" {
@@ -92,7 +92,7 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 	out.Controls = availableControls(ctx, agent)
 	shell := toolShell(info.Kind) && agent.State == "live" && agent.GetPid() != 0
 	if info.Herdr && (info.Kind == "codex" || info.Kind == "claude" || info.Kind == "agy" || shell) {
-		tools := h.executionTools.read(ctx, agent, info, out.Controls)
+		tools := h.executionTools.read(ctx, c, agent, info, out.Controls)
 		// A verified foreground CLI changes the display only. Session controls
 		// and the terminal PID still belong to the managed shell.
 		if shell && (tools.Provider == "codex" || tools.Provider == "claude" || tools.Provider == "agy") {
@@ -108,7 +108,7 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 
 // Only the live chat requests assistant output. Keep raw hook data,
 // reasoning and terminal input out of both the chat and the activity API.
-func assistantReplies(events []*hostv1.HostEvent, agent agentSummary) []executionReply {
+func assistantReplies(events []*hostv2.HostEvent, agent agentSummary) []executionReply {
 	var replies []executionReply
 	var turn string
 	var partial bool
@@ -140,7 +140,7 @@ func (a agentSummary) executionActivity() executionActivity {
 	return executionActivity{CreatedMS: a.Created, Turn: a.Turn, Detail: a.Detail, ExitCode: a.ExitCode}
 }
 
-func executionState(s *hostv1.AgentStatus) string {
+func executionState(s *hostv2.AgentStatus) string {
 	state := hostState(s.GetState())
 	if state == "blocked" && hostState(s.GetKind()) != "unknown" {
 		return s.GetKind()
@@ -150,12 +150,12 @@ func executionState(s *hostv1.AgentStatus) string {
 
 // Keep tool names and their actual lifecycle, not raw hook payloads, command
 // arguments, private reasoning or terminal keystrokes.
-func executionEvents(events []*hostv1.HostEvent, id string, created uint64) []executionEvent {
+func executionEvents(events []*hostv2.HostEvent, id string, created uint64) []executionEvent {
 	return sessionEvents(events, id, created, "")
 }
 
 // The board pins a specific machine and excludes prompt text and call IDs.
-func sessionEvents(events []*hostv1.HostEvent, id string, created uint64, boardMachine string) []executionEvent {
+func sessionEvents(events []*hostv2.HostEvent, id string, created uint64, boardMachine string) []executionEvent {
 	rows := make([]executionEvent, 0, 12)
 	for _, ev := range events {
 		if ev.GetAgentId() != id || ev.GetTimestampMs() < created || boardMachine != "" && ev.GetMachine() != boardMachine {
@@ -163,7 +163,7 @@ func sessionEvents(events []*hostv1.HostEvent, id string, created uint64, boardM
 		}
 		row := executionEvent{At: ev.TimestampMs}
 		switch payload := ev.Payload.(type) {
-		case *hostv1.HostEvent_StatusChanged:
+		case *hostv2.HostEvent_StatusChanged:
 			change := payload.StatusChanged
 			status := change.GetStatus()
 			row.Kind, row.State, row.Turn = "status", executionState(status), change.GetTurn()
@@ -171,7 +171,7 @@ func sessionEvents(events []*hostv1.HostEvent, id string, created uint64, boardM
 			if row.State == "unknown" && row.Title == "" {
 				continue
 			}
-		case *hostv1.HostEvent_Tool:
+		case *hostv2.HostEvent_Tool:
 			tool := payload.Tool
 			if boardMachine == "" {
 				row.CallID = clipPersonal(redactExecutionSecrets(tool.GetToolCallId()), 128)
@@ -183,7 +183,7 @@ func sessionEvents(events []*hostv1.HostEvent, id string, created uint64, boardM
 			if row.Title == "" || !slices.Contains([]string{"started", "completed", "failed"}, row.State) {
 				continue
 			}
-		case *hostv1.HostEvent_Permission:
+		case *hostv2.HostEvent_Permission:
 			prompt := payload.Permission
 			row.Kind, row.State = "permission", "permission"
 			title := prompt.GetToolName()
@@ -191,7 +191,7 @@ func sessionEvents(events []*hostv1.HostEvent, id string, created uint64, boardM
 				title = cmp.Or(prompt.GetTitle(), title)
 			}
 			row.Title = executionText(title)
-		case *hostv1.HostEvent_Lifecycle:
+		case *hostv2.HostEvent_Lifecycle:
 			row.Kind, row.State = "lifecycle", hostState(payload.Lifecycle.GetAction())
 			if row.State == "unknown" {
 				continue

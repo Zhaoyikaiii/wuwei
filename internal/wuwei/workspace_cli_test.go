@@ -17,41 +17,6 @@ import (
 	"wuwei.local/app/internal/acp"
 )
 
-func TestWorkspaceSSHOptions(t *testing.T) {
-	const base = "hostname test.internal\r\nport 2222\r\nuser leaf\r\nidentitiesonly yes\r\nidentityfile ~/.ssh/example\r\n"
-	if opts := workspaceSSHOptions(base); len(opts) != 0 {
-		t.Fatalf("normal SSH configuration unexpectedly replaced: %v", opts)
-	}
-	for _, forward := range []string{"remoteforward", "localforward", "dynamicforward"} {
-		opts := workspaceSSHOptions(base + "forwardagent yes\r\n" + forward + " 9000 localhost:9000\r\n")
-		want := "-F none -o hostname=test.internal -o port=2222 -o user=leaf -o identitiesonly=yes -o identityfile=~/.ssh/example"
-		if strings.Join(opts, " ") != want {
-			t.Fatalf("forward not isolated: %v", opts)
-		}
-	}
-}
-
-func TestWorkspaceForwardingPort(t *testing.T) {
-	for _, tc := range []struct {
-		msg  string
-		want int
-	}{
-		{"banner\r\nAllocated port 37249 for remote forward to 127.0.0.1:48329\r\n", 37249},
-		{"Allocated port 65536 for remote forward to 127.0.0.1:4321", 0},
-		{"Allocated port 1234 for remote forward to other:4321", 0},
-		{"permission denied", 0},
-	} {
-		if got := allocatedWorkspacePort(strings.NewReader(tc.msg)); got != tc.want {
-			t.Errorf("wrong forward port %d", got)
-		}
-	}
-	for _, target := range []string{"-option", "host name", "host\nother"} {
-		if sshWorkspaceTarget.MatchString(target) {
-			t.Fatal("unsafe host accepted")
-		}
-	}
-}
-
 func TestWorkspaceCLIBridge(t *testing.T) {
 	python := "python3"
 	if runtime.GOOS == "windows" {

@@ -12,7 +12,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 	"wuwei.local/app/internal/index"
 	"wuwei.local/app/internal/personal"
 )
@@ -183,7 +183,7 @@ func (h *libraryHost) boardTrackingExecution(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *libraryHost) trackedExecution(ctx context.Context, req boardExecutionRequest, links map[string]personal.AgentLink) (out boardExecution, err error) {
-	c, err := h.ensureAgent().HostClient(ctx)
+	c, err := h.ensureAgent().AgentHost(ctx)
 	if err != nil {
 		return out, err
 	}
@@ -213,7 +213,7 @@ func (h *libraryHost) trackedExecution(ctx context.Context, req boardExecutionRe
 	if _, err = get(selected); err != nil {
 		return out, err
 	}
-	recent, eventErr := c.ListRecentEvents(ctx, &hostv1.ListRecentEventsRequest{Machine: req.Machine, AgentId: req.ID, Limit: 160})
+	recent, eventErr := c.ListRecentEvents(ctx, &hostv2.ListRecentEventsRequest{Machine: req.Machine, AgentId: req.ID, Limit: 160})
 	// Never trust a watcher's cached "done" or fetch other sessions' events.
 	// All status reads share this inspection's deadline.
 	for _, session := range req.Review {
@@ -261,7 +261,7 @@ func (a agentSummary) reviewVersion() index.BoardReviewSession {
 	return index.BoardReviewSession{ID: a.ID, Machine: a.Machine, Created: a.Created, Turn: a.Turn}
 }
 
-func (s reviewSession) validate(agent *hostv1.AgentInstance, root string) (agentSummary, error) {
+func (s reviewSession) validate(agent *hostv2.AgentInstance, root string) (agentSummary, error) {
 	if agent.GetAgentId() != s.ID || agent.GetMachine() != s.Machine || agent.GetCreatedMs() != s.Created ||
 		agent.GetVaultRoot() != "" && !sameRoot(agent.GetVaultRoot(), root) || agent.GetState() == "removed" {
 		return agentSummary{}, errTrackingChanged
@@ -283,8 +283,8 @@ func (h *libraryHost) checkBoardReview(ctx context.Context, root, path string, v
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	err = verifyBoardReview(root, path, versions, links, func(id string) (*hostv1.AgentInstance, error) {
-		c, err := h.ensureAgentLocked().HostClient(ctx)
+	err = verifyBoardReview(root, path, versions, links, func(id string) (*hostv2.AgentInstance, error) {
+		c, err := h.ensureAgentLocked().AgentHost(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -312,7 +312,7 @@ func (h *libraryHost) checkBoardReview(ctx context.Context, root, path string, v
 }
 
 func verifyBoardReview(root, path string, versions []index.BoardReviewSession, links map[string]personal.AgentLink,
-	get func(string) (*hostv1.AgentInstance, error)) error {
+	get func(string) (*hostv2.AgentInstance, error)) error {
 	sessions := make([]reviewSession, len(versions))
 	for i, v := range versions {
 		if v.Turn == 0 || v.Turn < links[v.ID].MinTurn {

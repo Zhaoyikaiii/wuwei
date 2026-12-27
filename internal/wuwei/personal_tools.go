@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"wuwei.local/app/internal/acp"
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 )
 
 var toolMachine = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$`)
@@ -25,7 +25,7 @@ func toolShell(kind string) bool {
 
 // Only interpret a direct CLI invocation, never shell text, a prompt, or the
 // parent ID of a fork. Ambiguous explicit bindings forbid further lookups.
-func toolThread(a *hostv1.AgentInstance, provider, thread string) (string, bool) {
+func toolThread(a *hostv2.AgentInstance, provider, thread string) (string, bool) {
 	if a.Labels["alma.session"] != "" && thread == "" {
 		return "", false
 	}
@@ -73,7 +73,7 @@ type toolCache struct {
 	entries map[toolKey]*toolEntry
 }
 
-func (c *toolCache) read(ctx context.Context, a *hostv1.AgentInstance, info agentSummary, controls *sessionControls) acp.SessionTools {
+func (c *toolCache) read(ctx context.Context, host *acp.AgentHost, a *hostv2.AgentInstance, info agentSummary, controls *sessionControls) acp.SessionTools {
 	unavailable := acp.SessionTools{Issue: "unidentified"}
 	if info.Created == 0 || a.Address != "" && a.Address != info.ID {
 		return unavailable
@@ -111,7 +111,7 @@ func (c *toolCache) read(ctx context.Context, a *hostv1.AgentInstance, info agen
 		return unavailable
 	}
 	return c.get(ctx, toolKey{info.ID, machine, info.Turn, req}, func() acp.SessionTools {
-		data := acp.ReadSessionTools(ctx, machine, req)
+		data := host.ReadSessionTools(ctx, machine, req)
 		// Keep the old local status-only projection for older Codex installs.
 		if machine == "" && info.Kind == "codex" && thread != "" && (data.Issue == "missing" || data.Issue == "reader") {
 			data.Calls = codexTools(ctx, thread, info.Created)

@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"modernc.org/sqlite"
@@ -320,7 +321,12 @@ type libraryHost struct {
 	linksMu           sync.Mutex
 	personalRuntime   personalRuntime
 	sessionActionMu   sync.Mutex
+	skillMu           sync.Mutex
 	executionTools    toolCache
+	hostdHub          acp.WSHub
+	upgrades          upgradeJobs
+	hostdPending      atomic.Bool
+	onHostdChange     func()
 	mu                sync.RWMutex
 	current           *application
 	retiring          sync.WaitGroup
@@ -330,9 +336,6 @@ type libraryHost struct {
 	agentConfigSource func() acp.Config
 	mcpPort           int
 	mcpToken          string
-	mcpTunnelsActive  bool
-	mcpTunnels        *mcpTunnelManager
-	mcpTunnelObs      []func(MCPStatusSnapshot)
 	persistedGrants   workspaceGrantStore
 	watchOnce         sync.Once
 }
@@ -463,6 +466,7 @@ func (h *libraryHost) agentOptions(owner *application) acp.Options {
 	}
 	return acp.Options{
 		Workspace: h,
+		Hub:       &h.hostdHub,
 		HerdrOnly: true,
 		MCPTarget: func() (string, string, string, error) {
 			exe, err := os.Executable()
@@ -790,7 +794,32 @@ func (h *libraryHost) watchInboxTerminal(w http.ResponseWriter, r *http.Request)
 	}
 }
 
+// Coalesce bursts of lifecycle events off the socket reader. Board operations
+// can hold the library lock while waiting for a reply on the same socket.
+func (h *libraryHost) hostdChanged() {
+	if !h.hostdPending.CompareAndSwap(false, true) {
+		return
+	}
+	time.AfterFunc(120*time.Millisecond, func() {
+		h.hostdPending.Store(false)
+		if h.ctx != nil && h.ctx.Err() != nil {
+			return
+		}
+		if a, err := h.activeApp(); err == nil {
+			a.workspace.signal()
+			a.broadcastSSE("herdr", map[string]bool{"changed": true})
+		}
+		h.agentMu.Lock()
+		notify := h.onHostdChange
+		h.agentMu.Unlock()
+		if notify != nil {
+			notify()
+		}
+	})
+}
+
 func (h *libraryHost) handler(port, viewer string) http.Handler {
+	ws := h.hostdWS()
 	mux := http.NewServeMux()
 	h.personalRoutes(mux)
 	mux.HandleFunc("POST /api/library", h.choose)
@@ -910,48 +939,66 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	mux.HandleFunc("GET /api/mcp", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, h.mcpInfoFor(h.activeRoot()))
 	})
-	mux.HandleFunc("GET /api/mcp/tunnels", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, h.mcpTunnelSnapshot())
+	mux.HandleFunc("POST /api/agent/skills", h.skillHTTP)
+	mux.HandleFunc("GET /api/mcp/status", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, h.mcpStatus())
 	})
-	mux.HandleFunc("POST /api/mcp/tunnels/set", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/hostd/upgrade", func(w http.ResponseWriter, r *http.Request) {
+		var req UpgradeRequest
+		if !agentBody.decode(w, r, &req) {
+			return
+		}
+		status, err := h.startUpgrade(req)
+		if err != nil {
+			apiError(w, http.StatusConflict, err)
+			return
+		}
+		writeJSON(w, http.StatusAccepted, status)
+	})
+	mux.HandleFunc("POST /api/hostd/devices", func(w http.ResponseWriter, r *http.Request) {
+		var req DeviceRequest
+		if !agentBody.decode(w, r, &req) {
+			return
+		}
+		status, err := h.updateDevice(req)
+		if err != nil {
+			code := http.StatusBadRequest
+			if errors.Is(err, acp.ErrDeviceChanged) {
+				code = http.StatusConflict
+			}
+			apiError(w, code, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, status)
+	})
+	mux.HandleFunc("POST /api/mcp/probe", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Name       string `json:"name"`
-			Target     string `json:"target"`
-			Enabled    bool   `json:"enabled"`
-			RemotePort int    `json:"remote_port"`
+			Client  string  `json:"client"`
+			Machine *string `json:"machine"`
 		}
 		if !agentBody.decode(w, r, &req) {
 			return
 		}
-		if err := h.ensureMCPTunnels().SetTunnel(req.Name, req.Target, req.Enabled, req.RemotePort); err != nil {
+		if req.Machine == nil || *req.Machine != strings.TrimSpace(*req.Machine) {
+			apiError(w, http.StatusBadRequest, errors.New("请明确选择目标机器"))
+			return
+		}
+		status, err := h.probeHTTPMCP(r.Context(), req.Client, *req.Machine)
+		if err != nil {
 			apiError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, h.mcpTunnelSnapshot())
-	})
-	mux.HandleFunc("POST /api/mcp/tunnels/reconnect", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Name string `json:"name"`
-		}
-		if !agentBody.decode(w, r, &req) {
-			return
-		}
-		if err := h.ensureMCPTunnels().Reconnect(req.Name); err != nil {
-			apiError(w, http.StatusBadRequest, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, h.mcpTunnelSnapshot())
+		writeJSON(w, http.StatusOK, map[string]string{"status": status})
 	})
 	mux.HandleFunc("POST /api/mcp/install", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Client  string `json:"client"`
 			Machine string `json:"machine"`
-			Target  string `json:"target"`
 		}
 		if !agentBody.decode(w, r, &req) {
 			return
 		}
-		res, err := h.installHTTPMCP(r.Context(), req.Client, req.Machine, req.Target)
+		res, err := h.installHTTPMCP(r.Context(), req.Client, req.Machine)
 		if err != nil {
 			apiError(w, http.StatusBadRequest, err)
 			return
@@ -1064,9 +1111,6 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 		root := cmp.Or(strings.TrimSpace(r.URL.Query().Get("root")), h.activeRoot())
 		groupID := strings.TrimSpace(r.URL.Query().Get("group"))
 		st := h.ensureAgent().Herdr(root, groupID)
-		if len(st.Machines) > 0 {
-			h.syncMCPMachinesIfActive(st.Machines)
-		}
 		writeJSON(w, http.StatusOK, st)
 	})
 	mux.HandleFunc("POST /api/agent/session-reports", agentPost(h, http.StatusOK, func(ctx context.Context, m *acp.Manager, req acp.SessionReportRequest) (any, error) {
@@ -1119,27 +1163,6 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	mux.HandleFunc("POST /api/agent/herdr/kill-idle", agentPost(h, http.StatusOK, func(ctx context.Context, m *acp.Manager, req acp.KillIdleHerdrRequest) (any, error) {
 		return m.KillIdleHerdr(ctx, req)
 	}))
-	mux.HandleFunc("POST /api/agent/herdr/machine/add", agentPost(h, http.StatusCreated, func(ctx context.Context, m *acp.Manager, req acp.AddMachineRequest) (any, error) {
-		added, err := m.AddHerdrMachine(ctx, req)
-		if err == nil {
-			h.syncMCPMachinesIfActive([]acp.HerdrMachine{added})
-		}
-		return added, err
-	}))
-	mux.HandleFunc("POST /api/agent/herdr/machine/connect", agentPost(h, http.StatusOK, func(ctx context.Context, m *acp.Manager, req struct {
-		Name string `json:"name"`
-	}) (any, error) {
-		return m.ConnectHerdrMachine(ctx, req.Name)
-	}))
-	mux.HandleFunc("POST /api/agent/herdr/machine/remove", agentPost(h, http.StatusOK, func(ctx context.Context, m *acp.Manager, req struct {
-		Name string `json:"name"`
-	}) (any, error) {
-		err := m.RemoveHerdrMachine(ctx, req.Name)
-		if err == nil {
-			h.removeMCPTunnelIfActive(req.Name)
-		}
-		return okMap, err
-	}))
 	mux.HandleFunc("POST /api/agent/herdr/focus", agentPost(h, http.StatusOK, func(_ context.Context, m *acp.Manager, req struct{ Terminal, Mode string }) (any, error) {
 		return okMap, m.FocusHerdr(req.Terminal, req.Mode)
 	}))
@@ -1190,6 +1213,12 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 		writeJSON(w, http.StatusOK, map[string]string{"service": "wuwei", "status": "/api/status", "events": "/api/events", "graph": "/api/graph", "query": "/api/query"})
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The daemon endpoint has its own credential and can be reached through
+		// a TLS reverse proxy preserving Host. Never hold a vault lock here.
+		if r.Method == http.MethodGet && r.URL.Path == "/api/hostd/ws" {
+			ws.ServeHTTP(w, r)
+			return
+		}
 		host, reqPort, err := net.SplitHostPort(r.Host)
 		if err != nil || reqPort != port || (host != "127.0.0.1" && !strings.EqualFold(host, "localhost")) {
 			http.Error(w, "Local requests only", http.StatusForbidden)
@@ -1769,12 +1798,6 @@ func OpenFolder(l *Library, root string) (string, error) { return l.host.open(ro
 func CloseFolder(l *Library) { l.host.close() }
 func CloseLibrary(l *Library) {
 	l.cancel()
-	l.host.agentMu.Lock()
-	tm := l.host.mcpTunnels
-	l.host.agentMu.Unlock()
-	if tm != nil {
-		tm.Close()
-	}
 	l.host.close()
 }
 

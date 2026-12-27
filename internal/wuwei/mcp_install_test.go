@@ -193,6 +193,38 @@ func TestInstallMCPClientValidation(t *testing.T) {
 	}
 }
 
+func TestEmptyAntigravityConfig(t *testing.T) {
+	const endpoint = "http://127.0.0.1:4318/mcp"
+	dirs := testMCPDirs(t.TempDir(), "linux")
+	path, err := dirs.path("agy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	req := AgentFileRequest{Local: true, Client: "agy", wuweiURL: endpoint, wuweiToken: "example"}
+	for _, empty := range []string{"", " \r\n"} {
+		if err := os.WriteFile(path, []byte(empty), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if status, err := dirs.probeWuwei(t.Context(), req, nil); err != nil || status != "missing" || readMCPFile(t, path) != empty {
+			t.Fatal(status, err)
+		}
+		saved, err := dirs.installHTTP("agy", endpoint, "example")
+		if err != nil || readMCPFile(t, saved.BackupPath) != empty {
+			t.Fatal("empty file lost", err)
+		}
+		data, err := mcpEntries("agy", []byte(readMCPFile(t, path)))
+		if err != nil || data["wuwei"] == nil {
+			t.Fatal("missing entry", err)
+		}
+	}
+	if _, err := formatHTTPMCPConfig("agy", []byte("{"), endpoint, "example"); err == nil {
+		t.Fatal("malformed configuration must be rejected")
+	}
+}
+
 func TestInstallHTTPMCPClients(t *testing.T) {
 	const endpoint, token = "http://127.0.0.1:4318/mcp", "secret-tok"
 	for _, tc := range []struct {

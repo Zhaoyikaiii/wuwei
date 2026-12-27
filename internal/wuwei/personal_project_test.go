@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"google.golang.org/grpc"
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 	"wuwei.local/app/internal/index"
 	"wuwei.local/app/internal/personal"
 )
@@ -81,17 +81,17 @@ func TestProjectHandoffRechecksSourceAtDelivery(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			h := lookupLibrary(t)
 			call := personalTestAPI(t, h)
-			source := trackedBoardRequest(t, h, "board/source")
+			source := trackedBoardRequest(t, h, "board-source")
 			req := boardChat(h.activeRoot())
 			req.RequestID = strings.Repeat("a", 32)
 			var changed atomic.Bool
 			var sends atomic.Int32
 			installMockHost(t, grpc.UnaryInterceptor(func(ctx context.Context, in any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
 				switch r := in.(type) {
-				case *hostv1.GetAgentRequest:
-					a := &hostv1.AgentInstance{AgentId: r.AgentId, Machine: source.Machine, CreatedMs: source.Created,
-						Source: hostv1.AgentSource_AGENT_SOURCE_MANAGED_HERDR, Turn: 3, State: "live",
-						Status: &hostv1.AgentStatus{State: "idle"}}
+				case *hostv2.GetAgentRequest:
+					a := &hostv2.AgentInstance{AgentId: r.AgentId, Machine: source.Machine, CreatedMs: source.Created,
+						Source: hostv2.AgentSource_AGENT_SOURCE_MANAGED_HERDR, Turn: 3, State: "live",
+						Status: &hostv2.AgentStatus{State: "idle"}}
 					if r.AgentId == source.ID {
 						a.Status.State, a.Status.Message = "done", "Original outcome"
 						if changed.Load() {
@@ -107,10 +107,10 @@ func TestProjectHandoffRechecksSourceAtDelivery(t *testing.T) {
 					} else if scenario == "different vault" {
 						a.VaultRoot = source.Root + "-other"
 					}
-					return &hostv1.GetAgentResponse{Agent: a}, nil
-				case *hostv1.ListRecentEventsRequest:
-					return &hostv1.ListRecentEventsResponse{}, nil
-				case *hostv1.SendPromptRequest:
+					return &hostv2.GetAgentResponse{Agent: a}, nil
+				case *hostv2.ListRecentEventsRequest:
+					return &hostv2.ListRecentEventsResponse{}, nil
+				case *hostv2.SendPromptRequest:
 					sends.Add(1)
 				}
 				return next(ctx, in)

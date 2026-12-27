@@ -1,4 +1,4 @@
-// Package hostclient connects Wuwei to an external or privately started wuwei-hostd.
+// Package hostclient connects Wuwei to its server-local wuwei-hostd.
 package hostclient
 
 import (
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,7 +22,7 @@ import (
 	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials/insecure"
 
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 )
 
 type Options struct {
@@ -34,7 +35,7 @@ type Options struct {
 type Client struct {
 	addr, hookURL string
 	conn          *grpc.ClientConn
-	raw           hostv1.HostServiceClient
+	raw           hostv2.HostServiceClient
 	child         *daemon
 	closeOnce     sync.Once
 	closeErr      error
@@ -107,10 +108,15 @@ func Dial(ctx context.Context, opts Options) (*Client, error) {
 			return nil, fmt.Errorf("start wuwei-hostd: %w", err)
 		}
 	}
+	addr, err := netip.ParseAddrPort(c.addr)
+	if err != nil || !addr.Addr().IsLoopback() {
+		c.Close()
+		return nil, errors.New("hostd gRPC requires a loopback address. Use connect-ws on other machines")
+	}
 	conn, err := grpc.NewClient(c.addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err == nil {
-		c.conn, c.raw = conn, hostv1.NewHostServiceClient(conn)
-		var info *hostv1.HostInfo
+		c.conn, c.raw = conn, hostv2.NewHostServiceClient(conn)
+		var info *hostv2.HostInfo
 		info, err = c.GetHostInfo(ctx)
 		c.hookURL = cmp.Or(c.hookURL, info.GetHookEndpoint())
 	}
@@ -140,7 +146,7 @@ func (c *Client) start(ctx context.Context, opts Options) error {
 	cmd := exec.Command(opts.Binary, "daemon", "--listen", "127.0.0.1:0")
 	hideWindow(cmd)
 	cmd.Env = opts.Env
-	// 私有 hostd 和 SSH 启动的实例共用 EOF 退出协议。父进程崩溃时，
+	// 私有 hostd 随 stdin 关闭退出。父进程崩溃时，
 	// 操作系统也会关闭管道写端，外部地址连接不经过这里。
 	cmd.Env = append(cmd.Environ(), "WUWEI_HOSTD_EXIT_ON_EOF=1")
 	cmd.WaitDelay = time.Second
@@ -256,7 +262,7 @@ func (c *Client) HookURL() string {
 	return c.hookURL
 }
 
-func (c *Client) Raw() hostv1.HostServiceClient {
+func (c *Client) Raw() hostv2.HostServiceClient {
 	if c == nil {
 		return nil
 	}
@@ -265,7 +271,7 @@ func (c *Client) Raw() hostv1.HostServiceClient {
 
 var errNoClient = errors.New("wuwei-hostd client is unavailable")
 
-func call[Req, Res any](c *Client, ctx context.Context, req *Req, rpc func(hostv1.HostServiceClient, context.Context, *Req, ...grpc.CallOption) (Res, error)) (Res, error) {
+func call[Req, Res any](c *Client, ctx context.Context, req *Req, rpc func(hostv2.HostServiceClient, context.Context, *Req, ...grpc.CallOption) (Res, error)) (Res, error) {
 	var zero Res
 	if err := ctx.Err(); err != nil {
 		return zero, err
@@ -279,79 +285,64 @@ func call[Req, Res any](c *Client, ctx context.Context, req *Req, rpc func(hostv
 	return rpc(c.raw, ctx, req)
 }
 
-func (c *Client) GetHostInfo(ctx context.Context) (*hostv1.HostInfo, error) {
-	res, err := call(c, ctx, &hostv1.GetHostInfoRequest{}, hostv1.HostServiceClient.GetHostInfo)
+func (c *Client) GetHostInfo(ctx context.Context) (*hostv2.HostInfo, error) {
+	res, err := call(c, ctx, &hostv2.GetHostInfoRequest{}, hostv2.HostServiceClient.GetHostInfo)
 	return res.GetHost(), err
 }
 
-func (c *Client) ListMachines(ctx context.Context) ([]*hostv1.MachineInfo, error) {
-	res, err := call(c, ctx, &hostv1.ListMachinesRequest{}, hostv1.HostServiceClient.ListMachines)
+func (c *Client) ListMachines(ctx context.Context) ([]*hostv2.MachineInfo, error) {
+	res, err := call(c, ctx, &hostv2.ListMachinesRequest{}, hostv2.HostServiceClient.ListMachines)
 	return res.GetMachines(), err
 }
 
-func (c *Client) AddMachine(ctx context.Context, req *hostv1.AddMachineRequest) (*hostv1.MachineInfo, error) {
-	res, err := call(c, ctx, req, hostv1.HostServiceClient.AddMachine)
-	return res.GetMachine(), err
+func (c *Client) ListAgents(ctx context.Context, req *hostv2.ListAgentsRequest) (*hostv2.ListAgentsResponse, error) {
+	return call(c, ctx, req, hostv2.HostServiceClient.ListAgents)
 }
 
-func (c *Client) ConnectMachine(ctx context.Context, name string) (*hostv1.MachineInfo, error) {
-	res, err := call(c, ctx, &hostv1.ConnectMachineRequest{Name: name}, hostv1.HostServiceClient.ConnectMachine)
-	return res.GetMachine(), err
-}
-
-func (c *Client) RemoveMachine(ctx context.Context, name string) error {
-	_, err := call(c, ctx, &hostv1.RemoveMachineRequest{Name: name}, hostv1.HostServiceClient.RemoveMachine)
-	return err
-}
-
-func (c *Client) ListAgents(ctx context.Context, req *hostv1.ListAgentsRequest) (*hostv1.ListAgentsResponse, error) {
-	return call(c, ctx, req, hostv1.HostServiceClient.ListAgents)
-}
-
-func (c *Client) GetAgent(ctx context.Context, id string) (*hostv1.AgentInstance, error) {
-	res, err := call(c, ctx, &hostv1.GetAgentRequest{AgentId: id}, hostv1.HostServiceClient.GetAgent)
+func (c *Client) GetAgent(ctx context.Context, id string) (*hostv2.AgentInstance, error) {
+	res, err := call(c, ctx, &hostv2.GetAgentRequest{AgentId: id}, hostv2.HostServiceClient.GetAgent)
 	return res.GetAgent(), err
 }
 
-func (c *Client) SpawnAgent(ctx context.Context, req *hostv1.SpawnAgentRequest) (*hostv1.AgentInstance, error) {
-	res, err := call(c, ctx, req, hostv1.HostServiceClient.SpawnAgent)
+func (c *Client) SpawnAgent(ctx context.Context, req *hostv2.SpawnAgentRequest) (*hostv2.AgentInstance, error) {
+	res, err := call(c, ctx, req, hostv2.HostServiceClient.SpawnAgent)
 	return res.GetAgent(), err
 }
 
 func (c *Client) KillAgent(ctx context.Context, id string) error {
-	_, err := call(c, ctx, &hostv1.KillAgentRequest{AgentId: id}, hostv1.HostServiceClient.KillAgent)
+	_, err := call(c, ctx, &hostv2.KillAgentRequest{AgentId: id}, hostv2.HostServiceClient.KillAgent)
 	return err
 }
 
-func (c *Client) LabelAgent(ctx context.Context, id string, labels map[string]string) (*hostv1.AgentInstance, error) {
-	res, err := call(c, ctx, &hostv1.LabelAgentRequest{AgentId: id, Labels: labels}, hostv1.HostServiceClient.LabelAgent)
+func (c *Client) LabelAgent(ctx context.Context, id string, labels map[string]string) (*hostv2.AgentInstance, error) {
+	res, err := call(c, ctx, &hostv2.LabelAgentRequest{AgentId: id, Labels: labels}, hostv2.HostServiceClient.LabelAgent)
 	return res.GetAgent(), err
 }
 
-func (c *Client) SendPrompt(ctx context.Context, req *hostv1.SendPromptRequest) (*hostv1.SendPromptResponse, error) {
-	return call(c, ctx, req, hostv1.HostServiceClient.SendPrompt)
+func (c *Client) SendPrompt(ctx context.Context, req *hostv2.SendPromptRequest) (*hostv2.SendPromptResponse, error) {
+	return call(c, ctx, req, hostv2.HostServiceClient.SendPrompt)
 }
 
 func (c *Client) SendKeys(ctx context.Context, id string, keys []string) error {
-	_, err := call(c, ctx, &hostv1.SendKeysRequest{AgentId: id, Keys: keys}, hostv1.HostServiceClient.SendKeys)
+	_, err := call(c, ctx, &hostv2.SendKeysRequest{AgentId: id, Keys: keys}, hostv2.HostServiceClient.SendKeys)
 	return err
 }
 
 func (c *Client) InterruptAgent(ctx context.Context, id string) error {
-	_, err := call(c, ctx, &hostv1.InterruptAgentRequest{AgentId: id}, hostv1.HostServiceClient.InterruptAgent)
+	_, err := call(c, ctx, &hostv2.InterruptAgentRequest{AgentId: id}, hostv2.HostServiceClient.InterruptAgent)
 	return err
 }
 
-func (c *Client) ReadOutput(ctx context.Context, req *hostv1.ReadOutputRequest) (*hostv1.ReadOutputResponse, error) {
-	return call(c, ctx, req, hostv1.HostServiceClient.ReadOutput)
+func (c *Client) ReadOutput(ctx context.Context, req *hostv2.ReadOutputRequest) (*hostv2.ReadOutputResponse, error) {
+	return call(c, ctx, req, hostv2.HostServiceClient.ReadOutput)
 }
 
-func (c *Client) RespondPermission(ctx context.Context, req *hostv1.RespondPermissionRequest) error {
-	_, err := call(c, ctx, req, hostv1.HostServiceClient.RespondPermission)
+func (c *Client) RespondPermission(ctx context.Context, req *hostv2.RespondPermissionRequest) error {
+	_, err := call(c, ctx, req, hostv2.HostServiceClient.RespondPermission)
 	return err
 }
 
-func (c *Client) AttachTerminal(ctx context.Context) (hostv1.HostService_AttachTerminalClient, error) {
+func (c *Client) AttachTerminal(ctx context.Context) (hostv2.HostService_AttachTerminalClient, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -361,24 +352,24 @@ func (c *Client) AttachTerminal(ctx context.Context) (hostv1.HostService_AttachT
 	return c.raw.AttachTerminal(ctx)
 }
 
-func (c *Client) SubscribeEvents(ctx context.Context, req *hostv1.SubscribeEventsRequest) (hostv1.HostService_SubscribeEventsClient, error) {
-	return call(c, ctx, req, hostv1.HostServiceClient.SubscribeEvents)
+func (c *Client) SubscribeEvents(ctx context.Context, req *hostv2.SubscribeEventsRequest) (hostv2.HostService_SubscribeEventsClient, error) {
+	return call(c, ctx, req, hostv2.HostServiceClient.SubscribeEvents)
 }
 
-func (c *Client) ListRecentEvents(ctx context.Context, req *hostv1.ListRecentEventsRequest) (*hostv1.ListRecentEventsResponse, error) {
-	return call(c, ctx, req, hostv1.HostServiceClient.ListRecentEvents)
+func (c *Client) ListRecentEvents(ctx context.Context, req *hostv2.ListRecentEventsRequest) (*hostv2.ListRecentEventsResponse, error) {
+	return call(c, ctx, req, hostv2.HostServiceClient.ListRecentEvents)
 }
 
-func (c *Client) ReportHookEvent(ctx context.Context, req *hostv1.ReportHookEventRequest) error {
-	_, err := call(c, ctx, req, hostv1.HostServiceClient.ReportHookEvent)
+func (c *Client) ReportHookEvent(ctx context.Context, req *hostv2.ReportHookEventRequest) error {
+	_, err := call(c, ctx, req, hostv2.HostServiceClient.ReportHookEvent)
 	return err
 }
 
-func (c *Client) DiscoverCapabilities(ctx context.Context, req *hostv1.DiscoverCapabilitiesRequest) (*hostv1.DiscoverCapabilitiesResponse, error) {
-	return call(c, ctx, req, hostv1.HostServiceClient.DiscoverCapabilities)
+func (c *Client) DiscoverCapabilities(ctx context.Context, req *hostv2.DiscoverCapabilitiesRequest) (*hostv2.DiscoverCapabilitiesResponse, error) {
+	return call(c, ctx, req, hostv2.HostServiceClient.DiscoverCapabilities)
 }
 
-func (c *Client) PreviewLaunchPlan(ctx context.Context, req *hostv1.PreviewLaunchPlanRequest) (*hostv1.LaunchPlan, error) {
-	res, err := call(c, ctx, req, hostv1.HostServiceClient.PreviewLaunchPlan)
+func (c *Client) PreviewLaunchPlan(ctx context.Context, req *hostv2.PreviewLaunchPlanRequest) (*hostv2.LaunchPlan, error) {
+	res, err := call(c, ctx, req, hostv2.HostServiceClient.PreviewLaunchPlan)
 	return res.GetPlan(), err
 }

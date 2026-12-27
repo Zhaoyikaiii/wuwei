@@ -8,12 +8,13 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"runtime"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// 检测只使用所选机器已安装的配置。参数和凭据不传到前端或 SSH 命令行。
+// 检测只使用所选机器已安装的配置。参数和凭据不传到前端或命令行。
 type mcpProbe struct {
 	URL         string            `json:"url"`
 	ServerURL   string            `json:"serverUrl"`
@@ -71,7 +72,7 @@ func probeMCP(ctx context.Context, entry map[string]any, peer remoteFiles) (stri
 	var transport mcp.Transport
 	if p.Command != "" {
 		cmd := exec.CommandContext(ctx, p.Command, p.Args...)
-		hideWorkspaceSSH(cmd)
+		hideProbeWindow(cmd)
 		cmd.Env = os.Environ()
 		for k, v := range p.Env {
 			cmd.Env = append(cmd.Env, k+"="+v)
@@ -99,4 +100,52 @@ func probeMCP(ctx context.Context, entry map[string]any, peer remoteFiles) (stri
 	}
 	defer session.Close()
 	return session.InitializeResult().ProtocolVersion, nil
+}
+
+// The web UI can only check the managed Wuwei entry. Never run a command,
+// follow a custom URL, or send arbitrary configuration headers from the file.
+func (h *libraryHost) probeHTTPMCP(ctx context.Context, client, machine string) (string, error) {
+	info := h.mcpInfo()
+	if info == nil || info.Token == "" {
+		return "", errors.New("服务端 HTTP MCP 未启动")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req := AgentFileRequest{
+		Client: client, Local: machine == "", Machine: machine,
+		wuweiURL: info.URL, wuweiToken: info.Token,
+	}
+	var peer remoteFiles
+	if !req.Local {
+		var err error
+		peer, req.wuweiURL, err = h.wsAgentFiles(ctx, machine)
+		if err != nil || req.wuweiURL == "" {
+			return "", errors.New("客户端 MCP 代理未连接")
+		}
+	}
+	dirs := mcpConfigDirs{runtime.GOOS, os.UserHomeDir, os.UserConfigDir}
+	return dirs.probeWuwei(ctx, req, peer)
+}
+
+func (dirs mcpConfigDirs) probeWuwei(ctx context.Context, req AgentFileRequest, peer remoteFiles) (string, error) {
+	req.Kind, req.Action = "mcp", "list"
+	result, err := dirs.agentMCP(ctx, req, peer)
+	if err != nil {
+		return "", errors.New("无法读取客户端 MCP 配置，请检查文件格式和权限")
+	}
+	switch result.WuweiStatus {
+	case "":
+		return "missing", nil
+	case "matched":
+		_, err := probeMCP(ctx, map[string]any{
+			"url":     req.wuweiURL,
+			"headers": map[string]string{"Authorization": "Bearer " + req.wuweiToken},
+		}, peer)
+		if err != nil {
+			return "", err
+		}
+		return "verified", nil
+	default:
+		return result.WuweiStatus, nil
+	}
 }

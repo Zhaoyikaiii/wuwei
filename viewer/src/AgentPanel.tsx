@@ -13,7 +13,7 @@ function TerminalHeading({controller, card, live}: {controller: AgentController;
   const {name, state, label} = terminalHeading(card, live)
   const terminal = card.terminal!
   const title = [...new Set([name, terminal, live?.cwd, card.error].filter(Boolean))].join(' · ')
-  const hasMenu = controller.herdr?.app_available !== false
+  const hasMenu = !terminal.includes('/') && controller.herdr?.app_available !== false
   return (
     <div className="terminal-heading" data-state={state}>
       {hasMenu ? (

@@ -8,7 +8,7 @@ const {classifyFile, countLines, evaluateFile, formatDelta} = require('./check-s
 
 test('accepts standard Conventional Commits headers', () => {
   for (const msg of [
-    'feat(hostd): auto-provision remote wuwei-hostd over SSH',
+    'feat(hostd): connect clients over WebSocket',
     'fix: prevent duplicate event sequence after daemon restart',
     'refactor(acp)!: route Herdr discovery through wuwei-hostd',
     'chore(ci/release): add 5-platform hostd build matrix',
@@ -57,7 +57,7 @@ test('check-size classifies source languages and excludes generated or test file
 
   for (const ignored of [
     'internal/index/rules_test.go',
-    'internal/hostpb/wuwei/host/v1/host.pb.go',
+    'internal/hostpb/wuwei/host/v2/host.pb.go',
     'internal/acp/testdata/herdrpeer/main.go',
     'viewer/src/mygo.ts',
     'viewer/src/locales/en.ts',

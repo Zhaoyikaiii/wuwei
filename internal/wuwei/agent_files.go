@@ -2,16 +2,13 @@ package wuwei
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -22,9 +19,6 @@ import (
 
 	"wuwei.local/app/skills"
 )
-
-//go:embed agent_files.py
-var agentFileScript string
 
 type AgentFileRequest struct {
 	AutoTarget string `json:"auto_target,omitempty"`
@@ -93,41 +87,19 @@ type fileReply struct {
 
 type remoteFiles func(fileOp) (fileReply, error)
 
-func sshAgentFiles(ctx context.Context, target string) (remoteFiles, error) {
-	options, err := (sshMCPTunnelRunner{}).ResolveOptions(ctx, target)
+func (h *libraryHost) wsAgentFiles(ctx context.Context, machine string) (remoteFiles, string, error) {
+	m, call, err := h.hostdHub.Files(machine)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	// SSH 会拼接命令参数，脚本整体引用，配置和文件内容只走标准输入。
-	args := []string{"-T", "-S", "none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=6"}
-	args = append(args, options...)
-	args = append(args, "--", target, "python3 -c '"+strings.ReplaceAll(agentFileScript, "'", "'\\''")+"'")
 	return func(op fileOp) (fileReply, error) {
 		var reply fileReply
-		raw, err := json.Marshal(op)
-		if err != nil {
-			return reply, err
+		raw, err := call(ctx, op)
+		if err == nil {
+			err = json.Unmarshal(raw, &reply)
 		}
-		cmd := exec.CommandContext(ctx, "ssh", args...)
-		hideWorkspaceSSH(cmd)
-		cmd.Stdin = bytes.NewReader(raw)
-		out, err := cmd.Output()
-		if err != nil {
-			if ctx.Err() != nil {
-				return reply, ctx.Err()
-			}
-			var status *exec.ExitError
-			if errors.As(err, &status) {
-				lines := strings.Split(strings.TrimSpace(string(status.Stderr)), "\n")
-				return reply, fmt.Errorf("SSH %s: %s", target, cmp.Or(lines[len(lines)-1], err.Error()))
-			}
-			return reply, err
-		}
-		if err = json.Unmarshal(out, &reply); err != nil {
-			return reply, errors.New("远端返回格式异常，请检查 SSH 和 Python 3")
-		}
-		return reply, nil
-	}, nil
+		return reply, err
+	}, m.MCPURL(), nil
 }
 
 // ManageAgentFiles 必须显式选择本机，失联或缺失的远端目标不能回退到本机。
@@ -147,28 +119,19 @@ func ManageAgentFiles(ctx context.Context, l *Library, req AgentFileRequest) (Ag
 	if req.Local {
 		return dirs.agentFiles(ctx, req, nil)
 	}
-	for _, m := range l.host.ensureMCPTunnels().Statuses() {
-		if m.Name != req.Machine {
-			continue
-		}
-		if req.AutoTarget != "" && (req.AutoTarget != m.Target || m.External || !m.Enabled || m.State != "connected") {
-			return AgentFileResult{}, errors.New("自动修复仅适用于当前桌面版已连接的隧道")
-		}
-		ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
-		defer cancel()
-		peer, err := sshAgentFiles(ctx, cmp.Or(m.Target, m.Name))
-		if err != nil {
-			return AgentFileResult{}, err
-		}
-		if req.wuweiURL != "" {
-			req.wuweiURL = fmt.Sprintf("http://127.0.0.1:%d/mcp", m.RemotePort)
-		}
-		if req.Action == "repair-wuwei" && m.State != "connected" {
-			return AgentFileResult{}, errors.New("请先连接 MCP 隧道")
-		}
-		return dirs.agentFiles(ctx, req, peer)
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
+	peer, endpoint, err := l.host.wsAgentFiles(ctx, req.Machine)
+	if err != nil {
+		return AgentFileResult{}, err
 	}
-	return AgentFileResult{}, errors.New("请选择已配置的 SSH 机器")
+	if req.AutoTarget != "" && (req.AutoTarget != endpoint || endpoint == "") {
+		return AgentFileResult{}, errors.New("客户端 MCP 地址已更改")
+	}
+	if req.wuweiURL != "" {
+		req.wuweiURL = endpoint
+	}
+	return dirs.agentFiles(ctx, req, peer)
 }
 
 var agentFileName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$`)
@@ -208,13 +171,8 @@ func (dirs mcpConfigDirs) agentFiles(ctx context.Context, req AgentFileRequest, 
 	if req.Kind != "skill" {
 		return result, errors.New("未知配置类型")
 	}
-	var roots []string
-	switch req.Client {
-	case "codex":
-		roots = []string{".codex/skills", ".agents/skills"}
-	case "claude-code":
-		roots = []string{".claude/skills"}
-	default:
+	roots := skillRoots(req.Client)
+	if len(roots) == 0 {
 		return result, errors.New("该客户端不支持 Skill")
 	}
 	home, err := dirs.homeDir()
@@ -314,10 +272,7 @@ func (dirs mcpConfigDirs) agentFiles(ctx context.Context, req AgentFileRequest, 
 	op := fileOp{Action: req.Action, Path: req.Name, Replace: req.Replace, Entry: req.entry(), Restore: restore}
 	if req.Action == "install-wuwei" {
 		op.Action = "install"
-		op.Files = []skillFile{
-			{Name: "SKILL.md", Data: []byte(skills.Wuwei)},
-			{Name: "agents/openai.yaml", Data: []byte(skills.OpenAI)},
-		}
+		op.Files = builtinSkill()
 	} else if req.Action == "install" {
 		op.Files, err = readSkill(dest)
 		if err != nil {
@@ -329,6 +284,23 @@ func (dirs mcpConfigDirs) agentFiles(ctx context.Context, req AgentFileRequest, 
 	}
 	reply, err := peer(op)
 	return AgentFileResult{Path: reply.Path, Backup: reply.Backup}, err
+}
+
+func builtinSkill() []skillFile {
+	return []skillFile{
+		{Name: "SKILL.md", Data: []byte(skills.Wuwei)},
+		{Name: "agents/openai.yaml", Data: []byte(skills.OpenAI)},
+	}
+}
+
+func skillRoots(client string) []string {
+	switch client {
+	case "codex":
+		return []string{".codex/skills", ".agents/skills"}
+	case "claude-code":
+		return []string{".claude/skills"}
+	}
+	return nil
 }
 
 func validSkillPath(roots []string, name string) bool {

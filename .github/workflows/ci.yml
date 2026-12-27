@@ -69,7 +69,7 @@ jobs:
           go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
       - run: buf lint
         working-directory: proto
-      - name: Check compatibility with the PR base
+      - name: Check compatibility within the host API major version
         if: github.event_name == 'pull_request'
         working-directory: proto
         shell: bash
@@ -77,8 +77,10 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           git cat-file -e "$BASE_SHA^{commit}"
-          if ! git cat-file -e "$BASE_SHA:proto/wuwei/host/v1/host.proto" 2>/dev/null; then
-            echo "No host schema on the PR base yet. Skipping breaking check."
+          schema=wuwei/host/v2/host.proto
+          test -f "$schema"
+          if ! git cat-file -e "$BASE_SHA:proto/$schema" 2>/dev/null; then
+            echo "This PR introduces the host v2 API. No v2 schema on the PR base."
             exit 0
           fi
           # Compare the exact base tree, even if the branch has since moved.

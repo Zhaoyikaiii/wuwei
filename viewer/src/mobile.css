@@ -102,6 +102,22 @@
 .mobile-row[data-unread=true] strong::before{content:"";vertical-align:middle;color:var(--accent);margin-right:8px}
 .mobile-info,.mobile-reader{padding:16px;overflow-wrap:anywhere}
 .mobile-info .mobile-meta{flex-wrap:wrap}
+.mobile-machine-status .machine-group{padding-top:20px}
+.mobile-machine-status .machine-open{min-height:36px}
+.mobile-machine-status .machine-totals{padding-top:0}
+.mobile-machine-status .machine-list{margin-bottom:16px}
+.mobile-machine-status :is(.machine-skill,.device-forget,.device-upgrade>.text-button,.device-details>summary,.device-versions button,.device-versions input){min-height:36px}
+.mobile-machine-status .device-versions input{font-size:16px}
+.mobile-skills .agent-files{padding:16px;gap:12px}
+.mobile-skills .agent-files .skill-items{flex:none;min-height:0}
+.mobile-skills .agent-files :is(select,input[type=search]){min-width:0;min-height:38px;border:1px solid var(--line);background:var(--paper);color:var(--ink);padding:6px 8px;font-size:14px;border-radius:var(--r-xs)}
+.mobile-skills .agent-files button{min-height:36px}
+.mobile-skills .agent-files p{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.mobile-skills .agent-files [role=alert]{color:var(--danger)}
+.mobile-skills .agent-files input[type=checkbox]{width:18px;height:18px}
+.mobile-skills .agent-files .agent-remove{opacity:1}
+.mobile-skills .agent-files .agent-file-name{min-height:44px}
+.mobile-skills .agent-files .agent-file-name strong{font-size:14px}
 .mobile-info h2{font-size:16px;margin-bottom:8px}
 .mobile-info h3{font-size:14px;margin-bottom:8px}
 .mobile-info p{margin-top:8px;font-size:13px;white-space:pre-wrap;color:var(--text)}

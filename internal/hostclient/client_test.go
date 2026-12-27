@@ -18,11 +18,11 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 )
 
 type testHost struct {
-	hostv1.UnimplementedHostServiceServer
+	hostv2.UnimplementedHostServiceServer
 }
 
 func serveHost(t *testing.T) string {
@@ -32,84 +32,75 @@ func serveHost(t *testing.T) string {
 		t.Fatal(err)
 	}
 	server := grpc.NewServer()
-	hostv1.RegisterHostServiceServer(server, testHost{})
+	hostv2.RegisterHostServiceServer(server, testHost{})
 	go server.Serve(ln)
 	t.Cleanup(server.Stop)
 	return ln.Addr().String()
 }
 
-func (testHost) GetHostInfo(context.Context, *hostv1.GetHostInfoRequest) (*hostv1.GetHostInfoResponse, error) {
-	return &hostv1.GetHostInfoResponse{Host: &hostv1.HostInfo{Hostname: "test", HookEndpoint: "http://localhost/hook"}}, nil
+func (testHost) GetHostInfo(context.Context, *hostv2.GetHostInfoRequest) (*hostv2.GetHostInfoResponse, error) {
+	return &hostv2.GetHostInfoResponse{Host: &hostv2.HostInfo{Hostname: "test", HookEndpoint: "http://localhost/hook"}}, nil
 }
 
-func (testHost) ListMachines(context.Context, *hostv1.ListMachinesRequest) (*hostv1.ListMachinesResponse, error) {
-	return &hostv1.ListMachinesResponse{Machines: []*hostv1.MachineInfo{{Name: "local", Local: true}}}, nil
+func (testHost) ListMachines(context.Context, *hostv2.ListMachinesRequest) (*hostv2.ListMachinesResponse, error) {
+	return &hostv2.ListMachinesResponse{Machines: []*hostv2.MachineInfo{{Name: "local", Local: true}}}, nil
 }
 
-func (testHost) AddMachine(_ context.Context, r *hostv1.AddMachineRequest) (*hostv1.AddMachineResponse, error) {
-	return &hostv1.AddMachineResponse{Machine: &hostv1.MachineInfo{Name: r.Name, Target: r.Target}}, nil
+func (testHost) GetAgent(_ context.Context, r *hostv2.GetAgentRequest) (*hostv2.GetAgentResponse, error) {
+	return &hostv2.GetAgentResponse{Agent: &hostv2.AgentInstance{AgentId: r.AgentId}}, nil
 }
 
-func (testHost) ConnectMachine(_ context.Context, r *hostv1.ConnectMachineRequest) (*hostv1.ConnectMachineResponse, error) {
-	return &hostv1.ConnectMachineResponse{Machine: &hostv1.MachineInfo{Name: r.Name, State: "connected"}}, nil
+func (testHost) LabelAgent(_ context.Context, r *hostv2.LabelAgentRequest) (*hostv2.LabelAgentResponse, error) {
+	return &hostv2.LabelAgentResponse{Agent: &hostv2.AgentInstance{AgentId: r.AgentId, Labels: r.Labels}}, nil
 }
 
-func (testHost) RemoveMachine(_ context.Context, r *hostv1.RemoveMachineRequest) (*hostv1.RemoveMachineResponse, error) {
-	if r.Name != "remote" {
-		return nil, status.Error(codes.NotFound, "machine not found")
-	}
-	return &hostv1.RemoveMachineResponse{}, nil
-}
-
-func (testHost) GetAgent(_ context.Context, r *hostv1.GetAgentRequest) (*hostv1.GetAgentResponse, error) {
-	return &hostv1.GetAgentResponse{Agent: &hostv1.AgentInstance{AgentId: r.AgentId}}, nil
-}
-
-func (testHost) LabelAgent(_ context.Context, r *hostv1.LabelAgentRequest) (*hostv1.LabelAgentResponse, error) {
-	return &hostv1.LabelAgentResponse{Agent: &hostv1.AgentInstance{AgentId: r.AgentId, Labels: r.Labels}}, nil
-}
-
-func (testHost) SendKeys(_ context.Context, r *hostv1.SendKeysRequest) (*hostv1.SendKeysResponse, error) {
+func (testHost) SendKeys(_ context.Context, r *hostv2.SendKeysRequest) (*hostv2.SendKeysResponse, error) {
 	if r.AgentId != "term" || !slices.Equal(r.Keys, []string{"test", "Enter"}) {
 		return nil, status.Error(codes.InvalidArgument, "wrong keystrokes")
 	}
-	return &hostv1.SendKeysResponse{}, nil
+	return &hostv2.SendKeysResponse{}, nil
 }
 
-func (testHost) InterruptAgent(_ context.Context, r *hostv1.InterruptAgentRequest) (*hostv1.InterruptAgentResponse, error) {
+func (testHost) InterruptAgent(_ context.Context, r *hostv2.InterruptAgentRequest) (*hostv2.InterruptAgentResponse, error) {
 	if r.AgentId != "term" {
 		return nil, status.Error(codes.NotFound, "agent not found")
 	}
-	return &hostv1.InterruptAgentResponse{}, nil
+	return &hostv2.InterruptAgentResponse{}, nil
 }
 
-func (testHost) ReadOutput(_ context.Context, r *hostv1.ReadOutputRequest) (*hostv1.ReadOutputResponse, error) {
-	return &hostv1.ReadOutputResponse{Text: fmt.Sprintf("%s-%d", r.AgentId, r.Lines)}, nil
+func (testHost) ReadOutput(_ context.Context, r *hostv2.ReadOutputRequest) (*hostv2.ReadOutputResponse, error) {
+	return &hostv2.ReadOutputResponse{Text: fmt.Sprintf("%s-%d", r.AgentId, r.Lines)}, nil
 }
 
-func (testHost) SubscribeEvents(r *hostv1.SubscribeEventsRequest, s hostv1.HostService_SubscribeEventsServer) error {
-	event := &hostv1.HostEvent{AgentId: r.AgentId, Seq: r.AfterSeq + 1}
-	if err := s.Send(&hostv1.SubscribeEventsResponse{Event: event}); err != nil {
+func (testHost) SubscribeEvents(r *hostv2.SubscribeEventsRequest, s hostv2.HostService_SubscribeEventsServer) error {
+	event := &hostv2.HostEvent{AgentId: r.AgentId, Seq: r.AfterSeq + 1}
+	if err := s.Send(&hostv2.SubscribeEventsResponse{Event: event}); err != nil {
 		return err
 	}
 	<-s.Context().Done()
 	return s.Context().Err()
 }
 
-func (testHost) AttachTerminal(s hostv1.HostService_AttachTerminalServer) error {
+func (testHost) AttachTerminal(s hostv2.HostService_AttachTerminalServer) error {
 	init, err := s.Recv()
 	if err != nil {
 		return err
 	}
-	ready := &hostv1.TerminalAttachReady{Cols: init.GetInit().GetCols(), Agent: &hostv1.AgentInstance{AgentId: init.GetInit().GetAgentId()}}
-	if err := s.Send(&hostv1.AttachTerminalResponse{Frame: &hostv1.AttachTerminalResponse_Ready{Ready: ready}}); err != nil {
+	ready := &hostv2.TerminalAttachReady{Cols: init.GetInit().GetCols(), Agent: &hostv2.AgentInstance{AgentId: init.GetInit().GetAgentId()}}
+	if err := s.Send(&hostv2.AttachTerminalResponse{Frame: &hostv2.AttachTerminalResponse_Ready{Ready: ready}}); err != nil {
 		return err
 	}
 	data, err := s.Recv()
 	if err != nil {
 		return err
 	}
-	return s.Send(&hostv1.AttachTerminalResponse{Frame: &hostv1.AttachTerminalResponse_OutputData{OutputData: data.GetInputData()}})
+	return s.Send(&hostv2.AttachTerminalResponse{Frame: &hostv2.AttachTerminalResponse_OutputData{OutputData: data.GetInputData()}})
+}
+
+func TestDialRejectsNonlocalDaemon(t *testing.T) {
+	if _, err := Dial(t.Context(), Options{Addr: "192.0.2.1:4444"}); err == nil || !strings.Contains(err.Error(), "connect-ws") {
+		t.Fatal(err)
+	}
 }
 
 func TestDirectDial(t *testing.T) {
@@ -135,15 +126,6 @@ func TestDirectDial(t *testing.T) {
 	if ms, err := c.ListMachines(ctx); err != nil || len(ms) != 1 || !ms[0].Local {
 		t.Fatalf("machines: %v %v", ms, err)
 	}
-	if m, err := c.AddMachine(ctx, &hostv1.AddMachineRequest{Name: "remote", Target: "server"}); err != nil || m.GetTarget() != "server" {
-		t.Fatalf("add: %v %v", m, err)
-	}
-	if m, err := c.ConnectMachine(ctx, "remote"); err != nil || m.GetName() != "remote" || m.State != "connected" {
-		t.Fatalf("connect: %v %v", m, err)
-	}
-	if err := c.RemoveMachine(ctx, "remote"); err != nil {
-		t.Fatal(err)
-	}
 	if a, err := c.GetAgent(ctx, "term"); err != nil || a.GetAgentId() != "term" {
 		t.Fatalf("get: %v %v", a, err)
 	}
@@ -156,7 +138,7 @@ func TestDirectDial(t *testing.T) {
 	if err := c.InterruptAgent(ctx, "term"); err != nil {
 		t.Fatal(err)
 	}
-	if res, err := c.ReadOutput(ctx, &hostv1.ReadOutputRequest{AgentId: "term", Lines: 4}); err != nil || res.GetText() != "term-4" {
+	if res, err := c.ReadOutput(ctx, &hostv2.ReadOutputRequest{AgentId: "term", Lines: 4}); err != nil || res.GetText() != "term-4" {
 		t.Fatalf("output: %v %v", res, err)
 	}
 	if err := c.Close(); err != nil {
@@ -183,7 +165,7 @@ func TestHostStreams(t *testing.T) {
 	defer c.Close()
 	subCtx, stop := context.WithCancel(ctx)
 	defer stop()
-	sub, err := c.SubscribeEvents(subCtx, &hostv1.SubscribeEventsRequest{AgentId: "term", AfterSeq: 41})
+	sub, err := c.SubscribeEvents(subCtx, &hostv2.SubscribeEventsRequest{AgentId: "term", AfterSeq: 41})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,14 +180,14 @@ func TestHostStreams(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	init := &hostv1.TerminalAttachInit{AgentId: "term", Cols: 80}
-	if err := term.Send(&hostv1.AttachTerminalRequest{Frame: &hostv1.AttachTerminalRequest_Init{Init: init}}); err != nil {
+	init := &hostv2.TerminalAttachInit{AgentId: "term", Cols: 80}
+	if err := term.Send(&hostv2.AttachTerminalRequest{Frame: &hostv2.AttachTerminalRequest_Init{Init: init}}); err != nil {
 		t.Fatal(err)
 	}
 	if r, err := term.Recv(); err != nil || r.GetReady().GetCols() != 80 || r.GetReady().GetAgent().GetAgentId() != "term" {
 		t.Fatalf("ready: %v %v", r, err)
 	}
-	if err := term.Send(&hostv1.AttachTerminalRequest{Frame: &hostv1.AttachTerminalRequest_InputData{InputData: []byte("ls\n")}}); err != nil {
+	if err := term.Send(&hostv2.AttachTerminalRequest{Frame: &hostv2.AttachTerminalRequest_InputData{InputData: []byte("ls\n")}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := term.CloseSend(); err != nil {

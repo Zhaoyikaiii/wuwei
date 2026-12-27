@@ -4,14 +4,6 @@ import { bind, event } from "mygo-runtime";
 
 // ---- Types ----
 
-export interface AddMachineRequest {
-  name?: string;
-  target?: string;
-  via?: string;
-  session?: string;
-  temporary?: boolean;
-}
-
 /** 旧备份没有记录所属客户端、Skill 根目录或 MCP 服务名，不能猜测还原目标。 */
 export interface AgentBackup {
   id: string;
@@ -154,13 +146,6 @@ export interface BoardMove {
   expected_hash: string;
 }
 
-export interface BoardReviewSession {
-  agent_id: string;
-  machine: string;
-  created_ms: number;
-  turn: number;
-}
-
 export interface BoardMoveRequest {
   field: string;
   moves: BoardMove[];
@@ -173,6 +158,13 @@ export interface BoardRequest {
   field?: string;
   all_values?: boolean;
   fields?: string[];
+}
+
+export interface BoardReviewSession {
+  agent_id: string;
+  machine: string;
+  created_ms: number;
+  turn: number;
 }
 
 export interface CanvasNoteRequest {
@@ -230,6 +222,21 @@ export interface Config {
 export interface CreateRequest {
   path: string;
   content: string | null;
+}
+
+export interface DeviceRequest {
+  action: string;
+  name?: string;
+  last_seen_ms?: number;
+  version?: string;
+}
+
+export interface DeviceUpgrade {
+  status: string;
+  version: string;
+  sha256?: string;
+  size?: number;
+  error?: string;
 }
 
 export type EdgeDirection = "in" | "out" | "both";
@@ -402,15 +409,20 @@ export interface HerdrInboxItem {
 }
 
 export interface HerdrMachine {
+  transport: string;
   name: string;
   host?: string;
-  target?: string;
+  os?: string;
+  arch?: string;
   state?: string;
   version?: string;
-  session?: string;
-  temporary?: boolean;
-  via?: boolean;
   local?: boolean;
+  mcp_port?: number;
+  hostd_version?: string;
+  can_upgrade?: boolean;
+  connected_ms?: number;
+  last_seen_ms?: number;
+  latency_ms?: number;
 }
 
 export interface HerdrStatus {
@@ -560,36 +572,16 @@ export interface MCPInstallResult {
   backup_path?: string;
 }
 
-/**
- * MCPStatusSnapshot aggregates local HTTP MCP availability and all managed
- * remote MCP reverse tunnels for live UI display.
- */
 export interface MCPStatusSnapshot {
   available: boolean;
-  url?: string;
   port?: number;
-  token?: string;
-  vault_root?: string;
-  tunnels: MCPTunnelStatus[];
-}
-
-/**
- * MCPTunnelStatus describes a single managed remote SSH reverse tunnel exposing
- * Wuwei's local HTTP MCP endpoint on a remote host's loopback interface.
- */
-export interface MCPTunnelStatus {
-  name: string;
-  target: string;
-  enabled: boolean;
-  local_port: number;
-  remote_port: number;
-  /** "connected" | "connecting" | "reconnecting" | "disabled" | "error" */
-  state: string;
-  external?: boolean;
-  error?: string;
-  connected_at?: string;
-  last_checked_at?: string;
-  attempts?: number;
+  url?: string;
+  clients: HerdrMachine[];
+  offline?: HerdrMachine[];
+  bundled_version?: string;
+  target_version?: string;
+  upgrades?: Record<string, DeviceUpgrade>;
+  device_warning?: boolean;
 }
 
 export interface ModelChoice {
@@ -1092,6 +1084,31 @@ export interface Settings {
   acp?: Config;
 }
 
+/**
+ * An explicit empty machine selects the server. A missing or offline peer
+ * must never redirect a write to the server.
+ */
+export interface SkillRequest {
+  action: string;
+  client: string;
+  machine: string | null;
+  source?: string;
+  name?: string;
+  expected?: string;
+  source_version?: string;
+  backup_id?: string;
+}
+
+export interface SkillResult {
+  items?: Record<string, string>;
+  sources?: Record<string, string>;
+  changes?: Record<string, string[]>;
+  history?: AgentBackup[];
+  preview?: string;
+  fingerprint?: string;
+  backed_up?: boolean;
+}
+
 export interface SpawnHerdrRequest {
   vault_root?: string;
   group_id?: string;
@@ -1129,6 +1146,13 @@ export interface TrashedNote {
   id: string;
   path: string;
   modified: number;
+}
+
+export interface UpgradeRequest {
+  name: string;
+  connected_ms: number;
+  version: string;
+  sha256: string;
 }
 
 /** UsageBucket represents a single rate-limit or quota window reported by an agent provider. */
@@ -1489,7 +1513,7 @@ export const Desktop = {
   gitSync: bind<[GitSyncTarget], GitActionResult>("Desktop.GitSync", (target: GitSyncTarget) => [target]),
   /** A desktop close must wait for the renderer to save drafts and finish Git I/O. */
   guardClose: bind<[boolean], void>("Desktop.GuardClose", (ready: boolean) => [ready]),
-  installHTTPMCP: bind<[string, string, string], MCPInstallResult>("Desktop.InstallHTTPMCP", (clientID: string, machine: string, target: string) => [clientID, machine, target]),
+  installHTTPMCP: bind<[string, string], MCPInstallResult>("Desktop.InstallHTTPMCP", (clientID: string, machine: string) => [clientID, machine]),
   installMCP: bind<[string, string], MCPInstallResult>("Desktop.InstallMCP", (clientID: string, cli: string) => [clientID, cli]),
   /**
    * Language returns the preference, which can differ from the displayed locale
@@ -1497,32 +1521,31 @@ export const Desktop = {
    */
   language: bind<[], string>("Desktop.Language", () => []),
   mcpCommand: bind<[], string>("Desktop.MCPCommand", () => []),
-  mcpTunnels: bind<[], MCPStatusSnapshot>("Desktop.MCPTunnels", () => []),
+  mcpStatus: bind<[], MCPStatusSnapshot>("Desktop.MCPStatus", () => []),
   manageAgentFiles: bind<[AgentFileRequest], AgentFileResult>("Desktop.ManageAgentFiles", (req: AgentFileRequest) => [req]),
+  manageSkills: bind<[SkillRequest], SkillResult>("Desktop.ManageSkills", (req: SkillRequest) => [req]),
   openRecent: bind<[string], string>("Desktop.OpenRecent", (root: string) => [root]),
   preferences: bind<[], Settings>("Desktop.Preferences", () => []),
-  reconnectMCPTunnel: bind<[string], MCPStatusSnapshot>("Desktop.ReconnectMCPTunnel", (name: string) => [name]),
   removeRecent: bind<[string], string>("Desktop.RemoveRecent", (root: string) => [root]),
   revealPath: bind<[string], void>("Desktop.RevealPath", (relPath: string) => [relPath]),
   setLanguage: bind<[string], void>("Desktop.SetLanguage", (preference: string) => [preference]),
-  setMCPTunnel: bind<[string, string, boolean, number], MCPStatusSnapshot>("Desktop.SetMCPTunnel", (name: string, target: string, enabled: boolean, remotePort: number) => [name, target, enabled, remotePort]),
   /** The viewer owns the saved preference. Match native controls and menus to it. */
   setTheme: bind<[string], void>("Desktop.SetTheme", (preference: string) => [preference]),
   syncAnnotations: bind<[string, string[]], boolean>("Desktop.SyncAnnotations", (root: string, paths: string[]) => [root, paths]),
   syncWorkspaceState: bind<[WorkspaceStateSnapshot], void>("Desktop.SyncWorkspaceState", (snap: WorkspaceStateSnapshot) => [snap]),
   tryDemo: bind<[], string>("Desktop.TryDemo", () => []),
+  updateDevice: bind<[DeviceRequest], MCPStatusSnapshot>("Desktop.UpdateDevice", (req: DeviceRequest) => [req]),
+  upgradeDevice: bind<[UpgradeRequest], MCPStatusSnapshot>("Desktop.UpgradeDevice", (req: UpgradeRequest) => [req]),
   watchPersonal: bind<[string], void>("Desktop.WatchPersonal", (key: string) => [key]),
 } as const;
 
 export const Agent = {
-  addHerdrMachine: bind<[AddMachineRequest], HerdrMachine>("Agent.AddHerdrMachine", (req: AddMachineRequest) => [req]),
   bindHerdr: bind<[BindHerdrRequest], HerdrTerminal>("Agent.BindHerdr", (req: BindHerdrRequest) => [req]),
   cancel: bind<[string, string], void>("Agent.Cancel", (cardID: string, turnID: string) => [cardID, turnID]),
   capabilityCatalog: bind<[string, string], Record<string, CapabilityCatalog>>("Agent.CapabilityCatalog", (kind: string, machine: string) => [kind, machine]),
   close: bind<[string], void>("Agent.Close", (cardID: string) => [cardID]),
   closeAll: bind<[], void>("Agent.CloseAll", () => []),
   config: bind<[], Config>("Agent.Config", () => []),
-  connectHerdrMachine: bind<[string], HerdrMachine>("Agent.ConnectHerdrMachine", (name: string) => [name]),
   externalHerdr: bind<[string, string], HerdrTerminal[]>("Agent.ExternalHerdr", (vaultRoot: string, groupID: string) => [vaultRoot, groupID]),
   focusHerdr: bind<[string, string], void>("Agent.FocusHerdr", (terminal: string, mode: string) => [terminal, mode]),
   herdr: bind<[string, string], HerdrStatus>("Agent.Herdr", (vaultRoot: string, groupID: string) => [vaultRoot, groupID]),
@@ -1534,7 +1557,6 @@ export const Agent = {
   prompt: bind<[PromptRequest], void>("Agent.Prompt", (req: PromptRequest) => [req]),
   providers: bind<[], ProviderInfo[]>("Agent.Providers", () => []),
   proxy: bind<[], ProxyInfo>("Agent.Proxy", () => []),
-  removeHerdrMachine: bind<[string], void>("Agent.RemoveHerdrMachine", (name: string) => [name]),
   respondPermission: bind<[string, string], void>("Agent.RespondPermission", (reqID: string, optID: string) => [reqID, optID]),
   saveConfig: bind<[Config], void>("Agent.SaveConfig", (cfg: Config) => [cfg]),
   sendHerdrKeys: bind<[string, string[]], void>("Agent.SendHerdrKeys", (t: string, keys: string[]) => [t, keys]),
@@ -1576,7 +1598,6 @@ export const events = {
   wuweiCommand: event<string>("wuwei:command"),
   wuweiAgent: event<Event>("wuwei:agent"),
   wuweiHerdr: event<boolean>("wuwei:herdr"),
-  wuweiMcpTunnel: event<MCPStatusSnapshot>("wuwei:mcp-tunnel"),
   wuweiWorkspace: event<WorkspaceGroupAction>("wuwei:workspace"),
   wuweiPdf: event<PDFRequest>("wuwei:pdf"),
 } as const;

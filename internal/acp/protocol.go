@@ -206,15 +206,20 @@ type PermissionRequest struct {
 }
 
 type HerdrMachine struct {
-	Name      string `json:"name"`
-	Host      string `json:"host,omitempty"`
-	Target    string `json:"target,omitempty"`
-	State     string `json:"state,omitempty"`
-	Version   string `json:"version,omitempty"`
-	Session   string `json:"session,omitempty"`
-	Temporary bool   `json:"temporary,omitempty"`
-	Via       bool   `json:"via,omitempty"`
-	Local     bool   `json:"local,omitempty"`
+	Transport    string `json:"transport"`
+	Name         string `json:"name"`
+	Host         string `json:"host,omitempty"`
+	OS           string `json:"os,omitempty"`
+	Arch         string `json:"arch,omitempty"`
+	State        string `json:"state,omitempty"`
+	Version      string `json:"version,omitempty"`
+	Local        bool   `json:"local,omitempty"`
+	MCPPort      uint16 `json:"mcp_port,omitempty"`
+	HostdVersion string `json:"hostd_version,omitempty"`
+	CanUpgrade   bool   `json:"can_upgrade,omitempty"`
+	ConnectedMS  int64  `json:"connected_ms,omitempty"`
+	LastSeenMS   int64  `json:"last_seen_ms,omitempty"`
+	LatencyMS    int64  `json:"latency_ms,omitempty"`
 }
 
 type HerdrTemplate struct {
@@ -285,14 +290,6 @@ type BindHerdrRequest struct {
 	Terminal  string `json:"terminal"`
 	VaultRoot string `json:"vault_root,omitempty"`
 	GroupID   string `json:"group_id,omitempty"`
-}
-
-type AddMachineRequest struct {
-	Name      string `json:"name,omitempty"`
-	Target    string `json:"target,omitempty"`
-	Via       string `json:"via,omitempty"`
-	Session   string `json:"session,omitempty"`
-	Temporary bool   `json:"temporary,omitempty"`
 }
 
 type rpcMessage struct {

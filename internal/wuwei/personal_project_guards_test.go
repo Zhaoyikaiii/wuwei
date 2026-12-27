@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"google.golang.org/grpc"
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 	"wuwei.local/app/internal/index"
 )
 
@@ -27,14 +27,14 @@ func TestProjectAssignmentChecksDiskAndAvailability(t *testing.T) {
 			var sends atomic.Int32
 			installMockHost(t, grpc.UnaryInterceptor(func(ctx context.Context, in any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
 				switch r := in.(type) {
-				case *hostv1.GetAgentRequest:
-					a := &hostv1.AgentInstance{AgentId: r.AgentId, Machine: "devbox", CreatedMs: 124, Source: hostv1.AgentSource_AGENT_SOURCE_MANAGED_HERDR, State: "live", Controllable: true, Kind: "shell"}
+				case *hostv2.GetAgentRequest:
+					a := &hostv2.AgentInstance{AgentId: r.AgentId, Machine: "devbox", CreatedMs: 124, Source: hostv2.AgentSource_AGENT_SOURCE_MANAGED_HERDR, State: "live", Controllable: true, Kind: "shell"}
 					if scenario != "unreported state" {
 						a.Kind = "codex"
-						a.Status = &hostv1.AgentStatus{State: "idle"}
+						a.Status = &hostv2.AgentStatus{State: "idle"}
 					}
-					return &hostv1.GetAgentResponse{Agent: a}, nil
-				case *hostv1.SendPromptRequest:
+					return &hostv2.GetAgentResponse{Agent: a}, nil
+				case *hostv2.SendPromptRequest:
 					sends.Add(1)
 				}
 				return next(ctx, in)
@@ -88,28 +88,28 @@ func TestProjectTurnFenceAndRebind(t *testing.T) {
 			expected := max(receipt, 8)
 			installMockHost(t, grpc.UnaryInterceptor(func(ctx context.Context, in any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
 				switch r := in.(type) {
-				case *hostv1.GetAgentRequest:
-					a := &hostv1.AgentInstance{AgentId: r.AgentId, Machine: b.Machine, CreatedMs: b.Created, VaultRoot: b.Root, Source: hostv1.AgentSource_AGENT_SOURCE_MANAGED_HERDR,
-						State: "live", Turn: 7, Status: &hostv1.AgentStatus{State: "done", Message: "previous result"}}
+				case *hostv2.GetAgentRequest:
+					a := &hostv2.AgentInstance{AgentId: r.AgentId, Machine: b.Machine, CreatedMs: b.Created, VaultRoot: b.Root, Source: hostv2.AgentSource_AGENT_SOURCE_MANAGED_HERDR,
+						State: "live", Turn: 7, Status: &hostv2.AgentStatus{State: "done", Message: "previous result"}}
 					switch stage.Load() {
 					case 1:
 						a.Turn = expected - 1
 					case 2:
 						a.Turn = expected - 1
-						a.Status = &hostv1.AgentStatus{State: "working"}
+						a.Status = &hostv2.AgentStatus{State: "working"}
 					case 3:
 						a.Turn = expected
 						a.Status.Message = "new result"
 					case 4:
 						a.VaultRoot = b.Root + "-other"
 						a.Turn = expected + 1
-						a.Status = &hostv1.AgentStatus{State: "blocked", Message: "other vault"}
+						a.Status = &hostv2.AgentStatus{State: "blocked", Message: "other vault"}
 					}
-					return &hostv1.GetAgentResponse{Agent: a}, nil
-				case *hostv1.SendPromptRequest:
-					return &hostv1.SendPromptResponse{Accepted: true, Turn: receipt}, nil
-				case *hostv1.ListRecentEventsRequest:
-					return &hostv1.ListRecentEventsResponse{}, nil
+					return &hostv2.GetAgentResponse{Agent: a}, nil
+				case *hostv2.SendPromptRequest:
+					return &hostv2.SendPromptResponse{Accepted: true, Turn: receipt}, nil
+				case *hostv2.ListRecentEventsRequest:
+					return &hostv2.ListRecentEventsResponse{}, nil
 				}
 				return next(ctx, in)
 			}))
@@ -169,11 +169,11 @@ func TestProjectReassignmentRetainsTurnAfterWriteConflict(t *testing.T) {
 	}
 	req.BoardFollow.ProjectVersion = note.ContentHash
 	installMockHost(t, grpc.UnaryInterceptor(func(ctx context.Context, in any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
-		if r, ok := in.(*hostv1.GetAgentRequest); ok {
-			return &hostv1.GetAgentResponse{Agent: &hostv1.AgentInstance{
+		if r, ok := in.(*hostv2.GetAgentRequest); ok {
+			return &hostv2.GetAgentResponse{Agent: &hostv2.AgentInstance{
 				AgentId: r.AgentId, Machine: tracked.Machine, CreatedMs: tracked.Created,
-				Source: hostv1.AgentSource_AGENT_SOURCE_MANAGED_HERDR, State: "live", Turn: 7,
-				Status: &hostv1.AgentStatus{State: "done"},
+				Source: hostv2.AgentSource_AGENT_SOURCE_MANAGED_HERDR, State: "live", Turn: 7,
+				Status: &hostv2.AgentStatus{State: "done"},
 			}}, nil
 		}
 		return next(ctx, in)

@@ -1,0 +1,7 @@
+{
+  "name": "Wuwei",
+  "identifier": "io.github.zhaoyikaiii.wuwei",
+  "version": "0.4.0",
+  "icon": "../desktop/icon.png",
+  "out": "../../build/client"
+}

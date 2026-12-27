@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 	"wuwei.local/app/internal/index"
 	"wuwei.local/app/internal/personal"
 )
@@ -13,7 +13,7 @@ import (
 func boardChat(root string) personalChatRequest {
 	return personalChatRequest{
 		personalInput: personalInput{ExcludeContext: true},
-		Message:       "执行回归", AgentID: "board/example",
+		Message:       "执行回归", AgentID: "board-example",
 		BoardFollow: &boardFollowRequest{Root: root, Path: "tasks/ship.md", Machine: "devbox", Created: 124, SyncStatus: "todo"},
 	}
 }
@@ -31,9 +31,9 @@ func TestBoardSendFollowAndStop(t *testing.T) {
 		!strings.Contains(out.Assistant.Content, "已开启进度跟进") || len(out.Assistant.Tools) != 2 {
 		t.Fatalf("unexpected board receipt: %+v", out.Assistant)
 	}
-	get := &hostv1.GetAgentRequest{AgentId: req.AgentID}
+	get := &hostv2.GetAgentRequest{AgentId: req.AgentID}
 	host.check(t, get)
-	host.check(t, &hostv1.SendPromptRequest{AgentId: req.AgentID, Text: req.Message})
+	host.check(t, &hostv2.SendPromptRequest{AgentId: req.AgentID, Text: req.Message})
 	host.check(t, get)
 	// A lost HTTP response can be retried even after the watched task moved.
 	call("chat", req, 202, nil)
@@ -121,17 +121,17 @@ func TestBoardFollowRejectsStaleOrPrivateTargets(t *testing.T) {
 	if len(host.requests) != 0 {
 		t.Fatal("invalid target reached the host")
 	}
-	for _, id := range []string{"board/replaced", "unmanaged", "board/rejected"} {
+	for _, id := range []string{"board-replaced", "unmanaged", "board-rejected"} {
 		q := boardChat(root)
 		q.AgentID = id
-		if id == "board/replaced" {
+		if id == "board-replaced" {
 			q.BoardFollow.Created++
 		}
 		var out chatResult
 		awaitChat(t, call, q, &out)
-		host.check(t, &hostv1.GetAgentRequest{AgentId: id})
-		if id == "board/rejected" {
-			host.check(t, &hostv1.SendPromptRequest{AgentId: id, Text: q.Message})
+		host.check(t, &hostv2.GetAgentRequest{AgentId: id})
+		if id == "board-rejected" {
+			host.check(t, &hostv2.SendPromptRequest{AgentId: id, Text: q.Message})
 		}
 		if len(host.requests) != 0 || out.Assistant.Status != "error" {
 			t.Fatal("unexpected delivery", id)
@@ -174,20 +174,20 @@ func TestBoardRecipientWithoutWritePermission(t *testing.T) {
 	req.BoardFollow = nil
 	var out chatResult
 	awaitChat(t, call, req, &out)
-	host.check(t, &hostv1.GetAgentRequest{AgentId: req.AgentID})
-	host.check(t, &hostv1.SendPromptRequest{AgentId: req.AgentID, Text: req.Message})
+	host.check(t, &hostv2.GetAgentRequest{AgentId: req.AgentID})
+	host.check(t, &hostv2.SendPromptRequest{AgentId: req.AgentID, Text: req.Message})
 	if out.Assistant.Status != "done" || out.User.BoardPath != "" || len(out.Assistant.Tools) != 1 {
 		t.Fatalf("unexpected direct receipt: %+v", out.Assistant)
 	}
 	req.BoardRecipient.Created++
 	awaitChat(t, call, req, &out)
-	host.check(t, &hostv1.GetAgentRequest{AgentId: req.AgentID})
+	host.check(t, &hostv2.GetAgentRequest{AgentId: req.AgentID})
 	if len(host.requests) != 0 || out.Assistant.Status != "error" {
 		t.Fatal("delivered to a reused session id")
 	}
 	req.Message = "/logs"
 	awaitChat(t, call, req, &out)
-	host.check(t, &hostv1.GetAgentRequest{AgentId: req.AgentID})
+	host.check(t, &hostv2.GetAgentRequest{AgentId: req.AgentID})
 	if len(host.requests) != 0 || out.Assistant.Status != "error" {
 		t.Fatal("queried logs of a reused session id")
 	}
@@ -204,15 +204,15 @@ func TestBoardDeliverySurvivesLocalConflict(t *testing.T) {
 	req.RequestID = strings.Repeat("2", 32)
 	b := req.BoardFollow
 	// An ambiguous marker can only be diagnosed by the guarded editor.
-	original := "---\nstatus: todo\n---\n# Ship\nUser line <!-- wuwei-herdr:626f6172642f6578616d706c65 -->\n"
+	original := "---\nstatus: todo\n---\n# Ship\nUser line <!-- wuwei-herdr:626f6172642d6578616d706c65 -->\n"
 	writeLibraryFile(t, b.Root, b.Path, original)
 	h.current.startIndex()
 	waitForIndex(t, h.current)
 	var out chatResult
 	awaitChat(t, call, req, &out)
-	host.check(t, &hostv1.GetAgentRequest{AgentId: req.AgentID})
-	host.check(t, &hostv1.SendPromptRequest{AgentId: req.AgentID, Text: req.Message})
-	host.check(t, &hostv1.GetAgentRequest{AgentId: req.AgentID})
+	host.check(t, &hostv2.GetAgentRequest{AgentId: req.AgentID})
+	host.check(t, &hostv2.SendPromptRequest{AgentId: req.AgentID, Text: req.Message})
+	host.check(t, &hostv2.GetAgentRequest{AgentId: req.AgentID})
 	if out.Assistant.Status != "error" || !strings.Contains(out.Assistant.Content, "消息已送达，无需重发") ||
 		len(out.Assistant.Tools) != 2 || out.Assistant.Tools[0].State != "completed" || out.Assistant.Tools[1].State != "failed" {
 		t.Fatalf("lost delivery receipt: %+v", out.Assistant)
@@ -277,7 +277,7 @@ func TestPersonalTaskBriefing(t *testing.T) {
 	exit := int32(1)
 	link = agentProgress(agentSummary{State: "done", ExitCode: &exit, Detail: "private failure"}, link)
 	links := map[string]personal.AgentLink{
-		"board/a": link, "board/b": other, "hidden": {Path: "tasks/HIDDEN.md"}, "done": {Path: "tasks/CLOSED.md"}, "plan": {Path: "Plan.md"},
+		"board-a": link, "board-b": other, "hidden": {Path: "tasks/HIDDEN.md"}, "done": {Path: "tasks/CLOSED.md"}, "plan": {Path: "Plan.md"},
 	}
 	if err := personal.SaveAgentLinks(dir, links); err != nil {
 		t.Fatal(err)

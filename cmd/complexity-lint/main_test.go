@@ -81,7 +81,7 @@ func TestShouldCheckFileFiltersTestsAndProto(t *testing.T) {
 	}{
 		{"internal/index/rules.go", true},
 		{"internal/index/rules_test.go", false},
-		{"internal/hostpb/wuwei/host/v1/host.pb.go", false},
+		{"internal/hostpb/wuwei/host/v2/host.pb.go", false},
 		{"internal/acp/testdata/herdrpeer/main.go", false},
 		{"README.md", false},
 	}

@@ -1378,7 +1378,7 @@ def check(page, url):
     # Keep Herdr's snapshot identical. The first failed connection must schedule its own retry.
     page.goto(f"{url}?session#retry")
     expect(page.locator("#terminal")).to_have_text("ready", timeout=6500)
-    assert page.evaluate("window.connections") == ["ssh:1", "ssh:1"]
+    assert page.evaluate("window.connections") == ["devbox/t1", "devbox/t1"]
     # Exercise xterm's real rendering, focus helpers and input across a reconnect.
     page.goto(f"{url}?terminal#screen")
     # A passing background terminal should not open a stream until the plane stops.

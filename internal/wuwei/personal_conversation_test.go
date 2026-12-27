@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 	"wuwei.local/app/internal/personal"
 )
 
@@ -113,7 +113,7 @@ func TestConversationWorkspaceMetadata(t *testing.T) {
 	root := h.activeRoot()
 	dir := t.TempDir()
 	turn := personalTurn{root: root, dir: dir, lookupAllowed: true}
-	a, ok := personalAgent(&hostv1.AgentInstance{AgentId: "one", Cwd: "/private/project/src", Machine: "local", CreatedMs: 42, GroupId: "g", VaultRoot: "/another", Labels: map[string]string{"workspace": "C:\\private\\project"}})
+	a, ok := personalAgent(&hostv2.AgentInstance{AgentId: "one", Cwd: "/private/project/src", Machine: "local", CreatedMs: 42, GroupId: "g", VaultRoot: "/another", Labels: map[string]string{"workspace": "C:\\private\\project"}})
 	if !ok || a.Directory != "src" || a.Workspace != "project" {
 		t.Fatal(a)
 	}
@@ -154,18 +154,18 @@ func TestWorkspaceConversationWithoutModel(t *testing.T) {
 	if !ask.HostSnapshot || len(ask.Agents) != 1 || ask.Agents[0].ID != "term" || !strings.Contains(ask.Content, "Herdr") {
 		t.Fatal(ask)
 	}
-	host.check(t, &hostv1.ListMachinesRequest{})
-	host.check(t, &hostv1.ListAgentsRequest{})
+	host.check(t, &hostv2.ListMachinesRequest{})
+	host.check(t, &hostv2.ListAgentsRequest{})
 	var overview personalOverview
 	call("overview", nil, 200, &overview)
 	if !overview.Herdr || overview.Sessions != 1 || overview.Pending != nil {
 		t.Fatal(overview)
 	}
-	host.check(t, &hostv1.ListMachinesRequest{})
-	host.check(t, &hostv1.ListAgentsRequest{})
+	host.check(t, &hostv2.ListMachinesRequest{})
+	host.check(t, &hostv2.ListAgentsRequest{})
 	var result struct{ Agents []personal.ChatAgent }
 	call("agents?id=one&id=term&id=three", nil, 200, &result)
-	host.check(t, &hostv1.ListAgentsRequest{IncludeUnmanaged: true, IncludeFinished: true})
+	host.check(t, &hostv2.ListAgentsRequest{IncludeUnmanaged: true, IncludeFinished: true})
 	if len(result.Agents) != 3 || result.Agents[1].ID != "term" || result.Agents[2].State != "removed" {
 		t.Fatal(result)
 	}
@@ -184,8 +184,8 @@ func TestWorkspaceConversationDispatchCurrentGroup(t *testing.T) {
 		want    string
 	}{{"group1", false, "group1"}, {"other", false, ""}, {"group1", true, ""}} {
 		var result chatResult
-		awaitChat(t, call, map[string]any{"message": "/dispatch codex@devbox 测试", "group_id": tc.group, "vault_only": true, "exclude_context": tc.exclude}, &result)
-		host.check(t, &hostv1.SpawnAgentRequest{Kind: "codex", Command: "codex", Prompt: "测试", Labels: map[string]string{"wuwei_task": "测试"}, Machine: "devbox", VaultRoot: h.activeRoot(), GroupId: tc.want, StandaloneCliMode: true})
+		awaitChat(t, call, map[string]any{"message": "/dispatch codex@local 测试", "group_id": tc.group, "vault_only": true, "exclude_context": tc.exclude}, &result)
+		host.check(t, &hostv2.SpawnAgentRequest{Kind: "codex", Command: "codex", Prompt: "测试", Labels: map[string]string{"wuwei_task": "测试"}, Machine: "local", VaultRoot: h.activeRoot(), GroupId: tc.want, StandaloneCliMode: true})
 		if len(result.Assistant.Agents) != 1 || result.Assistant.Agents[0].ID != "term" {
 			t.Fatal(result.Assistant)
 		}

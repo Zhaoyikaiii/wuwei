@@ -1,26 +1,24 @@
 import {useEffect, useRef, useState} from 'react'
-import {checkEntry, skillVersion} from './agentHealth'
-import {agentFileDiff} from './agentFileDiff'
+import {checkEntry} from './agentHealth'
+import {FileComparison, FilePreview} from './AgentFilePreview'
+import {SkillList} from './SkillList'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
-import {Desktop, type MCPStatusSnapshot, type MCPTunnelStatus} from './mygo'
+import {Desktop, type MCPStatusSnapshot, type HerdrMachine} from './mygo'
 import {agentApi, copyText, errorText, native} from './api'
-import {allowsInGroup, type Kind} from './capabilities'
-import {groupLabel, type Group} from './groupState'
+import type {Kind} from './capabilities'
+import type {Group} from './groupState'
 import {tr} from './i18n'
 import {Icon} from './Icon'
-import {Modal} from './Search'
-import {Reading} from './Reading'
-import {frontmatter} from './vault'
-import {tunnelStateLabel, tunnelTone} from './useMCPTunnels'
-import {autoRepair, clients, managedTunnel, needsRepair, repairKey} from './mcpRepair'
+import {platformDetails} from './machineModel'
+import {autoRepair, clients, managedClient, needsRepair, repairKey} from './mcpRepair'
 
 type Client = keyof typeof clients
 type Target = {machine: string; client: Client}
 type Props = {
-  kind: Kind; group: Group; snapshot?: MCPStatusSnapshot | null; root: string; openVault: () => void
+  kind: Kind; group?: Group; snapshot?: MCPStatusSnapshot | null; root: string; openVault: () => void
 }
 type Mode = 'list' | 'sync' | 'history'
-type Operation = {action: 'install' | 'install-wuwei' | 'pull' | 'restore' | 'remove' | 'enable' | 'disable' | 'connect' | 'repair-wuwei' | 'probe' | 'reconnect'; name: string; replace?: boolean; backup_id?: string}
+type Operation = {action: 'install' | 'pull' | 'restore' | 'remove' | 'enable' | 'disable' | 'connect' | 'repair-wuwei' | 'probe'; name: string; replace?: boolean; backup_id?: string}
   | {action: 'batch'; name: string; items: {name: string; replace: boolean}[]}
 
 function accessLabel(status: string) {
@@ -29,37 +27,46 @@ function accessLabel(status: string) {
     case 'address': return tr('地址不匹配')
     case 'both': return tr('地址和凭证不匹配')
     case 'disabled': return tr('已停用')
-    default: return tr('接入配置一致')
+    case 'missing': return tr('尚未接入 Wuwei')
+    case 'custom': return tr('自定义配置，已跳过检测')
+    case 'matched': return tr('接入配置一致')
+    default: return tr('连接状态未知')
   }
 }
 
-export function AgentFiles({kind, group, snapshot, root, openVault}: Props) {
-  const [machine, setMachine] = useState('')
+export function AgentFiles({kind, group, snapshot, root, openVault, machine, setMachine}: Props & {
+  machine: string; setMachine: (name: string) => void
+}) {
   const [choice, setChoice] = useState<Client>('codex')
   const client = kind === 'skill' && (choice === 'agy' || choice === 'cursor') ? 'codex' : choice
-  const tunnels = snapshot?.tunnels || []
-  const tunnel = tunnels.find(t => t.name === machine)
+  const peers = snapshot?.clients || []
+  const peer = peers.find(t => t.name === machine)
   return <section className="agent-files">
     <div className="agent-file-target">
       <div role="group" aria-label={tr('目标机器')} className="agent-machine-switch">
-        <button type="button" aria-pressed={!machine} onClick={() => setMachine('')}>{native ? tr('本机') : tr('服务端')}</button>
-        {tunnels.map(t => <button type="button" key={t.name} aria-pressed={machine === t.name}
-          title={tr('远端 · {0}', t.name)} onClick={() => setMachine(t.name)}>{t.name}</button>)}
+        <button type="button" aria-pressed={!machine} onClick={() => setMachine('')}>{tr('服务端')}</button>
+        {peers.map(t => <button type="button" key={t.name} aria-pressed={machine === t.name}
+          title={[t.name, platformDetails(t)].filter(Boolean).join(' · ')} onClick={() => setMachine(t.name)}>{t.name}</button>)}
       </div>
-      <select value={client} aria-label={tr('客户端')} onChange={e => setChoice(e.target.value as Client)}>
-        {Object.entries(clients).filter(([id]) => kind === 'mcp' || id === 'codex' || id === 'claude-code')
-          .map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-      </select>
+      <label>{tr(kind === 'skill' ? '目标应用' : '接入应用')}
+        <select value={client} onChange={e => setChoice(e.target.value as Client)}>
+          {Object.entries(clients).filter(([id]) => kind === 'mcp' || id === 'codex' || id === 'claude-code')
+            .map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </label>
     </div>
-    {machine && !tunnel ? <p role="alert">{tr('目标机器不可用，请检查启动设置')}</p> :
-      <FileList key={JSON.stringify([kind, machine, client, tunnel?.target])} kind={kind} machine={machine} client={client}
-        tunnel={tunnel} group={group} snapshot={snapshot} root={root} openVault={openVault} />}
+    {machine && !peer ? <p role="alert">{tr('客户端 {0} 已断开，等待重新连接', machine)}</p> :
+      kind === 'skill' ? <SkillList key={JSON.stringify([machine,client,peer?.host])} client={client} machine={machine}
+        peers={peers} root={root} group={group} /> :
+      <FileList key={JSON.stringify([kind, machine, client, peer?.host, peer ? peer.mcp_port : snapshot?.port])} kind={kind} machine={machine} client={client}
+        peer={peer} group={group} snapshot={snapshot} root={root} openVault={openVault} />}
   </section>
 }
 
-function FileList({kind, machine, client, tunnel, snapshot, root, group, openVault}: Props & Target & {tunnel?: MCPTunnelStatus}) {
+function FileList({machine, client, peer, snapshot, root, group, openVault}: Props & Target & {peer?: HerdrMachine}) {
+  const kind = 'mcp'
   const cache = useQueryClient()
-  const autoKey = native && tunnel && kind === 'mcp' ? repairKey(tunnel, client) : ''
+  const autoKey = native && peer ? repairKey(peer, client) : ''
   const [automatic, setAutomatic] = useState(() => !!autoKey && localStorage.getItem(autoKey) === 'true')
   const [search, setSearch] = useState('')
   const [mode, setMode] = useState<Mode>('list')
@@ -67,11 +74,11 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
   const sync = mode === 'sync', history = mode === 'history'
   const [preview, setPreview] = useState('')
   const local = machine === ''
-  const target = local ? (native ? tr('本机') : tr('服务端')) : tr('远端 · {0}', machine)
+  const target = local ? tr('服务端') : tr('客户端 · {0}', machine)
   const request = {kind, machine, local, client}
-  const port = tunnel?.remote_port || snapshot?.port || 4318
+  const port = peer ? peer.mcp_port : snapshot?.port
   const files = useQuery({
-    queryKey: ['agent-files', kind, machine, client, mode, kind === 'mcp' && port], enabled: native,
+    queryKey: ['agent-files', kind, machine, client, mode, port], enabled: native,
     queryFn: () => Desktop.manageAgentFiles({...request, action: history ? 'history' : 'list', sources: sync}),
     retry: false, refetchOnWindowFocus: false,
   })
@@ -79,14 +86,13 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
   useEffect(() => () => { scan.current++ }, [])
   const health = useMutation({mutationFn: async (items: string[]) => {
     const token = ++scan.current
-    const report = new Map<string, {issue: string; version?: string}>()
+    const report = new Map<string, {issue: string}>()
     for (const name of items) {
       if (scan.current !== token) break
       try {
         const item = await Desktop.manageAgentFiles({...request, action: 'preview', name})
         const content = item.preview || ''
-        report.set(name, {issue: checkEntry(kind === 'skill', content),
-          version: kind === 'skill' ? skillVersion(content) || 'SKILL.md ' + item.fingerprint : undefined})
+        report.set(name, {issue: checkEntry(false, content)})
       } catch { report.set(name, {issue: tr('无法读取配置')}) }
     }
     return report
@@ -101,10 +107,6 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
         }
         return {backup: ''}
       }
-      if (op.action === 'reconnect') {
-        await agentApi.reconnectMCPTunnel(machine)
-        return {backup: ''}
-      }
       if (op.action === 'repair-wuwei') {
         const saved = await Desktop.manageAgentFiles({...request, ...op})
         try {
@@ -114,8 +116,13 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
           return {...saved, probeError: errorText(e)}
         }
       }
+      if (!native && op.action === 'probe') {
+        const {status} = await agentApi.probeHTTPMCP(client, machine)
+        if (status !== 'verified') throw Error(accessLabel(status))
+        return {backup: ''}
+      }
       if (op.action !== 'connect') return Desktop.manageAgentFiles({...request, ...op})
-      const res = await agentApi.installHTTPMCP(client, machine, tunnel?.target || '')
+      const res = await agentApi.installHTTPMCP(client, machine)
       return {path: res.config_path, backup: res.backup_path}
     },
     onSettled: () => Promise.all([
@@ -124,11 +131,10 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
     ]),
   })
   const installed = new Set(local ? files.data?.local : files.data?.remote)
-  const hasWuwei = installed.has((client === 'codex' ? '.codex' : '.claude') + '/skills/wuwei-skill')
   const disabled = new Set(files.data?.disabled)
-  const canToggle = kind === 'mcp' && client === 'codex'
+  const canToggle = client === 'codex'
   const sources = new Set(files.data?.local)
-  const all = sync ? [...new Set([...sources, ...installed])].filter(n => kind !== 'mcp' || n.toLowerCase() !== 'wuwei').sort() : [...installed]
+  const all = sync ? [...new Set([...sources, ...installed])].filter(n => n.toLowerCase() !== 'wuwei').sort() : [...installed]
   const matches = (name: string) => name.toLowerCase().includes(search.trim().toLowerCase())
   const names = all.filter(matches)
   const backups = files.data?.history || []
@@ -136,14 +142,12 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
   const canSend = (name: string) => sources.has(name) && !files.data?.unavailable?.includes(name) && (!installed.has(name) || changes(name).length > 0)
   const batch = selected.filter(canSend).map(name => ({name, replace: installed.has(name)}))
   const updates = names.filter(name => installed.has(name) && canSend(name)).map(name => ({name, replace: true}))
-  const repair = useMutation({mutationFn: (t: MCPTunnelStatus) => autoRepair(cache, t, client)})
+  const repair = useMutation({mutationFn: (t: HerdrMachine) => autoRepair(cache, t, client)})
   const busy = files.isFetching || change.isPending || health.isPending || repair.isPending
   const label = (op: Operation) => {
-    if (op.action === 'reconnect') return tr('连接隧道')
     if (op.action === 'probe') return tr('检测连接')
     if (op.action === 'repair-wuwei') return tr('一键修复')
     if (op.action === 'connect') return tr('一键接入')
-    if (op.action === 'install-wuwei' && local && !op.replace) return tr('安装到本机')
     if (op.action === 'pull') return tr('拉取到本机')
     if (op.action === 'restore') return tr('恢复')
     if (op.action === 'batch') return tr('批量下发')
@@ -161,32 +165,34 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
   const switchMode = (next: Mode) => {
     scan.current++; health.reset(); setMode(next); setSearch(''); setSelected([]); change.reset()
   }
-  const feedback = change.variables && [target, label(change.variables), change.variables.action === 'reconnect' ? '' : change.variables.name].filter(Boolean).join(' · ')
+  const feedback = change.variables && (!native && change.variables.action === 'probe'
+    ? clients[client] : [target, label(change.variables), change.variables.name].filter(Boolean).join(' · '))
   const access = files.data?.wuwei_status
   const mismatch = needsRepair(access)
   const {mutate: fix, isIdle: waiting} = repair
   useEffect(() => {
     if (waiting && automatic && mismatch && mode === 'list' && !busy && change.isIdle && files.isSuccess &&
-      tunnel && managedTunnel(tunnel)) fix(tunnel)
-  }, [waiting, automatic, mismatch, mode, busy, change.isIdle, files.isSuccess, tunnel, fix])
-  const ready = !tunnel || tunnel.state === 'connected'
-  const connected = snapshot?.available
-  const status = tunnel ? tunnelStateLabel(tunnel) : connected ? tr('运行中') : tr('未启动')
+      peer && managedClient(peer)) fix(peer)
+  }, [waiting, automatic, mismatch, mode, busy, change.isIdle, files.isSuccess, peer, fix])
+  const ready = !peer || managedClient(peer)
+  const connected = snapshot?.available && ready
   return <>
-    {!native && mode === 'list' && kind === 'mcp' && (
-      <p className="agent-file-feedback">{tr('当前为远端服务端：已直连 HTTPS /mcp 的客户端无需点击「接入 Wuwei」，以免覆盖为隧道地址。')}</p>
-    )}
-    {mode === 'list' && kind === 'mcp' && <div className="agent-file-connect">
-      <div title={tunnel?.error || '127.0.0.1:' + port}>
-        <i className="mcp-dot" data-tone={tunnel ? tunnelTone(tunnel) : connected ? 'ok' : 'off'} />
-        <strong>{tunnel ? (native ? tr('MCP 隧道') : tr('SSH 隧道')) : tr('MCP 服务')}</strong>
-        <span>{status} · {port}</span>
-        {tunnel && !ready && <button type="button" className="text-button" disabled={busy || !connected || tunnel.state === 'connecting'}
-          onClick={() => run({action: 'reconnect', name: machine})}>{tr('连接隧道')}</button>}
+    {mode === 'list' && <div className="agent-mcp-destination">
+      <strong>{[target, platformDetails(peer)].filter(Boolean).join(' · ')}</strong>
+      <p>{tr('接入时会更新 {0} 上的 {1} 配置。', machine || tr('服务端'), clients[client])}</p>
+      {port && <MCPEndpoint key={port} port={port} />}
+    </div>}
+    {mode === 'list' && <div className="agent-file-connect">
+      <div title={port ? '127.0.0.1:' + port : undefined}>
+        <i className="mcp-dot" data-tone={connected ? 'ok' : 'off'} />
+        <strong>{peer ? 'MCP · WS' : tr('MCP 服务')}</strong>
+        <span>{!snapshot ? tr('正在读取状态…') : connected ? tr('运行中') : tr('未启动')}</span>
       </div>
+      {!native && root && <button type="button" className="text-button" disabled={!connected || busy}
+        title={tr('只进行 MCP 握手，不调用工具')} onClick={() => run({action:'probe', name:clients[client]})}>{tr('检测连接')}</button>}
       {root && access && access !== 'custom' ? <div>
         <span role="status" data-mismatch={mismatch}>{clients[client]} · {accessLabel(access)}</span>
-        {autoKey && !tunnel?.external && <label className="mcp-auto-repair">
+        {autoKey && <label className="mcp-auto-repair">
           <input type="checkbox" checked={automatic} disabled={busy}
             onChange={e => {
               if (e.target.checked) localStorage.setItem(autoKey, 'true')
@@ -196,8 +202,8 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
         </label>}
         {access !== 'disabled' && <button type="button" className="text-button" disabled={busy || !connected}
           title={tr('只进行 MCP 握手，不调用工具')} onClick={() => run({action: 'probe', name: 'wuwei'})}>{tr('检测连接')}</button>}
-        {mismatch && !repair.isPending && <button type="button" className="primary-button" disabled={busy || !connected || !ready || files.isError}
-          title={ready ? tr('备份配置，更新 Wuwei 地址和凭证后检测连接') : tr('请先连接 MCP 隧道')}
+        {mismatch && !repair.isPending && <button type="button" className="primary-button" disabled={busy || !connected || files.isError}
+          title={ready ? tr('备份配置，更新 Wuwei 地址和凭证后检测连接') : tr('请先启动客户端 MCP 代理')}
           onClick={() => run({action: 'repair-wuwei', name: 'wuwei'})}>{tr('一键修复')}</button>}
       </div> : root ? <button type="button" className="text-button" disabled={!connected || busy || (native && !files.isSuccess)}
         title={tr('一键接入 · {0} ({1})', target, clients[client])} onClick={() => run({action: 'connect', name: 'Wuwei MCP'})}>
@@ -205,14 +211,6 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
       </button> : <button type="button" className="text-button" onClick={openVault}>{tr('知识库')}</button>}
     </div>}
     {native && <>
-      {mode === 'list' && kind === 'skill' && <div className="agent-file-connect">
-        <div><strong>wuwei-skill</strong><span>{tr('Wuwei MCP 使用指南')}</span></div>
-        <button type="button" className="text-button" disabled={busy || !files.isSuccess}
-          title={tr('内置版本 · {0} ({1})', target, clients[client])}
-          onClick={() => run({action: 'install-wuwei', name: 'wuwei-skill', replace: hasWuwei})}>
-          {hasWuwei ? tr('更新到内置版本') : local ? tr('安装到本机') : tr('下发到 {0}', machine)}
-        </button>
-      </div>}
       <div className="agent-file-heading">
         <strong>{sync ? tr('本机 ↔ {0}', machine) : target}</strong>
         <span>{history ? backups.length : all.length}</span>
@@ -233,9 +231,8 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
         <button className="text-button" type="button" disabled={busy || files.isError}
           onClick={() => run({action:'batch', name: String(updates.length), items: updates})}>{tr('更新到 {0}（{1}）', machine, updates.length)}</button>
       </div>}
-      {sync && <p>{kind === 'mcp' ? tr('同步完整服务配置，可能包含凭据。覆盖前自动备份，Wuwei 接入单独管理。')
-        : tr('同步整个 Skill 目录，跳过 .git。覆盖前自动备份。')}</p>}
-      {history && <p>{kind === 'mcp' ? tr('仅恢复选中的服务，保留其他配置。') : tr('恢复整个 Skill 目录。恢复后该版本移出历史，当前版本会先备份。')}</p>}
+      {sync && <p>{tr('同步完整服务配置，可能包含凭据。覆盖前自动备份，Wuwei 接入单独管理。')}</p>}
+      {history && <p>{tr('仅恢复选中的服务，保留其他配置。')}</p>}
       <input type="search" aria-label={tr('搜索机器上的配置')} placeholder={tr('搜索机器上的配置')} value={search}
         onChange={e => { setSearch(e.target.value); setSelected([]) }} />
       {sync && batch.length > 0 && <div className="agent-file-feedback">
@@ -253,7 +250,7 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
         change.data && 'probeError' in change.data ? tr('配置已更新，验证失败 · {0}', change.data.probeError) :
         change.data && 'verified' in change.data ? tr('连接已验证，请重新打开 {0} 会话', clients[client]) :
         change.variables?.action === 'probe' ? tr('连接已验证') :
-        change.variables?.action === 'reconnect' ? tr('已发起重连') : tr('已完成')}</span>
+        tr('已完成')}</span>
       {change.data?.backup && <button type="button" title={change.data.backup} className="text-button"
         onClick={() => void copyText(change.data!.backup!)}>{tr('复制备份路径')}</button>}
     </div>}
@@ -288,7 +285,7 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
               <Icon name="eye" />
               {path && <code>~/{path}</code>}
               {!sync && checked && <small data-changed={!!checked.issue}>
-                {[checked.issue || tr('入口配置完整'), checked.version, disabled.has(name) && tr('已停用')].filter(Boolean).join(' · ')}</small>}
+                {[checked.issue || tr('入口配置完整'), disabled.has(name) && tr('已停用')].filter(Boolean).join(' · ')}</small>}
               {sync && <small data-changed={different}>{state}{compare && different && ' · ' + tr('对比')}</small>}
             </button>
             {sync ? <>
@@ -315,120 +312,12 @@ function FileList({kind, machine, client, tunnel, snapshot, root, group, openVau
   </>
 }
 
-function FilePreview({kind, machine, client, name, source, scope, close}: Target & {
-  scope: Pick<Props, 'root' | 'group'>
-  kind: Kind; name: string; source: boolean; close: () => void
-}) {
-  const [raw, setRaw] = useState(false)
-  const skill = kind === 'skill'
-  const target = source ? tr('本机源文件') : machine ? tr('远端 · {0}', machine) : tr('本机')
-  const file = useQuery({
-    queryKey: ['agent-file-preview', kind, machine, client, name],
-    queryFn: () => Desktop.manageAgentFiles({action: 'preview', kind, machine, local: !machine, client, name}),
-    gcTime: 0, retry: false, refetchOnWindowFocus: false,
-  })
-  const probe = useMutation({mutationFn: () => Desktop.manageAgentFiles({
-    kind, machine, local: !machine, client, name, action: file.data?.stdio ? 'probe-stdio' : 'probe',
-  })})
-  const content = file.data?.preview || ''
-  const title = name.slice(name.lastIndexOf('/') + 1)
-  return <Modal className="agent-file-preview" title={tr('预览 {0}', title)} close={close}>
-    <header className="modal-head">
-      <h2>{title}</h2>
-      {skill && content && <div className="agent-machine-switch" role="group" aria-label={tr('预览')}>
-        <button type="button" aria-pressed={!raw} onClick={() => setRaw(false)}>{tr('正文')}</button>
-        <button type="button" aria-pressed={raw} onClick={() => setRaw(true)}>{tr('源码')}</button>
-      </div>}
-      <button type="button" className="icon-button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>
-    </header>
-    <div className="agent-preview-location">
-      <span>{target} · {clients[client]} · {skill ? 'Skill' : 'MCP'}</span>
-      {skill && file.data && <small>{skillVersion(content) || tr('未声明版本')} · SKILL.md {file.data.fingerprint}</small>}
-      {file.data?.path && <code>{file.data.path}</code>}
-    </div>
-    {file.isPending ? <p role="status">{tr('读取中…')}</p> : file.isError ?
-      <div role="alert">{errorText(file.error)} <button className="text-button" type="button" onClick={() => void file.refetch()}>{tr('重试')}</button></div> :
-      <div className="agent-preview-body" tabIndex={0} key={String(raw)}>
-        {!content ? <p>{tr('文件为空')}</p> : skill && !raw ? <SkillPreview content={content} /> : <pre>{content}</pre>}
-      </div>}
-    {file.data?.disabled?.includes(name) ? <small>{tr('已停用')}</small> :
-      file.isSuccess && scope.root && !source && client !== 'cursor' && (skill || name.toLowerCase() !== 'wuwei') &&
-      <LoadCheck key={scope.group.id} {...scope} machine={machine} kind={kind} client={client} name={name} content={content} />}
-    {!skill && file.isSuccess && !file.data.disabled?.includes(name) && <div className="agent-file-feedback">
-      <button type="button" className="plain-button" disabled={probe.isPending} onClick={() => probe.mutate()}>
-        {probe.isPending ? tr('检查中…') : file.data.stdio ? tr('启动进程并检测') : tr('检测连接')}</button>
-      {probe.error ? <small role="alert">{errorText(probe.error)}</small>
-        : probe.data ? <small role="status">{tr('握手成功 · {0}', probe.data.protocol || '')}</small> : <small>{tr('只进行 MCP 握手，不调用工具')}</small>}
-    </div>}
-    {!skill && file.isSuccess && <small>{tr('仅显示当前服务。参数、凭据及其他敏感值已隐藏。')}</small>}
-  </Modal>
-}
-
-function SkillPreview({content}: {content: string}) {
-  const {source} = frontmatter(content)
-  return <>
-    {source && <pre>{source.trim()}</pre>}
-    <Reading doc={{path: 'SKILL.md', title: '', content, content_hash: '', links: [], headings: []}}
-      messageLink={() => undefined} open={() => {}} />
-  </>
-}
-
-function FileComparison({kind, machine, client, name, keys, close}: Target & {
-  kind: Kind; name: string; keys: string[]; close: () => void
-}) {
-  const title = tr('对比 {0}', name)
-  const pair = useQuery({
-    queryKey: ['agent-file-comparison', kind, machine, client, name],
-    queryFn: () => Promise.all(['', machine].map(host =>
-      Desktop.manageAgentFiles({action: 'preview', kind, machine: host, local: !host, client, name}))),
-    gcTime: 0, retry: false, refetchOnWindowFocus: false,
-  })
-  const left = pair.data?.[0].preview || '', right = pair.data?.[1].preview || ''
-  const large = left.split('\n', 5001).length + right.split('\n', 5001).length > 5000
-  return <Modal className="agent-file-preview agent-comparison" title={title} close={close}>
-    <header className="modal-head">
-      <h2>{title}</h2>
-      <button className="icon-button" type="button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>
-    </header>
-    <div className="agent-change-summary">{clients[client]} · {keys.length
-      ? tr(kind === 'mcp' ? '不同字段 · {0}' : '不同文件 · {0}', keys.join('、')) : tr('已同步')}</div>
-    {pair.isPending ? <p role="status">{tr('读取中…')}</p> : pair.isError ?
-      <div role="alert">{errorText(pair.error)} <button className="text-button" type="button" onClick={() => void pair.refetch()}>{tr('重试')}</button></div> : <>
-      <div className="agent-columns">{pair.data.map((file, i) => <div className="agent-preview-location" key={i}>
-        <strong>{i ? tr('远端 · {0}', machine) : tr('本机')}</strong><code>{file.path}</code>
-        {kind === 'skill' && <small>{skillVersion(file.preview || '') || tr('未声明版本')} · SKILL.md {file.fingerprint}</small>}
-      </div>)}</div>
-      <div className="agent-diff" tabIndex={0}>
-        {large ? <div className="agent-columns"><pre>{left}</pre><pre>{right}</pre></div> :
-          agentFileDiff(left, right).map((row, i) => <div className="agent-columns" key={i} data-change={row.changed}>
-            <code>{row.left}</code><code>{row.right}</code>
-          </div>)}
-      </div>
-      <small>{kind === 'mcp' ? tr('对比包含敏感字段，预览已隐藏敏感值。') : tr('两栏显示 SKILL.md 原文，其他差异见上方文件列表。')}</small>
-    </>}
-  </Modal>
-}
-
-function LoadCheck({kind, group, root, machine, client, name, content}: Target & Pick<Props, 'kind' | 'root' | 'group'> & {
-  name: string; content: string
-}) {
-  const agent = client === 'claude-code' ? 'claude' : client
-  // Codex 按 SKILL.md 中的 name 加载，目录名可能与它不同。
-  const skillName = kind === 'skill' && agent === 'codex' && frontmatter(content).source.match(/^name:[ \t]*['"]?([\w.:-]+)/m)?.[1]
-  const key = skillName || name.slice(name.lastIndexOf('/') + 1)
-  const check = useMutation({mutationFn: async () => {
-    const cfg = await agentApi.config()
-    const allowed = allowsInGroup(cfg.capabilities || [], {agent, root, group:group.id}, kind, key)
-    const catalog = await agentApi.capabilityCatalog(kind, machine)
-    const found = (kind === 'mcp' ? catalog[agent]?.servers : catalog[agent]?.skills)?.includes(key)
-    return {allowed, found}
-  }})
-  return <div className="agent-load-check">
-    <button type="button" className="text-button" disabled={check.isPending} onClick={() => check.mutate()}>
-      {check.isPending ? tr('读取中…') : tr('检查加载状态')}
-    </button>
-    {check.error && <p role="alert">{errorText(check.error)}</p>}
-    {check.data && <p role="status">{groupLabel(group)} · {key} · {!check.data.found ? tr('启动器未发现同名项') : check.data.allowed ? tr('已发现，规则允许加载') : tr('已发现，规则不加载')}
-      <br />{tr('只检查目录和当前工作组规则，不运行第三方工具。')}</p>}
+function MCPEndpoint({port}: {port: number}) {
+  const copy = useMutation({mutationFn: copyText})
+  const address = 'http://127.0.0.1:' + port + '/mcp'
+  return <div>
+    <code>{address}</code>
+    <button type="button" className="text-button" disabled={copy.isPending} onClick={() => copy.mutate(address)}
+      onBlur={() => copy.reset()}>{copy.isSuccess ? tr('已复制') : copy.error ? tr('复制失败') : tr('复制')}</button>
   </div>
 }

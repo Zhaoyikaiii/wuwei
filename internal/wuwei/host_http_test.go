@@ -27,11 +27,11 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"wuwei.local/app/internal/acp"
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 )
 
 type mockHostService struct {
-	hostv1.UnimplementedHostServiceServer
+	hostv2.UnimplementedHostServiceServer
 	requests  chan proto.Message
 	stopped   chan struct{}
 	infos     atomic.Int32
@@ -46,7 +46,7 @@ func installMockHost(t *testing.T, opts ...grpc.ServerOption) *mockHostService {
 	}
 	mock := &mockHostService{requests: make(chan proto.Message, 16), stopped: make(chan struct{}, 2)}
 	server := grpc.NewServer(opts...)
-	hostv1.RegisterHostServiceServer(server, mock)
+	hostv2.RegisterHostServiceServer(server, mock)
 	go server.Serve(ln)
 	t.Cleanup(server.Stop)
 	t.Setenv("WUWEI_HOSTD_DISABLE", "")
@@ -66,88 +66,73 @@ func (s *mockHostService) check(t *testing.T, want proto.Message) {
 	}
 }
 
-func (s *mockHostService) GetHostInfo(ctx context.Context, req *hostv1.GetHostInfoRequest) (*hostv1.GetHostInfoResponse, error) {
+func (s *mockHostService) GetHostInfo(ctx context.Context, req *hostv2.GetHostInfoRequest) (*hostv2.GetHostInfoResponse, error) {
 	s.infos.Add(1)
 	if s.blockInfo.Load() {
 		s.requests <- req
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	return &hostv1.GetHostInfoResponse{Host: &hostv1.HostInfo{MachineId: "desk"}}, nil
+	return &hostv2.GetHostInfoResponse{Host: &hostv2.HostInfo{MachineId: "desk"}}, nil
 }
 
-func (s *mockHostService) ListMachines(_ context.Context, r *hostv1.ListMachinesRequest) (*hostv1.ListMachinesResponse, error) {
+func (s *mockHostService) ListMachines(_ context.Context, r *hostv2.ListMachinesRequest) (*hostv2.ListMachinesResponse, error) {
 	s.requests <- r
-	return &hostv1.ListMachinesResponse{Machines: []*hostv1.MachineInfo{{Name: "desk", Local: true}, {Name: "devbox"}}}, nil
+	return &hostv2.ListMachinesResponse{Machines: []*hostv2.MachineInfo{{Name: "desk", Local: true}, {Name: "devbox"}}}, nil
 }
 
-func (s *mockHostService) AddMachine(_ context.Context, r *hostv1.AddMachineRequest) (*hostv1.AddMachineResponse, error) {
+func (s *mockHostService) ListAgents(_ context.Context, r *hostv2.ListAgentsRequest) (*hostv2.ListAgentsResponse, error) {
 	s.requests <- r
-	return &hostv1.AddMachineResponse{Machine: &hostv1.MachineInfo{Name: r.Name, Target: r.Target, Temporary: r.Temporary}}, nil
-}
-
-func (s *mockHostService) ConnectMachine(_ context.Context, r *hostv1.ConnectMachineRequest) (*hostv1.ConnectMachineResponse, error) {
-	s.requests <- r
-	return &hostv1.ConnectMachineResponse{Machine: &hostv1.MachineInfo{Name: r.Name, State: "connected"}}, nil
-}
-
-func (s *mockHostService) RemoveMachine(_ context.Context, r *hostv1.RemoveMachineRequest) (*hostv1.RemoveMachineResponse, error) {
-	s.requests <- r
-	return &hostv1.RemoveMachineResponse{}, nil
-}
-
-func (s *mockHostService) ListAgents(_ context.Context, r *hostv1.ListAgentsRequest) (*hostv1.ListAgentsResponse, error) {
-	s.requests <- r
-	return &hostv1.ListAgentsResponse{
-		Agents: []*hostv1.AgentInstance{{AgentId: "term"}}, Machines: []*hostv1.MachineInfo{{Name: r.Machine}},
+	return &hostv2.ListAgentsResponse{
+		Agents: []*hostv2.AgentInstance{{AgentId: "term"}}, Machines: []*hostv2.MachineInfo{{Name: r.Machine, Local: true}},
 	}, nil
 }
 
-func (s *mockHostService) SpawnAgent(_ context.Context, r *hostv1.SpawnAgentRequest) (*hostv1.SpawnAgentResponse, error) {
+func (s *mockHostService) SpawnAgent(_ context.Context, r *hostv2.SpawnAgentRequest) (*hostv2.SpawnAgentResponse, error) {
 	s.requests <- r
-	return &hostv1.SpawnAgentResponse{Agent: &hostv1.AgentInstance{AgentId: "term", Kind: r.Kind}}, nil
+	return &hostv2.SpawnAgentResponse{Agent: &hostv2.AgentInstance{AgentId: "term", Kind: r.Kind}}, nil
 }
 
-func (s *mockHostService) KillAgent(_ context.Context, r *hostv1.KillAgentRequest) (*hostv1.KillAgentResponse, error) {
+func (s *mockHostService) KillAgent(_ context.Context, r *hostv2.KillAgentRequest) (*hostv2.KillAgentResponse, error) {
 	s.requests <- r
 	if r.AgentId == "missing" {
 		return nil, status.Error(codes.NotFound, "missing agent")
 	}
-	return &hostv1.KillAgentResponse{}, nil
+	return &hostv2.KillAgentResponse{}, nil
 }
 
-func (s *mockHostService) SendPrompt(_ context.Context, r *hostv1.SendPromptRequest) (*hostv1.SendPromptResponse, error) {
+func (s *mockHostService) SendPrompt(_ context.Context, r *hostv2.SendPromptRequest) (*hostv2.SendPromptResponse, error) {
 	s.requests <- r
-	if r.AgentId == "board/rejected" {
-		return &hostv1.SendPromptResponse{Accepted: false}, nil
+	if r.AgentId == "board-rejected" {
+		return &hostv2.SendPromptResponse{Accepted: false}, nil
 	}
-	return &hostv1.SendPromptResponse{Accepted: true, Turn: 13, ReplyText: r.Text}, nil
+	return &hostv2.SendPromptResponse{Accepted: true, Turn: 13, ReplyText: r.Text}, nil
 }
 
-func (s *mockHostService) RespondPermission(_ context.Context, r *hostv1.RespondPermissionRequest) (*hostv1.RespondPermissionResponse, error) {
+func (s *mockHostService) RespondPermission(_ context.Context, r *hostv2.RespondPermissionRequest) (*hostv2.RespondPermissionResponse, error) {
 	s.requests <- r
-	return &hostv1.RespondPermissionResponse{}, nil
+	return &hostv2.RespondPermissionResponse{}, nil
 }
 
-func (s *mockHostService) ReportHookEvent(_ context.Context, r *hostv1.ReportHookEventRequest) (*hostv1.ReportHookEventResponse, error) {
+func (s *mockHostService) ReportHookEvent(_ context.Context, r *hostv2.ReportHookEventRequest) (*hostv2.ReportHookEventResponse, error) {
 	s.requests <- r
-	return &hostv1.ReportHookEventResponse{}, nil
+	return &hostv2.ReportHookEventResponse{}, nil
 }
 
-func mockHostEvent(seq uint64) *hostv1.HostEvent {
-	return &hostv1.HostEvent{Seq: seq, AgentId: "term", Payload: &hostv1.HostEvent_Message{Message: &hostv1.MessageEvent{Role: "assistant", Text: "line\ntwo"}}}
+func mockHostEvent(seq uint64) *hostv2.HostEvent {
+	return &hostv2.HostEvent{Seq: seq, AgentId: "term", Payload: &hostv2.HostEvent_Message{Message: &hostv2.MessageEvent{Role: "assistant", Text: "line\ntwo"}}}
 }
 
-func (s *mockHostService) ListRecentEvents(_ context.Context, r *hostv1.ListRecentEventsRequest) (*hostv1.ListRecentEventsResponse, error) {
+func (s *mockHostService) ListRecentEvents(_ context.Context, r *hostv2.ListRecentEventsRequest) (*hostv2.ListRecentEventsResponse, error) {
 	s.requests <- r
-	return &hostv1.ListRecentEventsResponse{Events: []*hostv1.HostEvent{mockHostEvent(r.AfterSeq + 1)}}, nil
+	return &hostv2.ListRecentEventsResponse{Events: []*hostv2.HostEvent{mockHostEvent(r.AfterSeq + 1)}}, nil
 }
 
-func (s *mockHostService) SubscribeEvents(r *hostv1.SubscribeEventsRequest, stream hostv1.HostService_SubscribeEventsServer) error {
+func (s *mockHostService) SubscribeEvents(r *hostv2.SubscribeEventsRequest, stream hostv2.HostService_SubscribeEventsServer) error {
 	s.requests <- r
 	defer func() { s.stopped <- struct{}{} }()
 	for i := uint64(1); i <= 2; i++ {
-		if err := stream.Send(&hostv1.SubscribeEventsResponse{Event: mockHostEvent(r.AfterSeq + i)}); err != nil {
+		if err := stream.Send(&hostv2.SubscribeEventsResponse{Event: mockHostEvent(r.AfterSeq + i)}); err != nil {
 			return err
 		}
 	}
@@ -155,17 +140,17 @@ func (s *mockHostService) SubscribeEvents(r *hostv1.SubscribeEventsRequest, stre
 	return stream.Context().Err()
 }
 
-func (s *mockHostService) PreviewLaunchPlan(_ context.Context, r *hostv1.PreviewLaunchPlanRequest) (*hostv1.PreviewLaunchPlanResponse, error) {
+func (s *mockHostService) PreviewLaunchPlan(_ context.Context, r *hostv2.PreviewLaunchPlanRequest) (*hostv2.PreviewLaunchPlanResponse, error) {
 	s.requests <- r
-	return &hostv1.PreviewLaunchPlanResponse{Plan: &hostv1.LaunchPlan{Agent: r.Agent, AllowedServers: r.Rule.GetServers()}}, nil
+	return &hostv2.PreviewLaunchPlanResponse{Plan: &hostv2.LaunchPlan{Agent: r.Agent, AllowedServers: r.Rule.GetServers()}}, nil
 }
 
-func (s *mockHostService) DiscoverCapabilities(_ context.Context, r *hostv1.DiscoverCapabilitiesRequest) (*hostv1.DiscoverCapabilitiesResponse, error) {
+func (s *mockHostService) DiscoverCapabilities(_ context.Context, r *hostv2.DiscoverCapabilitiesRequest) (*hostv2.DiscoverCapabilitiesResponse, error) {
 	s.requests <- r
 	if r.Machine == "offline" {
 		return nil, status.Error(codes.Unavailable, "peer disconnected")
 	}
-	return &hostv1.DiscoverCapabilitiesResponse{Catalogs: map[string]*hostv1.AgentCapabilityCatalog{
+	return &hostv2.DiscoverCapabilitiesResponse{Catalogs: map[string]*hostv2.AgentCapabilityCatalog{
 		"codex": {Servers: []string{"host-docs"}}, "claude": {Skills: []string{"host-review"}}, "extra": {},
 	}}, nil
 }
@@ -205,41 +190,35 @@ func TestHostHTTPRoutes(t *testing.T) {
 		}
 	}
 	call("info", "", 200, `"machine_id":"desk"`)
-	call("machines", "", 200, `[{"name":"desk","local":true},{"name":"devbox"}]`)
-	mock.check(t, &hostv1.ListMachinesRequest{})
-	call("machines/add", `{"name":"devbox","target":"user@dev","session":"work","temporary":true}`, 201, `"name":"devbox"`, `"target":"user@dev"`, `"temporary":true`)
-	mock.check(t, &hostv1.AddMachineRequest{Name: "devbox", Target: "user@dev", Session: "work", Temporary: true})
-	call("machines/connect", `{"name":"devbox"}`, 200, `"name":"devbox"`, `"state":"connected"`)
-	mock.check(t, &hostv1.ConnectMachineRequest{Name: "devbox"})
-	call("machines/remove", `{"name":"devbox"}`, 200, `"ok":true`)
-	mock.check(t, &hostv1.RemoveMachineRequest{Name: "devbox"})
-	call("agents?machine=local&group=g&unmanaged=1&finished=true", "", 200, `"agents":[{"agent_id":"term"}]`, `"machines":[{"name":"local"}]`)
-	mock.check(t, &hostv1.ListAgentsRequest{Machine: "local", GroupId: "g", VaultRoot: root, IncludeUnmanaged: true, IncludeFinished: true})
+	call("machines", "", 200, `[{"name":"desk","local":true}]`)
+	mock.check(t, &hostv2.ListMachinesRequest{})
+	call("agents?machine=local&group=g&unmanaged=1&finished=true", "", 200, `"agents":[{"agent_id":"term"}]`, `"machines":[{"name":"local","local":true}]`)
+	mock.check(t, &hostv2.ListAgentsRequest{Machine: "local", GroupId: "g", VaultRoot: root, IncludeUnmanaged: true, IncludeFinished: true})
 	call("agents?root=elsewhere", "", 200)
-	mock.check(t, &hostv1.ListAgentsRequest{VaultRoot: "elsewhere"})
+	mock.check(t, &hostv2.ListAgentsRequest{VaultRoot: "elsewhere"})
 	call("agents/spawn", `{"kind":"codex","group_id":"g","args":["--test"]}`, 201, `"agent_id":"term"`)
 	codex := acp.CapabilityRule{Workspace: "metadata", MCP: "only", Servers: []string{"docs"}, Tools: map[string][]string{"docs": {"lookup"}}, Skills: "off"}
 	workspace := acp.CapabilityRuleToProto(acp.CapabilityRule{Workspace: "metadata"})
-	mock.check(t, &hostv1.SpawnAgentRequest{Kind: "codex", GroupId: "g", VaultRoot: root, Args: []string{"--test"},
-		CapabilityRules: map[string]*hostv1.CapabilityRule{"codex": acp.CapabilityRuleToProto(codex), "claude": workspace, "agy": workspace}})
+	mock.check(t, &hostv2.SpawnAgentRequest{Kind: "codex", GroupId: "g", VaultRoot: root, Args: []string{"--test"},
+		CapabilityRules: map[string]*hostv2.CapabilityRule{"codex": acp.CapabilityRuleToProto(codex), "claude": workspace, "agy": workspace}})
 	call("agents/spawn", `{"kind":"shell","groupId":"g","capabilityRules":{"claude":{"skills":"SKILL_FILTER_MODE_OFF"}}}`, 201)
-	mock.check(t, &hostv1.SpawnAgentRequest{Kind: "shell", GroupId: "g", VaultRoot: root,
-		CapabilityRules: map[string]*hostv1.CapabilityRule{"claude": {Skills: hostv1.SkillFilterMode_SKILL_FILTER_MODE_OFF}}})
+	mock.check(t, &hostv2.SpawnAgentRequest{Kind: "shell", GroupId: "g", VaultRoot: root,
+		CapabilityRules: map[string]*hostv2.CapabilityRule{"claude": {Skills: hostv2.SkillFilterMode_SKILL_FILTER_MODE_OFF}}})
 	call("prompt", `{"agent_id":"term","text":"hello","timeout_seconds":10,"wait":true}`, 200, `"turn":"13"`, `"reply_text":"hello"`)
-	mock.check(t, &hostv1.SendPromptRequest{AgentId: "term", Text: "hello", TimeoutSeconds: 10, Wait: true})
+	mock.check(t, &hostv2.SendPromptRequest{AgentId: "term", Text: "hello", TimeoutSeconds: 10, Wait: true})
 	call("permission", `{"agent_id":"term","request_id":"q","option_id":"once","allow":true}`, 200, `"ok":true`)
-	mock.check(t, &hostv1.RespondPermissionRequest{AgentId: "term", RequestId: "q", OptionId: "once", Allow: true})
+	mock.check(t, &hostv2.RespondPermissionRequest{AgentId: "term", RequestId: "q", OptionId: "once", Allow: true})
 	call("hook", `{"agent_id":"term","agent_kind":"claude","hook_name":"PreToolUse","tool_name":"Read","input_json":"{}","metadata":{"key":"value"}}`, 200, `"ok":true`)
-	mock.check(t, &hostv1.ReportHookEventRequest{AgentId: "term", AgentKind: "claude", HookName: "PreToolUse", ToolName: "Read", InputJson: "{}", Metadata: map[string]string{"key": "value"}})
+	mock.check(t, &hostv2.ReportHookEventRequest{AgentId: "term", AgentKind: "claude", HookName: "PreToolUse", ToolName: "Read", InputJson: "{}", Metadata: map[string]string{"key": "value"}})
 	call("events?machine=desk&agent_id=term&after_seq=11&limit=5", "", 200, `"seq":"12"`, `"message":{`, `"text":"line\ntwo"`)
-	mock.check(t, &hostv1.ListRecentEventsRequest{Machine: "desk", AgentId: "term", AfterSeq: 11, Limit: 5})
+	mock.check(t, &hostv2.ListRecentEventsRequest{Machine: "desk", AgentId: "term", AfterSeq: 11, Limit: 5})
 	call("launch-plan", `{"agent":"codex","group":"g","workflow":"flow","node":"n"}`, 200, `"allowed_servers":["docs"]`)
 	codex.Skills, codex.SkillNames = "only", []string{"review"}
-	mock.check(t, &hostv1.PreviewLaunchPlanRequest{Agent: "codex", Root: root, WorkspaceScoped: true, Rule: acp.CapabilityRuleToProto(codex)})
+	mock.check(t, &hostv2.PreviewLaunchPlanRequest{Agent: "codex", Root: root, WorkspaceScoped: true, Rule: acp.CapabilityRuleToProto(codex)})
 	call("agents/kill", `{"agent_id":"term"}`, 200, `"ok":true`)
-	mock.check(t, &hostv1.KillAgentRequest{AgentId: "term"})
+	mock.check(t, &hostv2.KillAgentRequest{AgentId: "term"})
 	call("agents/kill", `{"agent_id":"missing"}`, 404, "missing agent")
-	mock.check(t, &hostv1.KillAgentRequest{AgentId: "missing"})
+	mock.check(t, &hostv2.KillAgentRequest{AgentId: "missing"})
 	call("events?limit=-1", "", 400, "error")
 	call("hook", `{"unknown":1}`, 400, "error")
 	call("prompt", `{}{}`, 400, "error")
@@ -252,6 +231,12 @@ func TestHostHTTPRoutes(t *testing.T) {
 func TestHostHTTPRemoteCapabilities(t *testing.T) {
 	mock := installMockHost(t)
 	h := testLibrary(t, nil, "", false)
+	testWSHost(t, h, "devbox", func(f acp.WSFrame) any {
+		if f.Method != "host.catalog" {
+			t.Errorf("unexpected method %s", f.Method)
+		}
+		return map[string]acp.CapabilityCatalog{"claude": {Skills: []string{"host-review"}}}
+	})
 	handler := h.handler("4317", "")
 	get := func(path string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -263,18 +248,16 @@ func TestHostHTTPRemoteCapabilities(t *testing.T) {
 	if w := get("host/machines"); w.Code != 200 {
 		t.Fatalf("list machines: %d %s", w.Code, w.Body)
 	}
-	mock.check(t, &hostv1.ListMachinesRequest{})
+	mock.check(t, &hostv2.ListMachinesRequest{})
 	w := get("agent/capabilities?machine=devbox&kind=skill")
 	var catalog map[string]acp.CapabilityCatalog
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &catalog) != nil || !slices.Equal(catalog["claude"].Skills, []string{"host-review"}) {
 		t.Fatalf("remote skills: %d %s", w.Code, w.Body)
 	}
-	mock.check(t, &hostv1.DiscoverCapabilitiesRequest{Machine: "devbox", Kind: hostv1.CapabilityKind_CAPABILITY_KIND_SKILL, Root: h.activeRoot()})
 	w = get("agent/capabilities?kind=mcp&machine=offline")
-	if w.Code != 400 || !strings.Contains(w.Body.String(), "wuwei-hostd") || !strings.Contains(w.Body.String(), "peer disconnected") {
+	if w.Code != 400 || !strings.Contains(w.Body.String(), "hostd disconnected") {
 		t.Fatalf("offline machine: %d %s", w.Code, w.Body)
 	}
-	mock.check(t, &hostv1.DiscoverCapabilitiesRequest{Machine: "offline", Kind: hostv1.CapabilityKind_CAPABILITY_KIND_MCP, Root: h.activeRoot()})
 	if n := mock.infos.Load(); n != 1 {
 		t.Fatalf("expected discovery to reuse the machine connection, got %d handshakes", n)
 	}
@@ -316,7 +299,7 @@ func TestHostHTTPEventStream(t *testing.T) {
 			if !scanner.Scan() || !strings.HasPrefix(scanner.Text(), "data: ") {
 				t.Fatalf("expected data: %q %v", scanner.Text(), scanner.Err())
 			}
-			var ev hostv1.HostEvent
+			var ev hostv2.HostEvent
 			if err := protojson.Unmarshal(scanner.Bytes()[len("data: "):], &ev); err != nil || !proto.Equal(&ev, mockHostEvent(seq)) {
 				t.Fatalf("wrong SSE event %s: %v", scanner.Text(), err)
 			}
@@ -324,7 +307,7 @@ func TestHostHTTPEventStream(t *testing.T) {
 				t.Fatal("missing SSE frame delimiter")
 			}
 		}
-		mock.check(t, &hostv1.SubscribeEventsRequest{Machine: "desk", AgentId: "term", AfterSeq: 41, IncludeUnmanaged: true})
+		mock.check(t, &hostv2.SubscribeEventsRequest{Machine: "desk", AgentId: "term", AfterSeq: 41, IncludeUnmanaged: true})
 		res.Body.Close()
 		select {
 		case <-mock.stopped:
@@ -438,7 +421,7 @@ func TestHostCapabilityConversion(t *testing.T) {
 			t.Fatalf("got %+v want %+v", got, rule)
 		}
 		if rule.Tools != nil {
-			if p.Mcp != hostv1.McpFilterMode_MCP_FILTER_MODE_ONLY || p.Workspace != hostv1.WorkspaceAccessMode_WORKSPACE_ACCESS_MODE_METADATA || p.Skills != hostv1.SkillFilterMode_SKILL_FILTER_MODE_EXCEPT {
+			if p.Mcp != hostv2.McpFilterMode_MCP_FILTER_MODE_ONLY || p.Workspace != hostv2.WorkspaceAccessMode_WORKSPACE_ACCESS_MODE_METADATA || p.Skills != hostv2.SkillFilterMode_SKILL_FILTER_MODE_EXCEPT {
 				t.Fatalf("incorrect modes: %v", p)
 			}
 			p.Tools["docs"].Tools[0] = "changed"
@@ -455,12 +438,12 @@ func TestHostCapabilityConversion(t *testing.T) {
 
 func TestHostCapabilityDiscovery(t *testing.T) {
 	mock := installMockHost(t)
-	for kind, mode := range map[string]hostv1.CapabilityKind{"mcp": hostv1.CapabilityKind_CAPABILITY_KIND_MCP, "skill": hostv1.CapabilityKind_CAPABILITY_KIND_SKILL} {
+	for kind, mode := range map[string]hostv2.CapabilityKind{"mcp": hostv2.CapabilityKind_CAPABILITY_KIND_MCP, "skill": hostv2.CapabilityKind_CAPABILITY_KIND_SKILL} {
 		catalog, err := acp.DiscoverCapabilities(t.Context(), kind, "root")
 		if err != nil || len(catalog) != 3 || !slices.Equal(catalog["codex"].Servers, []string{"host-docs"}) || !slices.Equal(catalog["claude"].Skills, []string{"host-review"}) || catalog["agy"].Skills == nil || catalog["agy"].Servers == nil {
 			t.Fatalf("catalog: %+v %v", catalog, err)
 		}
-		mock.check(t, &hostv1.DiscoverCapabilitiesRequest{Root: "root", Kind: mode})
+		mock.check(t, &hostv2.DiscoverCapabilitiesRequest{Root: "root", Kind: mode})
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

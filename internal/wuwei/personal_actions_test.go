@@ -10,7 +10,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 	"wuwei.local/app/internal/personal"
 )
 
@@ -24,16 +24,16 @@ func askPersonal(t *testing.T, call personalCall, question string) personal.Chat
 	return out.Assistant
 }
 
-func (m *mockHostService) InterruptAgent(_ context.Context, r *hostv1.InterruptAgentRequest) (*hostv1.InterruptAgentResponse, error) {
+func (m *mockHostService) InterruptAgent(_ context.Context, r *hostv2.InterruptAgentRequest) (*hostv2.InterruptAgentResponse, error) {
 	m.requests <- r
-	return &hostv1.InterruptAgentResponse{}, nil
+	return &hostv2.InterruptAgentResponse{}, nil
 }
-func (m *mockHostService) ReadOutput(_ context.Context, r *hostv1.ReadOutputRequest) (*hostv1.ReadOutputResponse, error) {
+func (m *mockHostService) ReadOutput(_ context.Context, r *hostv2.ReadOutputRequest) (*hostv2.ReadOutputResponse, error) {
 	m.requests <- r
 	if r.AgentId == "masked" {
-		return &hostv1.ReadOutputResponse{Text: "Build completed\nGITHUB_TOKEN='PrivateValue42'\n2 tests passed"}, nil
+		return &hostv2.ReadOutputResponse{Text: "Build completed\nGITHUB_TOKEN='PrivateValue42'\n2 tests passed"}, nil
 	}
-	return &hostv1.ReadOutputResponse{Text: "Build completed\n2 tests passed"}, nil
+	return &hostv2.ReadOutputResponse{Text: "Build completed\n2 tests passed"}, nil
 }
 
 func TestPersonalFailedSessionRequests(t *testing.T) {
@@ -74,9 +74,9 @@ func TestPersonalSessionRedactsCredentials(t *testing.T) {
 	if answer := askPersonal(t, call, "看看 masked 会话的测试输出"); answer.Content != "两项测试通过。" {
 		t.Fatal("missing log result")
 	}
-	info, ok := personalAgent(&hostv1.AgentInstance{
+	info, ok := personalAgent(&hostv2.AgentInstance{
 		AgentId: "t1", Title: "Build API_KEY=PrivateValue42", Labels: map[string]string{"task": "Test GITHUB_TOKEN=PrivateValue42"},
-		Status: &hostv1.AgentStatus{Message: "Run password=PrivateValue42"},
+		Status: &hostv2.AgentStatus{Message: "Run password=PrivateValue42"},
 	})
 	if !ok || info.Title != "Build •••" || info.Task != "Test •••" || info.Detail != "Run •••" {
 		t.Error("session metadata contained unredacted credentials")
@@ -94,29 +94,29 @@ func TestPersonalHostCommands(t *testing.T) {
 			t.Fatal(q, got)
 		}
 	}
-	ask("/machines", "devbox")
-	host.check(t, &hostv1.ListMachinesRequest{})
+	ask("/machines", "local")
+	host.check(t, &hostv2.ListMachinesRequest{})
 	ask("/agents", "找到")
 	if got := askPersonal(t, call, "/agents"); len(got.Agents) == 0 || got.Agents[0].ID == "" {
 		t.Fatal("no agent cards", got)
 	}
-	host.check(t, &hostv1.ListMachinesRequest{})
-	host.check(t, &hostv1.ListAgentsRequest{IncludeUnmanaged: true})
-	host.check(t, &hostv1.ListMachinesRequest{})
-	host.check(t, &hostv1.ListAgentsRequest{IncludeUnmanaged: true})
-	ask("/dispatch codex@devbox 跑测试", "已派发")
-	host.check(t, &hostv1.SpawnAgentRequest{Kind: "codex", Command: "codex", Prompt: "跑测试", Labels: map[string]string{"wuwei_task": "跑测试"}, Machine: "devbox", VaultRoot: h.activeRoot(), StandaloneCliMode: true})
-	ask("/pause devbox/t8", "中断")
-	host.check(t, &hostv1.InterruptAgentRequest{AgentId: "devbox/t8"})
-	ask("/resume devbox/t8 继续回归", "发给")
-	host.check(t, &hostv1.SendPromptRequest{AgentId: "devbox/t8", Text: "继续回归"})
+	host.check(t, &hostv2.ListMachinesRequest{})
+	host.check(t, &hostv2.ListAgentsRequest{IncludeUnmanaged: true})
+	host.check(t, &hostv2.ListMachinesRequest{})
+	host.check(t, &hostv2.ListAgentsRequest{IncludeUnmanaged: true})
+	ask("/dispatch codex@local 跑测试", "已派发")
+	host.check(t, &hostv2.SpawnAgentRequest{Kind: "codex", Command: "codex", Prompt: "跑测试", Labels: map[string]string{"wuwei_task": "跑测试"}, Machine: "local", VaultRoot: h.activeRoot(), StandaloneCliMode: true})
+	ask("/pause t8", "中断")
+	host.check(t, &hostv2.InterruptAgentRequest{AgentId: "t8"})
+	ask("/resume t8 继续回归", "发给")
+	host.check(t, &hostv2.SendPromptRequest{AgentId: "t8", Text: "继续回归"})
 	ask("/progress term", "找到")
-	host.check(t, &hostv1.ListMachinesRequest{})
-	host.check(t, &hostv1.ListAgentsRequest{IncludeUnmanaged: true, IncludeFinished: true})
-	host.check(t, &hostv1.ListRecentEventsRequest{AgentId: "term", Limit: 160})
-	ask("/logs devbox/t8", "2 tests passed")
-	host.check(t, &hostv1.ListMachinesRequest{})
-	host.check(t, &hostv1.ReadOutputRequest{AgentId: "devbox/t8", Lines: 80, StripAnsi: true})
+	host.check(t, &hostv2.ListMachinesRequest{})
+	host.check(t, &hostv2.ListAgentsRequest{IncludeUnmanaged: true, IncludeFinished: true})
+	host.check(t, &hostv2.ListRecentEventsRequest{AgentId: "term", Limit: 160})
+	ask("/logs t8", "2 tests passed")
+	host.check(t, &hostv2.ListMachinesRequest{})
+	host.check(t, &hostv2.ReadOutputRequest{AgentId: "t8", Lines: 80, StripAnsi: true})
 }
 
 func TestPersonalNaturalOperations(t *testing.T) {
@@ -133,7 +133,7 @@ func TestPersonalNaturalOperations(t *testing.T) {
 			if prompt.Evidence == nil {
 				return `{"triggered_skills":["host-awareness","wuwei-skill"],"lookup":{"host":"machines","note":"Plan.md"}}`
 			}
-			if prompt.Evidence.Host == nil || len(prompt.Evidence.Host.Machines) != 2 || len(prompt.Evidence.Notes) != 1 || prompt.Evidence.Notes[0].Path != "Plan.md" {
+			if prompt.Evidence.Host == nil || len(prompt.Evidence.Host.Machines) != 1 || len(prompt.Evidence.Notes) != 1 || prompt.Evidence.Notes[0].Path != "Plan.md" {
 				t.Error(prompt.Evidence)
 			}
 			switch len(prompt.Tools) {
@@ -160,8 +160,8 @@ func TestPersonalNaturalOperations(t *testing.T) {
 				}
 				return `{"reply":"已更新计划。"}`
 			}
-		case "请让 devbox 的 Claude 处理这个任务":
-			return `{"actions":[{"kind":"dispatch","machine":"devbox","provider":"claude","content":"处理任务","cwd":"/work"}]}`
+		case "请让本机的 Claude 处理这个任务":
+			return `{"actions":[{"kind":"dispatch","machine":"local","provider":"claude","content":"处理任务","cwd":"/work"}]}`
 		default:
 			return `{"reply":"Only search","actions":[{"kind":"pause","agent_id":"ignored"}]}`
 		}
@@ -170,21 +170,21 @@ func TestPersonalNaturalOperations(t *testing.T) {
 	if !strings.Contains(answer.Content, "已更新") || len(answer.Sources) != 1 || !answer.HostSnapshot {
 		t.Fatal(answer)
 	}
-	host.check(t, &hostv1.ListMachinesRequest{})
+	host.check(t, &hostv2.ListMachinesRequest{})
 	if data, err := os.ReadFile(filepath.Join(h.activeRoot(), "Plan.md")); err != nil || !strings.Contains(string(data), "devbox") {
 		t.Fatal("missing change")
 	}
-	answer = askPersonal(t, call, "请让 devbox 的 Claude 处理这个任务")
+	answer = askPersonal(t, call, "请让本机的 Claude 处理这个任务")
 	if !strings.Contains(answer.Content, "已派发") {
 		t.Fatal(answer)
 	}
-	host.check(t, &hostv1.SpawnAgentRequest{Kind: "claude", Command: "claude", Machine: "devbox", VaultRoot: h.activeRoot(), StandaloneCliMode: true, Prompt: "处理任务", Labels: map[string]string{"wuwei_task": "处理任务"}, Cwd: "/work"})
+	host.check(t, &hostv2.SpawnAgentRequest{Kind: "claude", Command: "claude", Machine: "local", VaultRoot: h.activeRoot(), StandaloneCliMode: true, Prompt: "处理任务", Labels: map[string]string{"wuwei_task": "处理任务"}, Cwd: "/work"})
 	if askPersonal(t, call, "/search Roadmap").Content != "Only search" || len(host.requests) != 0 {
 		t.Fatal("search invoked an action")
 	}
 }
 
-func (m *mockHostService) GetAgent(_ context.Context, r *hostv1.GetAgentRequest) (*hostv1.GetAgentResponse, error) {
+func (m *mockHostService) GetAgent(_ context.Context, r *hostv2.GetAgentRequest) (*hostv2.GetAgentResponse, error) {
 	m.requests <- r
 	switch r.AgentId {
 	case "missing":
@@ -196,16 +196,16 @@ func (m *mockHostService) GetAgent(_ context.Context, r *hostv1.GetAgentRequest)
 	if m.blockInfo.Load() {
 		state = "blocked"
 	}
-	agent := &hostv1.AgentInstance{AgentId: r.AgentId, Machine: "devbox", Kind: "codex", CreatedMs: 124, Status: &hostv1.AgentStatus{State: state}}
-	if strings.HasPrefix(r.AgentId, "board/") {
-		if r.AgentId == "board/example" {
+	agent := &hostv2.AgentInstance{AgentId: r.AgentId, Machine: "devbox", Kind: "codex", CreatedMs: 124, Status: &hostv2.AgentStatus{State: state}}
+	if strings.HasPrefix(r.AgentId, "board-") {
+		if r.AgentId == "board-example" {
 			agent.Turn = 12 // Still working on the prompt for completion 13.
 		}
-		agent.Source = hostv1.AgentSource_AGENT_SOURCE_MANAGED_HERDR
+		agent.Source = hostv2.AgentSource_AGENT_SOURCE_MANAGED_HERDR
 		agent.Controllable = true
 		agent.Status.Progress = 40
 	}
-	return &hostv1.GetAgentResponse{Agent: agent}, nil
+	return &hostv2.GetAgentResponse{Agent: agent}, nil
 }
 
 func TestPersonalHerdrFollow(t *testing.T) {
@@ -218,7 +218,7 @@ func TestPersonalHerdrFollow(t *testing.T) {
 			t.Error(err)
 		}
 		if p.Message == "不用再跟进了" {
-			return `{"actions":[{"kind":"untrack","agent_id":"devbox/t2"}]}`
+			return `{"actions":[{"kind":"untrack","agent_id":"t2"}]}`
 		}
 		if len(p.Tools) == 0 {
 			return `{"mcp":[{"name":"create_note","arguments":{"path":"Report.md","content":"# 回归测试"}}]}`
@@ -226,13 +226,13 @@ func TestPersonalHerdrFollow(t *testing.T) {
 		if p.Tools[1].Error != "" {
 			t.Error(p.Tools[1])
 		}
-		return `{"actions":[{"kind":"track","path":"Report.md","agent_id":"devbox/t2","content":"回归测试"}]}`
+		return `{"actions":[{"kind":"track","path":"Report.md","agent_id":"t2","content":"回归测试"}]}`
 	})
 	answer := askPersonal(t, call, "帮我持续跟进 Herdr 的回归测试，把进度整理进知识库")
 	if !strings.Contains(answer.Content, "跟进") {
 		t.Fatal(answer)
 	}
-	host.check(t, &hostv1.GetAgentRequest{AgentId: "devbox/t2"})
+	host.check(t, &hostv2.GetAgentRequest{AgentId: "t2"})
 	check := func(state string) {
 		t.Helper()
 		data, err := os.ReadFile(filepath.Join(h.activeRoot(), "Report.md"))
@@ -246,7 +246,7 @@ func TestPersonalHerdrFollow(t *testing.T) {
 		if err := h.refreshAgentNotes(h.current); err != nil {
 			t.Fatal(err)
 		}
-		host.check(t, &hostv1.GetAgentRequest{AgentId: "devbox/t2"})
+		host.check(t, &hostv2.GetAgentRequest{AgentId: "t2"})
 		check("等待处理")
 	}
 	answer = askPersonal(t, call, "不用再跟进了")
@@ -263,11 +263,11 @@ func TestPersonalDispatchAndFollow(t *testing.T) {
 	host := installMockHost(t)
 	call := personalTestAPI(t, h)
 	chatModel(t, h, func(string) string {
-		return `{"actions":[{"kind":"dispatch","provider":"codex","machine":"devbox","content":"跑测试","path":"Plan.md"}]}`
+		return `{"actions":[{"kind":"dispatch","provider":"codex","machine":"local","content":"跑测试","path":"Plan.md"}]}`
 	})
 	msg := askPersonal(t, call, "让办公室的 Codex 跑测试，把进展同步到计划")
-	host.check(t, &hostv1.SpawnAgentRequest{Kind: "codex", Command: "codex", Prompt: "跑测试", Labels: map[string]string{"wuwei_task": "跑测试"}, Machine: "devbox", VaultRoot: h.activeRoot(), StandaloneCliMode: true})
-	host.check(t, &hostv1.GetAgentRequest{AgentId: "term"})
+	host.check(t, &hostv2.SpawnAgentRequest{Kind: "codex", Command: "codex", Prompt: "跑测试", Labels: map[string]string{"wuwei_task": "跑测试"}, Machine: "local", VaultRoot: h.activeRoot(), StandaloneCliMode: true})
+	host.check(t, &hostv2.GetAgentRequest{AgentId: "term"})
 	if !strings.Contains(msg.Content, "已派发") || !strings.Contains(msg.Content, "跟进") || len(msg.Sources) != 1 {
 		t.Fatal(msg)
 	}
@@ -301,17 +301,17 @@ func TestPersonalInspectThenReadOutput(t *testing.T) {
 	if msg.Content != "两项测试通过。" || !msg.HostSnapshot {
 		t.Fatal(msg)
 	}
-	host.check(t, &hostv1.ListMachinesRequest{})
-	host.check(t, &hostv1.ListAgentsRequest{IncludeUnmanaged: true})
-	host.check(t, &hostv1.ListMachinesRequest{})
-	host.check(t, &hostv1.ReadOutputRequest{AgentId: "term", Lines: 80, StripAnsi: true})
+	host.check(t, &hostv2.ListMachinesRequest{})
+	host.check(t, &hostv2.ListAgentsRequest{IncludeUnmanaged: true})
+	host.check(t, &hostv2.ListMachinesRequest{})
+	host.check(t, &hostv2.ReadOutputRequest{AgentId: "term", Lines: 80, StripAnsi: true})
 }
 
 func TestPersonalLocalLogsStayOutOfModelHistory(t *testing.T) {
 	h := lookupLibrary(t)
 	installMockHost(t)
 	call := personalTestAPI(t, h)
-	for _, command := range []string{"/logs devbox/t8", "@term 查看输出"} {
+	for _, command := range []string{"/logs t8", "@term 查看输出"} {
 		if !strings.Contains(askPersonal(t, call, command).Content, "2 tests passed") {
 			t.Fatal("local output missing")
 		}
@@ -320,7 +320,7 @@ func TestPersonalLocalLogsStayOutOfModelHistory(t *testing.T) {
 		if strings.Contains(prompt, "2 tests passed") || strings.Contains(prompt, "Build completed") {
 			t.Error("local terminal contents sent to the model")
 		}
-		if !strings.Contains(prompt, "devbox/t8") || !strings.Contains(prompt, "@term") {
+		if !strings.Contains(prompt, "t8") || !strings.Contains(prompt, "@term") {
 			t.Error("lost the session references for follow-up questions")
 		}
 		return `{"reply":"OK"}`
@@ -345,10 +345,10 @@ func TestPersonalAgentsRefresh(t *testing.T) {
 	host := installMockHost(t)
 	call := personalTestAPI(t, h)
 	var res struct{ Agents []personal.ChatAgent }
-	call("agents?id=devbox/t2&id=devbox/t3", nil, 200, &res)
-	host.check(t, &hostv1.GetAgentRequest{AgentId: "devbox/t2"})
-	host.check(t, &hostv1.GetAgentRequest{AgentId: "devbox/t3"})
-	if len(res.Agents) != 2 || res.Agents[0].ID != "devbox/t2" || res.Agents[0].State != "working" || res.Agents[1].Provider != "codex" {
+	call("agents?id=t2&id=t3", nil, 200, &res)
+	host.check(t, &hostv2.GetAgentRequest{AgentId: "t2"})
+	host.check(t, &hostv2.GetAgentRequest{AgentId: "t3"})
+	if len(res.Agents) != 2 || res.Agents[0].ID != "t2" || res.Agents[0].State != "working" || res.Agents[1].Provider != "codex" {
 		t.Fatal(res)
 	}
 }

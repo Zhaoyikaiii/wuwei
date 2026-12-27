@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"wuwei.local/app/internal/hostclient"
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
 )
 
 var (
@@ -126,6 +125,7 @@ type herdrForeground struct {
 }
 
 type herdrTermSnap struct {
+	Program    string            `json:"program"`
 	PID        int               `json:"pid"`
 	CreatedMS  uint64            `json:"created_ms"`
 	Address    string            `json:"address"`
@@ -154,6 +154,9 @@ func terminalMachine(addr string) string {
 }
 
 func terminalProgram(t herdrTermSnap) string {
+	if t.Program != "" {
+		return t.Program
+	}
 	if t.Agent != "" {
 		return t.Agent
 	}
@@ -406,6 +409,32 @@ func (m *Manager) watchHerdrEvents(ctx context.Context, c *herdrRPC) {
 }
 
 func (m *Manager) Herdr(vaultRoot, groupID string) HerdrStatus {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	roster := m.opts.Hub.collect(ctx)
+	st := m.localHerdr(ctx, vaultRoot, groupID)
+	if len(roster.peers) == 0 {
+		return st
+	}
+	st.Available = true
+	roster.wg.Wait()
+	for i, p := range roster.peers {
+		st.Machines = append(st.Machines, p.machine)
+		for _, t := range roster.lists[i] {
+			if (t.State == "" || t.State == "live") && matchesWorkspace(t, vaultRoot, strings.TrimSpace(groupID)) {
+				st.Terminals = append(st.Terminals, toHerdrTerminal(t, ""))
+			}
+		}
+	}
+	st.Summary = herdrSummary(st)
+	return st
+}
+
+func herdrSummary(st HerdrStatus) string {
+	return fmt.Sprintf("%s · %d 台机器 · 当前工作区 %d 个会话", firstNonEmpty(st.CoreName, "Herdr"), len(st.Machines), len(st.Terminals))
+}
+
+func (m *Manager) localHerdr(ctx context.Context, vaultRoot, groupID string) HerdrStatus {
 	pathEnv := enrichedPath(os.Getenv("PATH"))
 	_, hcOK := findHerdr(pathEnv)
 	_, appOK := findHerdrApp(pathEnv)
@@ -416,8 +445,6 @@ func (m *Manager) Herdr(vaultRoot, groupID string) HerdrStatus {
 	if !hcOK {
 		return HerdrStatus{AppAvailable: appOK, Summary: "未检测到 Herdr (hc)", MCP: mcpInfo}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
 	st := HerdrStatus{Available: true, AppAvailable: appOK, MCP: mcpInfo}
 	c, err := m.herdrClient(ctx)
 	if err != nil {
@@ -429,62 +456,17 @@ func (m *Manager) Herdr(vaultRoot, groupID string) HerdrStatus {
 
 	localName := firstNonEmpty(c.coreName, "本机")
 	machines := []HerdrMachine{{
-		Name:    localName,
+		Transport: "local", Name: localName,
 		Host:    c.coreName,
+		OS:      runtime.GOOS,
+		Arch:    runtime.GOARCH,
 		State:   "connected",
 		Version: c.version,
 		Local:   true,
 	}}
-	machineByName := map[string]int{localName: 0}
-
-	addMachine := func(w herdrMachineWire) {
-		if w.Name == "" {
-			return
-		}
-		if idx, ok := machineByName[w.Name]; ok {
-			if w.Host != "" {
-				machines[idx].Host = w.Host
-			}
-			if w.Target != "" {
-				machines[idx].Target = w.Target
-			}
-			if w.State != "" {
-				machines[idx].State = w.State
-			}
-			if w.Version != "" {
-				machines[idx].Version = w.Version
-			}
-			if w.Session != "" {
-				machines[idx].Session = w.Session
-			}
-			machines[idx].Temporary = machines[idx].Temporary || w.Temporary
-			machines[idx].Via = machines[idx].Via || w.Via
-			return
-		}
-		machineByName[w.Name] = len(machines)
-		machines = append(machines, HerdrMachine{
-			Name:      w.Name,
-			Host:      w.Host,
-			Target:    w.Target,
-			State:     w.State,
-			Version:   w.Version,
-			Session:   w.Session,
-			Temporary: w.Temporary,
-			Via:       w.Via,
-		})
-	}
-
-	if list, err := c.listMachines(ctx); err == nil {
-		for _, w := range list {
-			addMachine(w)
-		}
-	}
 	normVault := cleanEvalPath(vaultRoot)
 	groupID = strings.TrimSpace(groupID)
 	if list, err := c.listTerminals(ctx); err == nil {
-		for _, w := range list.Machines {
-			addMachine(w)
-		}
 		for _, t := range list.Terminals {
 			if t.Address == "" || (t.State != "" && t.State != "live") {
 				continue
@@ -503,7 +485,7 @@ func (m *Manager) Herdr(vaultRoot, groupID string) HerdrStatus {
 		}
 	}
 	st.Machines = machines
-	st.Summary = fmt.Sprintf("%s · %d 台机器 · 当前工作区 %d 个会话", firstNonEmpty(st.CoreName, "Herdr"), len(st.Machines), len(st.Terminals))
+	st.Summary = herdrSummary(st)
 	return st
 }
 
@@ -546,11 +528,7 @@ func inboxItems(root string, list herdrListResult) []HerdrInboxItem {
 func (m *Manager) HerdrInbox(ctx context.Context, root string) ([]HerdrInboxItem, error) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	c, err := m.herdrClient(ctx)
-	if err != nil {
-		return nil, err
-	}
-	list, err := c.listTerminals(ctx)
+	list, err := m.allTerminals(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -560,11 +538,7 @@ func (m *Manager) HerdrInbox(ctx context.Context, root string) ([]HerdrInboxItem
 func (m *Manager) ExternalHerdr(vaultRoot, groupID string) ([]HerdrTerminal, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	c, err := m.herdrClient(ctx)
-	if err != nil {
-		return nil, err
-	}
-	list, err := c.listTerminals(ctx)
+	list, err := m.allTerminals(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -589,7 +563,7 @@ func (m *Manager) BindHerdr(ctx context.Context, req BindHerdrRequest) (HerdrTer
 	if terminal == "" || vaultRoot == "" {
 		return HerdrTerminal{}, errors.New("缺少终端地址或当前知识库路径")
 	}
-	c, err := m.herdrClient(ctx)
+	c, err := m.terminalClient(ctx, terminal)
 	if err != nil {
 		return HerdrTerminal{}, err
 	}
@@ -622,7 +596,7 @@ func (m *Manager) UnbindHerdr(ctx context.Context, terminal string) error {
 	if terminal = strings.TrimSpace(terminal); terminal == "" {
 		return errors.New("缺少 Herdr 终端地址")
 	}
-	c, err := m.herdrClient(ctx)
+	c, err := m.terminalClient(ctx, terminal)
 	if err != nil {
 		return err
 	}
@@ -695,20 +669,27 @@ func herdrPromptFlag(arg string) bool {
 }
 
 func (m *Manager) spawnHerdr(ctx context.Context, req SpawnHerdrRequest) (HerdrTerminal, error) {
-	c, err := m.herdrClient(ctx)
-	if err != nil {
-		return HerdrTerminal{}, err
+	machine := strings.TrimSpace(req.Machine)
+	peer := m.opts.Hub.peer(machine)
+	var c *herdrRPC
+	var err error
+	if peer == nil && machine != "" && machine != "local" {
+		return HerdrTerminal{}, errWSOffline
+	}
+	if peer == nil {
+		c, err = m.herdrClient(ctx)
+		if err != nil {
+			return HerdrTerminal{}, err
+		}
+	} else if m.isRetired() {
+		return HerdrTerminal{}, errHerdrRetired
 	}
 	params := map[string]any{
 		"keep":           true,
 		"no_parent":      true,
 		"outlive_parent": true,
 	}
-	machine := strings.TrimSpace(req.Machine)
-	isLocal := machine == "" || machine == c.coreName || machine == "local" || machine == "本机"
-	if !isLocal {
-		params["on"] = machine
-	}
+	isLocal := peer == nil
 	cwd := strings.TrimSpace(req.Cwd)
 	if cwd == "" && isLocal && strings.TrimSpace(req.VaultRoot) != "" {
 		cwd = strings.TrimSpace(req.VaultRoot)
@@ -772,31 +753,18 @@ func (m *Manager) spawnHerdr(ctx context.Context, req SpawnHerdrRequest) (HerdrT
 				grant.Revoke()
 			}
 		}()
-		if access != "off" && !isLocal && grant.RemoteURL != nil {
-			listCtx, done := context.WithTimeout(ctx, 3*time.Second)
-			machines, listErr := c.listMachines(listCtx)
-			done()
-			if listErr != nil {
-				return HerdrTerminal{}, listErr
+		if peer != nil {
+			if peer.machine.MCPPort == 0 {
+				return HerdrTerminal{}, errors.New("客户端未启动 MCP 代理")
 			}
-			index := slices.IndexFunc(machines, func(w herdrMachineWire) bool { return w.Name == machine })
-			if index < 0 {
-				return HerdrTerminal{}, errors.New("未找到 Herdr 主机")
-			}
-			host := machines[index]
-			if !host.Via && host.Target != "" {
-				grant.URL, err = grant.RemoteURL(ctx, host.Target)
-				if err != nil {
-					return HerdrTerminal{}, err
-				}
-			}
+			grant.URL = peer.machine.MCPURL() + "/workspace"
 		}
 		labels["wuwei_binding"] = rand.Text()
 		env = workspaceGrantEnv(grant, req.GroupID, access)
 		if root != "" {
 			env["WUWEI_VAULT_ROOT"] = root
 		}
-	} else if req.GroupID == "" {
+	} else if req.GroupID == "" && peer == nil {
 		env = m.herdrEnv(root)
 	}
 	if rules != "" {
@@ -838,14 +806,17 @@ func (m *Manager) spawnHerdr(ctx context.Context, req SpawnHerdrRequest) (HerdrT
 		}
 	}
 
-	if grant != nil || rules != "" {
-		if err := configureWorkspaceCLI(params, env, isLocal); err != nil {
+	if isLocal && (grant != nil || rules != "") {
+		if err := configureWorkspaceCLI(params, env); err != nil {
 			return HerdrTerminal{}, err
 		}
 	}
 	rctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if workflow {
+	if peer != nil && params["line"] != nil {
+		return HerdrTerminal{}, errors.New("远端命令请使用程序名和参数数组")
+	}
+	if workflow && isLocal {
 		lifetime, err := c.holdWorkflow()
 		if err != nil {
 			return HerdrTerminal{}, err
@@ -855,7 +826,15 @@ func (m *Manager) spawnHerdr(ctx context.Context, req SpawnHerdrRequest) (HerdrT
 		defer stop()
 	}
 	var snap herdrTermSnap
-	sent, err := c.callWithDelivery(rctx, "terminal.run", params, &snap)
+	var sent bool
+	var client terminalClient = c
+	if peer != nil {
+		client = &wsTerminal{peer: peer}
+		snap, err = peer.spawn(rctx, params)
+		sent = true
+	} else {
+		sent, err = c.callWithDelivery(rctx, "terminal.run", params, &snap)
+	}
 	if err == nil && workflow {
 		err = rctx.Err()
 	}
@@ -867,10 +846,13 @@ func (m *Manager) spawnHerdr(ctx context.Context, req SpawnHerdrRequest) (HerdrT
 			// Herdr can spawn after our last lookup, and a kill cannot undo
 			// work already performed. Cleanup cannot release the claim.
 			err = errors.Join(err, ErrWorkflowDispatchUncertain)
-			if isLocal {
-				machine = ""
+			var cleanupErr error
+			if peer != nil {
+				cleanupErr = peer.cleanupDispatch(name, labels["wuwei_dispatch"])
+			} else {
+				cleanupErr = m.cleanupHerdrDispatch(c, name, labels["wuwei_dispatch"])
 			}
-			if cleanupErr := m.cleanupHerdrDispatch(c, machine, name, labels["wuwei_dispatch"]); cleanupErr != nil {
+			if cleanupErr != nil {
 				err = errors.Join(err, fmt.Errorf("workflow terminal cleanup: %w", cleanupErr))
 			}
 		}
@@ -880,11 +862,7 @@ func (m *Manager) spawnHerdr(ctx context.Context, req SpawnHerdrRequest) (HerdrT
 		activated = grant.Activate(snap.Address, func(parent context.Context) ([]HerdrTerminal, error) {
 			ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 			defer cancel()
-			client, err := m.herdrClient(ctx)
-			if err != nil {
-				return nil, err
-			}
-			list, err := client.listTerminals(ctx)
+			list, err := m.allTerminals(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -906,9 +884,9 @@ func (m *Manager) spawnHerdr(ctx context.Context, req SpawnHerdrRequest) (HerdrT
 			return terms, nil
 		})
 		if !activated {
-			// A group or tunnel can disappear during terminal.run. Only clean up
+			// A group or connection can disappear during terminal.run. Only clean up
 			// the process started by this exact request, never a reused address.
-			if err := cleanupWorkspaceSpawn(c, snap, labels["wuwei_binding"]); err != nil {
+			if err := cleanupWorkspaceSpawn(client, snap, labels["wuwei_binding"]); err != nil {
 				return HerdrTerminal{}, fmt.Errorf("工作组已失效，请检查终端 %s 是否仍在运行: %w", snap.Address, err)
 			}
 			return HerdrTerminal{}, errors.New("工作组已失效，终端未获得上下文")
@@ -917,7 +895,7 @@ func (m *Manager) spawnHerdr(ctx context.Context, req SpawnHerdrRequest) (HerdrT
 	return toHerdrTerminal(snap, cleanEvalPath(req.VaultRoot)), nil
 }
 
-func cleanupWorkspaceSpawn(c *herdrRPC, started herdrTermSnap, binding string) error {
+func cleanupWorkspaceSpawn(c terminalClient, started herdrTermSnap, binding string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	current, err := c.getTerminal(ctx, started.Address)
@@ -938,22 +916,18 @@ func cleanupWorkspaceSpawn(c *herdrRPC, started herdrTermSnap, binding string) e
 
 // The run reply can be lost while Herdr is still creating the terminal.
 // Look it up independently of the caller and kill only the resolved address.
-func (m *Manager) cleanupHerdrDispatch(original *herdrRPC, machine, name, dispatch string) error {
+func (m *Manager) cleanupHerdrDispatch(original *herdrRPC, name, dispatch string) error {
 	deadline := time.Now().Add(3 * time.Second)
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
-	target := name
-	if machine != "" {
-		target = machine + "/" + name
-	}
 	for {
 		c, err := m.workflowCleanupClient(ctx, original)
 		if err != nil {
 			return err
 		}
-		snap, err := c.getTerminal(ctx, target)
+		snap, err := c.getTerminal(ctx, name)
 		if err == nil {
-			if snap.Name != name || terminalMachine(snap.Address) != machine ||
+			if snap.Name != name || terminalMachine(snap.Address) != "" ||
 				dispatch == "" || snap.Labels["wuwei_dispatch"] != dispatch {
 				return errors.New("workflow terminal identity mismatch")
 			}
@@ -976,7 +950,7 @@ func (m *Manager) KillHerdr(ctx context.Context, terminal string) error {
 	if terminal = strings.TrimSpace(terminal); terminal == "" {
 		return errors.New("缺少 Herdr 终端地址")
 	}
-	c, err := m.herdrClient(ctx)
+	c, err := m.terminalClient(ctx, terminal)
 	if err != nil {
 		return err
 	}
@@ -1019,7 +993,7 @@ func (m *Manager) KillIdleHerdr(ctx context.Context, req KillIdleHerdrRequest) (
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	c, err := m.herdrClient(ctx)
+	c, err := m.terminalClient(ctx, req.Terminal.Address)
 	if err != nil {
 		return false, err
 	}
@@ -1037,123 +1011,6 @@ func (m *Manager) KillIdleHerdr(ctx context.Context, req KillIdleHerdrRequest) (
 		return false, nil
 	}
 	return err == nil, err
-}
-
-// Allow for hostd's three-minute SSH upload plus probing and reconnecting.
-const provisionTimeout = 5 * time.Minute
-
-func (m *Manager) AddHerdrMachine(ctx context.Context, req AddMachineRequest) (HerdrMachine, error) {
-	target := strings.TrimSpace(req.Target)
-	via := strings.TrimSpace(req.Via)
-	name := strings.TrimSpace(req.Name)
-	if target == "" && via == "" {
-		return HerdrMachine{}, errors.New("请填写 SSH 目标地址或自定义连接命令")
-	}
-	if via != "" && name == "" {
-		return HerdrMachine{}, errors.New("使用自定义连接命令时必须指定机器名称")
-	}
-	// Only fall back before sending an RPC. A failed call may already have
-	// changed the remote machine, so replaying it through Herdr is unsafe.
-	if hc, err := m.HostClient(ctx); err == nil {
-		actx, cancel := context.WithTimeout(ctx, provisionTimeout)
-		defer cancel()
-		added, err := hc.AddMachine(actx, &hostv1.AddMachineRequest{
-			Name: name, Target: target, Via: via, Session: req.Session, Temporary: req.Temporary,
-		})
-		if err != nil {
-			return HerdrMachine{}, err
-		}
-		return herdrMachineFromProto(added), nil
-	}
-	c, err := m.herdrClient(ctx)
-	if err != nil {
-		return HerdrMachine{}, err
-	}
-	params := map[string]any{}
-	if name != "" {
-		params["name"] = name
-	}
-	if target != "" {
-		params["target"] = target
-	}
-	if via != "" {
-		params["via"] = via
-	}
-	if s := strings.TrimSpace(req.Session); s != "" {
-		params["session"] = s
-	}
-	if req.Temporary {
-		params["temporary"] = true
-	}
-	actx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	w, err := c.addMachine(actx, params)
-	if err != nil {
-		return HerdrMachine{}, err
-	}
-	return HerdrMachine{
-		Name:      w.Name,
-		Host:      w.Host,
-		Target:    w.Target,
-		State:     firstNonEmpty(w.State, "connected"),
-		Version:   w.Version,
-		Session:   w.Session,
-		Temporary: w.Temporary,
-		Via:       w.Via,
-	}, nil
-}
-
-func (m *Manager) ConnectHerdrMachine(ctx context.Context, name string) (HerdrMachine, error) {
-	if name = strings.TrimSpace(name); name == "" {
-		return HerdrMachine{}, errors.New("缺少机器名称")
-	}
-	if hc, err := m.HostClient(ctx); err == nil {
-		cctx, cancel := context.WithTimeout(ctx, provisionTimeout)
-		defer cancel()
-		connected, err := hc.ConnectMachine(cctx, name)
-		if err != nil {
-			return HerdrMachine{}, err
-		}
-		return herdrMachineFromProto(connected), nil
-	}
-	c, err := m.herdrClient(ctx)
-	if err != nil {
-		return HerdrMachine{}, err
-	}
-	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	w, err := c.connectMachine(cctx, name)
-	if err != nil {
-		return HerdrMachine{}, err
-	}
-	return HerdrMachine{
-		Name:      firstNonEmpty(w.Name, name),
-		Host:      w.Host,
-		Target:    w.Target,
-		State:     w.State,
-		Version:   w.Version,
-		Session:   w.Session,
-		Temporary: w.Temporary,
-		Via:       w.Via,
-	}, nil
-}
-
-func (m *Manager) RemoveHerdrMachine(ctx context.Context, name string) error {
-	if name = strings.TrimSpace(name); name == "" {
-		return errors.New("缺少机器名称")
-	}
-	if hc, err := m.HostClient(ctx); err == nil {
-		rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		return hc.RemoveMachine(rctx, name)
-	}
-	c, err := m.herdrClient(ctx)
-	if err != nil {
-		return err
-	}
-	rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	return c.removeMachine(rctx, name)
 }
 
 func herdrAppHasTerminal(ctx context.Context, appBin string, env []string, terminal string) (running bool, hasPane bool) {
@@ -1220,6 +1077,9 @@ func raiseHerdrAppWindow(appBin string, env []string) error {
 }
 
 func (m *Manager) FocusHerdr(terminal, mode string) error {
+	if strings.Contains(terminal, "/") {
+		return errors.New("请在 Wuwei 内查看远端终端")
+	}
 	if terminal = strings.TrimSpace(terminal); terminal == "" {
 		return errors.New("缺少 Herdr 终端地址")
 	}
@@ -1285,7 +1145,7 @@ func (m *Manager) SendHerdrKeys(terminal string, keys []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	c, err := m.herdrClient(ctx)
+	c, err := m.terminalClient(ctx, terminal)
 	if err != nil {
 		return err
 	}
@@ -1315,7 +1175,7 @@ func (m *Manager) interruptHerdrLocked(terminal string) {
 	m.herdrInterrupts[terminal] = done
 	go func() {
 		defer cancel()
-		c, err := m.herdrClient(ctx)
+		c, err := m.terminalClient(ctx, terminal)
 		if err != nil || c.interruptTerminal(ctx, terminal) != nil {
 			return
 		}
@@ -1359,7 +1219,7 @@ func (m *Manager) prepareHerdrTurn(ctx context.Context, term string, startTurn i
 func (m *Manager) getHerdrTerm(ctx context.Context, term string) (snap herdrTermSnap, err error) {
 	gctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	c, err := m.herdrClient(gctx)
+	c, err := m.terminalClient(gctx, term)
 	if err != nil {
 		return herdrTermSnap{Address: term}, err
 	}
@@ -1418,7 +1278,7 @@ func (m *Manager) connectHerdr(ctx context.Context, s *cardSession, cfg Config, 
 	}
 	pathEnv := enrichedPath(os.Getenv("PATH"))
 	hcBin, ok := findHerdr(pathEnv)
-	if !ok {
+	if !ok && !m.opts.Hub.Online(terminalMachine(s.terminal)) {
 		return SessionInfo{}, errors.New("未检测到 Herdr (hc)")
 	}
 	terminal := s.terminal
@@ -1553,7 +1413,7 @@ func (m *Manager) runHerdrTurn(s *cardSession, t *promptTurn, req PromptRequest)
 			return
 		}
 		sctx, cancel := context.WithTimeout(t.ctx, 10*time.Second)
-		c, err := m.herdrClient(sctx)
+		c, err := m.terminalClient(sctx, term)
 		if err == nil {
 			err = t.ctx.Err()
 		}

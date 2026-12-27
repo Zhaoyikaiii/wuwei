@@ -61,7 +61,7 @@ func TestReadSessionReports(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, highlights := range []bool{false, true} {
-				rows, err := readSessionReports(t.Context(), "", []sessionSource{{tc.provider, sid}, {tc.provider, "00000000-1111-2222-3333-444444444445"}}, highlights)
+				rows, err := (&WSHub{}).readSessionReports(t.Context(), "", []sessionSource{{tc.provider, sid}, {tc.provider, "00000000-1111-2222-3333-444444444445"}}, highlights)
 				if err != nil {
 					t.Fatal(err)
 				}

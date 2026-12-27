@@ -1,3 +1,4 @@
+import {machineOption} from './machineModel'
 import {useToolbarBubble} from './useToolbarBubble'
 import {LaunchSettings, commands} from './LaunchSettings'
 import {launchers, launchRequest, localShell, resumeArgs, type LaunchProfile} from './workspaceTerminal'
@@ -58,13 +59,14 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
   const [session, setSession] = useState('')
   const saved = walk.group.launch || localShell
   const profile = {...saved, cwd: saved.cwd || saved.repository || ''}
-  const destination = [profile.machine || tr('本机'), profile.cwd].filter(Boolean).join(' · ')
+  const destination = [profile.machine || tr('服务端'), profile.cwd].filter(Boolean).join(' · ')
   const [groups, setGroups] = useState(false)
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const {herdr, noteDraft} = agents
+  const canLaunch = !!herdr?.machines?.some(m => profile.machine ? !m.local && m.name === profile.machine : m.local)
   const external = useExternalTerminals(agents, page === 'resume' && !!herdr?.available)
   const [machine, setMachine] = useState<string>()
   const [directory, setDirectory] = useState<string>()
@@ -80,19 +82,19 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
     for (const status of terminalOrder) {
       for (const term of byStatus[status]) {
         rows.push({key: 'term:' + term.address, term, status, title: term.title || term.name || term.program || term.address,
-          detail: term.cwd || term.address, hint: term.machine || tr('本机')})
+          detail: term.cwd || term.address, hint: term.machine || tr('服务端')})
       }
     }
-    const launches = [profile]
+    const launches = canLaunch ? [profile] : []
     if (!walk.group.launch) {
       for (const m of herdr.machines || []) if (!m.local) launches.push({...localShell, machine: m.name})
     }
-    if (query.trim()) {
+    if (canLaunch && query.trim()) {
       for (const command of commands) if (command !== profile.command) launches.push({...profile, command})
     }
     for (const launch of launches) {
       rows.push({key: 'new:' + launch.machine + ':' + launch.command, title: tr('新建终端') + ' · ' + launchers[launch.command] + (launch.yolo && launch.command !== 'shell' ? ' · YOLO' : ''),
-        launch, detail: launch.cwd, hint: launch.machine || tr('本机')})
+        launch, detail: launch.cwd, hint: launch.machine || tr('服务端')})
     }
   }
   const needle = query.trim().toLowerCase()
@@ -162,9 +164,9 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
       <div className="resume-agent">
         <label>{tr('目标机器')}
           <select disabled={busy} value={target} onChange={e => { setMachine(e.target.value); setDirectory(undefined); setSession(''); setError('') }}>
-            <option value="">{tr('本机')}</option>
+            <option value="" disabled={!herdr?.machines?.some(m => m.local)}>{tr('服务端')}</option>
             {target && !remote && <option value={target} disabled>{target}</option>}
-            {herdr?.machines?.filter(m => !m.local).map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
+            {herdr?.machines?.filter(m => !m.local).map(m => <option key={m.name} value={m.name}>{machineOption(m)}</option>)}
           </select>
         </label>
         <label>{tr('工作目录')}
@@ -172,11 +174,8 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
         </label>
         {(target !== profile.machine || cwd.trim() !== profile.cwd) && <button className="text-button" disabled={busy || (!!target && !remote)}
           onClick={() => walk.setLaunch({machine: target, cwd: cwd.trim(), command: profile.command})}>{tr('保存到本机工作组并关闭 YOLO')}</button>}
-        {remote && <button type="button" disabled={busy} className="plain-button" onClick={async () => {
-          setBusy(true); setError('')
-          try { await agents.connectMachine(target); await external.refetch() }
-          catch (e) { setError(errorText(e)) } finally { setBusy(false) }
-        }}>{tr('重新连接 {0}', target)}</button>}
+        <button type="button" disabled={busy || external.isFetching} className="text-button"
+          onClick={() => {void agents.refreshHerdr(); void external.refetch()}}>{tr('刷新')}</button>
         {!matches.length && !external.isFetching && !external.error && <p>{tr('没有匹配的远程会话。可以只使用笔记，稍后再接续。')}</p>}
         <button type="button" className="text-button" disabled={busy} onClick={close}>{tr('只使用笔记')}</button>
         {matches.length > 0 && <section className="handoff-list">
@@ -267,10 +266,10 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
     {noteDraft && <div className="terminal-picker-head"><strong>{tr('选择接收终端')}</strong><span title={noteDraft}>{noteDraft}</span></div>}
     {!groups && !noteDraft && <div className="terminal-picker-head terminal-launch">
       <button type="button" disabled={busy} title={tr('启动设置') + ' · ' + destination} aria-label={tr('启动设置')} onClick={() => setPage('settings')}>
-        <Icon name="settings" /><span>{profile.machine || tr('本机')}</span>
+        <Icon name="settings" /><span>{profile.machine || tr('服务端')}</span>
         {profile.yolo && <small className="terminal-yolo-mark">YOLO</small>}
       </button>
-      {commands.map(command => <button key={command} type="button" disabled={busy || !herdr?.available}
+      {commands.map(command => <button key={command} type="button" disabled={busy || !canLaunch}
         data-default={profile.command === command} title={[launchers[command], profile.yolo && command !== 'shell' && 'YOLO', destination].filter(Boolean).join(' · ')}
         onClick={e => void choose({key: command, title: launchers[command], launch: {...profile, command}}, e.shiftKey)}>
         <Icon name="plus" />{launchers[command]}

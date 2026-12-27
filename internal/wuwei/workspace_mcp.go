@@ -220,14 +220,7 @@ func (h *libraryHost) IssueWorkspace(root, group, access string) (*acp.Workspace
 	if daemonPort > 0 {
 		endpointURL = fmt.Sprintf("http://127.0.0.1:%d/mcp/workspace", daemonPort)
 	}
-	remoteFixedPort := daemonPort
-	if remoteFixedPort == 0 && info.Port == defaultMCPPort() {
-		remoteFixedPort = info.Port
-	}
 	return &acp.WorkspaceGrant{URL: endpointURL, Token: g.token,
-		RemoteURL: func(ctx context.Context, target string) (string, error) {
-			return h.workspaceTunnel(ctx, g, target, remoteFixedPort)
-		},
 		Activate: func(addr string, verify func(context.Context) ([]acp.HerdrTerminal, error)) bool {
 			w.mu.Lock()
 			defer w.mu.Unlock()
@@ -275,7 +268,8 @@ func (h *libraryHost) serveWorkspace(w http.ResponseWriter, r *http.Request) {
 		// A CLI may initialize before terminal.run has returned its address.
 		select {
 		case <-g.ready:
-			if g.ctx.Err() == nil {
+			machine, _ := r.Context().Value(mcpMachineKey{}).(string)
+			if g.ctx.Err() == nil && (machine == "" || strings.HasPrefix(g.address, machine+"/")) {
 				ctx, cancel := context.WithCancel(r.Context())
 				stop := context.AfterFunc(g.ctx, cancel)
 				defer stop()

@@ -2,7 +2,6 @@ package wuwei
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -178,7 +177,7 @@ func formatHTTPMCPConfig(clientID string, original []byte, endpoint, token strin
 	if token != "" {
 		server["headers"] = map[string]any{"Authorization": "Bearer " + token}
 	}
-	return jsonReplaceServer(original, server)
+	return jsonReplaceServer(mcpConfigInput(clientID, original), server)
 }
 
 func (dirs mcpConfigDirs) installHTTP(clientID, endpoint, token string) (MCPInstallResult, error) {
@@ -225,17 +224,8 @@ func InstallLocalHTTPMCP(clientID, endpoint, token string) (MCPInstallResult, er
 	return dirs.installHTTP(clientID, endpoint, token)
 }
 
-// InstallRemoteHTTPMCP registers Wuwei's forwarded HTTP MCP endpoint on a remote
-// SSH machine without passing credentials on the command line.
-func InstallRemoteHTTPMCP(ctx context.Context, machine, target, clientID, endpoint, token string) (MCPInstallResult, error) {
-	target = cmp.Or(strings.TrimSpace(target), strings.TrimSpace(machine))
+func installClientMCP(peer remoteFiles, machine, clientID, endpoint, token string) (MCPInstallResult, error) {
 	path, err := remoteMCPConfigRelPath(clientID)
-	if err != nil {
-		return MCPInstallResult{}, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	peer, err := sshAgentFiles(ctx, target)
 	if err != nil {
 		return MCPInstallResult{}, err
 	}
@@ -251,45 +241,36 @@ func InstallRemoteHTTPMCP(ctx context.Context, machine, target, clientID, endpoi
 	if err != nil {
 		return MCPInstallResult{}, err
 	}
-	return MCPInstallResult{Client: clientID, Machine: cmp.Or(machine, target), ConfigPath: reply.Path, BackupPath: reply.Backup}, nil
+	return MCPInstallResult{Client: clientID, Machine: machine, ConfigPath: reply.Path, BackupPath: reply.Backup}, nil
 }
 
-// InstallHTTPMCP installs Wuwei's dynamic HTTP MCP configuration onto either
-// the local machine (machine == "") or a configured remote SSH machine.
-func InstallHTTPMCP(ctx context.Context, l *Library, clientID, machine, target string) (MCPInstallResult, error) {
+// InstallHTTPMCP configures the loopback MCP endpoint on the selected machine.
+func InstallHTTPMCP(ctx context.Context, l *Library, clientID, machine string) (MCPInstallResult, error) {
 	if l == nil {
 		return MCPInstallResult{}, errors.New("library unavailable")
 	}
-	return l.host.installHTTPMCP(ctx, clientID, machine, target)
+	return l.host.installHTTPMCP(ctx, clientID, machine)
 }
 
-func (h *libraryHost) installHTTPMCP(ctx context.Context, clientID, machine, target string) (MCPInstallResult, error) {
+func (h *libraryHost) installHTTPMCP(ctx context.Context, clientID, machine string) (MCPInstallResult, error) {
 	info := h.mcpInfo()
 	if info == nil || info.Port <= 0 {
 		return MCPInstallResult{}, errors.New("本地 HTTP MCP 服务未启动")
 	}
 	machine = strings.TrimSpace(machine)
-	target = strings.TrimSpace(target)
-	if machine == "" && target == "" {
+	if machine == "" {
 		return InstallLocalHTTPMCP(clientID, info.URL, info.Token)
 	}
-	tm := h.ensureMCPTunnels()
-	remotePort := info.Port
-	sshTarget := cmp.Or(target, machine)
-	for _, st := range tm.Statuses() {
-		if st.Name == machine || (machine == "" && st.Target == target) {
-			sshTarget = cmp.Or(st.Target, sshTarget)
-			if st.RemotePort > 0 {
-				remotePort = st.RemotePort
-			}
-			if !st.Enabled {
-				_ = tm.SetTunnel(st.Name, sshTarget, true, remotePort)
-			}
-			break
-		}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	peer, endpoint, err := h.wsAgentFiles(ctx, machine)
+	if err != nil {
+		return MCPInstallResult{}, err
 	}
-	remoteURL := fmt.Sprintf("http://127.0.0.1:%d/mcp", remotePort)
-	return InstallRemoteHTTPMCP(ctx, cmp.Or(machine, sshTarget), sshTarget, clientID, remoteURL, info.Token)
+	if endpoint == "" {
+		return MCPInstallResult{}, errors.New("客户端未启动 MCP 代理")
+	}
+	return installClientMCP(peer, machine, clientID, endpoint, info.Token)
 }
 
 func jsonMCPConfig(original []byte, cli string, args []string) ([]byte, error) {

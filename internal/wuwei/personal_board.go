@@ -72,7 +72,7 @@ func (t *personalTurn) boardAgent(ctx context.Context, h *libraryHost) (agentSum
 	if t.user.BoardCreated == 0 || t.user.BoardMachine == "" {
 		return agentSummary{}, errTrackingChanged
 	}
-	client, err := h.ensureAgent().HostClient(ctx)
+	client, err := h.ensureAgent().AgentHost(ctx)
 	if err != nil {
 		return agentSummary{}, errHostUnavailable
 	}

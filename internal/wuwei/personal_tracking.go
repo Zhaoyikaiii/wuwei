@@ -27,7 +27,7 @@ func (t *personalTurn) trackAgent(ctx context.Context, h *libraryHost, op chatAc
 		delete(links, op.AgentID)
 		return "已停止跟进，笔记里保留最后一次进展。", personal.SaveAgentLinks(t.dir, links)
 	}
-	client, err := h.ensureAgent().HostClient(ctx)
+	client, err := h.ensureAgent().AgentHost(ctx)
 	if err != nil {
 		return "", errHostUnavailable
 	}
@@ -347,7 +347,7 @@ func (h *libraryHost) refreshAgentNotes(app *application) error {
 	if err = t.check(h); err != nil {
 		return err
 	}
-	client, hostErr := h.ensureAgent().HostClient(ctx)
+	client, hostErr := h.ensureAgent().AgentHost(ctx)
 	if hostErr != nil {
 		return errors.Join(errHostUnavailable, t.refreshLinks(h, links, nil))
 	}

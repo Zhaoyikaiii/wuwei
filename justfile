@@ -95,12 +95,21 @@ generate:
 proto:
     cd proto && buf lint && buf generate
 
+[unix]
 build-hostd:
     cargo build --manifest-path hostd/Cargo.toml --bin wuwei-hostd
 
 [windows]
-build-hostd-release:
-    powershell.exe -NoProfile -Command "$zig = if ($env:ZIG) { $env:ZIG } elseif (Test-Path \"$env:LOCALAPPDATA\\wuwei-tools\\zig-x86_64-windows-0.16.0\\zig.exe\") { \"$env:LOCALAPPDATA\\wuwei-tools\\zig-x86_64-windows-0.16.0\\zig.exe\" } else { 'zig' }; $env:ZIG = $zig; cargo build --release --manifest-path hostd/Cargo.toml --bin wuwei-hostd; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; New-Item -ItemType Directory -Force bin | Out-Null; Copy-Item -Force hostd/target/release/wuwei-hostd.exe bin/wuwei-hostd.exe"
+build-hostd: (_windows-hostd "")
+
+[windows]
+build-hostd-release: (_windows-hostd "--release")
+    if not exist bin mkdir bin
+    copy /y hostd\target\release\wuwei-hostd.exe bin\wuwei-hostd.exe
+
+[windows]
+_windows-hostd profile:
+    powershell.exe -NoProfile -Command "$ErrorActionPreference = 'Stop'; $zig = if ($env:ZIG) { $env:ZIG } elseif (Test-Path \"$env:LOCALAPPDATA\wuwei-tools\zig-x86_64-windows-0.16.0\zig.exe\") { \"$env:LOCALAPPDATA\wuwei-tools\zig-x86_64-windows-0.16.0\zig.exe\" } else { 'zig.exe' }; $env:WUWEI_NATIVE_ZIG = (Get-Command $zig).Source; $env:ZIG = (Resolve-Path scripts/zig-ghostty-msvc.cmd).Path; cargo build {{profile}} --locked --manifest-path hostd/Cargo.toml --bin wuwei-hostd; exit $LASTEXITCODE"
 
 [unix]
 build-hostd-release:
@@ -110,16 +119,25 @@ build-hostd-release:
 
 [windows]
 build-hostd-linux:
-    powershell.exe -NoProfile -Command "$zig = if ($env:ZIG) { $env:ZIG } elseif (Test-Path \"$env:LOCALAPPDATA\\wuwei-tools\\zig-x86_64-windows-0.16.0\\zig.exe\") { \"$env:LOCALAPPDATA\\wuwei-tools\\zig-x86_64-windows-0.16.0\\zig.exe\" } else { 'zig' }; $env:ZIG = $zig; $env:CRATE_CC_NO_DEFAULTS = '1'; $cc = (Resolve-Path scripts/zig-cc-linux-musl.cmd).Path; $ar = (Resolve-Path scripts/zig-ar-linux-musl.cmd).Path; $env:CC_x86_64_unknown_linux_musl = $cc; $env:AR_x86_64_unknown_linux_musl = $ar; $env:CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER = $cc; $env:CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS = '-C link-self-contained=no'; cargo build --release --manifest-path hostd/Cargo.toml --target x86_64-unknown-linux-musl --bin wuwei-hostd; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; New-Item -ItemType Directory -Force bin/hostd-dist | Out-Null; Copy-Item -Force hostd/target/x86_64-unknown-linux-musl/release/wuwei-hostd bin/hostd-dist/wuwei-hostd-linux-x86_64"
+    powershell.exe -NoProfile -Command "$zig = if ($env:ZIG) { $env:ZIG } elseif (Test-Path \"$env:LOCALAPPDATA\\wuwei-tools\\zig-x86_64-windows-0.16.0\\zig.exe\") { \"$env:LOCALAPPDATA\\wuwei-tools\\zig-x86_64-windows-0.16.0\\zig.exe\" } else { 'zig' }; $env:ZIG = $zig; $env:CRATE_CC_NO_DEFAULTS = '1'; $cc = (Resolve-Path scripts/zig-cc-linux-musl.cmd).Path; $ar = (Resolve-Path scripts/zig-ar-linux-musl.cmd).Path; $env:CC_x86_64_unknown_linux_musl = $cc; $env:AR_x86_64_unknown_linux_musl = $ar; $env:CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER = $cc; $env:CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS = '-C link-self-contained=no'; cargo build --release --manifest-path hostd/Cargo.toml --target x86_64-unknown-linux-musl --bin wuwei-hostd; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; New-Item -ItemType Directory -Force bin | Out-Null; Copy-Item -Force hostd/target/x86_64-unknown-linux-musl/release/wuwei-hostd bin/wuwei-hostd-linux-x86_64"
 
 [unix]
 build-hostd-linux:
     cargo build --release --manifest-path hostd/Cargo.toml --target x86_64-unknown-linux-musl --bin wuwei-hostd
-    mkdir -p bin/hostd-dist
-    cp hostd/target/x86_64-unknown-linux-musl/release/wuwei-hostd bin/hostd-dist/wuwei-hostd-linux-x86_64
+    mkdir -p bin
+    cp hostd/target/x86_64-unknown-linux-musl/release/wuwei-hostd bin/wuwei-hostd-linux-x86_64
 
 test-hostd:
     cargo test --manifest-path hostd/Cargo.toml
+
+# Test the Go server with a real outbound hostd and an isolated Herdr core.
+[unix]
+test-ws: build-hostd
+    WUWEI_WS_TEST_HOSTD="$PWD/hostd/target/debug/wuwei-hostd" go test -race -count=1 -v -run '^TestHostdWS' ./internal/wuwei
+
+# Build a desktop window for the HTTPS viewer served by the central Wuwei instance.
+client:
+    mygo build -skip-dmg -skip-installer ./cmd/client
 
 [macos]
 desktop:
@@ -128,7 +146,7 @@ desktop:
 [windows]
 desktop:
     mygo build -skip-installer
-    powershell.exe -NoProfile -Command "if (Test-Path bin/wuwei-hostd.exe) { Copy-Item -Force bin/wuwei-hostd.exe build/windows-{{goarch}}/wuwei-hostd.exe }; if (Test-Path bin/hostd-dist) { New-Item -ItemType Directory -Force build/windows-{{goarch}}/hostd-dist | Out-Null; Copy-Item -Force bin/hostd-dist/* build/windows-{{goarch}}/hostd-dist/ }"
+    powershell.exe -NoProfile -Command "if (Test-Path bin/wuwei-hostd.exe) { Copy-Item -Force bin/wuwei-hostd.exe build/windows-{{goarch}}/wuwei-hostd.exe }"
 
 [linux]
 desktop:

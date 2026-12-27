@@ -48,13 +48,13 @@ function Example() {
 
 const group = {id: 'search', name: 'Kubernetes'}
 const board = {walk:{root:desk.root, group, groups:[group], items:[{path:'book.pdf'}]},
-  terminals:{items:[{id:'t',title:'Codex',cwd:'/kubernetes',program:'codex',machine:'ssh'}]}}
+  terminals:{items:[{id:'t',title:'Codex',cwd:'/kubernetes',program:'codex',machine:'devbox'}]}}
 function TestSearch() {
   return <Search board={board} initialTag="" nodes={[]} nodeTypes={[]} revision={1}
     chooseWorkspace={hit => { window.hit = hit }} close={()=>{}} />
 }
 
-const live = {available:true, terminals:[{address:'ssh:1', machine:'ssh', group_id:'retry', agent:'codex',program:'node'}]}
+const live = {available:true, terminals:[{address:'devbox/t1', machine:'devbox', group_id:'retry', agent:'codex',program:'node'}]}
 function TestTerminal() {
   const terminals = useCanvasTerminals('demo','retry',live,'demo\0retry',()=>[],()=>({x:0,y:0}))
   return <div id="terminal">{terminals.items[0]?.status}</div>
@@ -474,7 +474,7 @@ if (location.hash === '#personal') {
 } else if (location.hash === '#screen') {
   app = <TestScreen />
 } else if (location.hash === '#retry') {
-  localStorage.setItem('wuwei.canvas-terms.v2.demo.retry',JSON.stringify([{terminal:'ssh:1',machine:'ssh'}]))
+  localStorage.setItem('wuwei.canvas-terms.v2.demo.retry',JSON.stringify([{terminal:'devbox/t1',machine:'devbox'}]))
   app = <TestTerminal />
 }
 

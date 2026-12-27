@@ -2,9 +2,9 @@
 // versions:
 // - protoc-gen-go-grpc v1.6.2
 // - protoc             (unknown)
-// source: wuwei/host/v1/host.proto
+// source: wuwei/host/v2/host.proto
 
-package hostv1
+package hostv2
 
 import (
 	context "context"
@@ -19,43 +19,36 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	HostService_GetHostInfo_FullMethodName          = "/wuwei.host.v1.HostService/GetHostInfo"
-	HostService_ListMachines_FullMethodName         = "/wuwei.host.v1.HostService/ListMachines"
-	HostService_AddMachine_FullMethodName           = "/wuwei.host.v1.HostService/AddMachine"
-	HostService_ConnectMachine_FullMethodName       = "/wuwei.host.v1.HostService/ConnectMachine"
-	HostService_RemoveMachine_FullMethodName        = "/wuwei.host.v1.HostService/RemoveMachine"
-	HostService_ListAgents_FullMethodName           = "/wuwei.host.v1.HostService/ListAgents"
-	HostService_GetAgent_FullMethodName             = "/wuwei.host.v1.HostService/GetAgent"
-	HostService_SpawnAgent_FullMethodName           = "/wuwei.host.v1.HostService/SpawnAgent"
-	HostService_KillAgent_FullMethodName            = "/wuwei.host.v1.HostService/KillAgent"
-	HostService_LabelAgent_FullMethodName           = "/wuwei.host.v1.HostService/LabelAgent"
-	HostService_SendPrompt_FullMethodName           = "/wuwei.host.v1.HostService/SendPrompt"
-	HostService_SendKeys_FullMethodName             = "/wuwei.host.v1.HostService/SendKeys"
-	HostService_InterruptAgent_FullMethodName       = "/wuwei.host.v1.HostService/InterruptAgent"
-	HostService_ReadOutput_FullMethodName           = "/wuwei.host.v1.HostService/ReadOutput"
-	HostService_RespondPermission_FullMethodName    = "/wuwei.host.v1.HostService/RespondPermission"
-	HostService_AttachTerminal_FullMethodName       = "/wuwei.host.v1.HostService/AttachTerminal"
-	HostService_SubscribeEvents_FullMethodName      = "/wuwei.host.v1.HostService/SubscribeEvents"
-	HostService_ListRecentEvents_FullMethodName     = "/wuwei.host.v1.HostService/ListRecentEvents"
-	HostService_ReportHookEvent_FullMethodName      = "/wuwei.host.v1.HostService/ReportHookEvent"
-	HostService_DiscoverCapabilities_FullMethodName = "/wuwei.host.v1.HostService/DiscoverCapabilities"
-	HostService_PreviewLaunchPlan_FullMethodName    = "/wuwei.host.v1.HostService/PreviewLaunchPlan"
+	HostService_GetHostInfo_FullMethodName          = "/wuwei.host.v2.HostService/GetHostInfo"
+	HostService_ListMachines_FullMethodName         = "/wuwei.host.v2.HostService/ListMachines"
+	HostService_ListAgents_FullMethodName           = "/wuwei.host.v2.HostService/ListAgents"
+	HostService_GetAgent_FullMethodName             = "/wuwei.host.v2.HostService/GetAgent"
+	HostService_SpawnAgent_FullMethodName           = "/wuwei.host.v2.HostService/SpawnAgent"
+	HostService_KillAgent_FullMethodName            = "/wuwei.host.v2.HostService/KillAgent"
+	HostService_LabelAgent_FullMethodName           = "/wuwei.host.v2.HostService/LabelAgent"
+	HostService_SendPrompt_FullMethodName           = "/wuwei.host.v2.HostService/SendPrompt"
+	HostService_SendKeys_FullMethodName             = "/wuwei.host.v2.HostService/SendKeys"
+	HostService_InterruptAgent_FullMethodName       = "/wuwei.host.v2.HostService/InterruptAgent"
+	HostService_ReadOutput_FullMethodName           = "/wuwei.host.v2.HostService/ReadOutput"
+	HostService_RespondPermission_FullMethodName    = "/wuwei.host.v2.HostService/RespondPermission"
+	HostService_AttachTerminal_FullMethodName       = "/wuwei.host.v2.HostService/AttachTerminal"
+	HostService_SubscribeEvents_FullMethodName      = "/wuwei.host.v2.HostService/SubscribeEvents"
+	HostService_ListRecentEvents_FullMethodName     = "/wuwei.host.v2.HostService/ListRecentEvents"
+	HostService_ReportHookEvent_FullMethodName      = "/wuwei.host.v2.HostService/ReportHookEvent"
+	HostService_DiscoverCapabilities_FullMethodName = "/wuwei.host.v2.HostService/DiscoverCapabilities"
+	HostService_PreviewLaunchPlan_FullMethodName    = "/wuwei.host.v2.HostService/PreviewLaunchPlan"
 )
 
 // HostServiceClient is the client API for HostService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// HostService is the unified machine-level control, discovery, event,
-// capability, and communication plane served by the Rust `wuwei-hostd` daemon
-// (with embedded `herdr-core`).
+// HostService is the loopback API between Wuwei and its local hostd.
+// Outbound machines connect to the server over WebSocket.
 type HostServiceClient interface {
 	// Machine & Herdr core management
 	GetHostInfo(ctx context.Context, in *GetHostInfoRequest, opts ...grpc.CallOption) (*GetHostInfoResponse, error)
 	ListMachines(ctx context.Context, in *ListMachinesRequest, opts ...grpc.CallOption) (*ListMachinesResponse, error)
-	AddMachine(ctx context.Context, in *AddMachineRequest, opts ...grpc.CallOption) (*AddMachineResponse, error)
-	ConnectMachine(ctx context.Context, in *ConnectMachineRequest, opts ...grpc.CallOption) (*ConnectMachineResponse, error)
-	RemoveMachine(ctx context.Context, in *RemoveMachineRequest, opts ...grpc.CallOption) (*RemoveMachineResponse, error)
 	// Unified Agent discovery (Herdr-managed + unmanaged machine processes + native)
 	ListAgents(ctx context.Context, in *ListAgentsRequest, opts ...grpc.CallOption) (*ListAgentsResponse, error)
 	GetAgent(ctx context.Context, in *GetAgentRequest, opts ...grpc.CallOption) (*GetAgentResponse, error)
@@ -100,36 +93,6 @@ func (c *hostServiceClient) ListMachines(ctx context.Context, in *ListMachinesRe
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListMachinesResponse)
 	err := c.cc.Invoke(ctx, HostService_ListMachines_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *hostServiceClient) AddMachine(ctx context.Context, in *AddMachineRequest, opts ...grpc.CallOption) (*AddMachineResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(AddMachineResponse)
-	err := c.cc.Invoke(ctx, HostService_AddMachine_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *hostServiceClient) ConnectMachine(ctx context.Context, in *ConnectMachineRequest, opts ...grpc.CallOption) (*ConnectMachineResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ConnectMachineResponse)
-	err := c.cc.Invoke(ctx, HostService_ConnectMachine_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *hostServiceClient) RemoveMachine(ctx context.Context, in *RemoveMachineRequest, opts ...grpc.CallOption) (*RemoveMachineResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(RemoveMachineResponse)
-	err := c.cc.Invoke(ctx, HostService_RemoveMachine_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -312,16 +275,12 @@ func (c *hostServiceClient) PreviewLaunchPlan(ctx context.Context, in *PreviewLa
 // All implementations must embed UnimplementedHostServiceServer
 // for forward compatibility.
 //
-// HostService is the unified machine-level control, discovery, event,
-// capability, and communication plane served by the Rust `wuwei-hostd` daemon
-// (with embedded `herdr-core`).
+// HostService is the loopback API between Wuwei and its local hostd.
+// Outbound machines connect to the server over WebSocket.
 type HostServiceServer interface {
 	// Machine & Herdr core management
 	GetHostInfo(context.Context, *GetHostInfoRequest) (*GetHostInfoResponse, error)
 	ListMachines(context.Context, *ListMachinesRequest) (*ListMachinesResponse, error)
-	AddMachine(context.Context, *AddMachineRequest) (*AddMachineResponse, error)
-	ConnectMachine(context.Context, *ConnectMachineRequest) (*ConnectMachineResponse, error)
-	RemoveMachine(context.Context, *RemoveMachineRequest) (*RemoveMachineResponse, error)
 	// Unified Agent discovery (Herdr-managed + unmanaged machine processes + native)
 	ListAgents(context.Context, *ListAgentsRequest) (*ListAgentsResponse, error)
 	GetAgent(context.Context, *GetAgentRequest) (*GetAgentResponse, error)
@@ -357,15 +316,6 @@ func (UnimplementedHostServiceServer) GetHostInfo(context.Context, *GetHostInfoR
 }
 func (UnimplementedHostServiceServer) ListMachines(context.Context, *ListMachinesRequest) (*ListMachinesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListMachines not implemented")
-}
-func (UnimplementedHostServiceServer) AddMachine(context.Context, *AddMachineRequest) (*AddMachineResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method AddMachine not implemented")
-}
-func (UnimplementedHostServiceServer) ConnectMachine(context.Context, *ConnectMachineRequest) (*ConnectMachineResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method ConnectMachine not implemented")
-}
-func (UnimplementedHostServiceServer) RemoveMachine(context.Context, *RemoveMachineRequest) (*RemoveMachineResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method RemoveMachine not implemented")
 }
 func (UnimplementedHostServiceServer) ListAgents(context.Context, *ListAgentsRequest) (*ListAgentsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListAgents not implemented")
@@ -468,60 +418,6 @@ func _HostService_ListMachines_Handler(srv interface{}, ctx context.Context, dec
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(HostServiceServer).ListMachines(ctx, req.(*ListMachinesRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _HostService_AddMachine_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(AddMachineRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(HostServiceServer).AddMachine(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: HostService_AddMachine_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(HostServiceServer).AddMachine(ctx, req.(*AddMachineRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _HostService_ConnectMachine_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ConnectMachineRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(HostServiceServer).ConnectMachine(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: HostService_ConnectMachine_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(HostServiceServer).ConnectMachine(ctx, req.(*ConnectMachineRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _HostService_RemoveMachine_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(RemoveMachineRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(HostServiceServer).RemoveMachine(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: HostService_RemoveMachine_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(HostServiceServer).RemoveMachine(ctx, req.(*RemoveMachineRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -800,7 +696,7 @@ func _HostService_PreviewLaunchPlan_Handler(srv interface{}, ctx context.Context
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var HostService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "wuwei.host.v1.HostService",
+	ServiceName: "wuwei.host.v2.HostService",
 	HandlerType: (*HostServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
@@ -810,18 +706,6 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListMachines",
 			Handler:    _HostService_ListMachines_Handler,
-		},
-		{
-			MethodName: "AddMachine",
-			Handler:    _HostService_AddMachine_Handler,
-		},
-		{
-			MethodName: "ConnectMachine",
-			Handler:    _HostService_ConnectMachine_Handler,
-		},
-		{
-			MethodName: "RemoveMachine",
-			Handler:    _HostService_RemoveMachine_Handler,
 		},
 		{
 			MethodName: "ListAgents",
@@ -893,5 +777,5 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 			ServerStreams: true,
 		},
 	},
-	Metadata: "wuwei/host/v1/host.proto",
+	Metadata: "wuwei/host/v2/host.proto",
 }

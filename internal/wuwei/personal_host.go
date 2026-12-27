@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	hostv1 "wuwei.local/app/internal/hostpb/wuwei/host/v1"
+	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 	"wuwei.local/app/internal/personal"
 )
 
@@ -60,7 +60,7 @@ func agentProvider(kind string) bool {
 	return kind == "codex" || kind == "claude" || kind == "agy" || kind == "gemini"
 }
 
-func personalAgent(a *hostv1.AgentInstance) (agentSummary, bool) {
+func personalAgent(a *hostv2.AgentInstance) (agentSummary, bool) {
 	kind := strings.ToLower(a.Kind)
 	if kind == "claude-code" {
 		kind = "claude"
@@ -79,7 +79,7 @@ func personalAgent(a *hostv1.AgentInstance) (agentSummary, bool) {
 		state = "finished"
 	}
 	control := a.Controllable && a.State != "finished"
-	summary := agentSummary{Herdr: a.Source == hostv1.AgentSource_AGENT_SOURCE_MANAGED_HERDR, ID: a.AgentId, Machine: a.Machine, Kind: kind, State: state, Progress: min(100, a.Status.GetProgress()), Control: control,
+	summary := agentSummary{Herdr: a.Source == hostv2.AgentSource_AGENT_SOURCE_MANAGED_HERDR, ID: a.AgentId, Machine: a.Machine, Kind: kind, State: state, Progress: min(100, a.Status.GetProgress()), Control: control,
 		Title:     clipPersonal(redactExecutionSecrets(cmp.Or(a.Status.GetTitle(), a.Title, a.Name)), 200),
 		Task:      clipPersonal(redactExecutionSecrets(cmp.Or(a.Labels["wuwei_task"], a.Labels["task"], a.Labels["task_id"], a.Labels["wuwei_workflow"])), 400),
 		Workspace: workspaceBase(cmp.Or(a.Labels["workspace_name"], a.Labels["workspace"], a.Labels["wuwei_workspace"], a.VaultRoot)),
@@ -111,7 +111,7 @@ func stateText(state string) string { return cmp.Or(hostStates[state], "状态�
 func (h *libraryHost) hostSnapshot(ctx context.Context, view, id string) (*hostSummary, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	c, err := h.ensureAgent().HostClient(ctx)
+	c, err := h.ensureAgent().AgentHost(ctx)
 	if err != nil {
 		return nil, errHostUnavailable
 	}
@@ -142,7 +142,7 @@ func (h *libraryHost) hostSnapshot(ctx context.Context, view, id string) (*hostS
 		if id == "" {
 			return nil, errors.New("请告诉我要看哪个会话。")
 		}
-		r, err := c.ReadOutput(ctx, &hostv1.ReadOutputRequest{AgentId: id, Lines: 80, StripAnsi: true})
+		r, err := c.ReadOutput(ctx, &hostv2.ReadOutputRequest{AgentId: id, Lines: 80, StripAnsi: true})
 		if err != nil {
 			return nil, errors.New("没读到这个会话的输出。用 /agents 看看会话编号。")
 		}
@@ -158,7 +158,7 @@ func (h *libraryHost) hostSnapshot(ctx context.Context, view, id string) (*hostS
 	if view != "agents" && view != "progress" && view != "workspaces" {
 		return nil, errHostUnavailable
 	}
-	list, err := c.ListAgents(ctx, &hostv1.ListAgentsRequest{IncludeFinished: view == "progress", IncludeUnmanaged: view != "workspaces"})
+	list, err := c.ListAgents(ctx, &hostv2.ListAgentsRequest{IncludeFinished: view == "progress", IncludeUnmanaged: view != "workspaces"})
 	if err != nil {
 		return nil, errHostUnavailable
 	}
@@ -174,7 +174,7 @@ func (h *libraryHost) hostSnapshot(ctx context.Context, view, id string) (*hostS
 	if view != "progress" || len(allowed) == 0 {
 		return out, nil
 	}
-	events, err := c.ListRecentEvents(ctx, &hostv1.ListRecentEventsRequest{AgentId: id, Limit: 160})
+	events, err := c.ListRecentEvents(ctx, &hostv2.ListRecentEventsRequest{AgentId: id, Limit: 160})
 	if err != nil {
 		out.Limited = true
 		return out, nil
@@ -222,7 +222,7 @@ func (s *hostSummary) describe(view string, cards bool) string {
 			lines = append(lines, "- "+name+" · "+stateText(m.State))
 		}
 		if !slices.ContainsFunc(s.Machines, func(m machineSummary) bool { return !m.Local }) {
-			lines = append(lines, "\n还没看到其他机器。可以去「机器与终端」添加。")
+			lines = append(lines, "\n暂无在线客户端。在其他机器上运行 wuwei-hostd connect-ws 即可连接。")
 		}
 	} else if cards && len(s.Agents) > 0 {
 		lines = append(lines, fmt.Sprintf("找到 %d 个会话。", len(s.Agents)))
@@ -268,7 +268,7 @@ func mapLocal(name string) string {
 }
 
 func (h *libraryHost) runHostAction(ctx context.Context, root, groupID string, p *chatAction) (string, error) {
-	c, err := h.ensureAgent().HostClient(ctx)
+	c, err := h.ensureAgent().AgentHost(ctx)
 	if err != nil {
 		return "", errHostUnavailable
 	}
@@ -282,7 +282,7 @@ func (h *libraryHost) runHostAction(ctx context.Context, root, groupID string, p
 		if err != nil {
 			return "", err
 		}
-		req := &hostv1.SpawnAgentRequest{Machine: cmp.Or(p.Machine, "local"), Kind: p.Provider, Command: p.Provider, Prompt: p.Content, VaultRoot: root, GroupId: groupID, CapabilityRules: rules, StandaloneCliMode: true, Cwd: p.Cwd}
+		req := &hostv2.SpawnAgentRequest{Machine: cmp.Or(p.Machine, "local"), Kind: p.Provider, Command: p.Provider, Prompt: p.Content, VaultRoot: root, GroupId: groupID, CapabilityRules: rules, StandaloneCliMode: true, Cwd: p.Cwd}
 		req.Labels = map[string]string{"wuwei_task": clipPersonal(strings.Join(strings.Fields(p.Content), " "), 160)}
 		if p.Provider == "agy" || p.Provider == "gemini" {
 			req.Args = []string{"-i"}
@@ -306,7 +306,7 @@ func (h *libraryHost) runHostAction(ctx context.Context, root, groupID string, p
 		if p.AgentID == "" {
 			return "", errors.New("请指定会话编号，例如 /resume t1。")
 		}
-		res, err := c.SendPrompt(ctx, &hostv1.SendPromptRequest{AgentId: p.AgentID, Text: cmp.Or(p.Content, "请从上次中断的地方继续。")})
+		res, err := c.SendPrompt(ctx, &hostv2.SendPromptRequest{AgentId: p.AgentID, Text: cmp.Or(p.Content, "请从上次中断的地方继续。")})
 		if err == nil && res.GetAccepted() {
 			p.sentTurn = res.GetTurn()
 			return "消息已发给 `" + p.AgentID + "`。", nil

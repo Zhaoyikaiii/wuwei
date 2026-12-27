@@ -46,15 +46,19 @@ func (r *AgentFileResult) compareSkills(home string, hashes map[string]map[strin
 		if err != nil || remote == nil {
 			continue
 		}
-		local := make(map[string]string, len(files))
-		for _, file := range files {
-			digest := sha256.Sum256(file.Data)
-			local[file.Name] = hex.EncodeToString(digest[:])
-		}
-		if keys := changedKeys(local, remote); len(keys) > 0 {
+		if keys := changedKeys(skillHashes(files), remote); len(keys) > 0 {
 			r.Changes[name] = keys
 		}
 	}
+}
+
+func skillHashes(files []skillFile) map[string]string {
+	hashes := make(map[string]string, len(files))
+	for _, file := range files {
+		digest := sha256.Sum256(file.Data)
+		hashes[file.Name] = hex.EncodeToString(digest[:])
+	}
+	return hashes
 }
 
 // 在目标同一文件系统中暂存，拒绝路径穿越、Windows 保留名和大小写冲突。

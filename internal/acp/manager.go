@@ -26,12 +26,12 @@ type WorkspaceAccess interface {
 
 type WorkspaceGrant struct {
 	URL, Token string
-	RemoteURL  func(ctx context.Context, target string) (string, error)
 	Activate   func(address string, verify func(context.Context) ([]HerdrTerminal, error)) bool
 	Revoke     func()
 }
 
 type Options struct {
+	Hub           *WSHub
 	Workspace     WorkspaceAccess
 	HerdrOnly     bool
 	MCPTarget     func() (command, vaultRoot, modelDir string, err error)
