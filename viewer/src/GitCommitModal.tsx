@@ -3,7 +3,7 @@ import type {UseQueryResult} from '@tanstack/react-query'
 import {Modal} from './Search'
 import {Icon} from './Icon'
 import {tr} from './i18n.ts'
-import {errorText, gitApi, type GitActionResult, type GitStatus} from './api'
+import {errorText, gitApi, native, type GitActionResult, type GitStatus} from './api'
 import {GitConflict} from './GitConflict'
 import {inScope, scopePaths, unmerged, validScope} from './gitWorkflow'
 import {syncMinutes, type GitMode, type useGitSync} from './useGitSync'
@@ -189,7 +189,7 @@ export function GitCommitModal({
                   lock={value => setBusy(value ? 'resolve' : null)} done={() => { void refetch() }} />
                 : <p key={file.path}>{tr('请在 Git 中处理 · {0}', file.path)}</p>)}
             </section>}
-            <section className="git-sync" aria-label={tr('Git 自动同步')}>
+            {native ? <section className="git-sync" aria-label={tr('Git 自动同步')}>
               <div className="git-sync-row">
                 <label>{tr('编辑期间自动操作')}
                   <select value={sync.mode} disabled={!sync.available || !!busy || !!sync.invalid || !!scopeDraft}
@@ -266,7 +266,10 @@ export function GitCommitModal({
                 <summary>{tr('同步历史（{0}）', sync.history.length)}</summary>
                 {sync.history.map((item, i) => <p key={i}><time>{item.at}</time> · {item.error || item.summary}</p>)}
               </details>}
-            </section>
+            </section> : <section className="git-sync" aria-label={tr('远端单写者模式')}>
+              <strong>{tr('远端单写者模式')}</strong>
+              <p>{tr('写入直接保存在此服务端知识库，浏览器端已关闭自动同步，避免与服务端备份冲突。下方仍可按需查看差异或手动提交、拉取与推送。')}</p>
+            </section>}
             <form
               className="git-form"
               onSubmit={e => {

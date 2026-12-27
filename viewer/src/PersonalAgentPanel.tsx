@@ -3,7 +3,7 @@ import {memo, useMemo, useEffect, useLayoutEffect, useContext, useRef, useState,
 import {useIsMutating, useMutation, useQuery, useQueryClient, type UseQueryResult} from '@tanstack/react-query'
 import {
   agentApi, bindPersonalTimeline, clearPersonalChat, newPersonalTopic, copyText, errorText, getPersonalChat, getPersonalConfig, getPersonalContext, getPersonalSkills,
-  initPersonalRepo, previewPersonalDraft, reviewPersonalDraft, type DraftAction, savePersonalConfig, stopPersonalChat, syncPersonalRepo,
+  initPersonalRepo, native, previewPersonalDraft, reviewPersonalDraft, type DraftAction, savePersonalConfig, stopPersonalChat, syncPersonalRepo,
   type PersonalChatMessage, type PersonalChatHistory, type PersonalConfig, type PersonalConfigResponse,
   type PersonalSkill, type PersonalTier, type PersonalChatAgent, type PersonalExecution,
 } from './api'
@@ -648,6 +648,7 @@ function Memory({info, groupId, refresh, busy, expanded}: Actions & {
         {!!(git.ahead || git.behind) && <code>↑{git.ahead} ↓{git.behind}</code>}
       </div>}
       {initialized && git.error && <p>{git.error}</p>}
+      {!native && <p>{tr('服务端单写者 · 记忆写入直接保存在服务端，仅在需要时手动同步。')}</p>}
       {sync.error && <p role="alert">{errorText(sync.error)}</p>}
       {outcome && <p role={outcome.ok ? 'status' : 'alert'}>{[outcome.summary, outcome.error].filter(Boolean).join(' · ')}</p>}
     </details>

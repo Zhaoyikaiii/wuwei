@@ -1,6 +1,6 @@
 import {Activity, useEffect, useMemo, useState, type ReactNode} from 'react'
 import {useQuery} from '@tanstack/react-query'
-import {queryVault, readVaultNote, type HerdrTerminal, type PersonalChatAgent} from './api'
+import {native, queryVault, readVaultNote, type HerdrTerminal, type PersonalChatAgent} from './api'
 import {isLiveTerminal} from './agentLabels'
 import {Desk, useDesk} from './desk'
 import {groupLabel, type Group} from './groupState'
@@ -256,6 +256,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
           <dt><code>{id || local}</code></dt><dd>{online(id) ? tr('已连接') : tr('已断开')}</dd>
         </div>)}</dl>
         <p>{tr('上次刷新')} <time>{query.dataUpdatedAt ? localTime(query.dataUpdatedAt) : '—'}</time></p>
+        {!native && <p>{tr('写入模式')} · <code>{tr('服务端单写者')}</code></p>}
         <p><code>{mcp.summary.label}</code></p>
         {mcp.error && <p>{mcp.error}</p>}
         {issue && <p>{issue}</p>}

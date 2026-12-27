@@ -1944,18 +1944,30 @@ function Workspace() {
                       <Icon name={breadcrumbCopied ? 'check' : 'copy'} />
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="breadcrumb-copy"
-                    aria-label={tr('在访达 / 资源管理器中显示')}
-                    title={withShortcutHint(tr('在访达 / 资源管理器中显示'), revealCombo, leaderKey)}
-                    onClick={revealCurrentPath}
-                  >
-                    <Icon name="folderOpen" />
-                  </button>
+                  {native && (
+                    <button
+                      type="button"
+                      className="breadcrumb-copy"
+                      aria-label={tr('在访达 / 资源管理器中显示')}
+                      title={withShortcutHint(tr('在访达 / 资源管理器中显示'), revealCombo, leaderKey)}
+                      onClick={revealCurrentPath}
+                    >
+                      <Icon name="folderOpen" />
+                    </button>
+                  )}
                   {breadcrumbCopied && <span className="breadcrumb-copied">{tr('已复制')}</span>}
                 </nav>
                 <div className="statusbar-right">
+                  {!native && (
+                    <button
+                      type="button"
+                      className="statusbar-btn"
+                      title={tr('单写者远端服务 · 写入直接落在服务端知识库')}
+                      onClick={() => setDialog('git')}
+                    >
+                      <code>{tr('远端')}</code>
+                    </button>
+                  )}
                   {mcpTunnels.snapshot && (
                     <button
                       type="button"
@@ -1977,9 +1989,9 @@ function Workspace() {
                     <button className="text-button" title={errorText(portable.pull.error || gitBarQuery.error)}
                       onClick={() => void (gitBarQuery.error ? gitBarQuery.refetch() : portable.pull.refetch())}>{tr('拉取失败 · 重试')}</button> : null}
                   {gitBar?.is_repo && (
-                    <button type="button" className="statusbar-btn statusbar-sync" aria-label={tr('Git 提交与同步')}
+                    <button type="button" className="statusbar-btn statusbar-sync" aria-label={native ? tr('Git 提交与同步') : tr('服务端 Git 状态与手动备份')}
                       aria-busy={gitSync.busy} data-error={!!gitSync.outcome?.error}
-                      title={[tr('Git 提交与同步'), gitSync.label,
+                      title={[native ? tr('Git 提交与同步') : tr('服务端 Git 状态与手动备份'), gitSync.label,
                         gitSync.outcome?.at, gitSync.outcome?.error || gitSync.outcome?.summary].filter(Boolean).join(' · ')}
                       onClick={() => setDialog('git')}>
                       <Icon name={gitSync.outcome?.error && !gitSync.busy ? 'alert' : 'refresh'} />
@@ -1999,7 +2011,7 @@ function Workspace() {
                     >
                       <Icon name="gitBranch" />
                       <code>{gitBar.branch}</code>
-                      {!!gitBar.ahead && <code title={tr('本地待推送')}>↑{gitBar.ahead}</code>}
+                      {!!gitBar.ahead && <code title={native ? tr('本地待推送') : tr('待推送')}>↑{gitBar.ahead}</code>}
                       {!!gitBar.behind && <code title={tr('远端待拉取')}>↓{gitBar.behind}</code>}
                       {!!gitBar.files?.length && <span className="statusbar-badge">{gitBar.files.length}</span>}
                     </button>

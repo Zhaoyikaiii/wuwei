@@ -48,7 +48,8 @@ export function usePortableWorkspace(walk: Walk, desk: ReturnType<typeof useWork
     queryKey: ['vault-open', root], enabled: !!root && !!git, gcTime: 0, staleTime: Infinity, networkMode: 'always',
     retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
     queryFn: async ({signal}) => {
-      const summary = await pullFromGit()
+      // Remote web clients connect to a single-writer server; opening a tab must not run git pull on it.
+      const summary = native ? await pullFromGit() : ''
       if (!signal.aborted) await file.refetch()
       return summary
     },

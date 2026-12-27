@@ -3519,6 +3519,15 @@ export const english = {
   "已发送继续请求": "Resume requested",
   "已发送交接说明": "Brief sent to",
   "已创建会话": "Session created",
+  "远端单写者模式": "Remote single-writer mode",
+  "写入直接保存在此服务端知识库，浏览器端已关闭自动同步，避免与服务端备份冲突。下方仍可按需查看差异或手动提交、拉取与推送。": "Writes go directly to this server’s vault. Browser-side auto-sync is disabled to avoid conflicting with server backups. You can still inspect diffs or manually commit, pull, and push below.",
+  "远端": "Remote",
+  "单写者远端服务 · 写入直接落在服务端知识库": "Single-writer remote server · writes go directly to the server vault",
+  "服务端 Git 状态与手动备份": "Server Git status & manual backup",
+  "待推送": "Ahead of remote",
+  "服务端单写者 · 记忆写入直接保存在服务端，仅在需要时手动同步。": "Single-writer server · memory writes stay on the server; sync manually only when needed.",
+  "写入模式": "Write mode",
+  "服务端单写者": "Single-writer server",
 } as const
 
 export type Message = keyof typeof english

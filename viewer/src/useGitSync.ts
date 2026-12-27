@@ -1,6 +1,6 @@
 import {useEffect, useEffectEvent, useMemo, useRef, useState} from 'react'
 import {useQueryClient} from '@tanstack/react-query'
-import {errorText, gitApi, readStorage, type GitStatus} from './api'
+import {errorText, gitApi, native, readStorage, type GitStatus} from './api'
 import {tr} from './i18n'
 import type {GitSyncScope} from './mygo'
 import {allChanges, inScope, retryDelay, validScope} from './gitWorkflow'
@@ -30,10 +30,11 @@ export function useGitSync(root: string, status: GitStatus | undefined, unsaved:
   const {branch, upstream, change_id: changeID} = status || {}
   const key = root && branch && !branch.startsWith('HEAD (') ? 'wuwei.gitSync.' + JSON.stringify([root, branch, upstream]) : ''
   const [version, setVersion] = useState(0)
-  const {mode, minutes, scope, invalid, onClose} = useMemo(() => readSchedule(key), [key, version])
-  const closePush = !!key && !!upstream && mode !== 'local' && (onClose ?? (status?.push_on_close || mode === 'periodic' || mode === 'idle'))
-  const idle = mode === 'local' || mode === 'idle'
-  const enabled = mode !== 'off'
+  const {mode: savedMode, minutes, scope, invalid, onClose} = useMemo(() => readSchedule(key), [key, version])
+  const mode: GitMode = native ? savedMode : 'off'
+  const closePush = native && !!key && !!upstream && mode !== 'local' && (onClose ?? (status?.push_on_close || mode === 'periodic' || mode === 'idle'))
+  const idle = native && (mode === 'local' || mode === 'idle')
+  const enabled = native && mode !== 'off'
   const [last, setLast] = useState<Outcome>()
   const [plan, setPlan] = useState<{at: number; attempt: number; key: string}>()
   const history = useMemo(() => {
@@ -52,7 +53,7 @@ export function useGitSync(root: string, status: GitStatus | undefined, unsaved:
   const outcome = last?.key === key ? last : history[0]
 
   function configure(nextMode: GitMode, value = minutes, nextScope = scope, close = nextMode === mode ? onClose : undefined) {
-    if (!key || !validScope(nextScope)) return false
+    if (!native || !key || !validScope(nextScope)) return false
     try {
       localStorage.setItem(key, JSON.stringify({mode: nextMode, minutes: value, scope: nextScope, onClose: close}))
       setVersion(n => n + 1)
@@ -166,5 +167,5 @@ export function useGitSync(root: string, status: GitStatus | undefined, unsaved:
 
   const label = mode === 'local' ? tr('静置 {0} 分钟后提交', minutes)
     : mode === 'idle' ? tr('静置 {0} 分钟后同步', minutes) : enabled ? tr('每 {0} 分钟', minutes) : ''
-  return {key, scope, invalid, mode, minutes, enabled, label, history, schedule, paused: paused || status?.has_staged || status?.merging, available: !!key, configure, busy, outcome, run, closePush, finish}
+  return {key, scope, invalid: native && invalid, mode, minutes, enabled, label, history, schedule, paused: paused || status?.has_staged || status?.merging, available: native && !!key, configure, busy, outcome, run, closePush, finish}
 }
