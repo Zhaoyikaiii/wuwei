@@ -1947,7 +1947,21 @@ func TestHerdrStatusProvidersSpawnAttachAndMachines(t *testing.T) {
 	if err := mgr.Prompt(ctx, PromptRequest{CardID: "card-h2", TurnID: "turn-int", Terminal: "t5", Text: "HOLD_FOR_INTERRUPT"}); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(60 * time.Millisecond)
+	// Prompt returns before terminal.send. Cancel only after the peer has
+	// acknowledged the held prompt, so we exercise an in-flight interrupt.
+	var sent <-chan struct{}
+	mgr.mu.Lock()
+	if s := mgr.sessions["card-h2"]; s != nil && s.turn != nil {
+		sent = s.turn.sent
+	}
+	mgr.mu.Unlock()
+	select {
+	case <-sent:
+	case ev := <-doneCh:
+		t.Fatalf("held prompt ended before interrupt: %+v", ev)
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for terminal.send")
+	}
 	if err := mgr.Cancel("card-h2", "turn-int"); err != nil {
 		t.Fatal(err)
 	}

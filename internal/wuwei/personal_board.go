@@ -38,7 +38,7 @@ type boardRecipient struct {
 }
 
 func (s boardRecipient) valid(root string, req personalChatRequest) bool {
-	return root != "" && root == s.Root && strings.TrimSpace(s.Machine) != "" && s.Created != 0 &&
+	return root != "" && sameRoot(root, s.Root) && strings.TrimSpace(s.Machine) != "" && s.Created != 0 &&
 		strings.TrimSpace(req.AgentID) != "" && req.ExcludeContext && req.ActiveNote == "" && req.Selection == ""
 }
 
@@ -48,7 +48,7 @@ func boardPathAllowed(root string, cfg personal.Config, name string) bool {
 }
 
 func (b *boardFollowRequest) validate(root string, cfg personal.Config, req personalChatRequest) error {
-	if root == "" || b.Root != root || !boardPathAllowed(root, cfg, b.Path) {
+	if root == "" || !sameRoot(b.Root, root) || !boardPathAllowed(root, cfg, b.Path) {
 		return errors.New("请在当前知识库重新选择可用的看板笔记")
 	}
 	op := mentionAction(req.AgentID, req.Message)
@@ -82,7 +82,7 @@ func (t *personalTurn) boardAgent(ctx context.Context, h *libraryHost) (agentSum
 		s.Created != t.user.BoardCreated || s.State == "finished" || s.State == "removed" {
 		return agentSummary{}, errors.New("Herdr 会话已结束或更换，请重新选择")
 	}
-	if t.boardFollow != nil && s.vaultRoot != "" && s.vaultRoot != t.root {
+	if t.boardFollow != nil && s.vaultRoot != "" && !sameRoot(s.vaultRoot, t.root) {
 		return agentSummary{}, errors.New("接收会话已绑定其他知识库，请重新选择")
 	}
 	return s, nil
@@ -254,10 +254,11 @@ func (h *libraryHost) boardTracking(w http.ResponseWriter, r *http.Request, cfg 
 	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	if req.Root == "" || h.current == nil || req.Root != h.current.root {
+	if req.Root == "" || h.current == nil || !sameRoot(req.Root, h.current.root) {
 		apiError(w, http.StatusConflict, errLibraryChanged)
 		return
 	}
+	req.Root = h.current.root
 	links, err := personal.LoadAgentLinks(h.personalChatDir(req.Root))
 	if err != nil {
 		chatStorageError(w, err)
@@ -338,10 +339,12 @@ func (h *libraryHost) stopBoardTracking(w http.ResponseWriter, r *http.Request, 
 	}
 	h.switchMu.Lock()
 	defer h.switchMu.Unlock()
-	if req.Root == "" || req.Root != h.activeRoot() {
+	root := h.activeRoot()
+	if req.Root == "" || root == "" || !sameRoot(req.Root, root) {
 		apiError(w, http.StatusConflict, errLibraryChanged)
 		return
 	}
+	req.Root = root
 	h.linksMu.Lock()
 	defer h.linksMu.Unlock()
 	dir := h.personalChatDir(req.Root)

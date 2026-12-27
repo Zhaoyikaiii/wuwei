@@ -3,7 +3,7 @@ import type {Board} from './WalkLayer'
 import type {WorkspaceHit, SearchScope} from './workspaceSearch'
 import {useWorkspaceSearch} from './useWorkspaceSearch'
 import {tr} from './i18n.ts'
-import {useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode} from 'react'
+import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode} from 'react'
 import {useMutation} from '@tanstack/react-query'
 import {errorText, native, post, readStorage, saveSharedView, viewPaths, type SearchItem, type Status} from './api'
 import {categoryLabel, filterCommands, formatCombo, type CommandItem} from './commands'
@@ -24,9 +24,20 @@ import {boardFields} from './kanban'
 
 export function Modal({title, close, children, className = ''}: {title: string; close: () => void; children: ReactNode; className?: string}) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => { ref.current!.showModal(); return () => ref.current?.close() }, [])
+  useLayoutEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
   return (
     <dialog className={'modal ' + className} ref={ref} aria-label={title} onCancel={(e) => { e.preventDefault(); close() }}
+      onKeyDown={e => {
+        if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+        if (!(e.target instanceof Element) || e.target.closest('dialog') !== e.currentTarget) return
+        e.preventDefault()
+        e.stopPropagation()
+        close()
+      }}
       onClick={(e) => { if (e.target === e.currentTarget) { const r = e.currentTarget.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close() } }}>
       {children}
     </dialog>
@@ -422,8 +433,7 @@ export function Search({
   const navigate = (e: KeyboardEvent<HTMLInputElement>) => {
     if (composing || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
     const mod = e.ctrlKey || e.metaKey
-    if (e.key === 'Escape') { e.preventDefault(); close() }
-    else if (e.key === 'Tab' && !mod && !e.altKey && fileOnly && fileViewTabs.length > 1) {
+    if (e.key === 'Tab' && !mod && !e.altKey && fileOnly && fileViewTabs.length > 1) {
       e.preventDefault()
       setFileViewIdx((idx) => stepFileViewIndex(idx, fileViewTabs.length, e.shiftKey))
     }
@@ -475,8 +485,10 @@ export function Search({
         <input ref={input} autoFocus aria-label={commandOnly ? tr('快捷命令') : fileOnly ? tr('按名称查找笔记') : tr('搜索笔记')} placeholder={hint} value={q} role="combobox" aria-autocomplete="list" aria-expanded={!!entries.length}
           aria-controls={entries.length ? listId : undefined} aria-activedescendant={entries[active] ? listId + '-' + active : undefined}
           autoComplete="off" autoCorrect="off" spellCheck={false} autoCapitalize="off" onChange={(e) => patch({q: e.currentTarget.value})} onKeyDown={navigate}
-          onCompositionStart={() => setComposing(true)} onCompositionEnd={(e) => { patch({q: e.currentTarget.value}); setComposing(false) }} />
-        <button className="icon-button" onClick={close} aria-label={tr('关闭搜索')}><Icon name="close" /></button>
+          onCompositionStart={() => setComposing(true)} onCompositionEnd={(e) => { patch({q: e.currentTarget.value}); setComposing(false) }}
+          onBlur={() => setComposing(false)} />
+        <button type="button" className="icon-button" onClick={close} aria-label={tr('关闭搜索')}
+          aria-keyshortcuts="Escape" title={tr('关闭搜索') + ' (Esc)'}><Icon name="close" /></button>
       </div>
       <div className="search-modes" role="group" aria-label={tr('检索类型')}>
         <div className="query-kind-tabs" role="tablist" aria-label={tr('查询方式')}>

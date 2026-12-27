@@ -1,11 +1,91 @@
 package personal
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestMemoryReviewPreservesMarkdownFormat(t *testing.T) {
+	for _, tc := range []struct{ bom, eol, action string }{
+		{"\ufeff", "\r\n", "fact"}, {"", "\r\n", "decision"}, {"\ufeff", "\n", "dismiss"}, {"", "\n", "fact"},
+	} {
+		cfg := Config{MemoryRoot: t.TempDir()}
+		const name = "inbox/Note.MD"
+		raw := tc.bom + strings.ReplaceAll("---\nentity: inbox\nstatus: pending\n---\n# Body\nLast line", "\n", tc.eol)
+		put(t, cfg.MemoryRoot, name, raw)
+		p, err := PreviewDraft(cfg, name)
+		if err != nil || p.Body != "# Body\nLast line" {
+			t.Fatal(err, p)
+		}
+		target, err := ReviewDraft(cfg, DraftReview{name, p.Version, tc.action})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := func(path, entity, status string) {
+			t.Helper()
+			want := strings.Replace(strings.Replace(raw, "inbox", entity, 1), "pending", status, 1)
+			got, err := os.ReadFile(filepath.Join(cfg.MemoryRoot, path))
+			if err != nil || string(got) != want {
+				t.Fatalf("%s: %q, want %q: %v", path, got, want, err)
+			}
+		}
+		if tc.action == "dismiss" {
+			check(name, "inbox", "dismissed")
+		} else {
+			check(name, "inbox", "accepted")
+			check(target, map[string]string{"fact": "memory", "decision": "decision"}[tc.action], "accepted")
+		}
+	}
+}
+
+func TestMemoryReviewRollback(t *testing.T) {
+	for _, mode := range []string{"new", "existing", "modified", "replaced"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer root.Close()
+			const name, data = "facts/note.md", "accepted"
+			put(t, dir, "facts/.keep", "")
+			if mode == "existing" {
+				put(t, dir, name, data)
+			}
+			want := data
+			err = acceptCopy(root, name, []byte(data), func() error {
+				switch mode {
+				case "modified":
+					want = "modified"
+					put(t, dir, name, want)
+				case "replaced":
+					if err := root.Rename(name, "old"); err != nil {
+						t.Fatal(err)
+					}
+					put(t, dir, name, data)
+				}
+				return errDraftChanged
+			})
+			if !errors.Is(err, errDraftChanged) {
+				t.Fatal(err)
+			}
+			if strings.Contains(err.Error(), name) != (mode == "modified" || mode == "replaced") {
+				t.Fatalf("unexpected rollback report: %v", err)
+			}
+			got, err := root.ReadFile(name)
+			if mode == "new" {
+				if !os.IsNotExist(err) {
+					t.Fatalf("left accepted copy: %q %v", got, err)
+				}
+			} else if err != nil || string(got) != want {
+				t.Fatalf("lost user file: %q %v", got, err)
+			}
+		})
+	}
+}
 
 func TestReviewAndRecall(t *testing.T) {
 	cfg := Config{MemoryRoot: t.TempDir()}

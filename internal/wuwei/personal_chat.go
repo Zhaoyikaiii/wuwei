@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"path/filepath"
 	"regexp"
@@ -26,8 +27,60 @@ func (h *libraryHost) personalChatDir(root string) string {
 	return filepath.Join(dir, "personal-chat", vaultHash(root))
 }
 
+var errChatVaultChanged = errors.New("当前知识库已切换，请刷新后重新打开个人助手")
+
+// Older clients omit root. An explicit empty root pins a conversation
+// started without a vault. Handlers hold personalRuntime.mu or switchMu.
+func (h *libraryHost) chatRoot(expected *string) (string, error) {
+	root := h.activeRoot()
+	if expected != nil && *expected != root && (*expected == "" || root == "" || !sameRoot(*expected, root)) {
+		return "", errChatVaultChanged
+	}
+	return root, nil
+}
+
+func chatQueryRoot(r *http.Request) *string {
+	query := r.URL.Query()
+	if !query.Has("root") {
+		return nil
+	}
+	root := query.Get("root")
+	return &root
+}
+
+// Keep the vault pinned until the topic handler has appended its boundary.
+func (h *libraryHost) personalTopic(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Root *string `json:"root"`
+	}
+	if !agentBody.decode(w, r, &req) {
+		return
+	}
+	h.switchMu.Lock()
+	defer h.switchMu.Unlock()
+	if req.Root == nil {
+		req.Root = chatQueryRoot(r)
+	}
+	if _, err := h.chatRoot(req.Root); err != nil {
+		chatStorageError(w, err)
+		return
+	}
+	// The existing command handler accepts only an empty object.
+	r.Body = io.NopCloser(strings.NewReader("{}"))
+	h.personalNewTopic(w, r)
+}
+
 func (h *libraryHost) personalChatThreads(w http.ResponseWriter, r *http.Request) {
-	threads, err := personal.ListChatThreads(h.personalChatDir(h.activeRoot()))
+	rt := &h.personalRuntime
+	rt.mu.Lock()
+	root, err := h.chatRoot(chatQueryRoot(r))
+	if err != nil {
+		rt.mu.Unlock()
+		chatStorageError(w, err)
+		return
+	}
+	threads, err := personal.ListChatThreads(h.personalChatDir(root))
+	rt.mu.Unlock()
 	if err != nil {
 		apiError(w, http.StatusInternalServerError, err)
 		return
@@ -39,6 +92,8 @@ func chatStorageError(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
 	if errors.Is(err, personal.ErrThreadID) {
 		status = http.StatusBadRequest
+	} else if errors.Is(err, errChatVaultChanged) {
+		status = http.StatusConflict
 	}
 	apiError(w, status, err)
 }
@@ -46,13 +101,20 @@ func chatStorageError(w http.ResponseWriter, err error) {
 func (h *libraryHost) personalChatHistory(w http.ResponseWriter, r *http.Request) {
 	rt := &h.personalRuntime
 	rt.mu.Lock()
-	dir := h.personalChatDir(h.activeRoot())
+	root, err := h.chatRoot(chatQueryRoot(r))
+	if err != nil {
+		rt.mu.Unlock()
+		chatStorageError(w, err)
+		return
+	}
+	dir := h.personalChatDir(root)
 	id := cmp.Or(r.PathValue("id"), r.URL.Query().Get("thread_id"), personal.DefaultThread)
 	// Legacy transcripts remain individually readable and removable, but are
 	// never implicitly combined or sent to the continuous chat's provider.
 	if r.Method == http.MethodDelete {
 		err := personal.DeleteChatThread(dir, id)
 		if err == nil && id == personal.DefaultThread {
+			delete(rt.detached, dir)
 			rt.resetLocked()
 			rt.broadcastLocked("cleared", struct{}{})
 			rt.broadcastLocked("state", rt.stateLocked())
@@ -90,6 +152,7 @@ var errChatRequestConflict = errors.New("发送编号已被其他消息使用，
 
 type personalChatRequest struct {
 	personalInput
+	Root           *string             `json:"root,omitempty"`
 	BoardFollow    *boardFollowRequest `json:"board_follow,omitempty"`
 	BoardRecipient *boardRecipient     `json:"board_recipient,omitempty"`
 	RequestID      string              `json:"request_id,omitempty"`
@@ -560,7 +623,17 @@ func (h *libraryHost) personalChat(w http.ResponseWriter, r *http.Request, cfg p
 		apiError(w, http.StatusBadRequest, errors.New("请输入消息，tier 可选 fast 或 deep"))
 		return
 	}
-	root := h.activeRoot()
+	// enqueuePersonal rechecks this captured root under the same lock.
+	if req.Root == nil {
+		req.Root = chatQueryRoot(r)
+	}
+	h.personalRuntime.mu.Lock()
+	root, err := h.chatRoot(req.Root)
+	h.personalRuntime.mu.Unlock()
+	if err != nil {
+		chatStorageError(w, err)
+		return
+	}
 	if req.BoardRecipient != nil && (req.BoardFollow != nil || !req.BoardRecipient.valid(root, req)) {
 		apiError(w, http.StatusBadRequest, errors.New("无法确认看板会话，请重新选择"))
 		return
@@ -647,7 +720,7 @@ func (h *libraryHost) personalChat(w http.ResponseWriter, r *http.Request, cfg p
 	}
 	result, err := h.enqueuePersonal(turn)
 	if err != nil {
-		if errors.Is(err, errLibraryChanged) || errors.Is(err, errChatRequestConflict) {
+		if errors.Is(err, errLibraryChanged) || errors.Is(err, errChatRequestConflict) || errors.Is(err, errChatSave) {
 			apiError(w, http.StatusConflict, err)
 		} else {
 			chatStorageError(w, err)
@@ -676,7 +749,7 @@ type personalTurn struct {
 // A turn belongs to the library it was submitted in. Settings changed
 // mid-turn apply from the next turn.
 func (t *personalTurn) check(h *libraryHost) error {
-	if h.ctx.Err() != nil || h.activeRoot() != t.root {
+	if _, err := h.chatRoot(&t.root); h.ctx.Err() != nil || err != nil {
 		return errLibraryChanged
 	}
 	return nil

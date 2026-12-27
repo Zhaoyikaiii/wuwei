@@ -45,10 +45,14 @@ export function destination({service, settings, from, target}: Config) {
 }
 
 export function useTranslationHint(root: string, enabled: boolean) {
-  const {data} = useQuery({...configQuery(root), enabled})
-  if (!data) return tr('翻译选文')
-  return tr('翻译选文') + ' · ' + destination(data) +
+  const {data,isFetching,error,refetch} = useQuery({...configQuery(root), enabled:enabled && !!root})
+  if (!enabled || !root) return {hint:tr('翻译选文'), ready:false}
+  if (isFetching) return {hint:tr('正在读取…'), ready:false}
+  if (error) return {hint:tr('重试') + ' · ' + errorText(error), ready:false, retry:() => void refetch()}
+  if (!data) return {hint:tr('翻译选文'), ready:false}
+  const hint = tr('翻译选文') + ' · ' + destination(data) +
     (data.service === 'public' ? '\n' + tr('MyMemory 可能长期保存选文，仅用于公开文本。') : '\n' + data.settings.base_url)
+  return {hint, ready:true}
 }
 
 export function TranslationSettings({root, settings}: {root: string; settings: ModelSettings}) {
@@ -86,14 +90,16 @@ export function TranslationSettings({root, settings}: {root: string; settings: M
         </select>
       </label>
     </div>
-    <p>{tr('点击画布底部的翻译图标即发送选文。设置按知识库自动保存在本机。')}</p>
+    <p>{tr('翻译设置按知识库保存在本机。首次发送至 MyMemory 前会请你确认。')}</p>
     <p>{prefs.service === 'public' ? tr('MyMemory 可能长期保存选文，仅用于公开文本。')
       : settings.configured ? tr('发送至 {0}', settings.base_url + ' · ' + settings.model) : tr('请先配置辅助模型。')}</p>
     {error && <div role="alert" className="inline-error">{error}</div>}
   </section>
 }
 
-type Translation = {config?: Config; result?: string; error?: string; progress?: string}
+type Translation = {config?: Config; result?: string; error?: string; progress?: string; awaitingConsent?: boolean}
+// One acknowledgement per vault for this window. Never persist selected text.
+const publicConsent = new Set<string>()
 
 // The result bubble mounts only in response to an explicit toolbar click.
 // Freeze its destination for the whole request, including any unfinished chunks.
@@ -116,6 +122,10 @@ export function useSelectionTranslation(root: string, source: string) {
         const external = service === 'public'
         if (!external && !settings.configured) throw Error(tr('请先配置辅助模型。'))
         if (Array.from(source).length > 16000) throw Error(tr('选文超过 16,000 个字符，请缩短后重试。'))
+        if (external && !publicConsent.has(root)) {
+          setState({config, awaitingConsent:true})
+          return
+        }
         const chunks = external && new TextEncoder().encode(source).length > 500 ? pageChunks(source, true) : [source]
         for (let i = job.parts.length; i < chunks.length; i++) {
           setState({config, progress: tr('正在翻译 · {0}/{1}', i + 1, chunks.length)})
@@ -133,5 +143,6 @@ export function useSelectionTranslation(root: string, source: string) {
     const timer = window.setTimeout(() => void translate(), 0)
     return () => { window.clearTimeout(timer); controller.abort() }
   }, [client, root, source, attempt])
-  return {...state, retry: () => { setState({}); setAttempt(n => n + 1) }}
+  const retry = () => { setState({}); setAttempt(n => n + 1) }
+  return {...state, retry, confirm:state.awaitingConsent ? () => { publicConsent.add(root); retry() } : undefined}
 }

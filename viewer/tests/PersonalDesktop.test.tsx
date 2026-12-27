@@ -23,6 +23,22 @@ test('desktop uses the in-process assistant for reads, writes, errors and clears
   expect(bridge.invoke).toHaveBeenCalledWith('DELETE','/api/personal/chat','')
 })
 
+test('desktop stream accepts equivalent Windows paths and drops frames for a different vault',()=>{
+  const receive = vi.fn(), disconnected = vi.fn()
+  const off = subscribePersonalEvents(receive, disconnected, 'C:\\Displayed')
+  const [key] = bridge.watch.mock.calls.at(-1)!
+  const [,send] = bridge.on.mock.calls.at(-1)!
+  send({key,frame:'event: snapshot\ndata: {"root":"c:/displayed","messages":[]}\n\n'})
+  expect(receive).toHaveBeenCalledOnce()
+  receive.mockClear()
+  send({key,frame:'event: snapshot\ndata: {"root":"/other","messages":[]}\n\n'})
+  send({key,frame:'event: cleared\ndata: null\n\n'})
+  expect(receive).not.toHaveBeenCalled()
+  expect(disconnected).toHaveBeenCalledOnce()
+  off()
+  vi.clearAllMocks()
+})
+
 test('desktop stream filters stale keys and detaches both the listener and the native watcher',()=>{
   const receive=vi.fn()
   const off=subscribePersonalEvents(receive)

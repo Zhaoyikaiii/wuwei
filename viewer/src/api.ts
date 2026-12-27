@@ -86,15 +86,15 @@ let rootRequest = 0, openingFolder = false
 
 export function api<T>(path: string, signal?: AbortSignal): Promise<T> {
   // Another tab can change the vault. Ignore polls that overlap a local switch.
-  if (!native && path === '/api/status') {
+  if (path === '/api/status') {
     const id = openingFolder ? undefined : ++rootRequest
-    return request<Status>(path, {signal}).then(status => {
+    const read = native ? Library.status.with({signal})() as Promise<Status> : request<Status>(path, {signal})
+    return read.then(status => {
       if (!signal?.aborted && id === rootRequest) lastOpenedRoot = status.root
       return status as T
     })
   }
   if (!native) return request<T>(path, {signal})
-  if (path === '/api/status') return Library.status.with({signal})() as Promise<T>
   if (path === '/api/graph') return Library.graph.with({signal})() as Promise<T>
   if (path.startsWith('/api/note?')) {
     const note = new URLSearchParams(path.slice('/api/note?'.length)).get('path')
@@ -335,6 +335,7 @@ export interface BoardTracking extends Pick<BoardFollow, 'path' | 'machine' | 'c
   agent_id: string; state: string; progress?: number; stale?: boolean; failed?: boolean
 }
 export interface PersonalChatRequest extends PersonalInput {
+  root?: string
   request_id: string; message: string; agent_id?: string; skill_id?: string; review_for?: string; mode?: string; vault_only?: boolean
   board_follow?: BoardFollow
   board_recipient?: Pick<BoardFollow, 'root' | 'machine' | 'created_ms'>
@@ -450,6 +451,7 @@ export interface PersonalChatState {
   error?: string
 }
 export interface PersonalChatHistory extends PersonalChatState {
+  root?: string
   streaming_text: string
   messages: PersonalChatMessage[]
 }
@@ -490,7 +492,18 @@ export const previewPersonalDraft = (path: string, signal?: AbortSignal) =>
   request<{body: string; version: string; title?: string}>('/api/personal/draft?' + new URLSearchParams({path}), {signal})
 export const reviewPersonalDraft = (data: {path: string; version: string; action: DraftAction}) =>
   webPost<{path: string}>('personal/review', data)
-export const getPersonalChat = (signal?: AbortSignal) => request<PersonalChatHistory>('/api/personal/chat', {signal})
+// App mounts one timeline keyed by vault. Bind its reads before the stream
+// effect starts, independently of status polls from a switching library.
+let timeline: {root?: string} | undefined
+const personalRoot = () => timeline ? timeline.root : lastOpenedRoot
+export function bindPersonalTimeline(root?: string) {
+  const current = {root}
+  timeline = current
+  return () => { if (timeline === current) timeline = undefined }
+}
+const personalRootQuery = (root?: string) => root === undefined ? '' : '?' + new URLSearchParams({root})
+export const getPersonalChat = (signal?: AbortSignal, root = personalRoot()) =>
+  request<PersonalChatHistory>('/api/personal/chat' + personalRootQuery(root), {signal})
 export const getPersonalOverview = (signal?: AbortSignal) => request<PersonalOverview>('/api/personal/overview', {signal})
 export const getBoardTracking = (root: string, signal?: AbortSignal) =>
   webPost<{links: BoardTracking[]}>('personal/tracking', {root}, signal)
@@ -538,19 +551,33 @@ export const controlSession = (req: SessionRequest) =>
   webPost<{action: SessionOperation; id: string}>('personal/session', req)
 export const getPersonalAgents = (ids: string[], signal?: AbortSignal, links = false, herdr = false) =>
   request<{agents: PersonalChatAgent[]}>('/api/personal/agents?' + new URLSearchParams(ids.map(id => ['id', id])) + (links ? '&links=1' : '') + (herdr ? '&herdr=1' : ''), {signal})
-export const newPersonalTopic = () => webPost<PersonalChatHistory>('personal/topic', {})
+export const newPersonalTopic = (root = personalRoot()) => webPost<PersonalChatHistory>('personal/topic', {root})
 export const stopPersonalChat = (turnId: string) =>
   webPost<{ok: boolean}>('personal/stop', {turn_id: turnId, clear_queue: false})
 export const cancelPersonalQueueItem = (turnId: string) =>
   webPost<{ok: boolean; turn_id: string; queued_count: number}>('personal/queue/cancel', {turn_id: turnId})
 
-export function subscribePersonalEvents(receive: (event: PersonalEvent) => void, disconnected: () => void = () => {}) {
+function streamRoot(root?: string) {
+  return root && /^(?:[a-z]:[\\/]|\\\\)/i.test(root) ? root.replaceAll('\\', '/').toLowerCase() : root
+}
+
+export function subscribePersonalEvents(receive: (event: PersonalEvent) => void, disconnected: () => void = () => {}, root = personalRoot()) {
   if (native) {
     const controller = new AbortController()
     const {signal} = controller
     const key = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
-    const off = eventsForPersonal(key, receive)
+    // The native bridge carries only the stream key. Each connection must
+    // start with a snapshot from the displayed vault before forwarding rows.
+    let ready = false
+    const off = eventsForPersonal(key, event => {
+      if (event.type === 'snapshot') {
+        ready = root === undefined || streamRoot(event.data.root) === streamRoot(root)
+        if (!ready) disconnected()
+      }
+      if (ready) receive(event)
+    })
     const connect = () => {
+      ready = false
       void Desktop.watchPersonal.with({signal})(key).catch(() => {
         if (signal.aborted) return
         disconnected()
@@ -564,7 +591,7 @@ export function subscribePersonalEvents(receive: (event: PersonalEvent) => void,
     disconnected()
     return () => {}
   }
-  const events = new EventSource(WUWEI_API_ORIGIN + '/api/personal/events')
+  const events = new EventSource(WUWEI_API_ORIGIN + '/api/personal/events' + personalRootQuery(root))
   for (const type of ['snapshot', 'message', 'state', 'delta', 'activity', 'cleared'] as const) {
     events.addEventListener(type, event => {
       if (type === 'cleared') return receive({type})
@@ -590,10 +617,13 @@ function eventsForPersonal(key: string, receive: (event: PersonalEvent) => void)
   })
 }
 
-export const sendPersonalChat = (req: PersonalChatRequest, signal?: AbortSignal) => webPost<PersonalChatResponse>('personal/chat', req, signal)
-export const clearPersonalChat = () => request<{ok: boolean}>('/api/personal/chat', {method: 'DELETE', headers: {'X-Wuwei-Request': '1'}})
+export const sendPersonalChat = (req: PersonalChatRequest, signal?: AbortSignal) =>
+  webPost<PersonalChatResponse>('personal/chat', {...req, root: req.root ?? req.board_follow?.root ?? req.board_recipient?.root ?? personalRoot()}, signal)
+export const clearPersonalChat = (root = personalRoot()) =>
+  request<{ok: boolean}>('/api/personal/chat' + personalRootQuery(root), {method: 'DELETE', headers: {'X-Wuwei-Request': '1'}})
 export const runPersonalSkill = (req: PersonalRunRequest, signal?: AbortSignal) => webPost<PersonalRunResult>('personal/run-skill', req, signal)
-export const syncPersonalRepo = () => webPost<GitActionResult>('personal/sync', {})
+export const syncPersonalRepo = ({root, git}: {root: string; git: GitStatus}) =>
+  webPost<GitActionResult>('personal/sync', {root, branch: git.branch, upstream: git.upstream ?? '', change_id: git.change_id})
 
 export const gitApi = {
   sync: (target: GitSyncTarget) => native ? Desktop.gitSync(target) : webPost<GitActionResult>('git/sync', target),

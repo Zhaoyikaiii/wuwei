@@ -145,15 +145,16 @@ export const CanvasReading = memo(function CanvasReading({groupId, session, curr
   }, [session, blocked])
   useEffect(() => { if (fresh) begin() }, [fresh, begin])
   useEffect(() => {
+    if (blocked) return
     const panel = bodyRef.current!.closest<HTMLElement>('.card-body-scroll')!
     const resume = (event: KeyboardEvent) => {
-      if (event.target !== panel || event.key !== 'Enter' || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.defaultPrevented || event.target !== panel || event.key !== 'Enter' || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
       event.preventDefault()
       begin(cursor.current)
     }
     panel.addEventListener('keydown', resume)
     return () => panel.removeEventListener('keydown', resume)
-  }, [begin, cursor])
+  }, [begin, blocked, cursor])
 
   const preview = editing && frame, page = preview?.page ?? current, asleep = suspended && !visible
   useLayoutEffect(() => {

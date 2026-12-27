@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"runtime"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestChatPersistenceAndClear(t *testing.T) {
@@ -80,6 +82,10 @@ func TestChatRejectsInvalidHistory(t *testing.T) {
 }
 
 func TestChatThreads(t *testing.T) {
+	synctest.Test(t, testChatThreads)
+}
+
+func testChatThreads(t *testing.T) {
 	dir := t.TempDir()
 	if got, err := ListChatThreads(dir); err != nil || got == nil || len(got) != 0 {
 		t.Fatalf("empty threads: %+v %v", got, err)
@@ -87,7 +93,13 @@ func TestChatThreads(t *testing.T) {
 	if err := AppendChat(dir, ChatMessage{Role: "user", Content: "old\nchat"}); err != nil {
 		t.Fatal(err)
 	}
-	first, second := NewThreadID(), NewThreadID()
+	// The headerless default uses the filesystem clock. Align it with the
+	// virtual clock to exercise the ID tie-break even on fine-grained clocks.
+	stamp := time.Now()
+	if err := os.Chtimes(filepath.Join(dir, chatFile), stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	first, second := "z-"+NewThreadID(), "other-"+NewThreadID()
 	const title = "一二三四五六七八九十一二三四五六七八九十测试标题"
 	appendTurn := func(id, text string) ChatThread {
 		t.Helper()
@@ -98,10 +110,16 @@ func TestChatThreads(t *testing.T) {
 		return thread
 	}
 	a := appendTurn(first, title+"更多")
-	b := appendTurn(second, "Other")
 	if a.Title != title || a.ID != first || a.MessageCount != 2 || a.UpdatedAt.IsZero() {
 		t.Fatalf("thread metadata: %+v", a)
 	}
+	tied, err := ListChatThreads(dir)
+	if err != nil || len(tied) != 2 || tied[0].ID != DefaultThread || tied[0].UpdatedAt != a.UpdatedAt || tied[1] != a {
+		t.Fatalf("threads with identical timestamps: %+v %v", tied, err)
+	}
+	time.Sleep(time.Second) // Advance only the virtual clock.
+	b := appendTurn(second, "Other")
+	time.Sleep(time.Second)
 	for range 50 {
 		a = appendTurn(first, "Follow-up")
 	}

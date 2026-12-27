@@ -8,9 +8,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -423,6 +425,51 @@ func TestPersonalChatHistoryPerVault(t *testing.T) {
 	awaitChat(t, call, map[string]any{"message": "Continue"}, nil)
 }
 
+func TestPersonalChatPinsDisplayedVault(t *testing.T) {
+	h := testLibrary(t, nil, "", false)
+	call := personalTestAPI(t, h)
+	other := t.TempDir()
+	root := h.activeRoot()
+	if err := personal.AppendChat(h.personalChatDir(root), personal.ChatMessage{Role: "user", Content: "private"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, stale := range []string{other, ""} {
+		call("chat", map[string]string{"root": stale, "message": "/skills"}, 409, nil)
+		call("topic", map[string]string{"root": stale}, 409, nil)
+		for _, endpoint := range []string{"chat", "threads", "events"} {
+			if body := call(endpoint+"?root="+url.QueryEscape(stale), nil, 409, nil); strings.Contains(body, "private") || !strings.Contains(body, "知识库") {
+				t.Fatal(body)
+			}
+		}
+		req := httptest.NewRequest(http.MethodDelete, "http://127.0.0.1:4317/api/personal/chat?root="+url.QueryEscape(stale), nil)
+		req.Header.Set("X-Wuwei-Request", "1")
+		w := httptest.NewRecorder()
+		h.handler("4317", "").ServeHTTP(w, req)
+		if w.Code != http.StatusConflict {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	if len(h.personalRuntime.subscribers) != 0 {
+		t.Fatal("stale event subscription")
+	}
+	alias := root + string(filepath.Separator) + "."
+	if runtime.GOOS == "windows" {
+		alias = strings.ToUpper(filepath.ToSlash(alias))
+	}
+	board := boardChat(alias)
+	if err := board.BoardFollow.validate(root, personal.Config{}, board); err != nil {
+		t.Fatal(err)
+	}
+	call("tracking", map[string]string{"root": alias}, 200, nil)
+	var history personalSnapshot
+	call("chat?root="+url.QueryEscape(alias), nil, 200, &history)
+	if len(history.Messages) != 1 || history.Messages[0].Content != "private" {
+		t.Fatal(history)
+	}
+	call("topic", map[string]string{"root": alias}, 200, nil)
+	awaitChat(t, call, map[string]string{"root": alias, "message": "/skills"}, nil)
+}
+
 func TestPersonalChatPreflight(t *testing.T) {
 	h := testLibrary(t, nil, "", false)
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodOptions, "http://127.0.0.1:4317/api/personal/chat", nil)
@@ -613,6 +660,84 @@ func TestPersonalChatQueue(t *testing.T) {
 	m := result.Messages
 	if len(m) != 4 || m[2].TurnID != a.User.ID || m[3].TurnID != b.User.ID || m[3].Content != "answer two" || m[1].Status != "done" {
 		t.Fatalf("order: %+v", result)
+	}
+}
+
+func TestPersonalChatRetriesOnlyPersistence(t *testing.T) {
+	for _, detach := range []bool{false, true} {
+		t.Run(fmt.Sprintf("detach=%v", detach), func(t *testing.T) {
+			h := testLibrary(t, nil, "", false)
+			call := personalTestAPI(t, h)
+			calls := streamingModel(t, h)
+			var first, second personalAccepted
+			call("chat", map[string]string{"message": "first"}, 202, &first)
+			model := nextChatStream(t, calls)
+			call("chat", map[string]string{"message": "second"}, 202, &second)
+			dir := h.personalChatDir(h.activeRoot())
+			if err := os.Rename(dir, dir+".saved"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(dir, []byte("offline"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			model.send(t, "completed once", "stop")
+			rt := &h.personalRuntime
+			deadline := time.Now().Add(5 * time.Second)
+			var savedID string
+			for {
+				rt.mu.Lock()
+				paused := !rt.worker && rt.pending != nil
+				if paused {
+					state := rt.stateLocked()
+					if state.Error == "" || state.ActiveTurnID != first.User.ID || state.QueuedCount != 1 ||
+						len(rt.pending.reply) != 1 || rt.pending.reply[0].Content != "completed once" {
+						rt.mu.Unlock()
+						t.Fatal("lost unsaved result or queue", state)
+					}
+					savedID = rt.pending.reply[0].ID
+				}
+				rt.mu.Unlock()
+				if paused {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("worker did not pause")
+				}
+				time.Sleep(time.Millisecond)
+			}
+			retry := map[string]string{"turn_id": first.User.ID}
+			call("stop", retry, 500, nil)
+			call("chat", map[string]string{"message": "third"}, 409, nil)
+			if detach {
+				rt.mu.Lock()
+				rt.detachLocked(h.ctx)
+				rt.mu.Unlock()
+			}
+			if err := os.Remove(dir); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(dir+".saved", dir); err != nil {
+				t.Fatal(err)
+			}
+			if !detach {
+				var snap personalSnapshot
+				call("chat", nil, 200, &snap)
+				if snap.Error == "" || snap.QueuedCount != 1 || snap.StreamingText != "completed once" {
+					t.Fatal(snap)
+				}
+				call("stop", retry, 200, nil)
+				next := nextChatStream(t, calls)
+				if !strings.Contains(next.prompt, `"message":"second"`) || !strings.Contains(next.prompt, "completed once") {
+					t.Fatal("replayed or lost the first turn", next.prompt)
+				}
+				next.send(t, "next result", "stop")
+			}
+			m := waitChatIdle(t, call).Messages
+			if len(calls) != 0 || len(m) < 3 || m[0].Status != "done" || m[2].ID != savedID || m[2].Content != "completed once" ||
+				detach && (len(m) != 3 || m[1].Status != "stopped") || !detach && (len(m) != 4 || m[3].TurnID != second.User.ID) {
+				t.Fatalf("unexpected recovery: %+v", m)
+			}
+		})
 	}
 }
 

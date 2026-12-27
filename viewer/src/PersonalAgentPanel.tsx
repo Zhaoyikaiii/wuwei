@@ -2,7 +2,7 @@ import {AssistantRuntimeProvider, MessagePrimitive, ThreadPrimitive, useExternal
 import {memo, useMemo, useEffect, useLayoutEffect, useContext, useRef, useState, useSyncExternalStore} from 'react'
 import {useIsMutating, useMutation, useQuery, useQueryClient, type UseQueryResult} from '@tanstack/react-query'
 import {
-  agentApi, clearPersonalChat, newPersonalTopic, copyText, errorText, getPersonalChat, getPersonalConfig, getPersonalContext, getPersonalSkills,
+  agentApi, bindPersonalTimeline, clearPersonalChat, newPersonalTopic, copyText, errorText, getPersonalChat, getPersonalConfig, getPersonalContext, getPersonalSkills,
   initPersonalRepo, previewPersonalDraft, reviewPersonalDraft, type DraftAction, savePersonalConfig, stopPersonalChat, syncPersonalRepo,
   type PersonalChatMessage, type PersonalChatHistory, type PersonalConfig, type PersonalConfigResponse,
   type PersonalSkill, type PersonalTier, type PersonalChatAgent, type PersonalExecution,
@@ -94,6 +94,7 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
     queryKey: ['personal', 'skills', vaultRoot, info?.config.memory_root, info?.config.ignored_paths],
     queryFn: ({signal}) => getPersonalSkills(signal), enabled: !!info, retry: false, gcTime: 0, staleTime: 15000,
   })
+  useLayoutEffect(() => bindPersonalTimeline(vaultRoot), [vaultRoot])
   const {timeline, setTimeline, revision, connection, readError, pending, post, withdraw} = usePersonalTimeline()
   const chat = timeline ?? idle
   const latestSession = chat.messages.slice().reverse().find(m => m.role === 'user' && (!!m.agent_id || m.status === 'topic'))
@@ -127,15 +128,15 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
   const missedStop = stop.error && 'status' in stop.error && stop.error.status === 409
   const history = useMutation({
     gcTime: 0, retry: false, networkMode: 'always', mutationFn: async (action: 'new' | 'clear') => {
-      if (action === 'new') return newPersonalTopic()
-      await clearPersonalChat()
+      if (action === 'new') return newPersonalTopic(vaultRoot)
+      await clearPersonalChat(vaultRoot)
       return idle
     },
   })
   const empty = !!timeline && !chat.messages.length && !working && !pending
   const overview = usePersonalOverview(vaultRoot, empty && !draft.skill && !draft.target && !draft.board ? info?.config : undefined)
   const error = config.error || readError || chat.error || send.error || stop.error || history.error
-  const disabled = history.isPending || !!pending || !info || !timeline
+  const disabled = history.isPending || !!pending || !info || !timeline || !!chat.error
 
   useEffect(() => {
     if (!settings && !window.matchMedia?.('(pointer: coarse)').matches) composer.current?.focus({preventScroll: true})
@@ -194,7 +195,7 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
     const req = target ? {message, agent_id: target.id, exclude_context: true, board_follow, board_recipient: board_follow ? undefined : recipient} : {message, tier, skill_id: skill?.id, review_for: skill || board ? undefined : batch?.id, ...(attached
       ? {group_id: groupId, active_note: activeNote, selection}
       : vaultOnly ? {vault_only: true, group_id: groupId || undefined} : {exclude_context: true})}
-    const submission = prepareSubmission(draft, req)
+    const submission = prepareSubmission(draft, {...req, root: vaultRoot})
     setDraft({text: ''})
     send.mutate(submission, {
       onSuccess: result => {
@@ -222,7 +223,7 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
     stop.mutate(turn, {onSettled: async (_, err) => {
       if (err && !('status' in err && err.status === 409)) return
       if (before !== revision.current) return
-      const snapshot = await getPersonalChat().catch(() => undefined)
+      const snapshot = await getPersonalChat(undefined, vaultRoot).catch(() => undefined)
       if (!snapshot || before !== revision.current) return
       setTimeline(current => current?.active_turn_id === turn ? snapshot : current)
     }})
@@ -300,9 +301,9 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
             }} />}
           <div className="personal-entry">
             {!!error && <PersonalProblem error={errorText(error)} message={
-              history.error ? tr('这次没能更新对话。请再试一次。') : send.error ? tr('发送失败，请重试。')
+              chat.error || (history.error ? tr('这次没能更新对话。请再试一次。') : send.error ? tr('发送失败，请重试。')
                 : missedStop ? tr('原来的回复已结束，未停止后续消息。')
-                : stop.error ? tr('这次没能停下来，请再试一次。') : tr('连接失败，请稍后重试。')}/>}
+                : stop.error ? tr('这次没能停下来，请再试一次。') : tr('连接失败，请稍后重试。'))}/>}
             {saved.length > 0 && <div className="personal-unsent">
               <span role="status">{tr('未发送 · {0}', saved[0].text || saved[0].target?.id || saved[0].skill?.name || tr('本条消息的设置'))}</span>
               <button type="button" disabled={!!voice.preview} onClick={() => {
@@ -632,7 +633,7 @@ function Memory({info, groupId, refresh, busy, expanded}: Actions & {
       <summary>{tr('记忆库与同步')} <span>{!root ? tr('未绑定') : initialized ? tr('已初始化') : tr('未初始化')}</span></summary>
       <div className="personal-row">
         {root && <code>{root}</code>}
-        {root && initialized && <button className="plain-button personal-end" disabled={busy || !git.is_repo || !!git.error} onClick={() => sync.mutate()}>
+        {root && initialized && <button className="plain-button personal-end" disabled={busy || !git.is_repo || !git.branch || !git.change_id || !!git.error} onClick={() => sync.mutate({root, git})}>
           {sync.isPending ? tr('同步中…') : tr('Git 同步')}</button>}
       </div>
       {git.is_repo && <div className="personal-row">

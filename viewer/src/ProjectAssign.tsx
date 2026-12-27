@@ -7,6 +7,7 @@ import {useDesk} from './desk'
 import {prepareSubmission, type PersonalDraft} from './personalDrafts'
 import {matchesSession, sessionState, useSessionList} from './PersonalSessions'
 import type {WorkItem} from './projectTasks'
+import type {Draft} from './ProjectHub'
 import {reportRows} from './TaskReport'
 import {ProjectReceipt, useProjectReceipts, type Ticket} from './ProjectReceipts'
 
@@ -25,10 +26,12 @@ function handoffText({row, source}: Handoff, data: BoardExecution) {
 }
 
 type Assignment = PersonalDraft & {address:string; hash:string; version?:string; accepted?:Ticket; issue?:string}
-type Props = {items:WorkItem[]; handoff?:Handoff; busy:boolean; setBusy:(busy:boolean)=>void}
+export type AssignmentDraft = {assign?:Record<string,Assignment>; sync:boolean; saving?:boolean}
+type Props = Draft<AssignmentDraft> & {items:WorkItem[]; handoff?:Handoff; busy:boolean}
 
-export function ProjectAssign({items, handoff, busy, setBusy}: Props) {
+export function ProjectAssign(props: Props) {
   const desk = useDesk()
+  const {handoff,draft} = props
   const {source, row} = handoff ?? {}
   const data = useQuery({
     queryKey:['project-handoff',desk.root,source?.path,source?.machine,source?.agent_id,source?.created_ms],
@@ -39,25 +42,30 @@ export function ProjectAssign({items, handoff, busy, setBusy}: Props) {
       return result
     },
   })
-  if (handoff && !data.data) return <p role="status">{data.isError ? <>
+  if (handoff && !data.data && !draft.assign) return <p role="status">{data.isError ? <>
     {tr('无法读取交接记录，请刷新后重试')}
     <button type="button" className="text-button" onClick={()=>void data.refetch()}>{tr('重试')}</button>
   </> : tr('正在读取…')}</p>
-  return <AssignmentForm items={items} handoff={handoff} busy={busy} setBusy={setBusy}
+  return <AssignmentForm {...props}
     initial={handoff && row && data.data ? {[row.item.path]:{text:handoffText(handoff,data.data), address:'',
       hash:row.item.content_hash || '',version:data.data.handoff_version}} : {}} />
 }
 
-function AssignmentForm({items, handoff, busy, setBusy, initial}: Props & {initial:Record<string,Assignment>}) {
+function AssignmentForm({items, handoff, busy, draft, update:edit, discard, initial}: Props & {initial:Record<string,Assignment>}) {
   const desk = useDesk()
   const cache = useQueryClient()
   const {sessions,loading,error} = useSessionList(true,'')
-  const [assign, setAssign] = useState(initial)
+  const {assign=initial,sync} = draft
   const [confirm,setConfirm] = useState(false)
-  const [sync,setSync] = useState(true)
   const tickets = Object.values(assign).flatMap(a=>a.accepted ? [a.accepted] : [])
   const receipts = useProjectReceipts(desk.root,tickets,busy)
-  const update = (path:string, patch:Partial<Assignment>) => setAssign(current => ({...current, [path]:{...current[path],...patch}}))
+  const delivered = tickets.length > 0 && tickets.every(t=>{
+    const receipt = receipts.data?.get(t.id)
+    return receipt && !receipt.pending && !receipt.issue
+  })
+  const update = (path:string, patch:Partial<Assignment>) => edit(({assign:current=initial}) => ({
+    assign:{...current,[path]:{...current[path],...patch}},
+  }))
   const chosen = Object.entries(assign).filter(([,a]) => !a.accepted)
   const addresses = new Set(Object.values(assign).map(a=>a.address))
   const byPath = new Map(items.map(t=>[t.item.path,t]))
@@ -75,7 +83,7 @@ function AssignmentForm({items, handoff, busy, setBusy, initial}: Props & {initi
   })
   async function submit() {
     if (!valid || !confirm || busy) return
-    setBusy(true)
+    edit({saving:true,assign})
     try {
       const roster = await getHerdrSessions()
       for (const [path, a] of chosen) {
@@ -99,7 +107,7 @@ function AssignmentForm({items, handoff, busy, setBusy, initial}: Props & {initi
           update(path,{retry:original.retry,issue:undefined})
           const response = await sendPersonalChat(req).catch(async e => {
             if (e instanceof Error && 'status' in e && e.status===409) throw e
-            const receipt = await getPersonalChat(AbortSignal.timeout(3000)).catch(()=>undefined)
+            const receipt = await getPersonalChat(AbortSignal.timeout(3000),desk.root).catch(()=>undefined)
             const user_message = receipt?.messages.find(m=>m.role==='user' && m.request_id===req.request_id && m.content===req.message)
             if (!user_message) throw e
             return {user_message}
@@ -111,7 +119,7 @@ function AssignmentForm({items, handoff, busy, setBusy, initial}: Props & {initi
       }
     } catch(e) { for (const [path] of chosen) update(path,{issue:errorText(e)}) }
     finally {
-      setBusy(false)
+      edit({saving:false})
       setConfirm(false)
       void cache.invalidateQueries({queryKey:['personal','tracking',desk.root]})
     }
@@ -122,7 +130,7 @@ function AssignmentForm({items, handoff, busy, setBusy, initial}: Props & {initi
       !hasSession && <p>{tr('没有可用的空闲会话')}</p>}
     {!handoff && missing && <p role="alert">{tr('部分所选任务已不可用')}
       <button type="button" disabled={busy} className="text-button" onClick={()=>{
-        setAssign(Object.fromEntries(Object.entries(assign).filter(([path,a])=>a.accepted || byPath.has(path))))
+        edit({assign:Object.fromEntries(Object.entries(assign).filter(([path,a])=>a.accepted || byPath.has(path)))})
         setConfirm(false)
       }}>{tr('移除不可用任务')}</button>
     </p>}
@@ -135,7 +143,7 @@ function AssignmentForm({items, handoff, busy, setBusy, initial}: Props & {initi
         <label className="project-inline">
           <input type="checkbox" checked={!!a} disabled={locked || !!handoff} onChange={e => {
             if (e.target.checked) update(path,{address:'', hash:item.content_hash || '',text:tr('请完成「{0}」，说明交付内容和验证结果。',item.title)})
-            else {const next = {...assign}; delete next[path]; setAssign(next)}
+            else {const next = {...assign}; delete next[path]; edit({assign:next})}
           }} />{item.title || path}</label>
         {a?.accepted ? <ProjectReceipt ticket={a.accepted} receipt={receipts.data?.get(a.accepted.id)} offline={receipts.isError} /> : a && <>
           <select value={a.address} aria-label={tr('执行会话 · {0}',item.title)} disabled={locked} onChange={e=>update(path,{address:e.target.value})}>
@@ -145,18 +153,26 @@ function AssignmentForm({items, handoff, busy, setBusy, initial}: Props & {initi
                 @{s.id} · {tr(sessionState(s.state).label)} {s.title}</option>)}
           </select>
           <textarea rows={handoff ? 9 : 3} aria-label={tr('执行说明')} value={a.text} readOnly={locked} onChange={e=>update(path,{text:e.target.value})} />
-          {(waiting || item.content_hash!==a.hash) && <p role="alert">{tr('任务已变化，请重新选择')}</p>}
+          {(waiting || item.value==='done' || item.content_hash!==a.hash) && <p role="alert">
+            {waiting ? tr('等待前置') : item.value==='done' ? tr('已完成') : tr('任务已变化，请核对执行说明。')}
+            {!waiting && item.value!=='done' && item.content_hash && <button type="button" className="text-button" disabled={busy}
+              onClick={()=>{update(path,{hash:item.content_hash});setConfirm(false)}}>{tr('更新任务版本')}</button>}
+          </p>}
           {a.issue && <p role="alert">{a.issue}</p>}
         </>}
       </div>
     })}
+    {Object.entries(assign).map(([path,a])=>a.accepted && !byPath.has(path) && <div className="project-step" key={path}>
+      <code>{path}</code>
+      <ProjectReceipt ticket={a.accepted} receipt={receipts.data?.get(a.accepted.id)} offline={receipts.isError} />
+    </div>)}
     {!!tickets.length && <p>{tr('可在个人助手查看送达回执和失败原因。')}
       <button type="button" className="text-button" disabled={busy || receipts.isFetching}
         onClick={()=>void receipts.refetch()}>{tr('刷新回执')}</button></p>}
     {chosen.length > 0 && <>
       {!current && <p role="alert">{tr('来源会话已变化，请重新发起交接')}</p>}
       <label className="project-inline"><input type="checkbox" checked={sync} disabled={busy || confirm}
-        onChange={e=>setSync(e.target.checked)} />{tr('同步进行中和阻塞状态，保留已有同步会话')}</label>
+        onChange={e=>edit({sync:e.target.checked})} />{tr('同步进行中和阻塞状态，保留已有同步会话')}</label>
       <p>{tr('仅发送上方说明，进度写入任务笔记。完成仍需验收。')}</p>
       <div className="project-inline">
         {confirm && <button type="button" className="text-button" disabled={busy} onClick={()=>setConfirm(false)}>{tr('返回修改')}</button>}
@@ -164,5 +180,11 @@ function AssignmentForm({items, handoff, busy, setBusy, initial}: Props & {initi
           {confirm ? tr('确认派发 {0} 项',chosen.length) : tr('核对派发内容')}</button>
       </div>
     </>}
+    {draft.assign && (!!chosen.length || !!tickets.length) && <button type="button" className="text-button" disabled={busy}
+      onClick={()=>{
+        if ((chosen.length || !delivered) && !window.confirm(tr('确认放弃'))) return
+        discard()
+        setConfirm(false)
+      }}>{!chosen.length && delivered ? tr('完成') : tr('放弃草稿')}</button>}
   </div>
 }

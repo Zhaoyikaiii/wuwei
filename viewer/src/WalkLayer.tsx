@@ -19,7 +19,7 @@ import {canvasLayout, newTabGroup, sheetTabGroupId} from './walkState'
 import {independentTerminals, TileControls} from './TileControls'
 import type {AgentController} from './useAgentCards'
 import type {CanvasTerminalCard, CanvasTerminalsController} from './useCanvasTerminals'
-import {agentApi, type HerdrTerminal} from './api'
+import {agentApi, errorText, type HerdrTerminal} from './api'
 import {useDesk} from './desk'
 import {machineAccent} from './HerdrHub'
 import {HerdrScreen} from './HerdrScreen'
@@ -52,6 +52,7 @@ function boardPointFromClient(clientX: number, clientY: number): {x: number; y: 
   }
 }
 
+const dragThreshold = 6
 export function useCardDrag(
   cardRef: RefObject<HTMLElement | null>,
   rect: Rect,
@@ -62,6 +63,7 @@ export function useCardDrag(
 ) {
   const drag = useRef<ReturnType<typeof beginCardDrag> | null>(null)
   const resizing = useRef(false)
+  const start = useRef<{x:number; y:number} | null>(null)
   const hovered = useRef<CardDropTarget | null>(null)
   const clearHover = () => {
     hovered.current = highlightDrop(hovered.current, null)
@@ -73,12 +75,19 @@ export function useCardDrag(
     if (resize) e.stopPropagation()
     e.currentTarget.setPointerCapture(e.pointerId)
     resizing.current = !!resize
+    start.current = drop && !resize ? {x:e.clientX, y:e.clientY} : null
     drag.current = beginCardDrag(cardRef.current!, rect, limits, e, resize, onLive, (x, y) => {
       if (drop) hovered.current = highlightDrop(hovered.current, drop.find(x, y))
     })
   }
+  function activated(e: PointerEvent<HTMLDivElement>) {
+    const origin = start.current
+    if (origin && Math.hypot(e.clientX - origin.x, e.clientY - origin.y) < dragThreshold) return false
+    start.current = null
+    return true
+  }
   function onPointerMove(e: PointerEvent<HTMLDivElement>) {
-    if (drag.current?.pointerId !== e.pointerId) return
+    if (drag.current?.pointerId !== e.pointerId || !activated(e)) return
     drag.current.move(e)
   }
   function finish(e: PointerEvent<HTMLDivElement>) {
@@ -86,9 +95,10 @@ export function useCardDrag(
     if (d?.pointerId !== e.pointerId) return
     drag.current = null
     // The final move may still be waiting for its animation frame.
-    const target = e.type === 'pointerup' && !resizing.current && drop ? drop.find(e.clientX, e.clientY) : null
+    const commit = e.type === 'pointerup' && activated(e)
+    const target = commit && !resizing.current && drop ? drop.find(e.clientX, e.clientY) : null
     clearHover()
-    if (e.type !== 'pointerup') return d.cancel()
+    if (!commit) return d.cancel()
     if (target && drop) {
       d.cancel()
       drop.commit(target.el)
@@ -199,7 +209,7 @@ function TabStrip({walk, groupId, groupItems, sheetTabGroup, cards, search, card
     const d = tabDrag.current
     if (!d || d.pointerId !== e.pointerId) return
     if (!d.active) {
-      if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 6) return
+      if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < dragThreshold) return
       d.active = true
     }
     d.x = e.clientX
@@ -473,7 +483,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null) && termDragOver) setTermDragOver(false)
       }}
-      onDrop={(e) => {
+      onDrop={async (e) => {
         setTermDragOver(false)
         const address = e.dataTransfer.getData('application/x-wuwei-terminal')
         if (!address || !terminals) return
@@ -481,15 +491,18 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
         const srcGroup = e.dataTransfer.getData('application/x-wuwei-terminal-group') || undefined
         const targetTabGroup = sheetTabGroup
         const live = liveTerminals.get(address)
-        if ((!live || (srcGroup && srcGroup !== groupId)) && agents) {
-          void agents.bindTerminal(address, groupId).then((bound) => {
+        try {
+          let term = live || {address}
+          if (agents && (!live || (srcGroup && srcGroup !== groupId))) {
+            term = await agents.bindTerminal(address, groupId)
             if (srcGroup && srcGroup !== groupId) terminals.transferToGroup(address, groupId, srcGroup)
-            void terminals.place({...bound, group_id: groupId}, undefined, targetTabGroup)
-          }).catch(() => {})
-          return
-        }
-        if (terminals.hasTerminal(address)) terminals.attachToTabGroup(address, targetTabGroup)
-        else void terminals.place({...(live || {address}), group_id: groupId}, undefined, targetTabGroup)
+          } else if (terminals.hasTerminal(address)) {
+            terminals.attachToTabGroup(address, targetTabGroup)
+            return
+          }
+          const id = await terminals.place({...term, group_id: groupId}, undefined, targetTabGroup)
+          if (!id) desk.setIssue(tr('接入 Herdr 终端失败 · {0}', address))
+        } catch (error) { desk.setIssue(tr('接入 Herdr 终端失败 · {0}', errorText(error))) }
       }}>
       <button className="open-sheet" aria-label={tr('放大阅读')} onClick={() => walk.locate(path)} />
       <div className="card-handle" onPointerDown={(e) => frame.down(e)} {...frame.bind} onDoubleClick={(e) => { if (!(e.target as Element).closest('button')) toggleSize(e.currentTarget) }}>

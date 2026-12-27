@@ -1593,13 +1593,6 @@ export default function App() {
 
   const canvasControls = (
     <>
-      <HerdrInbox inbox={inbox} walk={walk} terminals={canvasTerminals} agents={agents} onUsage={() => setDialog('usage')}
-        open={dialog === 'inbox'} onOpenChange={open => {
-          if (!open) inbox.setTarget('')
-          if (open) setMenu(null)
-          setDialog(current => open ? 'inbox' : current === 'inbox' ? null : current)
-        }} />
-      <ProjectButton />
       <button className="icon-button" aria-label={tr('打开默认看板')} disabled={!kanban.preferred}
         data-active={!!panel?.rect && panel.name === kanban.preferred?.name} aria-keyshortcuts={toAriaKeyShortcuts(boardCombo, leaderKey)}
         title={kanban.preferred ? withShortcutHint(tr('打开看板 · {0}', kanban.preferred.name), boardCombo, leaderKey) : tr('暂无可用的看板视图')}
@@ -1616,6 +1609,13 @@ export default function App() {
           <label>{tr('隐藏孤立节点')}<input type="checkbox" checked={connected || !!relation} disabled={!!relation} onChange={(e) => setScope({connected: e.target.checked})} /></label>
         </div>
       )}
+      <HerdrInbox inbox={inbox} walk={walk} terminals={canvasTerminals} agents={agents} onUsage={() => setDialog('usage')}
+        open={dialog === 'inbox'} onOpenChange={open => {
+          if (!open) inbox.setTarget('')
+          if (open) setMenu(null)
+          setDialog(current => open ? 'inbox' : current === 'inbox' ? null : current)
+        }} />
+      <ProjectButton />
     </>
   )
   const scopeTitle = center ? cards.get(center)?.title || tr('关联笔记') : folder.split('/').at(-2)
@@ -1650,7 +1650,7 @@ export default function App() {
   const organize = useCallback((path: string) => showGroup({type: 'transfer', path}), [showGroup])
   const pulling = portable.pull.isPending && !gitBarQuery.error
   const loadingGraph = (loading || status?.indexing) && !data.nodes.length
-  const personalLauncher = (
+  const personalLauncher = !!desk.root && (
     <button className="icon-button personal-launch" aria-label={tr('个人助手')} aria-expanded={personalOpen}
       aria-controls={personalOpen ? 'personal-panel' : undefined} aria-haspopup="dialog"
       aria-keyshortcuts={toAriaKeyShortcuts(personalCombo, leaderKey)} title={withShortcutHint(tr('个人助手'), personalCombo, leaderKey)}
@@ -1696,29 +1696,33 @@ export default function App() {
                   } catch (e) { desk.setIssue(tr('快照保存失败 · {0}', errorText(e))) }
                 }}
                 expanded={menu === 'notes'} setExpanded={(o) => setMenu(o ? 'notes' : null)} onDropTerminal={moveTerminalToGroup} />}
-              {(welcome || loadError || pulling || loadingGraph) && personalLauncher}
+              {(loadError || pulling || loadingGraph) && personalLauncher}
             </header>
             <div className="workspace-body">
-              <nav className="canvas-actions" aria-label={tr('画布导航')} onPointerEnter={keepPeek}>
-                <button className="icon-button quick-routes" disabled={!desk.root} aria-label={tr('快捷视图')} aria-pressed={sidebar === 'views'}
-                  aria-keyshortcuts={toAriaKeyShortcuts(viewsCombo, leaderKey)}
-                  title={withShortcutHint(tr('快捷视图'), viewsCombo, leaderKey)} onClick={() => selectSidebar('views')}><Icon name="groups" /></button>
-                <button className="icon-button schema-launch" disabled={!desk.root} aria-label={tr('知识库结构')} aria-pressed={!!schemaModal}
-                  aria-keyshortcuts={toAriaKeyShortcuts(schemaCombo, leaderKey)}
-                  title={withShortcutHint(tr('知识库结构（Schema）'), schemaCombo, leaderKey)} onClick={() => { setMenu(null); setSchemaModal(cur => (cur ? null : {})) }}><Icon name="layers" /></button>
-                <WorkflowStatusMenu key={desk.root} root={desk.root} revision={revision}
-                  panel={workflowPanel} toggle={() => selectSidebar('workflows')} onOpenDesigner={openWorkflowDesigner}
-                  shortcutCombo={wfCombo} leaderKey={leaderKey} onSnapshot={setWorkflowSnap} />
+              <nav className="canvas-actions" aria-label={desk.root ? tr('画布导航') : tr('设置')} onPointerEnter={keepPeek}>
+                {!!desk.root && <>
+                  <button className="icon-button quick-routes" aria-label={tr('快捷视图')} aria-pressed={sidebar === 'views'}
+                    aria-keyshortcuts={toAriaKeyShortcuts(viewsCombo, leaderKey)}
+                    title={withShortcutHint(tr('快捷视图'), viewsCombo, leaderKey)} onClick={() => selectSidebar('views')}><Icon name="groups" /></button>
+                  <button className="icon-button schema-launch" aria-label={tr('知识库结构')} aria-pressed={!!schemaModal}
+                    aria-keyshortcuts={toAriaKeyShortcuts(schemaCombo, leaderKey)}
+                    title={withShortcutHint(tr('知识库结构（Schema）'), schemaCombo, leaderKey)} onClick={() => { setMenu(null); setSchemaModal(cur => (cur ? null : {})) }}><Icon name="layers" /></button>
+                  <WorkflowStatusMenu key={desk.root} root={desk.root} revision={revision}
+                    panel={workflowPanel} toggle={() => selectSidebar('workflows')} onOpenDesigner={openWorkflowDesigner}
+                    shortcutCombo={wfCombo} leaderKey={leaderKey} onSnapshot={setWorkflowSnap} />
+                </>}
                 <button className="icon-button settings-launch" aria-pressed={sidebar === 'settings'}
                   aria-controls={sidebar === 'settings' ? 'settings-panel' : undefined} data-index={indexIssue ? 'error' : indexBusy ? 'busy' : 'ok'}
                   aria-keyshortcuts={toAriaKeyShortcuts(settingsCombo, leaderKey)}
                   title={withShortcutHint(indexIssue || tr('应用设置'), settingsCombo, leaderKey)} aria-label={tr('设置')} onClick={() => selectSidebar('settings')}><Icon name="settings" /></button>
-                <i className="divider" aria-hidden="true" />
-                <button type="button" className="icon-button graph-toggle" disabled={!desk.root} aria-pressed={graph}
-                  aria-label={graph ? tr('关闭脑图') : tr('开启脑图')}
-                  aria-keyshortcuts={toAriaKeyShortcuts(graphCombo, leaderKey)}
-                  title={withShortcutHint(graph ? tr('关闭脑图') : tr('开启脑图'), graphCombo, leaderKey)}
-                  onClick={() => setCanvasOption('graph', !graph)}><Icon name="network" /></button>
+                {!!desk.root && <>
+                  <i className="divider" aria-hidden="true" />
+                  <button type="button" className="icon-button graph-toggle" aria-pressed={graph}
+                    aria-label={graph ? tr('关闭脑图') : tr('开启脑图')}
+                    aria-keyshortcuts={toAriaKeyShortcuts(graphCombo, leaderKey)}
+                    title={withShortcutHint(graph ? tr('关闭脑图') : tr('开启脑图'), graphCombo, leaderKey)}
+                    onClick={() => setCanvasOption('graph', !graph)}><Icon name="network" /></button>
+                </>}
               </nav>
               <MapArea aria-label={tr('无限画布')} data-grid={grid}
                 onPointerDownCapture={(e) => {
@@ -1753,7 +1757,7 @@ export default function App() {
                   <AgentPanel key={walk.root} board={board} controller={agents} />
                   <SidebarResize />
                 </div>
-                {(center || folder || hasFilter) && (
+                {!!desk.root && (center || folder || hasFilter) && (
                   <div className="scope-tools">
                     {(center || folder) && (
                       <button className="scope-pill" title={tr('上一步')} onClick={() => center ? back() : chooseFolder('')}>

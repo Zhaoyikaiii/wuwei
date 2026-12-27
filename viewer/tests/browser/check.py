@@ -655,6 +655,10 @@ def check_projects(page):
     assert "[[/release.md]]" in created[0]["content"] and f"[[/{created[0]['path']}]]" in created[1]["content"]
     assert len(page.evaluate("personalWrites")) == 2
     row("更新安装文档").get_by_role("button", name="交接").click()
+    expect(form.locator("textarea")).to_have_value("保留我的交接草稿")
+    page.once("dialog", lambda dialog: dialog.accept())
+    button("放弃草稿").click()
+    expect(form.locator("textarea")).to_have_value(re.compile(r"docs/installation.md"))
     option = form.locator("option").filter(has_text="devbox/t12")
     form.locator("select").select_option(value=option.get_attribute("value"))
     button("核对派发内容").click()
@@ -1465,6 +1469,10 @@ def check(page, url):
     expect(translate).to_have_attribute("aria-expanded", "true")
     expect(bubble.locator("select,textarea,.auxiliary-submit")).to_have_count(0)
     expect(page.locator("dialog[open]")).to_have_count(0)
+    send = bubble.get_by_role("button", name="发送至 MyMemory")
+    expect(send).to_have_accessible_description(re.compile("MyMemory 可能长期保存选文"))
+    assert page.evaluate("window.calls") is None
+    send.click()
     expect(bubble.locator(".auxiliary-result")).to_have_text("公开译文")
     assert page.evaluate("window.publicArgs") == ["demo","en","zh-CN","Selected from the PDF"]
     for width, height in [(1680,1400),(390,680)]:
@@ -1821,6 +1829,9 @@ def check(page, url):
     code.evaluate("el => window.getSelection().selectAllChildren(el)")
     page.evaluate("window.fail='Assistant.TranslatePublic'")
     translate.click()
+    expect(bubble.get_by_role("status")).to_contain_text("MyMemory 可能长期保存选文")
+    assert page.evaluate("window.calls") is None
+    click("发送至 MyMemory")
     expect(bubble.get_by_role("alert")).to_contain_text("429")
     assert page.evaluate("window.calls") == ["Assistant.TranslatePublic"]
     page.evaluate("window.fail=null")

@@ -31,6 +31,22 @@ interface Props extends GlobalData {
 type Action = 'in' | 'out' | 'fit' | 'locate' | 'reset'
 const noteScroller = '.card-content :is(.note-scroll,.source-editor .cm-scroller)'
 
+// The navigation and sidebar sit outside the toolbar. Keep them clear of
+// additional rows when the Dock or note annotations change its height.
+function observeToolbar(toolbar: HTMLDivElement | null) {
+  if (!toolbar) return
+  const layout = toolbar.closest<HTMLElement>('.layout')
+  if (!layout) return
+  const observer = new ResizeObserver(([entry]) => {
+    layout.style.setProperty('--canvas-toolbar-height', entry.contentRect.height + 'px')
+  })
+  observer.observe(toolbar)
+  return () => {
+    observer.disconnect()
+    layout.style.removeProperty('--canvas-toolbar-height')
+  }
+}
+
 function forwardNoteWheel(e: WheelEvent, target: Element, card: Element) {
   // Normally the browser scrolls the note, including nested code blocks.
   // The overview button and a wheel sequence latched to the stage have no
@@ -608,18 +624,22 @@ function CanvasViewport(props: Props) {
         </MarkRequest>
       </OutlineHost>
       {(busy || error || pdfImport.progress) && <div className="global-progress" role={error ? 'alert' : 'status'}>{error || pdfImport.progress || tr('正在布局…')}</div>}
-      <div className="canvas-toolbar">
+      <div className="canvas-toolbar" ref={observeToolbar}>
         <div className="global-camera" role="toolbar" aria-label={tr('画布工具')}>
-          <button title={tr('选择与拖动节点 (V)')} aria-label={tr('选择节点')} aria-pressed={mode === 'cursor'} onClick={() => setMode('cursor')}><Icon name="cursor" /></button>
-          <button title={tr('平移画布 (H)')} aria-label={tr('平移画布')} aria-pressed={mode === 'hand'} onClick={() => setMode('hand')}><Icon name="hand" /></button>
+          <span>
+            <button title={tr('选择与拖动节点 (V)')} aria-label={tr('选择节点')} aria-pressed={mode === 'cursor'} onClick={() => setMode('cursor')}><Icon name="cursor" /></button>
+            <button title={tr('平移画布 (H)')} aria-label={tr('平移画布')} aria-pressed={mode === 'hand'} onClick={() => setMode('hand')}><Icon name="hand" /></button>
+          </span>
           <span className="canvas-mark-tools" ref={setMarkToolbar} />
-          <i />
-          {control('out', 'minus', tr('缩小画布'))}
-          <button ref={zoomBtn} className="zoom-value" title={hasSheets ? tr('恢复阅读比例') : tr('重置缩放和节点位置')} disabled={busy} onClick={() => controller.current?.action('reset')}>100%</button>
-          {control('in', 'plus', tr('放大画布'))}
-          <i />
-          {control('fit', 'fit', hasVisibleCards ? tr('查看所有卡片') : tr('适应全图'))}
-          {(showGraph ? (center || walk.active) : !!(walk.visible.length && walk.active)) && control('locate', 'focus', tr('定位选中笔记'))}
+          <span>
+            <i />
+            {control('out', 'minus', tr('缩小画布'))}
+            <button ref={zoomBtn} className="zoom-value" title={hasSheets ? tr('恢复阅读比例') : tr('重置缩放和节点位置')} disabled={busy} onClick={() => controller.current?.action('reset')}>100%</button>
+            {control('in', 'plus', tr('放大画布'))}
+            <i />
+            {control('fit', 'fit', hasVisibleCards ? tr('查看所有卡片') : tr('适应全图'))}
+            {(showGraph ? (center || walk.active) : !!(walk.visible.length && walk.active)) && control('locate', 'focus', tr('定位选中笔记'))}
+          </span>
         </div>
         {props.personalLauncher}
         <div className="canvas-tools">

@@ -26,7 +26,7 @@ class PersonalEvents extends EventTarget {
   onerror?: () => void
   constructor(readonly url: string) {
     super()
-    if (url.endsWith('/api/personal/events')) {
+    if (new URL(url).pathname === '/api/personal/events') {
       PersonalEvents.latest = this
       queueMicrotask(() => this.emit('snapshot', history))
     }
@@ -111,7 +111,7 @@ beforeEach(async () => {
     }
     if (path === '/api/personal/config') {
       config = {...config, ...body}
-      return Response.json({config, initialized: true, git_status: {is_repo: true, branch: 'main', files: [{path: 'profile/identity.md'}]}})
+      return Response.json({config, initialized: true, git_status: {is_repo: true, branch: 'main', change_id: 'displayed', files: [{path: 'profile/identity.md'}]}})
     }
     if (path.startsWith('/api/personal/draft?')) return Response.json({body: markdown, version: 'preview1'})
     if (path === '/api/personal/review') {
@@ -140,11 +140,11 @@ beforeEach(async () => {
       history.messages.push({role: 'user', status: 'topic', content: '', time: new Date().toISOString(), id: 'boundary'})
       return Response.json(history)
     }
-    if (path === '/api/personal/chat' && init.method === 'DELETE') {
+    if (new URL(url).pathname === '/api/personal/chat' && init.method === 'DELETE') {
       history.messages = []
       return Response.json({ok: true})
     }
-    if (path === '/api/personal/chat' && !body) return Response.json(history)
+    if (new URL(url).pathname === '/api/personal/chat' && !body) return Response.json(history)
     if (path === '/api/personal/chat' && body) {
       if (body.message === 'Missing') return Response.json({error: '未找到该技能，请刷新技能列表'}, {status: 400})
       if (body.message === 'Fail') return Response.json({error: '请配置辅助模型'}, {status: 409})
@@ -215,7 +215,7 @@ test('a board question is scoped to the saved card, never the canvas selection',
   expect(view().textContent).toContain('未保存的修改')
   expect(input().value).toBe('检查进展')
   await click('发送')
-  expect(write('chat')).toEqual({request_id: requestID, message: '检查进展', active_note: 'tasks/ship.md', group_id: 'current'})
+  expect(write('chat')).toEqual({root: 'demo', request_id: requestID, message: '检查进展', active_note: 'tasks/ship.md', group_id: 'current'})
 })
 
 test('board recipients are pinned without implicit note access, including after a blocked write', async () => {
@@ -229,7 +229,7 @@ test('board recipients are pinned without implicit note access, including after 
   expect(view().textContent).toContain('未保存的修改')
   await click(record)
   await click('发送')
-  expect(write('chat')).toEqual({request_id: requestID, message: '检查进展', agent_id: target.id,
+  expect(write('chat')).toEqual({root: 'demo', request_id: requestID, message: '检查进展', agent_id: target.id,
     exclude_context: true, board_recipient: {root: 'demo', machine: target.machine, created_ms: target.created_ms}})
 })
 
@@ -789,7 +789,7 @@ test('displays profile, pending items and Git state, and requests sync only on c
   expect(write('sync')).toBeUndefined()
   await expand('记忆库与同步')
   await click('Git 同步')
-  expect(write('sync')).toEqual({})
+  expect(write('sync')).toEqual({root: '/memory', branch: 'main', upstream: '', change_id: 'displayed'})
   expect(view().textContent).toContain('Local commit created')
 })
 
@@ -815,7 +815,7 @@ test('shows host-supplied sources and allows opting out without an active note',
   await settle()
   expect(view().querySelector('.personal-context')?.textContent).toContain('Research')
   await send('我的任务')
-  expect(write('chat')).toEqual({request_id: requestID, message: '我的任务', vault_only: true})
+  expect(write('chat')).toEqual({root: '/work/Research', request_id: requestID, message: '我的任务', vault_only: true})
   await act(async () => PersonalEvents.latest.emit('message', {id: 'a', role: 'assistant', time: new Date().toISOString(),
     content: 'Hello', triggered_skills: [{id: 'wuwei-skill', source: 'builtin'}],
     sources: [{kind: 'vault', path: 'Tasks/Plan.md'}, {kind: 'memory', path: 'memory/decisions/design.md'}]}))
@@ -824,7 +824,7 @@ test('shows host-supplied sources and allows opting out without an active note',
   expect(view().textContent).toContain('memory/decisions/design.md')
   await click('移除 Research')
   await send('Skip lookup')
-  expect(write('chat')).toEqual({request_id: requestID, message: 'Skip lookup', exclude_context: true})
+  expect(write('chat')).toEqual({root: '/work/Research', request_id: requestID, message: 'Skip lookup', exclude_context: true})
 })
 
 test('renders task and agent cards, live steps and checklists, and opens a task note', async () => {
@@ -931,7 +931,7 @@ test('the global button captures the active note selection and the shortcut togg
   expect(view().querySelector('.personal-excerpt')?.getAttribute('title')).toBe('Plan excerpt')
   await change('输入消息', 'Summarize this excerpt')
   await click('发送')
-  expect(write('chat')).toEqual({request_id: requestID, message: 'Summarize this excerpt', group_id: 'default', active_note: 'Plan.md', selection: 'Plan excerpt'})
+  expect(write('chat')).toEqual({root: '/work', request_id: requestID, message: 'Summarize this excerpt', group_id: 'default', active_note: 'Plan.md', selection: 'Plan excerpt'})
   const toggle = () => act(async () => {
     window.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyY', shiftKey: true, ctrlKey: true}))
   })
@@ -1697,6 +1697,33 @@ test('local shortcuts navigate to the requested section, then preserve a one-tur
   await send('再聊聊')
   expect(write('chat')?.tier).toBeUndefined()
   expect(write('chat')?.active_note).toBe('Notes/Plan.md')
+})
+
+test('pins the stream, fallback reads, new topic and clear to the displayed vault', async () => {
+  vi.stubGlobal('confirm', () => true)
+  const vault = 'C:\\A & B'
+  await renderCanvas(vault, 'one')
+  expect(new URL(PersonalEvents.latest.url).searchParams.get('root')).toBe(vault)
+  await act(async () => PersonalEvents.latest.onerror?.())
+  await settle()
+  const path = '/api/personal/chat?' + new URLSearchParams({root: vault})
+  expect(calls.some(c => c.path === path && !c.method)).toBe(true)
+  await send('Old')
+  await act(async () => finishReply('Answer'))
+  await send('/new')
+  expect(write('topic')).toEqual({root: vault})
+  await send('/clear')
+  expect(calls.some(c => c.path === path && c.method === 'DELETE')).toBe(true)
+})
+
+test('retries a paused write for the same turn without sending the question again', async () => {
+  await send('Save once')
+  const error = '对话未能保存，队列已暂停'
+  await act(async () => PersonalEvents.latest.emit('state', {...history, error}))
+  expect(view().textContent).toContain(error)
+  await click('保存')
+  expect(write('stop')).toMatchObject({turn_id: 'u0'})
+  expect(calls.filter(c => c.path === '/api/personal/chat' && c.body)).toHaveLength(1)
 })
 
 test('new topic preserves previous replies, clear requires confirmation and no command reaches the provider', async () => {

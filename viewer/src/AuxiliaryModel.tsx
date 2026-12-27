@@ -1,4 +1,4 @@
-import {useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject} from 'react'
+import {useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import {createPortal} from 'react-dom'
 import {useQueryClient} from '@tanstack/react-query'
 import {useDesk} from './desk'
@@ -13,16 +13,19 @@ const defaults: ModelSettings = {base_url: 'https://api.openai.com/v1', model: '
 export {targets}
 
 export function useSettings(root: string) {
-  const [settings, setSettings] = useState<ModelSettings>()
-  const [issue, setIssue] = useState('')
+  const [state,set] = useState<{root:string; settings?:ModelSettings; issue?:string}>({root})
+  const [attempt,reload] = useState(0)
+  if (state.root !== root) set({root})
   useEffect(() => {
     let open = true
     if (!root) return
-    void Assistant.settings(root).then(value => { if (open) setSettings(value) })
-      .catch(error => { if (open) setIssue(errorText(error)) })
+    void Assistant.settings(root).then(settings => { if (open) set({root,settings}) })
+      .catch(error => { if (open) set({root,issue:errorText(error)}) })
     return () => { open = false }
-  }, [root])
-  return {settings, setSettings, issue: root ? issue : tr('请先打开知识库，再设置辅助模型。')}
+  }, [root,attempt])
+  return {settings:state.settings, setSettings:(settings:ModelSettings) => set({root,settings}),
+    issue:root ? state.issue || '' : tr('请先打开知识库，再设置辅助模型。'),
+    retry:() => { set({root}); reload(n=>n+1) }}
 }
 
 function useRequestSignal() {
@@ -207,20 +210,22 @@ export function TranslateSelection({root, panel, selected, open, toggle}: {
     return () => document.removeEventListener('selectionchange', check)
   }, [panel])
   const expanded = !!open || !!source
-  const hint = useTranslationHint(root, !!selected || editing)
+  const {hint,ready,retry} = useTranslationHint(root, !!selected || editing)
   const close = (restore = true) => {
     setSource(undefined)
     if (restore) restoreEditor(source?.view)
   }
   return <>
     <button type="button" className="translate-selection auxiliary-open" aria-expanded={expanded}
-      aria-label={expanded ? tr('收起') : tr('翻译')} title={expanded ? tr('关闭翻译') : hint} disabled={!expanded && !selected && !editing}
+      aria-label={expanded ? tr('收起') : retry ? hint : tr('翻译')} title={expanded ? tr('关闭翻译') : hint}
+      aria-description={expanded ? undefined : hint} disabled={!expanded && !ready && !retry}
       onMouseDown={e => e.preventDefault()} onClick={() => {
         if (source) return close()
+        if (!open && !ready) return retry?.()
         if (open || selected) return toggle?.()
         const current = selectedText(panel?.current ?? null)
         if (current.text.trim()) setSource(current)
-      }}><Icon name="languages" /></button>
+      }}><Icon name={retry && !expanded ? 'refresh' : 'languages'} /></button>
     {source && createPortal(<SelectionBubble root={root} source={source.text} replace={source.replace} close={close} />, document.body)}
   </>
 }
@@ -307,7 +312,8 @@ function ResultActions({result, label, compare, toggle, annotate, append, replac
 export function SelectionBubble({root, source, frame, close, annotate, append, replace}: TextBubbleProps) {
   const bubble = useBubble(close, frame)
   const {openSettings} = useDesk()
-  const {config, result, progress, error, retry} = useSelectionTranslation(root, source)
+  const {config, result, progress, error, retry, confirm} = useSelectionTranslation(root, source)
+  const warning = useId()
   const [issue, setIssue] = useState('')
   const [compare, setCompare] = useState(false)
   const via = config ? destination(config) : tr('翻译选文')
@@ -320,7 +326,13 @@ export function SelectionBubble({root, source, frame, close, annotate, append, r
         onClick={() => { close(false); openSettings('auxiliary') }}><Icon name="settings" /></button>
       <button className="icon-button" title="Esc" aria-label={tr('关闭翻译')} onClick={() => close()}><Icon name="close" /></button>
     </header>
-    {error ? <div className="flex-row">
+    {confirm ? <>
+      <p id={warning} role="status">{tr('MyMemory 可能长期保存选文，仅用于公开文本。')} {tr('本次使用此库时，后续选文将一键发送。')}</p>
+      <div className="auxiliary-actions">
+        <button type="button" className="text-button" onClick={() => close()}>{tr('取消')}</button>
+        <button type="button" className="primary-button" aria-describedby={warning} onClick={confirm}>{tr('发送至 {0}','MyMemory')}</button>
+      </div>
+    </> : error ? <div className="flex-row">
       <div role="alert" className="inline-error">{error}</div>
       <button className="plain-button" onClick={retry}>{tr('重试')}</button>
     </div> : !result ? <p role="status">{progress || tr('正在处理…')}</p> : <>
@@ -335,7 +347,8 @@ export function SelectionBubble({root, source, frame, close, annotate, append, r
 
 function TextBubble({root, source, close, replace}: TextBubbleProps) {
   const bubble = useBubble(close)
-  const {settings, setSettings, issue} = useSettings(root)
+  const {settings, setSettings, issue, retry} = useSettings(root)
+  const warning = useId()
   const signal = useRequestSignal()
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(source)
@@ -352,7 +365,7 @@ function TextBubble({root, source, close, replace}: TextBubbleProps) {
   const count = Array.from(text).length
   const action = task === 'translate' ? tr('翻译') : task === 'polish' ? tr('润色') : tr('摘要')
   const translating = task === 'translate'
-  const external = translating && (usePublic || !settings?.configured)
+  const external = translating && !!settings && (usePublic || !settings.configured)
   const sourceLang = from || (target === 'en' ? 'zh-CN' : 'en')
   const bytes = new TextEncoder().encode(text).length
   const publicReady = bytes <= 500 && sourceLang !== target
@@ -364,13 +377,13 @@ function TextBubble({root, source, close, replace}: TextBubbleProps) {
     setResult(''); setError(''); setVia(''); setWeb(false); setFallback(false)
   }
   const run = async () => {
-    if (busy || !text.trim() || count > 16000 || (external ? !publicReady : !model)) return
+    if (!settings || issue || busy || !text.trim() || count > 16000 || (external ? !publicReady : !model)) return
     setResult(''); setError(''); setWeb(false); setVia(provider)
     setBusy(true)
     const request = signal()
     const translate = (useMemory: boolean) => useMemory
       ? Assistant.translatePublic.with({signal: request})(root, sourceLang, target, text)
-      : Assistant.run.with({signal: request})(root, settings!, task, target, text)
+      : Assistant.run.with({signal: request})(root, settings, task, target, text)
     try {
       setResult(await translate(external))
     } catch (e) {
@@ -399,12 +412,13 @@ function TextBubble({root, source, close, replace}: TextBubbleProps) {
         void run()
       }
     }}>
-    {(editing || compare || (!settings && !issue)) && <header>
+    {(editing || compare || !settings || issue) && <header>
       <strong>{compare ? tr('对照阅读') : title}</strong>{exit}
     </header>}
-    {issue && <div role="alert" className="inline-error">{issue}</div>}
-    {!settings && !issue ? <p>{tr('正在处理…')}</p>
-      : settings && editing ? <>
+    {issue ? <div role="alert" className="inline-error">{issue}
+      {root && <button type="button" className="text-button" onClick={retry}>{tr('重试')}</button>}
+    </div> : !settings ? <p role="status">{tr('正在处理…')}</p>
+      : editing ? <>
         <ModelForm root={root} settings={settings} onSave={next => { setSettings(next); setEditing(false); setUsePublic(false); reset() }} />
         <button className="text-button" onClick={() => setEditing(false)}>{tr('取消')}</button>
       </> : <>
@@ -433,7 +447,7 @@ function TextBubble({root, source, close, replace}: TextBubbleProps) {
             onChange={e => { setFrom(e.target.value); setResult(''); setError(''); setWeb(false) }}>
             {targets.map(([id, language]) => <option key={id} value={id} disabled={id === target}>{language}</option>)}
           </select></label>
-          <p>{tr('MyMemory 可能长期保存选文，仅用于公开文本。')}</p>
+          <p id={warning}>{tr('MyMemory 可能长期保存选文，仅用于公开文本。')}</p>
         </div>}
         <textarea rows={3} autoFocus={!source} aria-label={tr('待处理文本')} placeholder={tr('选中文字后打开，或直接在此输入')} value={text}
           readOnly={busy} onChange={e => { reset(); setText(e.target.value) }} />
@@ -446,6 +460,7 @@ function TextBubble({root, source, close, replace}: TextBubbleProps) {
           {external ? <small data-over={!publicReady}>{tr('{0} / 500 字节', bytes)}</small>
             : <small data-over={count > 16000}>{count} / 16000</small>}
           {provider ? <button className="primary-button" title={action + (navigator.platform.startsWith('Mac') ? ' (⌘Enter)' : ' (Ctrl+Enter)')} disabled={busy || !text.trim() || count > 16000 || (external && !publicReady)}
+            aria-describedby={translating && (external || fallback) ? warning : undefined}
             onClick={() => void run()}>{busy ? tr('正在处理…') : action}</button>
             : <button className="plain-button" disabled={!settings} onClick={() => setEditing(true)}>{tr('辅助模型')}</button>}
         </div>

@@ -2,7 +2,6 @@ import {useContext} from 'react'
 import {PersonalSkills} from './PersonalSkills'
 import {useQuery} from '@tanstack/react-query'
 import {getPersonalOverview, type PersonalConfig, type PersonalOverview} from './api'
-import {Icon} from './Icon'
 import {tr} from './i18n'
 
 type StartProps = {
@@ -42,13 +41,12 @@ export function PersonalStart({disabled, choose, overview, compact, note}: Start
       const key = translated.get(prompt)
       const text = key ? tr(key) : prompt
       const host = !selected && key === starters[0], drafts = !selected && key === starters[1]
-      return <button key={i} type="button" aria-label={text} title={text} disabled={disabled} onClick={() => choose(text, host || drafts)}>
-        {!compact && <Icon name={host ? 'terminal' : drafts ? 'file' : 'list'} />}
+      const status = host && overview?.herdr
+        ? [tr('{0} 个会话', overview.sessions), overview.waiting && tr('{0} 个待处理', overview.waiting)].filter(Boolean).join(' · ')
+        : drafts && overview?.pending != null ? tr('{0} 条待处理', overview.pending) : undefined
+      return <button key={i} type="button" aria-label={text} aria-description={status} title={text} disabled={disabled} onClick={() => choose(text, host || drafts)}>
         <span>{text}</span>
-        {host && overview?.herdr && <small>{[tr('{0} 个会话', overview.sessions),
-          overview.waiting && tr('{0} 个待处理', overview.waiting)].filter(Boolean).join(' · ')}</small>}
-        {drafts && overview?.pending != null && <small>{tr('{0} 条待处理', overview.pending)}</small>}
-        {!compact && <Icon name="right" />}
+        {status && <small>{status}</small>}
       </button>
     })}
   </div>

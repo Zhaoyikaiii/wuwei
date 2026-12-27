@@ -125,6 +125,12 @@ func TestPersonalTrackingRespectsManualEditAndMarkerRemoval(t *testing.T) {
 	if got := trackingLink(t, turn, agent.ID); got.SyncStatus != "" || trackingFile(t, turn, link.Path) != manual {
 		t.Fatalf("manual edit overwritten or tracking not downgraded: %+v", got)
 	}
+	annotated := strings.Replace(manual, trackingMarker(agent.ID), trackingMarker(agent.ID)+" 我的批注", 1)
+	replace(annotated)
+	if err := h.refreshAgentNotes(h.current); err == nil || !trackingLink(t, turn, agent.ID).Stale || trackingFile(t, turn, link.Path) != annotated {
+		t.Fatalf("annotation with unchanged session progress must pause tracking: %v", err)
+	}
+	replace(manual)
 	host.blockInfo.Store(true)
 	if err := h.refreshAgentNotes(h.current); err != nil {
 		t.Fatal(err)
@@ -140,6 +146,49 @@ func TestPersonalTrackingRespectsManualEditAndMarkerRemoval(t *testing.T) {
 	}
 	if !trackingLink(t, turn, agent.ID).Stale {
 		t.Fatal("a failed progress update must be visible on the board")
+	}
+}
+
+func TestPersonalTrackingPreservesAnnotatedLine(t *testing.T) {
+	h := lookupLibrary(t)
+	turn, agent, link := trackingTurn(t, h)
+	agent.vaultRoot = turn.root + string(filepath.Separator) + "."
+	if err := turn.followBoard(t.Context(), h, agent, link); err != nil {
+		t.Fatal(err)
+	}
+	before := trackingLink(t, turn, agent.ID)
+	note := trackingFile(t, turn, link.Path)
+	marker := trackingMarker(agent.ID)
+	if !strings.Contains(note, before.Last) || !strings.HasSuffix(before.Last, marker) {
+		t.Fatalf("missing published line: %q", before.Last)
+	}
+	agent.State = "blocked"
+	for _, replacement := range []string{"我的批注 " + marker, marker + " 我的批注"} {
+		edited := strings.Replace(note, marker, replacement, 1)
+		writeLibraryFile(t, turn.root, link.Path, edited)
+		h.current.startIndex()
+		waitForIndex(t, h.current)
+		got := before
+		if err := turn.updateAgentNote(t.Context(), h, agent, &got); err == nil {
+			t.Fatal("accepted a manually annotated line")
+		}
+		if got != before || trackingFile(t, turn, link.Path) != edited {
+			t.Fatalf("manual edit or last published line lost: %+v", got)
+		}
+	}
+}
+
+func TestPersonalTrackingLegacyLine(t *testing.T) {
+	link := personal.AgentLink{Task: "Test", Last: "工作中", Machine: "dev"}
+	old := trackingLine("a", link.Task, link.Last, link.Machine)
+	next := trackingLine("a", link.Task, "已完成", link.Machine)
+	if got, err := progressLine(old+"\r\n", "a", link, next); err != nil || got != next+"\r\n" {
+		t.Fatal(got, err)
+	}
+	for _, edited := range []string{strings.Replace(old, "Test", "Test (mine)", 1), old + " ", old + "\n" + old} {
+		if _, err := progressLine(edited, "a", link, next); err == nil {
+			t.Fatal("accepted changed legacy line", edited)
+		}
 	}
 }
 

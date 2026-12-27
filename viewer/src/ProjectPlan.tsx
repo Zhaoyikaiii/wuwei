@@ -1,13 +1,15 @@
-import {useEffect, useRef, useState} from 'react'
+import {useLayoutEffect, useRef, useState} from 'react'
 import {stringify} from 'yaml'
 import {createDocument, errorText, planGoal, validateProjectPlan} from './api'
 import {useDesk} from './desk'
 import {tr} from './i18n'
 import {Icon} from './Icon'
+import type {Draft} from './ProjectHub'
 import {propertyRuleFor, templateFolder} from './queryBuilder'
 import type {Schema} from './vault'
 
 type Step = {title: string; task: string; after: number; saved?: string}
+export type PlanDraft = {goal:string; folder?:string; steps:Step[]; issue:string; saving?:boolean}
 export function splitGoal(goal: string): Step[] {
   const lines = goal.split(/[\n；;。]|然后|最后|接着/u).map(s => s.replace(/^\s*(?:[-*]|\d+[.)、])?\s*/u,'').trim()).filter(Boolean)
   if (lines.length > 1) return lines.map(task => ({title:task.slice(0,60), task, after:-1}))
@@ -37,19 +39,21 @@ export function stepNote(schema: Schema, step: Step, path: string, project: stri
   return '---\n' + stringify(header) + '---\n# ' + step.title.trim() + '\n\n' + step.task.trim() + '\n' + headings
 }
 
-export function ProjectPlan({project, created, busy, setBusy}: {
-  project: string; created: () => void; busy: boolean; setBusy: (v: boolean) => void
+export function ProjectPlan({project, created, busy, draft, update, discard}: Draft<PlanDraft> & {
+  project: string; created: () => void; busy: boolean
 }) {
   const desk = useDesk()
-  const [goal, setGoal] = useState('')
-  const [steps, setSteps] = useState<Step[]>([])
-  const [issue, setIssue] = useState('')
+  const {goal,steps,issue} = draft
   const rule = desk.schema.entities?.find(e => e.entity === 'task')
-  const [folder,setFolder] = useState(() => templateFolder(rule?.match?.path).replace(/\/$/,'') ||
+  const folder = draft.folder ?? (templateFolder(rule?.match?.path).replace(/\/$/,'') ||
     project.slice(0, project.lastIndexOf('/') + 1) + 'tasks')
   const [thinking, setThinking] = useState(false)
   const controller = useRef<AbortController | null>(null)
-  useEffect(() => () => controller.current?.abort(), [])
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false; controller.current?.abort() }
+  }, [])
   const pending = busy || thinking
   const partial = steps.some(s => s.saved)
   const paths = steps.map(s => s.saved || stepPath(folder.trim(),s.title))
@@ -57,21 +61,22 @@ export function ProjectPlan({project, created, busy, setBusy}: {
   const missingProject = !project && rule?.required_keys?.includes('belongs_to')
   const badFolder = folder.trim().split('/').some(s=>s.startsWith('.')) || /^\/|[\\:[\]#]/u.test(folder.trim())
   const valid = !missingProject && !badFolder && paths.every(Boolean) && !duplicates && steps.every(s=>s.task.trim())
-  const change = (i:number, patch: Partial<Step>) => setSteps(prev => prev.map((s,n) => n === i ? {...s,...patch} : s))
+  const change = (i:number, patch: Partial<Step>) => update(prev => ({
+    steps:prev.steps.map((s,n) => n === i ? {...s,...patch} : s),
+  }))
   async function model() {
     const request = new AbortController()
     controller.current = request
     setThinking(true)
-    setIssue('')
+    update({issue:''})
     try {
       const result = await planGoal(desk.root,goal.trim(),request.signal)
-      setSteps(result.steps.map(s => ({...s,after:-1})))
-    } catch(e) { if (!request.signal.aborted) setIssue(errorText(e)) }
+      if (!request.signal.aborted) update({steps:result.steps.map(s => ({...s,after:-1}))})
+    } catch(e) { if (!request.signal.aborted) update({issue:errorText(e)}) }
     finally { setThinking(false) }
   }
   async function save() {
-    setBusy(true)
-    setIssue('')
+    update({saving:true,issue:'',folder})
     try {
       const drafts = steps.flatMap((s,i) => s.saved ? [] : [{i, note:{
         path:paths[i], content:stepNote(desk.schema,s,paths[i],project,paths[s.after]),
@@ -83,26 +88,27 @@ export function ProjectPlan({project, created, busy, setBusy}: {
         const result = await createDocument(desk.root,note)
         change(i, {saved:result.path})
       }
-      created()
-    } catch (e) { setIssue(errorText(e)) }
-    finally { desk.refresh(); setBusy(false) }
+      discard()
+      if (mounted.current) created()
+    } catch (e) { update({issue:errorText(e),saving:false}) }
+    finally { desk.refresh() }
   }
   return <div className="project-plan">
     <label>{tr('项目目标')}<textarea value={goal} rows={2} disabled={pending || partial}
-      placeholder={tr('描述目标，或每行列出一项工作')} onChange={e => setGoal(e.target.value)} /></label>
+      placeholder={tr('描述目标，或每行列出一项工作')} onChange={e => update({goal:e.target.value})} /></label>
     <div className="project-inline">
       <button type="button" className="plain-button" disabled={pending || !goal.trim() || partial}
-        onClick={() => { setIssue(''); setSteps(splitGoal(goal)) }}>{tr('本地拆解')}</button>
+        onClick={() => update({issue:'',steps:splitGoal(goal)})}>{tr('本地拆解')}</button>
       <button type="button" className="plain-button" disabled={pending || !goal.trim() || partial}
         onClick={() => void model()}>{thinking ? tr('正在拆解…') : tr('用辅助模型拆解')}</button>
     </div>
     <small>{tr('仅「用辅助模型拆解」会发送目标文本。创建前可以修改每一步。')}</small>
-    {!!steps.length && <label>{tr('任务目录')}<input value={folder} disabled={pending || partial} onChange={e => setFolder(e.target.value)} /></label>}
+    {!!steps.length && <label>{tr('任务目录')}<input value={folder} disabled={pending || partial} onChange={e => update({folder:e.target.value})} /></label>}
     {steps.map((s,i) => <div key={i} className="project-step">
       <div className="project-inline"><code>{i+1}</code>
         <input value={s.title} aria-label={tr('任务名称')} disabled={pending || !!s.saved} onChange={e => change(i,{title:e.target.value})} />
         <button type="button" className="icon-button" aria-label={tr('移除')} disabled={pending || partial}
-          onClick={() => setSteps(steps.filter((_,n)=>n!==i).map(t => ({...t,after:t.after===i ? -1 : t.after>i ? t.after-1:t.after})))}>
+          onClick={() => update({steps:steps.filter((_,n)=>n!==i).map(t => ({...t,after:t.after===i ? -1 : t.after>i ? t.after-1:t.after}))})}>
           <Icon name="close" /></button>
       </div>
       <textarea rows={2} value={s.task} aria-label={tr('执行说明')} disabled={pending || !!s.saved} onChange={e => change(i,{task:e.target.value})} />
@@ -115,7 +121,9 @@ export function ProjectPlan({project, created, busy, setBusy}: {
     </div>)}
     <div className="project-inline">
       <button type="button" className="text-button" disabled={pending || partial}
-        onClick={() => setSteps([...steps,{title:'',task:'',after:-1}])}>{tr('添加任务')}</button>
+        onClick={() => update({steps:[...steps,{title:'',task:'',after:-1}]})}>{tr('添加任务')}</button>
+      {(goal || steps.length > 0 || draft.folder !== undefined) && <button type="button" className="text-button" disabled={pending}
+        onClick={() => { if (window.confirm(tr('确认放弃'))) discard() }}>{tr('放弃草稿')}</button>}
       {!!steps.length && <button type="button" className="primary-button" disabled={pending || !valid || !rule}
         onClick={() => void save()}>{tr('创建 {0} 条任务笔记',steps.filter(t=>!t.saved).length)}</button>}
     </div>

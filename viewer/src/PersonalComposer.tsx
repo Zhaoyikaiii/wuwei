@@ -28,6 +28,7 @@ type Props = {
 export function PersonalComposer({tier, setTier, composer, voice, text, change, send, openSettings, historyAction, stop,
   chat, config, disabled, children}: Props) {
   const menuID = useId()
+  const stopLabel = chat.error ? tr('保存') : tr('停止')
   const menu = useRef<HTMLDivElement>(null)
   const [dismissed, setDismissed] = useState(false)
   const [selection, setSelection] = useState('')
@@ -431,8 +432,8 @@ export function PersonalComposer({tier, setTier, composer, voice, text, change, 
         }}>
         <Icon name="mic" />
       </button>
-      {chat.state === 'working' && <button type="button" className="personal-stop" aria-label={tr('停止')} title={tr('停止')} onClick={stop}>
-        <Icon name="stop" />
+      {chat.state === 'working' && <button type="button" className="personal-stop" aria-label={stopLabel} title={stopLabel} onClick={stop}>
+        <Icon name={chat.error ? 'refresh' : 'stop'} />
       </button>}
       {(chat.state !== 'working' || !!text.trim()) && <button className="primary-button personal-send" aria-label={tr('发送')} title={tr('发送')} disabled={disabled || !text.trim()}>
         <Icon name="arrowUp" />

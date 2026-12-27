@@ -1,4 +1,4 @@
-import {useEffect, useEffectEvent, useMemo, useState, type ReactNode} from 'react'
+import {useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
 import {errorText, projectFeed, type BoardTracking} from './api'
@@ -14,9 +14,9 @@ import {reverseMoves, writeBoardMoves} from './KanbanSelection'
 import {trackingLabel} from './KanbanTask'
 import type {BoardMoveRequest} from './mygo'
 import {PermissionTerminal} from './PermissionTerminal'
-import {ProjectAssign, type Handoff} from './ProjectAssign'
+import {ProjectAssign, type AssignmentDraft, type Handoff} from './ProjectAssign'
 import {DelayTask, localTime, ProjectControls, useProjects, type ProjectTab} from './ProjectControls'
-import {ProjectPlan} from './ProjectPlan'
+import {ProjectPlan, type PlanDraft} from './ProjectPlan'
 import {ProjectRecap} from './ProjectRecap'
 import {coversInbox, delayTask, observeTasks, projectItems, readTaskLog, taskLogKey, type TaskLog, type WorkItem} from './projectTasks'
 import {propertyRuleFor} from './queryBuilder'
@@ -28,12 +28,36 @@ type Inbox = ReturnType<typeof useHerdrInbox>
 const tabs: ProjectTab[] = ['任务清单','任务提醒','拆解目标','批量分派','项目复盘']
 const initial = (root:string) => ({root, log:readTaskLog(root),
   tab:new URLSearchParams(location.search).get('view') === 'tasks' ? tabs[0] : undefined as ProjectTab | undefined,
-  alert:0})
+  alert:0, project:''})
+
+// Keep edits and late responses in the hub, scoped to the form that started them.
+export type Draft<T> = {
+  draft:T
+  update:(change:Partial<T> | ((current:T)=>Partial<T>))=>void
+  discard:()=>void
+}
+function useDrafts<T extends object>(empty:T) {
+  const [drafts,setDrafts] = useState<Record<string,T>>({})
+  return (key:string):Draft<T> => ({
+    draft:drafts[key] ?? empty,
+    update:change=>setDrafts(all=>{
+      const current = all[key] ?? empty
+      return {...all,[key]:{...current,...(typeof change==='function' ? change(current) : change)}}
+    }),
+    discard:()=>setDrafts(all=>{
+      const next = {...all}
+      delete next[key]
+      return next
+    }),
+  })
+}
 
 export function ProjectHub({children, inbox, ...actions}: Actions & {children:ReactNode; inbox:Inbox}) {
   const desk = useDesk()
   const {root,workspaceReady,revision} = desk
   const [state, set] = useState(()=>initial(root))
+  const plans = useDrafts<PlanDraft>({goal:'',steps:[],issue:''})
+  const assignments = useDrafts<AssignmentDraft>({sync:true})
   if (root !== state.root) set(initial(root))
   const {log, tab, alert} = state
   const enabled = !!root && workspaceReady
@@ -99,40 +123,56 @@ export function ProjectHub({children, inbox, ...actions}: Actions & {children:Re
     {subject && latest && !tab && (!inbox.alert || managed.has(inbox.alert.key)) && <button type="button" className="inbox-banner project-banner" aria-live="polite"
       onClick={()=>show('任务提醒')}>{tr(latest.reason)} · {subject.item.title || latest.path}{unread.length>1 && ' +' + (unread.length-1)}</button>}
     {enabled && tab && createPortal(<Overview key={root} tab={tab} show={show} rows={rows} byPath={byPath} {...actions}
+      plans={plans} assignments={assignments} filter={state.project} setProject={project=>set(s=>({...s,project}))}
       projects={valid ? data!.projects : {}} loading={query.isLoading} error={!valid && !query.isLoading}
       refresh={()=>void refetch()} read={read} quiet={()=>save({...log,quiet:!log.quiet})} />,document.body)}
   </ProjectControls>
 }
 
 type Props = Actions & {
+  plans:(key:string)=>Draft<PlanDraft>; assignments:(key:string)=>Draft<AssignmentDraft>
+  filter:string; setProject:(project:string)=>void
   tab:ProjectTab; show:(tab?:ProjectTab)=>void; rows:WorkItem[]; byPath:Map<string,WorkItem>
   projects:Record<string,string>; error:boolean; loading:boolean; refresh:()=>void
   read:(paths:Set<string>)=>void; quiet:()=>void
 }
-function Overview({tab,show,rows,byPath,projects,loading,error,refresh,read,quiet,openNote,follow}:Props) {
+function Overview({tab,show,rows,byPath,projects,loading,error,refresh,read,quiet,openNote,follow,
+  filter,setProject,plans,assignments}:Props) {
   const {log,count} = useProjects()!
   const desk = useDesk()
   const cache = useQueryClient()
-  const [project, setProject] = useState('')
   const [search,setSearch] = useState('')
-  const [saving,setBusy] = useState(false)
   const [handoff,setHandoff] = useState<Handoff>()
   const [review,setReview] = useState<TaskReview>()
+  const only = Object.keys(projects).length===1 ? Object.keys(projects)[0] : ''
+  const common = only && rows.every(t=>t.project===only)
+  const project = filter || (common ? only : '')
+  const key = JSON.stringify([desk.root,project])
+  const assignKey = handoff ? JSON.stringify([desk.root,handoff.row.project,handoff.row.item.path,
+    handoff.source.machine,handoff.source.agent_id,handoff.source.created_ms]) : key
+  const plan = plans(key), assignment = assignments(assignKey)
+  const saving = tab==='拆解目标' ? plan.draft.saving : tab==='批量分派' && assignment.draft.saving
   const move = useMutation({
     retry:false, gcTime:0, networkMode:'always',
-    mutationFn:async (request:BoardMoveRequest)=>{
+    mutationFn:async ({request,undo}:{request:BoardMoveRequest; undo?:boolean})=>{
       if (desk.drafts.hasPending(request.moves[0].path)) throw Error(tr('请先处理笔记的草稿或冲突'))
       const hashes = await writeBoardMoves(desk,request)
-      return reverseMoves(desk.schema,request,hashes) ?? null
+      return undo ? null : reverseMoves(desk.schema,request,hashes) ?? null
     },
     onSettled:()=>cache.invalidateQueries({queryKey:['personal','tracking',desk.root]}),
   })
   const busy = saving || move.isPending
+  const consumed = useRef<BoardMoveRequest | null>(null)
+  function undo() {
+    if (!move.data || consumed.current===move.data) return
+    consumed.current = move.data
+    move.mutate({request:move.data,undo:true})
+  }
   function refreshView() {
     refresh()
     if (tab==='项目复盘') void cache.invalidateQueries({queryKey:['personal','tracking',desk.root,'recap']})
   }
-  const close = ()=>{if (!busy) show()}
+  const close = ()=>show()
   const open = (path:string)=>{ close(); openNote(path) }
   const selected = review && byPath.get(review.item.path)
   const finish = selected && !selected.waiting ? completion(desk.schema,selected.item) : undefined
@@ -151,8 +191,6 @@ function Overview({tab,show,rows,byPath,projects,loading,error,refresh,read,quie
     setHandoff({row,source})
     show('批量分派')
   }
-  const only = Object.keys(projects).length===1 ? Object.keys(projects)[0] : ''
-  const common = only && rows.every(t=>t.project===only)
   function switchTab(t:ProjectTab) {
     setHandoff(undefined)
     if (t==='拆解目标' && !project && only) setProject(only)
@@ -163,19 +201,20 @@ function Overview({tab,show,rows,byPath,projects,loading,error,refresh,read,quie
     <Modal title={title} close={close} className="project-hub">
       <header>
         <h2>{title}</h2>
-        <select aria-label={tr('筛选项目')} value={common && !project ? only : project} disabled={busy || !!handoff} onChange={e=>setProject(e.target.value)}>
+        <select aria-label={tr('筛选项目')} value={project} disabled={move.isPending || !!handoff} onChange={e=>setProject(e.target.value)}>
           {!common && <option value="">{tr('全部项目')}</option>}
           {Object.entries(projects).map(([path,name])=><option key={path} value={path}>{name || path}</option>)}
         </select>
         <button type="button" className="icon-button" aria-label={tr('刷新项目')} title={tr('刷新项目')} disabled={busy || loading} onClick={refreshView}><Icon name="refresh" /></button>
-        <button type="button" className="icon-button" aria-label={tr('关闭')} disabled={busy} onClick={close}><Icon name="close" /></button>
+        <button type="button" className="icon-button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>
       </header>
-      <nav aria-label={title}>{tabs.map(t=><button type="button" key={t} aria-pressed={t===tab} disabled={busy}
+      <nav aria-label={title}>{tabs.map(t=><button type="button" key={t} aria-pressed={t===tab} disabled={move.isPending}
         onClick={()=>switchTab(t)}>{tr(t)}{t==='任务提醒' && count>0 ? ' '+count : ''}</button>)}</nav>
       <div className="project-content" key={tab}>
         {move.error && <p role="alert">{errorText(move.error)}</p>}
-        {move.isSuccess && <p role="status">{tr('已更新任务状态')}
-          {move.data && <button type="button" className="text-button" disabled={busy} onClick={()=>move.mutate(move.data!)}>{tr('撤销移列')}</button>}</p>}
+        {move.isSuccess && <p role="status">{move.variables.undo ? tr('已撤销移列') : tr('已更新任务状态')}
+          {move.data && <button type="button" className="text-button" disabled={busy} onClick={undo}>{tr('撤销移列')}</button>}</p>}
+        {saving && <p role="status">{tr('正在提交，关闭后会继续。')}</p>}
         {loading ? <p role="status">{tr('正在读取…')}</p> : error ? <p role="alert">{tr('项目暂时不可用，请刷新后重试')}</p> : <>
           {tab==='任务清单' && <>
             <div className="project-inline">
@@ -184,7 +223,7 @@ function Overview({tab,show,rows,byPath,projects,loading,error,refresh,read,quie
             </div>
             {!matches.length && <p>{tr('没有匹配的任务')}</p>}
             {matches.map(t=><ProjectRow key={t.item.path} row={t} project={!project && !common && projects[t.project] || ''} byPath={byPath}
-              busy={busy} inspect={inspect} handover={handover} move={move.mutate} />)}
+              busy={busy} inspect={inspect} handover={handover} move={request=>move.mutate({request})} />)}
           </>}
           {tab==='任务提醒' && <>
             <div className="project-inline">
@@ -204,21 +243,17 @@ function Overview({tab,show,rows,byPath,projects,loading,error,refresh,read,quie
             })}
           </>}
           {tab==='项目复盘' && <ProjectRecap project={project} title={projects[project] || (common && projects[only]) || tr('全部项目')} inspect={path=>{const row=byPath.get(path); if (row) inspect(row)}} />}
+          {tab==='拆解目标' && <ProjectPlan key={key} project={project} busy={busy} {...plan}
+            created={()=>{refresh();setSearch('');show('任务清单')}} />}
+          {tab==='批量分派' && <ProjectAssign key={assignKey} items={rowsInProject} handoff={handoff}
+            busy={busy} {...assignment} />}
         </>}
-        {/* Keep drafts, saved steps and receipt IDs mounted through a failed poll.
-            Hide stale data and suspend submissions until a fresh list arrives. */}
-        {(tab==='拆解目标' || tab==='批量分派') && <div hidden={loading || error}>
-          {tab==='拆解目标' ? <ProjectPlan key={project} project={project} busy={busy || loading || error} setBusy={setBusy}
-            created={()=>{refresh();setSearch('');show('任务清单')}} /> :
-            <ProjectAssign key={project+(handoff?.source.agent_id || '')} items={rowsInProject} handoff={handoff}
-              busy={busy || loading || error} setBusy={setBusy} />}
-        </div>}
       </div>
     </Modal>
     {review && <KanbanReview root={desk.root} review={review} close={()=>setReview(undefined)}
       current={!!selected && selected.item.content_hash===review.item.content_hash && selected.item.value===review.item.value}
       links={selected?.links ?? []} open={(note,agent)=>{close();follow(note,agent)}} openNote={()=>open(review.item.path)}
-      finish={finish && (()=>move.mutate(finish))} reversible={canMove(propertyRuleFor(desk.schema,'status','task',review.item.path),'done',review.item.value)} />}
+      finish={finish && (()=>move.mutate({request:finish}))} reversible={canMove(propertyRuleFor(desk.schema,'status','task',review.item.path),'done',review.item.value)} />}
   </>
 }
 

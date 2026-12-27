@@ -2,7 +2,9 @@ package wuwei
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path"
@@ -37,12 +39,12 @@ func (h *libraryHost) personalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/personal/execution", h.personalExecution)
 	mux.HandleFunc("POST /api/personal/session", h.personalSessionAction)
 	mux.HandleFunc("GET /api/personal/overview", h.withPersonal(h.personalOverview))
-	mux.HandleFunc("POST /api/personal/topic", h.personalNewTopic)
+	mux.HandleFunc("POST /api/personal/topic", h.personalTopic)
 	mux.HandleFunc("GET /api/personal/chat", h.personalChatHistory)
 	mux.HandleFunc("DELETE /api/personal/chat", h.personalChatHistory)
 	mux.HandleFunc("POST /api/personal/chat", h.withPersonal(h.personalChat))
 	mux.HandleFunc("POST /api/personal/run-skill", h.withPersonal(h.personalRunSkill))
-	mux.HandleFunc("POST /api/personal/sync", h.withPersonal(h.personalSync))
+	mux.HandleFunc("POST /api/personal/sync", h.personalSync)
 }
 
 func (h *libraryHost) withPersonal(next func(http.ResponseWriter, *http.Request, personal.Config)) http.HandlerFunc {
@@ -85,6 +87,7 @@ func (h *libraryHost) personalConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	model := h.personalModel(h.activeRoot())
 	st := personalGitStatus(r.Context(), cfg)
+	st.ChangeID = personalSyncID(st, cfg)
 	st.Files = slices.DeleteFunc(st.Files, func(f GitFileStatus) bool { return personal.IsIgnored(f.Path, cfg.IgnoredPaths) })
 	st.SuggestedMessage = gitCommitSubject(st.Files)
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -218,13 +221,46 @@ func personalGitStatus(ctx context.Context, cfg personal.Config) GitStatus {
 	return st
 }
 
-func (h *libraryHost) personalSync(w http.ResponseWriter, r *http.Request, cfg personal.Config) {
-	if r.ContentLength != 0 && !agentBody.decode(w, r, &struct{}{}) {
+// An ignore-rule change can expose files that weren't in the displayed
+// status even when Git's working tree ID hasn't changed.
+func personalSyncID(st GitStatus, cfg personal.Config) string {
+	if st.ChangeID == "" {
+		return ""
+	}
+	state := fmt.Sprintf("%s:%d:%d:%q", st.ChangeID, st.Ahead, st.Behind, cfg.IgnoredPaths)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(state)))
+}
+
+func (h *libraryHost) personalSync(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Root     string  `json:"root"`
+		Branch   string  `json:"branch"`
+		Upstream *string `json:"upstream"`
+		ChangeID string  `json:"change_id"`
+	}
+	if r.ContentLength != 0 && !agentBody.decode(w, r, &req) {
+		return
+	}
+	h.personalMu.Lock()
+	defer h.personalMu.Unlock()
+	cfg, err := personal.LoadConfig(h.workspaceStateDir())
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, err)
+		return
+	}
+	changed := errors.New("记忆库、分支或待同步的改动已变化，请刷新后重新确认")
+	if req.Root == "" || cfg.MemoryRoot == "" || !sameRoot(req.Root, cfg.MemoryRoot) {
+		apiError(w, http.StatusConflict, changed)
 		return
 	}
 	st := personalGitStatus(r.Context(), cfg)
 	if st.Error != "" {
 		apiError(w, http.StatusConflict, errors.New(st.Error))
+		return
+	}
+	if req.Branch == "" || req.Branch != st.Branch || req.Upstream == nil || *req.Upstream != st.Upstream ||
+		req.ChangeID == "" || req.ChangeID != personalSyncID(st, cfg) {
+		apiError(w, http.StatusConflict, changed)
 		return
 	}
 	target := GitSyncTarget{Root: cfg.MemoryRoot, Branch: st.Branch, Upstream: st.Upstream, LocalOnly: st.Upstream == "", ExpectedChanges: st.ChangeID}

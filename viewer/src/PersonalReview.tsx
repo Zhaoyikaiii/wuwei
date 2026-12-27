@@ -43,8 +43,12 @@ function ReviewItem({item, index}: {item: PersonalDraftRef; index: number}) {
     <code className="personal-ordinal">{index}</code>
     <div>
       {reviewed ? <span className="personal-outcome">{tr(outcomes[reviewed])}</span>
-        : preview.error || draft && draft.version !== item.version ? <span>{tr('草稿已变化，发送 /drafts 刷新。')}</span>
-          : !draft ? <span>{tr('正在读取…')}</span> : <>
+        : preview.isError ? <div className="flex-row">
+          <span role="status">{tr('请求失败')}</span>
+          <button className="plain-button" type="button" disabled={preview.isFetching} onClick={() => void preview.refetch()}>{tr('重试')}</button>
+        </div>
+        : !draft ? <span role="status">{tr('正在读取预览…')}</span>
+          : draft.version !== item.version ? <span>{tr('草稿已变化，发送 /drafts 刷新。')}</span> : <>
             <button className="personal-review-menu icon-button" type="button" aria-expanded={expanded}
               aria-label={tr('处理第 {0} 条草稿', index)} title={tr('处理第 {0} 条草稿', index)} onClick={() => setExpanded(!expanded)}>
               <Icon name="more" />

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -21,6 +22,8 @@ type personalRuntime struct {
 	active        *personalTurn
 	cancelActive  context.CancelFunc
 	queue         []*personalTurn
+	pending       *personalCommit
+	detached      map[string]*personalCommit
 	worker        bool
 	streamingText strings.Builder
 	activity      string
@@ -31,8 +34,19 @@ type personalRuntime struct {
 	messageCount  int
 }
 
+// Keep the final row (including IDs and tool results) across write failures.
+// Only the disk transaction can be retried, never execute or applyActions.
+type personalCommit struct {
+	statuses   map[string]string
+	reply      []personal.ChatMessage
+	clearQueue bool
+}
+
+var errChatSave = errors.New("对话未能保存，队列已暂停。请检查存储空间并重试保存，无需重新发送")
+
 type personalState struct {
 	State        string              `json:"state"`
+	Error        string              `json:"error,omitempty"`
 	ActiveTurnID string              `json:"active_turn_id"`
 	QueuedCount  int                 `json:"queued_count"`
 	MessageCount int                 `json:"message_count"`
@@ -60,11 +74,22 @@ func (rt *personalRuntime) stateLocked() personalState {
 		s.State, s.ActiveTurnID, s.Phases = "working", rt.active.user.ID, slices.Clone(rt.phases)
 		s.Tools = slices.Clone(rt.tools)
 	}
+	if rt.pending != nil {
+		s.Error = errChatSave.Error()
+	}
 	return s
 }
 
 // After an unclean shutdown, unfinished turns are marked stopped, not replayed.
 func (rt *personalRuntime) snapshotLocked(dir string) (personalSnapshot, error) {
+	// A switch stops the old queue. Finish its failed write before treating
+	// any remaining running rows as interrupted after a restart.
+	if commit := rt.detached[dir]; commit != nil {
+		if _, err := personal.UpdateChat(dir, commit.statuses, commit.reply...); err != nil {
+			return personalSnapshot{}, fmt.Errorf("%w：%w", errChatSave, err)
+		}
+		delete(rt.detached, dir)
+	}
 	messages, err := personal.LoadChat(dir, 0)
 	if err == nil && !rt.loaded {
 		stale := make(map[string]string)
@@ -78,7 +103,9 @@ func (rt *personalRuntime) snapshotLocked(dir string) (personalSnapshot, error) 
 		}
 		rt.loaded = err == nil
 	}
-	rt.messageCount = len(messages)
+	if err == nil {
+		rt.messageCount = len(messages)
+	}
 	return personalSnapshot{rt.stateLocked(), rt.streamingText.String(), messages}, err
 }
 
@@ -94,6 +121,9 @@ func (h *libraryHost) enqueuePersonal(t *personalTurn) (personalAccepted, error)
 	defer rt.mu.Unlock()
 	if err := t.check(h); err != nil {
 		return personalAccepted{}, err
+	}
+	if rt.pending != nil {
+		return personalAccepted{}, errChatSave
 	}
 	if !rt.loaded {
 		if _, err := rt.snapshotLocked(t.dir); err != nil {
@@ -128,11 +158,16 @@ func (h *libraryHost) enqueuePersonal(t *personalTurn) (personalAccepted, error)
 		rt.queue = append(rt.queue, t)
 		rt.broadcastLocked("state", rt.stateLocked())
 	}
-	if !rt.worker {
+	h.startPersonalWorkerLocked()
+	return personalAccepted{rt.stateLocked(), t.user.Status, t.user, messages}, nil
+}
+
+func (h *libraryHost) startPersonalWorkerLocked() {
+	rt := &h.personalRuntime
+	if rt.active != nil && rt.pending == nil && !rt.worker {
 		rt.worker = true
 		go h.runPersonalQueue()
 	}
-	return personalAccepted{rt.stateLocked(), t.user.Status, t.user, messages}, nil
 }
 
 func (rt *personalRuntime) startLocked(parent context.Context, t *personalTurn) {
@@ -148,7 +183,7 @@ func (rt *personalRuntime) startLocked(parent context.Context, t *personalTurn) 
 func (rt *personalRuntime) phase(t *personalTurn, phase string) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	if rt.active != t {
+	if rt.active != t || rt.pending != nil {
 		return
 	}
 	rt.activity = phase
@@ -180,7 +215,7 @@ func (h *libraryHost) runPersonalQueue() {
 	for {
 		rt.mu.Lock()
 		t := rt.active
-		if t == nil {
+		if t == nil || rt.pending != nil {
 			rt.worker = false
 			rt.mu.Unlock()
 			return
@@ -205,7 +240,7 @@ func (h *libraryHost) completePersonal(t *personalTurn, reply chatReply, skills 
 	defer rt.mu.Unlock()
 	// Stop, clear or a vault switch may have already committed this turn.
 	// Late output can never append another reply or save a draft.
-	if rt.active != t {
+	if rt.active != t || rt.pending != nil {
 		return nil
 	}
 	if h.ctx.Err() != nil {
@@ -270,6 +305,7 @@ func (rt *personalRuntime) resetLocked() {
 		rt.cancelActive()
 	}
 	rt.active, rt.cancelActive, rt.queue = nil, nil, nil
+	rt.pending = nil
 	rt.streamingText.Reset()
 	rt.activity, rt.phases = "", nil
 	rt.tools = nil
@@ -283,35 +319,44 @@ func (rt *personalRuntime) finishLocked(parent context.Context, status string, m
 	if t == nil {
 		return nil
 	}
+	commit := rt.pending
+	if commit == nil {
+		commit = &personalCommit{statuses: map[string]string{t.user.ID: status}}
+		if msg == nil && (strings.TrimSpace(rt.streamingText.String()) != "" || len(rt.tools) != 0) {
+			msg = &personal.ChatMessage{Content: rt.streamingText.String(), Status: status}
+		}
+		if msg != nil {
+			msg.ID, msg.TurnID, msg.Role = rand.Text(), t.user.ID, "assistant"
+			msg.Tools = rt.finishedTools()
+			msg.Time, msg.Mode, msg.Tier = chatTime(), t.user.Mode, t.tier
+			commit.reply = []personal.ChatMessage{*msg}
+		}
+	} else {
+		status = commit.statuses[t.user.ID]
+		clearQueue = clearQueue || commit.clearQueue
+	}
 	queue := rt.queue
-	statuses := map[string]string{t.user.ID: status}
+	commit.clearQueue = clearQueue
 	if clearQueue {
 		for _, pending := range queue {
-			statuses[pending.user.ID] = "stopped"
+			commit.statuses[pending.user.ID] = "stopped"
 		}
 	} else if len(queue) > 0 {
-		statuses[queue[0].user.ID] = "running"
+		commit.statuses[queue[0].user.ID] = "running"
 	}
-	if msg == nil && (strings.TrimSpace(rt.streamingText.String()) != "" || len(rt.tools) != 0) {
-		msg = &personal.ChatMessage{Content: rt.streamingText.String(), Status: status}
-	}
-	var add []personal.ChatMessage
-	if msg != nil {
-		msg.ID, msg.TurnID, msg.Role = rand.Text(), t.user.ID, "assistant"
-		msg.Tools = rt.finishedTools()
-		msg.Time, msg.Mode, msg.Tier = chatTime(), t.user.Mode, t.tier
-		add = append(add, *msg)
+	messages, err := personal.UpdateChat(t.dir, commit.statuses, commit.reply...)
+	if err != nil {
+		rt.pending = commit
+		if rt.cancelActive != nil {
+			rt.cancelActive()
+		}
+		rt.broadcastLocked("state", rt.stateLocked())
+		return fmt.Errorf("%w：%w", errChatSave, err)
 	}
 	rt.resetLocked()
-	messages, err := personal.UpdateChat(t.dir, statuses, add...)
-	if err != nil {
-		rt.loaded = false
-		rt.broadcastLocked("state", map[string]any{"state": "idle", "queued_count": 0, "error": err.Error()})
-		return err
-	}
 	rt.messageCount = len(messages)
-	if msg != nil {
-		rt.broadcastLocked("message", *msg)
+	if len(commit.reply) != 0 {
+		rt.broadcastLocked("message", commit.reply[0])
 	} else {
 		user := t.user
 		user.Status = status
@@ -364,6 +409,9 @@ func (h *libraryHost) personalCancelQueued(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	rt.queue = slices.Delete(rt.queue, i, i+1)
+	if rt.pending != nil {
+		delete(rt.pending.statuses, req.TurnID)
+	}
 	rt.messageCount = len(messages)
 	user := t.user
 	user.Status = "stopped"
@@ -390,6 +438,9 @@ func (h *libraryHost) personalStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := rt.finishLocked(h.ctx, "stopped", nil, req.ClearQueue)
+	if err == nil {
+		h.startPersonalWorkerLocked()
+	}
 	rt.mu.Unlock()
 	if err != nil {
 		chatStorageError(w, err)
@@ -402,6 +453,11 @@ func (h *libraryHost) personalStop(w http.ResponseWriter, r *http.Request) {
 func (rt *personalRuntime) detachLocked(ctx context.Context) {
 	if err := rt.finishLocked(ctx, "stopped", nil, true); err != nil {
 		log.Printf("personal chat: %v", err)
+		if rt.detached == nil {
+			rt.detached = make(map[string]*personalCommit)
+		}
+		rt.detached[rt.active.dir] = rt.pending
+		rt.resetLocked()
 	}
 	for ch := range rt.subscribers {
 		close(ch)
@@ -413,10 +469,18 @@ func (rt *personalRuntime) detachLocked(ctx context.Context) {
 // Both transports subscribe under the snapshot lock so the first update
 // cannot slip between reading the history and installing the subscriber.
 func (h *libraryHost) subscribePersonal() (string, <-chan string, func(), error) {
+	return h.subscribePersonalRoot(nil)
+}
+
+func (h *libraryHost) subscribePersonalRoot(expected *string) (string, <-chan string, func(), error) {
 	rt := &h.personalRuntime
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	snapshot, err := rt.snapshotLocked(h.personalChatDir(h.activeRoot()))
+	root, err := h.chatRoot(expected)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	snapshot, err := rt.snapshotLocked(h.personalChatDir(root))
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -426,21 +490,26 @@ func (h *libraryHost) subscribePersonal() (string, <-chan string, func(), error)
 	updates := make(chan string, 128)
 	rt.subscribers[updates] = struct{}{}
 	off := func() { rt.mu.Lock(); delete(rt.subscribers, updates); rt.mu.Unlock() }
-	return sseFrame("snapshot", snapshot), updates, off, nil
+	// The native watcher only takes a stream key. Let the viewer validate
+	// its initial frame before accepting any events from that connection.
+	return sseFrame("snapshot", struct {
+		personalSnapshot
+		Root string `json:"root"`
+	}{snapshot, root}), updates, off, nil
 }
 
 func (h *libraryHost) personalEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
-	if r.Method == http.MethodHead {
-		return
-	}
-	frame, updates, off, err := h.subscribePersonal()
+	frame, updates, off, err := h.subscribePersonalRoot(chatQueryRoot(r))
 	if err != nil {
 		chatStorageError(w, err)
 		return
 	}
 	defer off()
+	if r.Method == http.MethodHead {
+		return
+	}
 	serveSSE(w, r, h.ctx, frame, updates, 20*time.Second)
 }

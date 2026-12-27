@@ -154,7 +154,7 @@ func (h *libraryHost) personalAgents(w http.ResponseWriter, r *http.Request, cfg
 	out := make([]personal.ChatAgent, 0, len(ids))
 	for _, a := range info.Agents {
 		agent := a.chat()
-		agent.OtherVault = roster && root != "" && a.vaultRoot != "" && a.vaultRoot != root
+		agent.OtherVault = roster && root != "" && a.vaultRoot != "" && !sameRoot(a.vaultRoot, root)
 		out = append(out, agent)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"agents": out})
@@ -310,7 +310,7 @@ func (t *personalTurn) readExcerpt(ctx context.Context, a *application, in perso
 
 func (t *personalTurn) vaultEvidence(h *libraryHost, plan personalLookup, out *personalEvidence) error {
 	app, err := h.activeApp()
-	if err != nil || app.root != t.root {
+	if err != nil || !sameRoot(app.root, t.root) {
 		return errLibraryChanged
 	}
 	if err := app.awaitIndex(t.ctx); err != nil {

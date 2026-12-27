@@ -102,11 +102,12 @@ func (h *libraryHost) boardTrackingExecution(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	app, err := h.activeApp()
-	if err != nil || req.Root == "" || req.Root != app.root || strings.TrimSpace(req.ID) == "" ||
+	if err != nil || req.Root == "" || !sameRoot(req.Root, app.root) || strings.TrimSpace(req.ID) == "" ||
 		strings.TrimSpace(req.Machine) == "" || req.Created == 0 {
 		apiError(w, http.StatusConflict, errTrackingChanged)
 		return
 	}
+	req.Root = app.root
 	// Link and config files are atomically replaced. Recheck both after the
 	// host calls, without blocking untracking or switching libraries during RPC.
 	var scope personalTurn
@@ -188,7 +189,7 @@ func (h *libraryHost) trackedExecution(ctx context.Context, req boardExecutionRe
 			return agentSummary{}, err
 		}
 		if agent.GetAgentId() != session.ID || agent.GetMachine() != session.Machine || agent.GetCreatedMs() != session.Created ||
-			agent.GetVaultRoot() != "" && agent.GetVaultRoot() != req.Root || agent.GetState() == "removed" {
+			agent.GetVaultRoot() != "" && !sameRoot(agent.GetVaultRoot(), req.Root) || agent.GetState() == "removed" {
 			return agentSummary{}, errTrackingChanged
 		}
 		info, _ := personalAgent(agent)

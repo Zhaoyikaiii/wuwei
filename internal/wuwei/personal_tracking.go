@@ -176,24 +176,43 @@ func agentProgress(a agentSummary, link personal.AgentLink) personal.AgentLink {
 	if a.Turn > 0 {
 		status += fmt.Sprintf(" · 第 %d 轮", a.Turn)
 	}
-	next.Last = status
+	next.Last = trackingLine(a.ID, next.Task, status, next.Machine)
 	return next
 }
 
-func progressLine(content string, a agentSummary, last string, next personal.AgentLink) (string, error) {
-	marker := fmt.Sprintf("<!-- wuwei-herdr:%x -->", a.ID)
-	line := trackingMarkup.Replace("- **"+next.Task+"** · "+next.Last+" · "+executionText(a.Machine)+" · `"+executionText(a.ID)+"`") + " " + marker
+func trackingMarker(id string) string {
+	return fmt.Sprintf("<!-- wuwei-herdr:%x -->", id)
+}
+
+func trackingLine(id, task, status, machine string) string {
+	return trackingMarkup.Replace("- **"+task+"** · "+status+" · "+executionText(machine)+" · `"+executionText(id)+"`") + " " + trackingMarker(id)
+}
+
+func progressLine(content, id string, previous personal.AgentLink, line string) (string, error) {
+	marker := trackingMarker(id)
 	if pos := strings.Index(content, marker); pos >= 0 {
 		start := strings.LastIndex(content[:pos], "\n") + 1
-		end := pos + len(marker)
-		if !strings.HasPrefix(content[start:pos], "- **") || strings.Contains(content[end:], marker) {
+		if strings.Contains(content[pos+len(marker):], marker) {
 			return "", errors.New("笔记里的跟进标记有歧义")
 		}
-		if last != next.Last {
-			content = content[:start] + line + content[end:]
+		current, _, _ := strings.Cut(content[start:], "\n")
+		current = strings.TrimSuffix(current, "\r")
+		// Last now stores the entire published line. Older links kept only
+		// the status, so require an exact reconstruction before upgrading.
+		last := previous.Last
+		if last == "" {
+			last = line
+		} else if !strings.HasSuffix(last, marker) {
+			last = trackingLine(id, previous.Task, last, previous.Machine)
+		}
+		if current != last {
+			return "", errors.New("跟进内容已被手动修改，已暂停更新")
+		}
+		if current != line {
+			content = content[:start] + line + content[start+len(current):]
 		}
 	} else {
-		if last != "" {
+		if previous.Last != "" {
 			return "", errors.New("笔记里的跟进标记已经被移除")
 		}
 		eol := "\n"
@@ -235,7 +254,7 @@ func (t *personalTurn) updateAgentNote(ctx context.Context, h *libraryHost, a ag
 	if a.ID == "" || a.Machine != link.Machine || (link.Created != 0 && link.Created != a.Created) {
 		return errors.New("原会话已更换")
 	}
-	if a.vaultRoot != "" && a.vaultRoot != t.root {
+	if a.vaultRoot != "" && !sameRoot(a.vaultRoot, t.root) {
 		return errors.New("会话已绑定其他知识库，已暂停跟进")
 	}
 	if err := t.check(h); err != nil {
@@ -245,10 +264,6 @@ func (t *personalTurn) updateAgentNote(ctx context.Context, h *libraryHost, a ag
 		return errors.New("笔记不在当前知识库的可用范围")
 	}
 	next := agentProgress(a, *link)
-	if link.Last == next.Last && link.SyncStatus == "" {
-		*link = next
-		return nil
-	}
 	tools := personalMCP{host: h, turn: t}
 	defer tools.close()
 	raw, err := tools.call(ctx, personalToolCall{"read_note", map[string]any{"path": link.Path}})
@@ -259,7 +274,7 @@ func (t *personalTurn) updateAgentNote(ctx context.Context, h *libraryHost, a ag
 	if note.Path != link.Path || note.Truncated || note.ContentHash == "" {
 		return errors.New("未能读取完整的跟进笔记")
 	}
-	content, err := progressLine(note.Content, a, link.Last, next)
+	content, err := progressLine(note.Content, a.ID, *link, next.Last)
 	if err != nil {
 		return err
 	}

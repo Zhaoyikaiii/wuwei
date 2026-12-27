@@ -1,5 +1,5 @@
 import {useQueryClient} from '@tanstack/react-query'
-import {useRef, useState, type DragEvent} from 'react'
+import {useLayoutEffect, useRef, useState, type DragEvent} from 'react'
 import {errorText, uploadAsset} from './api'
 import {canvasPoint} from './boardGeometry'
 import {useDesk} from './desk'
@@ -22,15 +22,16 @@ export function usePdfImport(walk: Walk) {
   const {root, prefs, setIssue} = useDesk()
   const [progress, setProgress] = useState('')
   const input = useRef<HTMLInputElement>(null)
-  const scope = root + '\0' + walk.group.id
-  const current = useRef(scope)
-  current.current = scope
+  // The canvas can unmount on a vault switch while an upload is in flight.
+  const current = useRef(0)
+  useLayoutEffect(() => () => { current.current++ }, [root, walk.group.id])
 
   async function add(files: FileList, point?: {x:number; y:number}) {
     const pdfs = Array.from(files).filter(f => isPdf(f.name))
     if (progress || !pdfs.length) return
+    const scope = current.current
     const errors = []
-    let count = 0
+    let count = 0, uploaded = 0
     for (const file of pdfs) {
       if (scope !== current.current) break
       setProgress(tr('导入 PDF · {0}/{1}', ++count, pdfs.length))
@@ -40,21 +41,25 @@ export function usePdfImport(walk: Walk) {
         if (scope !== current.current) break
         const name = file.name.replace(/[\\:?#|[\]\r\n]/g, '_')
         const path = await uploadAsset(root, prefs.folder, name, data)
+        uploaded++
         if (scope !== current.current) break
         walk.created(path, {point})
         if (point) point = {x:point.x + 40, y:point.y + 40}
       } catch (e) { errors.push(file.name + ' · ' + errorText(e)) }
     }
     setProgress('')
-    if (scope === current.current) {
-      if (errors.length < count) {
-        const filter = {queryKey:['pdf-index', root]}
-        // An initial scan without cached data would otherwise ignore invalidation.
-        await client.cancelQueries(filter)
-        void client.invalidateQueries(filter)
-      }
-      if (errors.length) setIssue(errors.join('\n'))
+    if (uploaded) {
+      const filter = {queryKey:['pdf-index', root]}
+      // An initial scan without cached data would otherwise ignore invalidation.
+      await client.cancelQueries(filter)
+      void client.invalidateQueries(filter)
     }
+    if (scope !== current.current) {
+      const summary = tr('已切换工作区 · {0} 已导入 {1}/{2} 个 PDF', root, uploaded, pdfs.length)
+      const details = errors.slice(0,3)
+      if (errors.length > details.length) details.push('+' + (errors.length - details.length))
+      setIssue([summary,...details].join('\n'))
+    } else if (errors.length) setIssue(errors.join('\n'))
   }
 
   return {

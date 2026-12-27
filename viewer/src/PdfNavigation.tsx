@@ -1,4 +1,5 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
+import {skipToken, useQuery, useQueryClient} from '@tanstack/react-query'
 import {errorText, readStorage} from './api'
 import type {Annotation} from './mygo'
 import type {Backlink} from './excerpt'
@@ -222,14 +223,21 @@ function Thumbnails({reader, count, page}: Props) {
 
 type Bookmark = {id:string; page:number; top:number; title:string; group:string}
 function Bookmarks({reader, page, top, bookmarkKey}: Props) {
-  const [items, setItems] = useState(() => readStorage<Bookmark[]>(bookmarkKey, []))
+  const client = useQueryClient()
+  const queryKey = ['pdf-bookmarks', bookmarkKey]
+  const {data:items=[]} = useQuery({
+    queryKey, queryFn:skipToken, gcTime:0, initialData:() => readStorage<Bookmark[]>(bookmarkKey, []),
+  })
   const [draft, setDraft] = useState<Bookmark>()
   const [issue, setIssue] = useState('')
-  function save(next: Bookmark[]) {
-    next.sort((a,b) => a.group.localeCompare(b.group) || a.page-b.page || a.top-b.top)
-    try { localStorage.setItem(bookmarkKey, JSON.stringify(next)) }
-    catch (e) { setIssue(errorText(e)); return }
-    setItems(next)
+  function save(update: (current: Bookmark[]) => Bookmark[]) {
+    try {
+      client.setQueryData<Bookmark[]>(queryKey, current => {
+        const next = update(current ?? []).sort((a,b) => a.group.localeCompare(b.group) || a.page-b.page || a.top-b.top)
+        localStorage.setItem(bookmarkKey, JSON.stringify(next))
+        return next
+      })
+    } catch (e) { setIssue(errorText(e)); return }
     setDraft(undefined)
     setIssue('')
   }
@@ -237,7 +245,10 @@ function Bookmarks({reader, page, top, bookmarkKey}: Props) {
     {issue && <p role="alert">{issue}</p>}
     {draft ? <form className="pdf-bookmark" onSubmit={e => {
       e.preventDefault()
-      if (draft.title.trim()) save([...items.filter(b => b.id !== draft.id), {...draft, title:draft.title.trim(), group:draft.group.trim()}])
+      if (!draft.title.trim()) return
+      const item = {...draft, title:draft.title.trim(), group:draft.group.trim()}
+      save(current => draft.id ? current.map(b => b.id === draft.id ? item : b)
+        : [...current, {...item, id:crypto.randomUUID?.() ?? Date.now().toString(36)}])
     }}>
       <input autoFocus aria-label={tr('书签名称')} value={draft.title} onFocus={e => e.target.select()}
         onChange={e => setDraft({...draft, title:e.target.value})} />
@@ -246,14 +257,14 @@ function Bookmarks({reader, page, top, bookmarkKey}: Props) {
       <div><button className="text-button" type="submit" disabled={!draft.title.trim()}>{tr('保存')}</button>
         <button className="text-button" type="button" onClick={() => setDraft(undefined)}>{tr('取消')}</button></div>
     </form> : <button className="text-button pdf-bookmark-add" onClick={() => setDraft({
-      id:crypto.randomUUID?.() ?? Date.now().toString(36), page, top, group:'', title:sectionAt(reader.outline(), page, top)?.title || tr('第 {0} 页', page)
+      id:'', page, top, group:'', title:sectionAt(reader.outline(), page, top)?.title || tr('第 {0} 页', page)
     })}>{tr('添加当前位置')}</button>}
     {items.map((b,i) => <div key={b.id}>
       {items[i-1]?.group !== b.group && <strong className="pdf-group-name">{b.group || tr('未分组')}</strong>}
       <div className="pdf-heading">
         <button className="pdf-heading-link" onClick={() => reader.jump(b.page,b.top)}><span>{b.title}</span><small>{b.page}</small></button>
         <button className="icon-button" aria-label={tr('编辑书签')} onClick={() => setDraft(b)}><Icon name="edit" /></button>
-        <button className="icon-button" aria-label={tr('删除书签')} onClick={() => save(items.filter(item => item !== b))}><Icon name="trash" /></button>
+        <button className="icon-button" aria-label={tr('删除书签')} onClick={() => save(current => current.filter(item => item.id !== b.id))}><Icon name="trash" /></button>
       </div>
     </div>)}
   </div>

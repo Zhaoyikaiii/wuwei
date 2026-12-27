@@ -290,8 +290,37 @@ func TestPersonalHTTPSync(t *testing.T) {
 	if strings.Contains(raw, `"path":"profile/hidden.md"`) {
 		t.Fatalf("hidden file in Git status %s", raw)
 	}
+	displayed := func() map[string]string {
+		t.Helper()
+		var view struct {
+			Config personal.Config
+			Status GitStatus `json:"git_status"`
+		}
+		call("config", nil, 200, &view)
+		return map[string]string{"root": view.Config.MemoryRoot, "branch": view.Status.Branch,
+			"upstream": view.Status.Upstream, "change_id": view.Status.ChangeID}
+	}
+	call("sync", struct{}{}, 409, nil)
+	for _, field := range []string{"root", "branch", "upstream", "change_id"} {
+		req := displayed()
+		req[field] += "-changed"
+		call("sync", req, 409, nil)
+	}
+	stale := displayed()
+	delete(stale, "upstream")
+	call("sync", stale, 409, nil)
+	stale = displayed()
+	writeLibraryFile(t, memory, "journal/new.md", "unseen")
+	call("sync", stale, 409, nil)
+	stale = displayed()
+	call("config", map[string]any{"ignored_paths": []string{"other"}}, 200, nil)
+	call("sync", stale, 409, nil)
+	call("config", map[string]any{"ignored_paths": []string{"profile/hidden.md"}}, 200, nil)
+	if tracked := git(memory, "ls-files"); tracked != "" {
+		t.Fatalf("stale request staged or committed files: %s", tracked)
+	}
 	var local GitActionResult
-	call("sync", struct{}{}, 200, &local)
+	call("sync", displayed(), 200, &local)
 	if !local.OK || local.Action != "commit" || !strings.Contains(local.Summary, "上游") {
 		t.Fatalf("local %+v", local)
 	}
@@ -305,7 +334,7 @@ func TestPersonalHTTPSync(t *testing.T) {
 	git(memory, "push", "-u", "origin", "main")
 	writeLibraryFile(t, memory, "journal/today.md", "entry")
 	var synced GitActionResult
-	call("sync", struct{}{}, 200, &synced)
+	call("sync", displayed(), 200, &synced)
 	if !synced.OK || synced.Commit == "" || git(remote, "show", "main:journal/today.md") != "entry" {
 		t.Fatalf("push %+v", synced)
 	}
@@ -316,7 +345,7 @@ func TestPersonalHTTPSync(t *testing.T) {
 	git(other, "-c", "user.name=Test", "-c", "user.email=test@wuwei.local", "commit", "-m", "remote change")
 	git(other, "push")
 	var pulled GitActionResult
-	call("sync", struct{}{}, 200, &pulled)
+	call("sync", displayed(), 200, &pulled)
 	if !pulled.OK || git(memory, "show", "HEAD:journal/remote.md") != "from another device" {
 		t.Fatalf("pull %+v", pulled)
 	}
@@ -324,7 +353,7 @@ func TestPersonalHTTPSync(t *testing.T) {
 	writeLibraryFile(t, memory, "profile/identity.md", "manual")
 	git(memory, "add", "profile/identity.md")
 	var blocked GitActionResult
-	call("sync", struct{}{}, 200, &blocked)
+	call("sync", displayed(), 200, &blocked)
 	if blocked.OK || blocked.Error == "" || git(memory, "diff", "--cached", "--name-only") != "profile/identity.md" {
 		t.Fatalf("unexpected staging result %+v", blocked)
 	}
