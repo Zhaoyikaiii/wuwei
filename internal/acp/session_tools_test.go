@@ -232,6 +232,12 @@ func TestSessionToolsRejectMismatchedRolloutHeader(t *testing.T) {
 // Exercise the same ps/lsof wire format on both platforms. The shell lives
 // for an hour before starting the CLI. Another job on the same TTY is idle.
 const shellProcesses = `import subprocess, time
+from types import SimpleNamespace
+
+# Keep platform overrides local to the reader. On Python 3.14, Path.as_uri()
+# imports urllib.request, which loads the macOS-only _scproxy on Darwin.
+sys = SimpleNamespace(**vars(sys))
+
 def psrow(fields, offset, program):
     started = time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(1767225600 + offset))
     return (fields + " pts/7 " + started + " " + program + "\n").encode()
