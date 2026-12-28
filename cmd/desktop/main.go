@@ -162,7 +162,13 @@ func (a *Agent) KillIdleHerdr(ctx context.Context, req acp.KillIdleHerdrRequest)
 func (a *Agent) WatchHerdr(ctx context.Context, req acp.HerdrWatchRequest) (acp.HerdrFrame, error) {
 	return a.manager.WatchHerdr(ctx, req)
 }
-func (a *Agent) FocusHerdr(terminal, mode string) error      { return a.manager.FocusHerdr(terminal, mode) }
+func (a *Agent) FocusHerdr(terminal, mode string) error { return a.manager.FocusHerdr(terminal, mode) }
+
+// SendInboxInput uses the same session and prompt checks as the web inbox.
+func (a *Agent) SendInboxInput(ctx context.Context, terminal string, instance acp.HerdrInboxInput, text string, keys []string) error {
+	return a.manager.SendInboxInput(ctx, terminal, instance, text, keys)
+}
+
 func (a *Agent) SendHerdrKeys(t string, keys []string) error { return a.manager.SendHerdrKeys(t, keys) }
 func (a *Agent) Cancel(cardID, turnID string) error          { return a.manager.Cancel(cardID, turnID) }
 func (a *Agent) SetPolicy(cardID, policy string) error       { return a.manager.SetPolicy(cardID, policy) }

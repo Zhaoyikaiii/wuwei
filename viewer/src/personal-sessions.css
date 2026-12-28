@@ -3,7 +3,7 @@
 }
 .personal-session-bar button,.personal-address{
   display:flex;align-items:center;gap:8px;min-width:0;min-height:28px;border-radius:var(--aui-radius);padding:0 6px;color:inherit;
-  white-space:nowrap;text-align:left;transition:background-color .12s ease-out;
+  white-space:nowrap;text-align:left;transition:background-color .12s var(--aui-ease);
 }
 .personal-session-bar button:enabled:hover,.personal-address:enabled:hover,
 .personal-session-bar [aria-expanded=true]{background:var(--aui-subtle);color:var(--aui-ink)}
@@ -18,7 +18,7 @@
 .personal-session-clear .icon{width:14px;height:14px}
 .personal-session-state,.personal-session-live{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none;font-size:12px}
 .personal-session-state{color:var(--aui-secondary);font-variant-numeric:tabular-nums}
-.personal-session-state::before{content:"";height:6px;width:6px;border-radius:50%;background:var(--aui-caption);flex:none}
+.personal-session-state::before{content:"";height:6px;width:6px;border-radius:var(--aui-radius-round);background:var(--aui-caption);flex:none}
 .personal-session-state[data-tone=active]::before{background:var(--aui-accent)}
 .personal-session-state[data-tone=blocked]::before{background:var(--aui-warning)}
 .personal-session-state[data-tone=error]::before{background:var(--aui-danger)}

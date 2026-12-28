@@ -24,6 +24,7 @@ export function useWorkspace(
   canvasOpen: (path: string) => void, openCreated: (path: string, placement: Placement) => void, openSchema: (explainPath?: string) => void,
   openSettings: (tab?: SettingsTab) => void
 ) {
+  const [diagnostic, setDiagnostic] = useState<{root: string; path: string; line: number}>()
   const [info, setInfo] = useState(empty), [created, setCreated] = useState('')
   const [job, setJob] = useState<Job | null>(null), [issue, setIssue] = useState('')
   const [prefs, setPrefs] = useState<Preferences>(() => sanitizePrefs(readStorage<Partial<Preferences>>('wuwei.writing', defaults)))
@@ -91,11 +92,11 @@ export function useWorkspace(
       setPrefs(next)
     }
     return {
-      workspaceReady: info !== empty,
+      workspaceReady: info !== empty, diagnostic, setDiagnostic,
       canvasOpen, root, groupId, revision, changedPaths: paths, info, created, setCreated, schema, nodes, prefs, savePrefs, clean, file, job, dismiss: () => setJob(null),
       newNote, supersedeNote, saveAINote, openSchema, openSettings, create, missing, issue, setIssue, refresh: () => refresh(), searchTag, drafts, approvals,
     }
-  }, [root, groupId, revision, paths, info, created, schema, nodes, prefs, job, openSchema, openSettings, issue, refresh, searchTag, drafts, approvals, canvasOpen, openCreated])
+  }, [root, groupId, revision, paths, info, created, schema, nodes, prefs, job, openSchema, openSettings, issue, refresh, searchTag, drafts, approvals, canvasOpen, openCreated, diagnostic])
 }
 export const Desk = createContext<ReturnType<typeof useWorkspace> | null>(null)
 export const useDesk = () => useContext(Desk)!

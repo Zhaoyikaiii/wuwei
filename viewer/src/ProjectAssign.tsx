@@ -8,6 +8,7 @@ import {prepareSubmission, type PersonalDraft} from './personalDrafts'
 import {matchesSession, sessionState, useSessionList} from './PersonalSessions'
 import type {WorkItem} from './projectTasks'
 import type {Draft} from './ProjectHub'
+import {DiscardDraft} from './DiscardDraft'
 import {reportRows} from './TaskReport'
 import {ProjectReceipt, useProjectReceipts, type Ticket} from './ProjectReceipts'
 
@@ -180,11 +181,8 @@ function AssignmentForm({items, handoff, busy, draft, update:edit, discard, init
           {confirm ? tr('确认派发 {0} 项',chosen.length) : tr('核对派发内容')}</button>
       </div>
     </>}
-    {draft.assign && (!!chosen.length || !!tickets.length) && <button type="button" className="text-button" disabled={busy}
-      onClick={()=>{
-        if ((chosen.length || !delivered) && !window.confirm(tr('确认放弃'))) return
-        discard()
-        setConfirm(false)
-      }}>{!chosen.length && delivered ? tr('完成') : tr('放弃草稿')}</button>}
+    {draft.assign && (!!chosen.length || !!tickets.length) && (!chosen.length && delivered ?
+      <button type="button" className="text-button" disabled={busy} onClick={discard}>{tr('完成')}</button> :
+      <DiscardDraft disabled={busy} discard={() => {discard(); setConfirm(false)}}/>)}
   </div>
 }

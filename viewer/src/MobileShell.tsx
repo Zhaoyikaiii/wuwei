@@ -399,7 +399,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
     </>}
 
     {openedTasks && <Activity mode={tab === '任务' ? 'visible' : 'hidden'}>
-      {desk.workspaceReady ? <ProjectHub inline inbox={inbox} openNote={openNote}
+      {desk.workspaceReady ? <ProjectHub active inbox={inbox} openNote={openNote}
       follow={(_, target) => {
         const row = rows.find(r => r.terminal.address === target.id && (!r.terminal.machine || r.terminal.machine === target.machine))
         if (row) select({row, target})

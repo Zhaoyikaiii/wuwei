@@ -55,21 +55,7 @@ kbd {
   color: var(--aui-secondary);
 }
 
-kbd, time,
-.sidebar-paging,
-.sidebar-group-title b,
-.index-root,
-.global-camera .zoom-value,
-.wf-zoom-pct,
-.wf-sched-next,
-.wf-sched-last,
-.wf-span-dur,
-.wf-runs-stage-dur,
-.wf-run-item-mid small,
-.wf-list-item small,
-.wf-review-filters small,
-.sidebar-notes small,
-.card-chars {
+kbd, time, .sidebar-paging, .sidebar-group-title b, .index-root, .global-camera .zoom-value, .wf-zoom-pct, .wf-sched-next, .wf-runs-stage-dur, .wf-run-item-mid small, .wf-list-item small, .wf-review-filters small, .sidebar-notes small, .card-chars {
   font-family: var(--aui-font-mono);
   font-variant-numeric: tabular-nums;
 }
@@ -127,21 +113,6 @@ textarea::placeholder { color: var(--aui-placeholder); }
   overflow-wrap: anywhere;
 }
 .inline-error { color: var(--aui-danger); }
-
-:where(
-  .open-search, .type-choice, .canvas-actions, .workspace-heading,
-  .popover header, .popover label, .scope-pill, .global-camera,
-  .plain-button, .primary-button, .text-button, .edge-section h3,
-  .modal-head > div, .note-tabs, .search-modes, .search-field,
-  .search-footer, .path-field, .source-tools, .flex-row,
-  .draft-alert, .workspace-message, .saved-filters, .group-bar,
-  .group-tabs, .group-tab, .group-select, .group-jump,
-  .group-target, .group-colors, .group-organize, .group-cards header,
-  .group-cards label, .walk-history, .walk-controls
-) {
-  display: flex;
-  align-items: center;
-}
 
 :is(
   .type-choice span, .scope-pill span, .sidebar-note-open span,
@@ -218,39 +189,6 @@ textarea::placeholder { color: var(--aui-placeholder); }
 }
 
 /* Tactile desktop-native switches & checkboxes (replaces raw OS checkboxes) */
-:is(.canvas-options, .popover) input[type=checkbox] {
-  appearance: none;
-  position: relative;
-  margin: 0;
-  width: 28px;
-  height: 16px;
-  flex: none;
-  border-radius: var(--aui-radius-lg);
-  background: color-mix(in srgb, var(--aui-ink) 16%, transparent);
-  border: 1px solid var(--aui-border);
-  cursor: pointer;
-  transition: background-color var(--aui-dur-normal) var(--aui-ease), border-color var(--aui-dur-normal) var(--aui-ease);
-}
-:is(.canvas-options, .popover) input[type=checkbox]:checked {
-  background: var(--aui-accent);
-  border-color: transparent;
-}
-:is(.canvas-options, .popover) input[type=checkbox]::after {
-  content: "";
-  position: absolute;
-  left: 1px;
-  top: 1px;
-  width: 12px;
-  height: 12px;
-  border-radius: var(--aui-radius-round);
-  background: light-dark(var(--aui-surface), var(--aui-primary));
-  box-shadow: var(--aui-shadow-card);
-  transition: transform var(--aui-dur-normal) var(--aui-ease);
-}
-:is(.canvas-options, .popover) input[type=checkbox]:checked::after {
-  background: var(--aui-on-accent);
-  transform: translateX(12px);
-}
 
 /* Menus & Popovers */
 .file-menu {
@@ -425,7 +363,6 @@ textarea::placeholder { color: var(--aui-placeholder); }
   letter-spacing: normal;
 }
 :root[data-platform=win32] .walk-card .reading :is(strong, th) { font-weight: 600; }
-:root[data-platform=darwin] .open-search kbd { border: 0; background: none; }
 :root[data-mygo-window-inactive] { --aui-selected: var(--aui-hover); }
 :root[data-platform]:not([data-platform=web]) .workspace-heading { --app-region: drag; }
 .workspace-heading :is(button, select, input, .group-tabs, .group-jump, .popover) { --app-region: no-drag; }

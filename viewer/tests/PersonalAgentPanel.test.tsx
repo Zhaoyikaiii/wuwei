@@ -1467,7 +1467,7 @@ test('only explicit recipients start tracking, with details on demand and a zero
   tick = 3000
   await refresh()
   expect(view().querySelectorAll('.execution-events li')).toHaveLength(2)
-  expect(view().querySelector('dialog.execution-dialog')?.textContent).toContain('退出码 0')
+  expect(view().querySelector('section.execution-panel')?.textContent).toContain('退出码 0')
   await click('关闭')
   expect(line()).toContain('退出码 0')
   expect(line()).toContain('会话已结束')

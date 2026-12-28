@@ -1,24 +1,23 @@
 import {useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent} from 'react'
-import {createPortal} from 'react-dom'
+import {TraceWaterfall} from './TraceWaterfall'
 import {defaultKeymap, history, historyKeymap, indentWithTab} from '@codemirror/commands'
 import {yaml as yamlLang} from '@codemirror/lang-yaml'
 import {editorHighlight} from './editorHighlight.ts'
 import {Compartment, EditorState} from '@codemirror/state'
 import {EditorView, highlightActiveLine, keymap, lineNumbers} from '@codemirror/view'
-import {agentApi, copyText, errorText, readStorage, workflowApi} from './api'
+import {copyText, errorText, readStorage, workflowApi} from './api'
 import {useDesk} from './desk'
 import {Icon} from './Icon'
 import {tr} from './i18n.ts'
 import {WorkflowAIChat} from './WorkflowAIChat'
 import {WorkflowCanvas, blockIcon, blockLabel, type Selection} from './WorkflowCanvas'
 import {WorkflowInspector, entities, Field, relations, values} from './WorkflowInspector'
-import {WorkflowRunDialog} from './WorkflowRunDialog'
-import {useWorkflowApprovalRecords, useWorkflowRoot, useWorkflowSnapshot, WorkflowApprovalButtons} from './WorkflowControls'
+import {useWorkflowApprovalRecords, useWorkflowRoot, useWorkflowSnapshot} from './WorkflowControls'
 import {WorkflowRunsView} from './WorkflowRunsView'
 import {
   buildTraces, buildWorkflowAIPrompt, clampWindowFrame, copyPositions, defaultWindowFrame, describeCron, describeRun, dragWindowFrame, duplicateFlow,
-  extractTraceOutcome, formatDuration, freshID, hasTrigger, ids, liveRunIndicator, parseAgentTrace, parseApprovalPrompt, placeBlock, readDraft, removeNode, resizeWindowFrame, start, toFlow, writeDraft,
-  type AgentTraceNode, type Block, type Draft, type Flow, type Position, type ResizeEdge, type TraceOutcome, type TraceSpan, type WindowFrame, type WorkflowTrace, type WorkflowFocusRequest,
+  formatUpcomingRun, freshID, hasTrigger, ids, liveRunIndicator, placeBlock, readDraft, removeNode, resizeWindowFrame, start, toFlow, writeDraft,
+  type Block, type Draft, type Flow, type Position, type ResizeEdge, type WindowFrame, type WorkflowTrace, type WorkflowFocusRequest,
 } from './workflows'
 import type {ScheduledJob, WorkflowPlan, WorkflowRecord, WorkflowSimulation, WorkflowView} from './mygo'
 
@@ -117,310 +116,6 @@ function YamlEditor({value, disabled, onChange}: {value: string; disabled: boole
   </div>
 }
 
-const traceNodeIcon: Record<AgentTraceNode['kind'], string> = {
-  thought: 'message',
-  command: 'terminal',
-  file: 'file',
-  mcp: 'network',
-  tool: 'bolt',
-  approval: 'alert',
-  result: 'check',
-}
-
-function renderRichLine(text: string) {
-  const parts = text.split(/(https?:\/\/[^\s)）\]】]+)/g)
-  return parts.map((part, i) => {
-    if (!/^https?:\/\//.test(part)) return part
-    const pr = /^https?:\/\/github\.com\/[^/]+\/([^/]+)\/pull\/(\d+)/.exec(part)
-    const label = pr ? `${pr[1]}#${pr[2]} ↗` : part.replace(/^https?:\/\//, '').slice(0, 38) + ' ↗'
-    return <a key={i} className="wf-result-link" href={part} target="_blank" rel="noreferrer">{label}</a>
-  })
-}
-
-function ReadableResultCard({text, outcome}: {text: string; outcome: TraceOutcome}) {
-  const lines = text.split(/\r?\n/)
-    .map(l => l.trim())
-    .filter(l => l && !/^[─━═\-│├┼]+$/.test(l) && !/^\[\d+\]:\s/.test(l))
-  const isTableLine = (l: string) => l.includes('│')
-  const readableLines = lines.filter(l => !isTableLine(l))
-
-  return <div className="wf-result-card" data-verdict={outcome.verdict}>
-    <div className="wf-result-banner" data-verdict={outcome.verdict}>
-      <span className="wf-result-badge" data-verdict={outcome.verdict}>
-        <Icon name={outcome.verdict === 'ok' ? 'check' : 'alert'} />
-        <span>{outcome.badge}</span>
-      </span>
-      <p className="wf-result-headline">{outcome.headline}</p>
-    </div>
-    {readableLines.length > 0 && (
-      <div className="wf-result-lines">
-        {readableLines.map((line, i) => {
-          const clean = line.replace(/\*\*(.+?)\*\*/g, '$1')
-          if (/^\d+\.\s+/.test(clean) && !clean.includes('http')) {
-            return <h5 key={i} className="wf-result-heading">{clean}</h5>
-          }
-          if (/^[•\-*]\s+/.test(clean)) {
-            return <div key={i} className="wf-result-bullet"><i /><span>{renderRichLine(clean.replace(/^[•\-*]\s+/, ''))}</span></div>
-          }
-          if (/^(?:结论|总结|结果|Summary|Conclusion)[:：]/i.test(clean)) return null
-          return <p key={i} className="wf-result-para">{renderRichLine(clean)}</p>
-        })}
-      </div>
-    )}
-  </div>
-}
-
-function AgentTraceTree({nodes, outcome, running, modal}: {nodes: AgentTraceNode[]; outcome: TraceOutcome; running: boolean; modal?: boolean}) {
-  if (!nodes.length) {
-    return <div className="wf-atree-empty">
-      {running ? tr('正在启动智能体，等待执行步骤…') : tr('本次执行未捕获到步骤 Trace')}
-    </div>
-  }
-  return <ol className={modal ? 'wf-atree wf-atree-modal' : 'wf-atree'}>
-    {nodes.map((node, i) => {
-      const hasBody = !!(node.detail || node.children?.length)
-      const defaultOpen = node.kind === 'result' || node.kind === 'approval' || (modal && i === nodes.length - 1)
-      return <li key={node.id} className="wf-atree-item" data-kind={node.kind}>
-        <span className="wf-atree-rail" aria-hidden="true">
-          <span className="wf-atree-node"><Icon name={traceNodeIcon[node.kind]} /></span>
-          {(i < nodes.length - 1 || running) && <i className="wf-atree-stem" />}
-        </span>
-        {hasBody ? (
-          <details className="wf-atree-branch" open={defaultOpen}>
-            <summary>
-              <Icon name="right" />
-              <b>{node.title}</b>
-              {node.meta && <span className="wf-atree-meta">{node.meta}</span>}
-            </summary>
-            {node.children && node.children.length > 0 && (
-              <ul className="wf-atree-children">
-                {node.children.map((child, ci) => <li key={ci}><code>{child}</code></li>)}
-              </ul>
-            )}
-            {node.detail && (
-              node.kind === 'result'
-                ? <ReadableResultCard text={node.detail} outcome={outcome} />
-                : <pre className="wf-atree-detail">{node.detail}</pre>
-            )}
-          </details>
-        ) : (
-          <div className="wf-atree-leaf">
-            <b>{node.title}</b>
-            {node.meta && <span className="wf-atree-meta">{node.meta}</span>}
-          </div>
-        )}
-      </li>
-    })}
-    {running && outcome.verdict === 'running' && (
-      <li className="wf-atree-item" data-kind="running">
-        <span className="wf-atree-rail" aria-hidden="true">
-          <span className="wf-atree-node"><i className="wf-live-dot" data-status="running" /></span>
-        </span>
-        <div className="wf-atree-leaf wf-atree-pending">{tr('正在执行下一步…')}</div>
-      </li>
-    )}
-  </ol>
-}
-
-function TraceConsole({record}: {record: WorkflowRecord}) {
-  const isBlockedLive = record.status === 'blocked' && !!record.terminal && !record.finished_at
-  const isRunning = record.status === 'running' || isBlockedLive
-  const logRef = useRef<HTMLPreElement>(null)
-  const [viewMode, setViewMode] = useState<'tree' | 'raw'>('tree')
-  const [copied, setCopied] = useState(false)
-  const [expanded, setExpanded] = useState(false)
-  const [stopping, setStopping] = useState(false)
-  const traceNodes = useMemo(() => parseAgentTrace(record.output, record.action.prompt), [record.output, record.action.prompt])
-  const outcome = useMemo(() => extractTraceOutcome(record), [record])
-
-  useEffect(() => {
-    const el = logRef.current
-    if (el && isRunning) el.scrollTop = el.scrollHeight
-  }, [record.output, isRunning])
-
-  useEffect(() => {
-    if (!expanded) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setExpanded(false) }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [expanded])
-
-  const copyOut = async () => {
-    if (!record.output) return
-    try {
-      await copyText(record.output)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1500)
-    } catch {}
-  }
-
-  const stopRun = async () => {
-    if (!record.terminal || stopping) return
-    setStopping(true)
-    try { await agentApi.killHerdr(record.terminal) } catch {}
-    finally { setStopping(false) }
-  }
-
-  const approvalInfo = useMemo(() => (isBlockedLive ? parseApprovalPrompt(record.output) : null), [isBlockedLive, record.output])
-
-  const renderApprovalBar = () => isBlockedLive && record.terminal && approvalInfo ? (
-    <div className="wf-trace-approve" role="alert">
-      <div className="wf-trace-approve-msg">
-        <Icon name="alert" />
-        <div>
-          <strong>{approvalInfo.title}</strong>
-          <span>{approvalInfo.selected ? tr('批准后将确认：{0}', approvalInfo.selected) : approvalInfo.question}</span>
-        </div>
-      </div>
-      {approvalInfo.subject && <pre className="wf-trace-approve-code">{approvalInfo.subject}</pre>}
-      <div className="wf-trace-approve-actions">
-        <WorkflowApprovalButtons terminal={record.terminal} signature={approvalInfo.signature} />
-        <button type="button" className="plain-button" onClick={() => void agentApi.focusHerdr(record.terminal!, 'focus').catch(() => {})}>
-          <Icon name="terminal" /><span>{tr('打开终端')}</span>
-        </button>
-      </div>
-    </div>
-  ) : null
-
-  return <>
-    <div className="wf-trace-console" data-running={record.status === 'running'}>
-      <div className="wf-trace-console-head">
-        <span className="wf-trace-console-title">
-          <i className="wf-live-dot" data-status={record.status} />
-          <span>{record.status === 'paused' ? tr('执行已暂停') : isBlockedLive ? tr('等待终端确认') : isRunning ? tr('实时执行 Trace') : tr('执行 Trace')}</span>
-          {traceNodes.length > 0 && <small>{tr('{0} 步', traceNodes.length)}</small>}
-        </span>
-        <div className="wf-trace-console-tools">
-          <div className="wf-trace-mode" role="tablist" aria-label={tr('Trace 视图')}>
-            <button type="button" role="tab" aria-selected={viewMode === 'tree'} onClick={() => setViewMode('tree')}>{tr('树状')}</button>
-            <button type="button" role="tab" aria-selected={viewMode === 'raw'} onClick={() => setViewMode('raw')}>{tr('原文')}</button>
-          </div>
-          {record.output && (
-            <button type="button" className="icon-button" title={copied ? tr('已复制') : tr('复制 Trace')} aria-label={tr('复制 Trace')}
-              onClick={() => void copyOut()}><Icon name={copied ? 'check' : 'copy'} /></button>
-          )}
-          <button type="button" className="icon-button" title={tr('放大查看 Trace')} aria-label={tr('放大查看 Trace')}
-            onClick={() => setExpanded(true)}><Icon name="expand" /></button>
-          {record.terminal && (
-            <button type="button" className="icon-button" title={tr('在 Herdr 终端中查看')} aria-label={tr('在 Herdr 终端中查看')}
-              onClick={() => void agentApi.focusHerdr(record.terminal!, 'focus').catch(() => {})}><Icon name="terminal" /></button>
-          )}
-          {isRunning && record.terminal && (
-            <button type="button" className="icon-button wf-trace-stop" disabled={stopping} title={tr('停止执行')} aria-label={tr('停止执行')}
-              onClick={() => void stopRun()}><Icon name="stop" /></button>
-          )}
-        </div>
-      </div>
-      {viewMode === 'tree' ? (
-        <div className="wf-atree-scroll">
-          <AgentTraceTree nodes={traceNodes} outcome={outcome} running={isRunning} />
-        </div>
-      ) : (
-        <pre ref={logRef} className="wf-trace-log">
-          {record.output || (isRunning ? tr('正在启动智能体，等待实时输出…') : tr('本次执行未捕获到终端输出'))}
-        </pre>
-      )}
-      {renderApprovalBar()}
-    </div>
-
-    {expanded && createPortal(
-      <div className="wf-prompt-scrim" role="dialog" aria-modal="true" aria-label={tr('执行 Trace 详情')}
-        onMouseDown={e => { if (e.target === e.currentTarget) setExpanded(false) }}>
-        <div className="wf-prompt-modal wf-trace-modal">
-          <header className="wf-prompt-modal-head">
-            <div className="wf-prompt-title">
-              <i className="wf-live-dot" data-status={record.status} />
-              <div>
-                <strong>{record.workflow_id} · {isRunning ? tr('实时执行 Trace') : tr('执行 Trace')}</strong>
-                <small>{[record.target, record.terminal].filter(Boolean).join(' · ')}</small>
-              </div>
-            </div>
-            <div className="wf-prompt-tools">
-              <div className="wf-trace-mode" role="tablist" aria-label={tr('Trace 视图')}>
-                <button type="button" role="tab" aria-selected={viewMode === 'tree'} onClick={() => setViewMode('tree')}>{tr('树状')}</button>
-                <button type="button" role="tab" aria-selected={viewMode === 'raw'} onClick={() => setViewMode('raw')}>{tr('原文')}</button>
-              </div>
-              {record.terminal && (
-                <button type="button" className="plain-button"
-                  onClick={() => void agentApi.focusHerdr(record.terminal!, 'focus').catch(() => {})}>
-                  <Icon name="terminal" /><span>{tr('打开终端')}</span>
-                </button>
-              )}
-              {isRunning && record.terminal && (
-                <button type="button" className="plain-button wf-trace-stop" disabled={stopping} onClick={() => void stopRun()}>
-                  <Icon name="stop" /><span>{tr('停止')}</span>
-                </button>
-              )}
-              <button type="button" className="plain-button" disabled={!record.output} onClick={() => void copyOut()}>
-                <Icon name={copied ? 'check' : 'copy'} /><span>{copied ? tr('已复制') : tr('复制')}</span>
-              </button>
-              <button type="button" className="primary-button" onClick={() => setExpanded(false)}>
-                <Icon name="check" /><span>{tr('关闭')}</span>
-              </button>
-            </div>
-          </header>
-          {viewMode === 'tree' ? (
-            <div className="wf-atree-modal-scroll">
-              <AgentTraceTree nodes={traceNodes} outcome={outcome} running={isRunning} modal />
-            </div>
-          ) : (
-            <pre className="wf-trace-modal-log">
-              {record.output || (isRunning ? tr('正在启动智能体，等待实时输出…') : tr('本次执行未捕获到终端输出'))}
-            </pre>
-          )}
-          {renderApprovalBar()}
-        </div>
-      </div>,
-      document.body,
-    )}
-  </>
-}
-
-function TraceSpanRow({record: r, labels, locate}: {record: WorkflowRecord; labels: Record<string, string>; locate?: LocateAction}) {
-  const a = r.action, kind = a.type as Block, jump = locate?.(r)
-  const isBlockedLive = r.status === 'blocked' && !!r.terminal && !r.finished_at
-  const isRunning = r.status === 'running' || isBlockedLive
-  const [tick, setTick] = useState(() => Date.now())
-  useEffect(() => {
-    if (!isRunning) return
-    const id = window.setInterval(() => setTick(Date.now()), 1000)
-    return () => window.clearInterval(id)
-  }, [isRunning])
-  const elapsedMs = isRunning ? Math.max(0, tick - new Date(r.time).getTime()) : r.duration_ms
-  const durLabel = formatDuration(elapsedMs)
-  const isAgentPrompt = a.type === 'agent_prompt'
-  const detail = a.type === 'scaffold' ? r.target || a.title : a.field ? `${a.field} = ${a.value}` : isAgentPrompt ? '' : (a.prompt || a.command)
-  const hasTraceConsole = isAgentPrompt && (isRunning || !!r.output || !!r.terminal)
-
-  return <div className="wf-span" data-running={isRunning}>
-    <div className="wf-span-meta">
-      {jump ? <button type="button" className="wf-span-link" title={tr('在画布上定位')} onClick={jump}><b>{r.workflow_id}</b></button>
-        : <b>{r.workflow_id}</b>}
-      {durLabel && <span className="wf-span-dur">{durLabel}</span>}
-      <span data-status={r.status}>{isRunning && <i className="wf-live-dot" data-status={r.status} />}{isBlockedLive ? tr('等待确认') : (labels[r.status] || r.status)}</span>
-    </div>
-    <div className="wf-span-head">
-      <strong data-kind={kind}><Icon name={blockIcon[kind]} />{blockLabel(kind) || a.type}</strong>
-      {r.target && r.target !== r.path && r.target !== detail && <span className="wf-span-target">{r.target}</span>}
-    </div>
-    {detail && <span className="wf-span-detail">{detail}</span>}
-    {hasTraceConsole && <TraceConsole record={r} />}
-    {isAgentPrompt && a.prompt && (
-      <details className="wf-span-prompt">
-        <summary>
-          <Icon name="right" />
-          <span>{tr('查看提示词')}</span>
-          <small>{tr('{0} 字', a.prompt.length)}</small>
-        </summary>
-        <pre>{a.prompt}</pre>
-      </details>
-    )}
-    {r.error && <span className="inline-error">{r.error}</span>}
-  </div>
-}
-
 function Trace({trace, newest, locate}: {trace: WorkflowTrace; newest: boolean; locate?: LocateAction}) {
   const [open, setOpen] = useState(newest || trace.running > 0 || trace.failed > 0 || trace.blocked > 0)
   useEffect(() => {
@@ -433,14 +128,6 @@ function Trace({trace, newest, locate}: {trace: WorkflowTrace; newest: boolean; 
     : trace.trigger.startsWith('schedule: ')
       ? describeCron(trace.trigger.slice('schedule: '.length))
       : trace.trigger
-  function tree(spans: TraceSpan[]) {
-    return <ul>{spans.map(({record: r, children}, i) => (
-      <li key={r.id || i}>
-        <TraceSpanRow record={r} labels={labels} locate={locate} />
-        {children.length > 0 && tree(children)}
-      </li>
-    ))}</ul>
-  }
   return <details className="wf-trace" data-running={trace.running > 0} open={open} onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>
       <Icon name="right" /><b>{trace.path}</b>
@@ -453,7 +140,7 @@ function Trace({trace, newest, locate}: {trace: WorkflowTrace; newest: boolean; 
         {trace.blocked > 0 && <span data-status="blocked">{labels.blocked} {trace.blocked}</span>}
       </span>
     </summary>
-    {open && tree(trace.roots)}
+    {open && <TraceWaterfall roots={trace.roots} locate={locate}/>}
   </details>
 }
 
@@ -1027,6 +714,15 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
         </div>
       </header>
 
+      {pendingRunJob?.root === root && <div className="wf-sync-bar wf-run-choice" role="group"
+        aria-label={tr('确认立即执行')} onKeyDown={e => {
+          if (e.key === 'Escape') {e.stopPropagation(); setPendingRunJob(null)}
+        }}>
+        <span>{pendingRunJob.job.name || pendingRunJob.job.workflow_id} · {tr('下次计划执行')} {formatUpcomingRun(pendingRunJob.job.next_run)?.clock} · {describeCron(pendingRunJob.job.cron)}</span>
+        <button type="button" className="plain-button" disabled={busy} onClick={() => void executeRunNow(pendingRunJob.job.workflow_id, true, pendingRunJob.root)}>{tr('执行并跳过下次')}</button>
+        <button type="button" className="plain-button" disabled={busy} onClick={() => void executeRunNow(pendingRunJob.job.workflow_id, false, pendingRunJob.root)}>{tr('仅立即执行')}</button>
+        <button autoFocus type="button" className="text-button" disabled={busy} onClick={() => setPendingRunJob(null)}>{tr('取消')}</button>
+      </div>}
       {confirm && <div className="wf-confirm" role="alert">
         <span>{confirm === 'discard' ? tr('放弃未保存的工作流更改？') : tr('删除工作流“{0}”？', flow.name || flow.id)}</span>
         <button className="plain-button" autoFocus onClick={() => setConfirm(null)}>{tr('取消')}</button>
@@ -1174,13 +870,5 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
       </div>
     ))}
   </div>
-  {pendingRunJob?.root === root && (
-    <WorkflowRunDialog
-      job={pendingRunJob.job}
-      busy={busy}
-      onConfirm={skipNext => void executeRunNow(pendingRunJob.job.workflow_id, skipNext, pendingRunJob.root)}
-      onClose={() => setPendingRunJob(null)}
-    />
-  )}
   </>
 }

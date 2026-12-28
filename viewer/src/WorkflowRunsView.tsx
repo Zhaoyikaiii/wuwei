@@ -1,5 +1,5 @@
 import {defaultHerdrAgent, herdrAgentId, herdrAgents} from './agentModels'
-import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
+import {useEffect, useMemo, useRef, useState} from 'react'
 import {WorkflowAIChat} from './WorkflowAIChat'
 import {AgentModelPicker} from './AgentModelPicker'
 import {SuggestionRequest, WorkflowSuggestions, type FollowUpThread, type RunSuggestions} from './WorkflowSuggestions'
@@ -9,11 +9,11 @@ import {agentApi, copyText, workflowApi, errorText, type AgentProvider} from './
 import {Icon} from './Icon'
 import {tr} from './i18n.ts'
 import type {WorkflowView, WorkflowRecord} from './mygo'
-import {WorkflowApprovalButtons, WorkflowPauseButton, WorkflowScheduleButton} from './WorkflowControls'
-import {blockIcon, blockLabel} from './WorkflowCanvas'
+import {WorkflowDecisions, WorkflowPauseButton, WorkflowScheduleButton} from './WorkflowControls'
+import {TraceWaterfall} from './TraceWaterfall'
 import {
-  describeCron, describeRun, runFollowUpContext, extractTraceOutcome, formatDuration, formatUpcomingRun, latestRuns, liveRun, parseAgentTrace, parseApprovalPrompt,
-  levelLabel, runLevels, type RunLevel, type AgentTraceNode, type Block, type TraceOutcome, type WorkflowFocusRequest,
+  describeCron, describeRun, runFollowUpContext, extractTraceOutcome, formatDuration, formatUpcomingRun, latestRuns, liveRun, parseAgentTrace,
+  levelLabel, runLevels, type RunLevel, type AgentTraceNode, type TraceOutcome, type WorkflowFocusRequest,
 } from './workflows'
 
 const traceNodeIcon: Record<AgentTraceNode['kind'], string> = {
@@ -79,14 +79,14 @@ function AgentTraceTree({nodes, outcome, running, hideResultBanner}: {nodes: Age
   return <ol className="wf-atree wf-atree-stage">
     {nodes.map((node, i) => {
       const hasBody = !!(node.detail || node.children?.length)
-      const defaultOpen = node.kind === 'result' || node.kind === 'approval' || node.kind === 'command' || i === nodes.length - 1
+      if (node.kind === 'thought') return null
       return <li key={node.id} className="wf-atree-item" data-kind={node.kind}>
         <span className="wf-atree-rail" aria-hidden="true">
           <span className="wf-atree-node"><Icon name={traceNodeIcon[node.kind]} /></span>
           {(i < nodes.length - 1 || running) && <i className="wf-atree-stem" />}
         </span>
         {hasBody ? (
-          <details className="wf-atree-branch" open={defaultOpen}>
+          <details className="wf-atree-branch">
             <summary>
               <Icon name="right" />
               <b>{node.title}</b>
@@ -122,15 +122,13 @@ function AgentTraceTree({nodes, outcome, running, hideResultBanner}: {nodes: Age
   </ol>
 }
 
-function AgentSpanStage({record, viewMode, children}: {record: WorkflowRecord; viewMode: 'tree' | 'raw'; children?: ReactNode}) {
+function AgentSpanStage({record, viewMode}: {record: WorkflowRecord; viewMode: 'tree' | 'raw'}) {
   const live = liveRun(record)
-  const isBlockedLive = live && record.status === 'blocked'
   const paused = live && record.status === 'paused'
   const isRunning = live && !paused
   const logRef = useRef<HTMLPreElement>(null)
   const traceNodes = useMemo(() => parseAgentTrace(record.output, record.action.prompt), [record.output, record.action.prompt])
   const outcome = useMemo(() => extractTraceOutcome(record), [record])
-  const approvalInfo = useMemo(() => (isBlockedLive ? parseApprovalPrompt(record.output) : null), [isBlockedLive, record.output])
 
   useEffect(() => {
     const el = logRef.current
@@ -138,25 +136,6 @@ function AgentSpanStage({record, viewMode, children}: {record: WorkflowRecord; v
   }, [record.output, isRunning, viewMode])
 
   return <div className="wf-stage-agent">
-    {isBlockedLive && record.terminal && approvalInfo && (
-      <div className="wf-trace-approve wf-stage-approve" role="alert">
-        <div className="wf-trace-approve-msg">
-          <Icon name="alert" />
-          <div>
-            <strong>{approvalInfo.title}</strong>
-            <span>{approvalInfo.selected ? tr('批准后将确认：{0}', approvalInfo.selected) : approvalInfo.question}</span>
-          </div>
-        </div>
-        {approvalInfo.subject && <pre className="wf-trace-approve-code">{approvalInfo.subject}</pre>}
-        <div className="wf-trace-approve-actions">
-          <WorkflowApprovalButtons terminal={record.terminal} signature={approvalInfo.signature} />
-          <button type="button" className="plain-button" onClick={() => void agentApi.focusHerdr(record.terminal!, 'focus').catch(() => {})}>
-            <Icon name="terminal" /><span>{tr('打开终端')}</span>
-          </button>
-        </div>
-      </div>
-    )}
-
     {record.error && <div role="alert" className="inline-error wf-stage-error"><Icon name="alert" /><span>{record.error}</span></div>}
 
     <div className="wf-stage-trace-box" data-running={live && record.status === 'running'}>
@@ -167,7 +146,6 @@ function AgentSpanStage({record, viewMode, children}: {record: WorkflowRecord; v
           {record.output || (paused ? tr('执行已暂停') : isRunning ? tr('正在启动智能体，等待实时输出…') : tr('本次执行未捕获到终端输出'))}
         </pre>
       )}
-      {children}
     </div>
 
     {record.action.prompt && (
@@ -416,7 +394,6 @@ export function WorkflowRunsView({
         sourcePath: primaryRecord.note_path || workflowRecords?.get(primaryRecord.workflow_id)}}
       choose={openThread} dismiss={() => showSuggestions(false)} retry={() => showSuggestions(true)} />
   </div> : null
-  const traceHost = activeRecords.filter(r => r.action.type === 'agent_prompt').at(-1)
 
   const latestByWorkflow = useMemo(() => latestRuns(recentRecords), [recentRecords])
 
@@ -616,7 +593,7 @@ export function WorkflowRunsView({
             )}
             {primaryRecord.action.type === 'agent_prompt' && (
               <div className="wf-trace-mode" role="tablist" aria-label={tr('Trace 视图')}>
-                <button type="button" role="tab" aria-selected={viewMode === 'tree'} onClick={() => setViewMode('tree')}>{tr('树状')}</button>
+                <button type="button" role="tab" aria-selected={viewMode === 'tree'} onClick={() => setViewMode('tree')}>{tr('时间轴')}</button>
                 <button type="button" role="tab" aria-selected={viewMode === 'raw'} onClick={() => setViewMode('raw')}>{tr('原文')}</button>
               </div>
             )}
@@ -677,30 +654,12 @@ export function WorkflowRunsView({
               </button>}
             </div>}
           </section>}
-          {activeRecords.map((rec, idx) => {
-            if (rec.action.type === 'agent_prompt') {
-              return <div key={(rec.id || idx) + ':' + rec.time}>
-                {rec !== primaryRecord && liveRun(rec) && <div className="wf-stage-step-head">
-                  <strong>{rec.target || rec.action.id}</strong>
-                  <WorkflowPauseButton root={root} record={rec} onSaved={onRunUpdated} onError={onError} />
-                </div>}
-                <AgentSpanStage record={rec} viewMode={viewMode}>{rec === traceHost && followTrace}</AgentSpanStage>
-              </div>
-            }
-            const kind = rec.action.type as Block
-            const detail = rec.action.type === 'scaffold' ? rec.target || rec.action.title
-              : rec.action.field ? `${rec.action.field} = ${rec.action.value}` : rec.action.command
-            return <div key={(rec.id || idx) + ':' + rec.time} className="wf-stage-step-card">
-              <div className="wf-stage-step-head">
-                <strong data-kind={kind}><Icon name={blockIcon[kind]} />{blockLabel(kind) || rec.action.type}</strong>
-                {rec.target && <code>{rec.target}</code>}
-                {!!rec.duration_ms && <small>{formatDuration(rec.duration_ms)}</small>}
-              </div>
-              {detail && <p>{detail}</p>}
-              {rec.error && <span className="inline-error">{rec.error}</span>}
-            </div>
-          })}
-          {!traceHost && followTrace && <div className="wf-stage-trace-box">{followTrace}</div>}
+          <WorkflowDecisions records={activeRecords}/>
+          <TraceWaterfall roots={activeTrace.roots} raw={viewMode === 'raw'}
+            controls={rec => rec !== primaryRecord && liveRun(rec) &&
+              <WorkflowPauseButton root={root} record={rec} onSaved={onRunUpdated} onError={onError}/>}
+            details={rec => rec.action.type === 'agent_prompt' ? <AgentSpanStage record={rec} viewMode={viewMode}/> : null}/>
+          {followTrace}
         </div>
       </> : filter !== 'all' ? (
         <div className="wf-empty">
@@ -710,7 +669,7 @@ export function WorkflowRunsView({
       ) : (
         <div className="wf-empty">
           <b>{tr('暂无运行记录')}</b>
-          <p>{tr('触发工作流或点击左侧「立即执行」，此处将大屏实时展示树状执行 Trace 与结论摘要。')}</p>
+          <p>{tr('从时间轴展开步骤，查看工具调用、结果和终端输出。')}</p>
           {scheduled[0] && (
             <button type="button" className="primary-button" disabled={busy || dirty} onClick={() => onRunJob(scheduled[0].workflow_id)}>
               <Icon name="play" />{tr('立即执行')} {scheduled[0].name || scheduled[0].workflow_id}

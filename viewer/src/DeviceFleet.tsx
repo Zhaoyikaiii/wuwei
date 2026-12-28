@@ -1,11 +1,11 @@
+import {UsageMeter} from './UsageMeter'
 import {useState} from 'react'
 import {readStorage} from './api'
-import {checkedPrices, fleetSummary, tokenKinds, type ModelPrices} from './fleetModel'
+import {priceKey, checkedPrices, fleetSummary, tokenKinds, type ModelPrices} from './fleetModel'
 import {getLocale, tr} from './i18n'
 import {deviceBytes} from './machineModel'
 import type {DeviceProfile, HerdrMachine, TokenBreakdown} from './mygo'
 
-const priceKey = 'wuwei.hostd.prices.v1'
 type Fleet = ReturnType<typeof fleetSummary>
 
 function estimate(row: Pick<Fleet, 'usd' | 'priced' | 'sessions'>) {
@@ -68,13 +68,12 @@ function ProjectRanking({fleet}: {fleet:Fleet}) {
           <strong>{row.name ? (row.repo ? row.name : tr('目录 {0}', row.name)) : tr('未归属')}</strong>
           <code>{[...row.hosts].join(' · ')}</code>
         </div>
+        {fleet.tokens > 0n && row.metered ? <UsageMeter label={row.name || tr('未归属')}
+          percent={100 * Number(row.tokens) / Number(fleet.tokens)}/> : <span/>}
         <div className="fleet-number">
           <code>{row.metered ? row.tokens.toLocaleString(getLocale()) + ' Token' : '—'}</code>
           <code>{estimate(row)}</code>
         </div>
-        {fleet.tokens > 0n && <div className="fleet-track" aria-hidden="true">
-          <i style={{width:100 * Number(row.tokens) / Number(fleet.tokens) + '%'}} />
-        </div>}
       </li>)}
     </ol>
     {fleet.projects.length > 5 && <button type="button" className="text-button" onClick={() => setAll(!all)}>

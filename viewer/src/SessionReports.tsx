@@ -1,3 +1,4 @@
+import {UsageMeter} from './UsageMeter'
 import {useState} from 'react'
 import {useQuery} from '@tanstack/react-query'
 import {agentApi, errorText} from './api'
@@ -41,6 +42,7 @@ export function SessionTotals({report}: {report: ReturnType<typeof useSessionRep
     {rows.map(r => <div key={r.address}>
       <strong title={r.title}>{r.title}</strong>
       <span>{[r.machine || tr('本机'), r.provider].filter(Boolean).join(' · ')}</span>
+      {r.tokens != null && total > 0 ? <UsageMeter label={r.title} percent={100 * r.tokens / total}/> : <span/>}
       {r.tokens != null ? <code>{r.tokens.toLocaleString()}</code> : <small>{issue(r)}</small>}
     </div>)}
   </section>

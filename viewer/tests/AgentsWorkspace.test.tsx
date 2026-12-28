@@ -4,6 +4,8 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, test, vi} from 'vitest'
 import {setLanguage} from '../src/i18n'
+import {Desk, type useDesk} from '../src/desk'
+import {createWorkflowApprovals} from '../src/workflowApprovals'
 import {AgentsWorkspace} from '../src/shell/AgentsWorkspace'
 import {restoreDismissedSessions} from '../src/shell/dismissedSessions'
 import {WorkspaceDrafts} from '../src/WorkspaceDrafts'
@@ -82,8 +84,11 @@ function renderWorkspace(rows: InboxRow[], initialKey = '') {
   return act(async () => {
     root.render(
       <QueryClientProvider client={client}>
+        <Desk.Provider value={{approvals:createWorkflowApprovals(vi.fn())} as ReturnType<typeof useDesk>}>
         <WorkspaceDrafts>
           <AgentsWorkspace
+            workflows={[]}
+            refreshWorkflows={vi.fn()}
             board={board}
             agents={agents}
             inbox={inbox}
@@ -92,6 +97,7 @@ function renderWorkspace(rows: InboxRow[], initialKey = '') {
             onOpenInboxDialog={vi.fn()}
           />
         </WorkspaceDrafts>
+        </Desk.Provider>
       </QueryClientProvider>,
     )
   })

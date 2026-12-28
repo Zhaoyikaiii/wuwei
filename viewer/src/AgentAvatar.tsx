@@ -19,7 +19,7 @@ export const AgentAvatar = memo(function AgentAvatar({state}: {state: StateId}) 
   return <div className="agent-avatar" data-state={state} aria-hidden="true">
     {status !== 'ready' && <Icon name="message" />}
     {typeof WebGL2RenderingContext !== 'undefined' && <Suspense fallback={null}>
-      <Bloub size={28} shape="pebble" color="#398074" state={state}
+      <Bloub size={28} shape="pebble" color={getComputedStyle(document.documentElement).getPropertyValue('--aui-avatar').trim() as `#${string}`} state={state}
         paused={reduce || state === 'idle' || state === 'sleep'} onRenderStatus={setStatus} />
     </Suspense>}
   </div>

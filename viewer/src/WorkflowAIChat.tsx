@@ -16,7 +16,8 @@ import {AgentModelPicker} from './AgentModelPicker'
 import {followUpPlans, planRequest} from './followUpPlans'
 import {resumeFollowUpPrompt, retryRequest} from './followUpHistory'
 import {buildDirectFollowUpPrompt, buildFollowUpPrompt, combineFollowUpDrafts, followUpDirections, followUpDraftKey, followUpSpan, type FollowUpIdea, type FollowUpSpan} from './workflowFollowUp'
-import type {ToolEvent} from './mygo'
+import {AgentTools} from './ToolCallRow'
+import {AgentPermissions, HerdrInput} from './AgentPermissions'
 
 const uid = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
 function makeWorkflowCard(provider: string): AgentCardState {
@@ -28,23 +29,7 @@ function makeWorkflowCard(provider: string): AgentCardState {
   }
 }
 
-function WorkflowToolRow({tool}: {tool: ToolEvent}) {
-  const [open, setOpen] = useState(false)
-  const done = tool.status === 'completed', failed = tool.status === 'failed' || tool.status === 'error'
-  return <div className="agent-tool" data-wuwei={tool.is_wuwei_mcp} data-status={tool.status || 'in_progress'}>
-    <button type="button" className="agent-tool-head" onClick={() => setOpen(v => !v)} aria-expanded={open}>
-      <span className="agent-tool-badge">{tool.is_wuwei_mcp ? 'Wuwei MCP' : tr('外部工具')}</span>
-      <span className="agent-tool-title" title={tool.name || tool.title}>{tool.title || tool.name || tool.id}</span>
-      <span className="agent-tool-state">{tool.status === 'cancelled' ? tr('已停止') : failed ? tr('失败') : done ? tr('完成') : tr('执行中…')}</span>
-    </button>
-    {open && (tool.input || tool.output) && <div className="agent-tool-detail">
-      {tool.input && <div><small>{tr('输入')}</small><pre>{tool.input}</pre></div>}
-      {tool.output && <div><small>{tr('输出')}</small><pre>{tool.output}</pre></div>}
-    </div>}
-  </div>
-}
-
-function WorkflowMsg({msg, providerLabel}: {msg: AgentMessage; providerLabel: string}) {
+function WorkflowMsg({msg, providerLabel, retry}: {msg: AgentMessage; providerLabel: string; retry?: (text: string) => Promise<boolean>}) {
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
@@ -64,8 +49,7 @@ function WorkflowMsg({msg, providerLabel}: {msg: AgentMessage; providerLabel: st
   ), [msg.role, msg.text])
   if (msg.role === 'user') return <div className="agent-msg user"><div className="agent-bubble">{msg.text}</div></div>
   return <div className="agent-msg assistant">
-    {msg.thought && <details className="agent-thought"><summary>{tr('思考过程')}</summary><pre>{msg.thought}</pre></details>}
-    {!!msg.tools?.length && <div className="agent-tools">{msg.tools.map(t => <WorkflowToolRow key={t.id} tool={t} />)}</div>}
+    <AgentTools tools={msg.tools} retry={retry}/>
     {doc ? <div className="agent-markdown"><Reading doc={doc} open={() => {}} messageLink={() => undefined} /></div> : !msg.done && !msg.error ? <div className="agent-typing">{tr('正在处理…')}</div> : null}
     {msg.cancelled && <div className="agent-typing">{tr('已停止生成')}</div>}
     {msg.error && <div className="agent-inline-error" role="alert">{msg.error}</div>}
@@ -125,6 +109,7 @@ export function WorkflowAIChat({active, flow, error, dirty, followUp, pick, idea
   const request = hasDraft ? combineFollowUpDrafts(parts.map(p => p.text)) : input
   const cardRef = useRef(card); cardRef.current = card
   const pendingRef = useRef<Promise<unknown> | null>(null)
+  const following = useRef(true)
   const feedRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const submitted = useRef<Pick<FollowUpSpan, 'id' | 'directions' | 'started' | 'scope'> | undefined>(undefined)
@@ -185,7 +170,7 @@ export function WorkflowAIChat({active, flow, error, dirty, followUp, pick, idea
   const providerLabel = providerDisplayName(card.provider, list)
   const terminals = useMemo(() => [...(herdr?.terminals || [])].sort((a, b) => Number(!!b.in_vault) - Number(!!a.in_vault)), [herdr?.terminals])
   const liveTerm = card.terminal ? terminals.find(t => t.address === card.terminal) : undefined
-  const isBlocked = !!card.terminal && (card.status === 'blocked' || liveTerm?.status === 'blocked')
+  const isBlocked = !!card.terminal && (card.status === 'blocked' || liveTerm?.status === 'blocked' || liveTerm?.status === 'permission')
   const viewing = !!card.terminal && !!card.sessionId && !!card.generation
   const busy = !!card.turnId
   const locked = busy || card.policyPending || card.status === 'connecting'
@@ -211,7 +196,7 @@ export function WorkflowAIChat({active, flow, error, dirty, followUp, pick, idea
   const chosen = choice && choice.turn === reply?.id ? plans.find(plan => plan.id === choice.id) : undefined
 
   useEffect(() => {
-    if (active && feedRef.current) feedRef.current.scrollTop = mapOpen ? 0 : feedRef.current.scrollHeight
+    if (active && following.current && feedRef.current) feedRef.current.scrollTop = mapOpen ? 0 : feedRef.current.scrollHeight
   }, [active, mapOpen, card.messages, card.permissions.length, isBlocked, offerResolution])
   useEffect(() => {
     if (active && !pick) inputRef.current?.focus({preventScroll: true})
@@ -256,7 +241,7 @@ export function WorkflowAIChat({active, flow, error, dirty, followUp, pick, idea
 
   async function sendText(rawText: string, direct?: FollowUpIdea, retry?: {provider: string; scope: string[] | null}) {
     const previous = cardRef.current, trimmed = rawText.trim()
-    if (!trimmed || !root || locked || pendingRef.current) return
+    if (!trimmed || !root || locked || pendingRef.current) return false
     const cur = retry ? {...makeWorkflowCard(retry.provider), sendContext: retry.scope !== null} : previous
     const turn = uid('turn')
     let payload = trimmed
@@ -289,10 +274,12 @@ export function WorkflowAIChat({active, flow, error, dirty, followUp, pick, idea
       })
       pendingRef.current = req
       await req
+      return true
     } catch (e) {
       setCard(prev => applyAgentEvent(prev, {
         card_id: cur.id, turn_id: turn, generation: prev.generation || 0, session_id: prev.sessionId, type: 'error', error: errorText(e),
       }))
+      return false
     } finally { pendingRef.current = null }
   }
 
@@ -412,7 +399,9 @@ export function WorkflowAIChat({active, flow, error, dirty, followUp, pick, idea
       <HerdrScreen key={card.generation} id={card.id} generation={card.generation!} live={liveTerm} save={() => {}} />
     )}
 
-    <div className={viewing && !mapOpen ? 'agent-notices' : 'agent-feed wf-ai-feed'} ref={feedRef}>
+    <div className={viewing && !mapOpen ? 'agent-notices' : 'agent-feed wf-ai-feed'} ref={feedRef} onScroll={({currentTarget: el}) => {
+      following.current = mapOpen || el.scrollHeight - el.scrollTop - el.clientHeight < 32
+    }}>
       {reviewing && mapOpen && <WorkflowFollowUpMap report={followUp} focus={targets} selected={selected} options={options}
         includeContext={card.sendContext} chooseDirections={chooseDirections}
         chooseTargets={next => { setAutoScope(false); setTargets(next) }} />}
@@ -436,23 +425,18 @@ export function WorkflowAIChat({active, flow, error, dirty, followUp, pick, idea
           <button type="button" className="text-button" onClick={() => openSettings('agent')}>{tr('AI 设置')}</button>
         </div>
       )}
-      {!viewing && !reviewing && card.messages.map(m => <WorkflowMsg key={m.id} msg={m} providerLabel={providerLabel} />)}
+      {!viewing && !reviewing && card.messages.map(m => <WorkflowMsg key={m.id} msg={m} providerLabel={providerLabel}
+        retry={!locked && m === card.messages.at(-1) ? text => sendText(text) : undefined} />)}
 
       {card.error && (viewing || card.error !== card.messages.at(-1)?.error) && (
         <div className="agent-inline-error" role="alert">{card.error}</div>
       )}
 
-      {isBlocked && card.terminal && (
-        <div className="agent-permission herdr-blocked" role="alert">
-          <div className="agent-perm-head"><span className="agent-tool-badge">{card.terminal}</span><strong>{tr('终端正在等待交互确认')}</strong></div>
-          <div className="agent-perm-actions">
-            <button type="button" className="plain-button" onClick={() => void sendKeys(['up'])}>{tr('上一项 ↑')}</button>
-            <button type="button" className="plain-button" onClick={() => void sendKeys(['down'])}>{tr('下一项 ↓')}</button>
-            <button type="button" className="primary-button" onClick={() => void sendKeys(['enter'])}>{tr('确认 Enter')}</button>
-            <button type="button" className="plain-button" onClick={() => void sendKeys(['y', 'enter'])}>{tr('确认 y')}</button>
-            <button type="button" className="plain-button" onClick={() => void sendKeys(['esc'])}>{tr('取消 Esc')}</button>
-          </div>
-        </div>
+      <AgentPermissions key={card.id} permissions={card.permissions} resolved={id => setCard(cur =>
+        cur.id === card.id ? {...cur, permissions:cur.permissions.filter(p => p.request_id !== id)} : cur)}/>
+      {card.terminal && (
+        <HerdrInput blocked={isBlocked && !card.permissions.length} key={card.terminal} root={root} terminal={card.terminal} live={liveTerm}
+          keys={keys => void sendKeys(keys)}/>
       )}
     </div>
 

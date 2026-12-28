@@ -50,8 +50,7 @@
 }
 
 @container (min-width: 800px) {
-  .library[data-open=true]:not([data-peek=true]) ~ .scope-tools,
-  .library[data-open=true]:not([data-peek=true]) ~ .workflow-space .wf-minimized {
+  .library[data-open=true]:not([data-peek=true]) ~ .scope-tools {
     left: calc(var(--sidebar-width) + 16px);
   }
   .library[data-open=true]:not([data-peek=true]) ~ .global-plot .canvas-toolbar {
@@ -174,24 +173,9 @@
       box-shadow: var(--aui-shadow-popover);
       pointer-events: auto;
     }
-    .canvas-controls :is(.global-camera, .canvas-tools, .personal-launch) {
-      background: transparent;
-      box-shadow: none;
-      min-height: 28px;
-      padding-block: 0;
-      border-radius: var(--aui-radius-sm);
-    }
     .canvas-controls :is(.global-camera, .canvas-tools) { padding-inline: 0; }
     .canvas-controls .global-camera { border-right: 1px solid var(--aui-border); padding-right: 4px; border-radius: 0; }
     .canvas-controls .canvas-tools { padding-inline: 2px; border-radius: 0; }
-    .canvas-controls .personal-launch {
-      height: 28px;
-      margin-left: 2px;
-      padding-inline: 9px;
-      border-left: 1px solid var(--aui-border);
-      border-radius: var(--aui-radius-sm);
-      font-size: 12px;
-    }
   }
   @container canvas (416px <= width < 760px) {
     .canvas-controls { display: grid; grid-template-columns: minmax(0, auto) auto; }
@@ -202,7 +186,6 @@
       padding: 0;
     }
     .canvas-controls .canvas-tools { border-top: 1px solid var(--aui-border); padding-top: 4px; }
-    .canvas-controls .personal-launch { grid-area: 1 / 2 / 3 / 3; height: 100%; margin: 0; border-left: 1px solid var(--aui-border); }
   }
 }
 
@@ -220,7 +203,7 @@
 .global-camera button.zoom-value { width: 46px; font-size: 11px; font-weight: 500; color: var(--aui-text); }
 
 /* Activity badges anchored cleanly inside toolbar bounds */
-.wf-launch, .herdr-launch, .inbox-trigger { position: relative; }
+.herdr-launch, .inbox-trigger { position: relative; }
 .launcher-summary {
   position: absolute;
   width: 1px;
@@ -494,8 +477,6 @@
 .card-pin[aria-pressed=true] .icon { fill: currentColor; }
 .card-handle .close-card:hover,
 .group-note-close:enabled:hover { color: var(--aui-danger); }
-.card-ai-btn, .card-handle .card-ai-btn[aria-pressed=true] { color: var(--aui-accent); }
-.card-ai-btn[aria-pressed=true] { background: var(--aui-active); }
 
 /* Tabbed note cards */
 .card-tab-strip {
@@ -674,4 +655,3 @@
 .dock-close .icon { width: 9px; height: 9px; stroke-width: 2.5; }
 .dock-item:is(:hover, :focus-within) .dock-close { opacity: 1; pointer-events: auto; }
 .dock-close:hover { color: var(--aui-on-accent); background: var(--aui-danger); }
-

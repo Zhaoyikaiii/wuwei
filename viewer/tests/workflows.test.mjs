@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import test from 'node:test'
-import {approvalKey, createWorkflowApprovals} from '../src/workflowApprovals.ts'
+import {approvalKey, createWorkflowApprovals, matchesWorkflowPrompt} from '../src/workflowApprovals.ts'
 import {describeRun, findingLevel, latestRuns, liveRunIndicator, liveWorkflowRuns, runFollowUpContext, setScheduleEnabled} from '../src/workflows.ts'
 import {buildDirectFollowUpPrompt, buildFollowUpPrompt, buildIdeaPrompt, parseFollowUpIdeas, previewFollowUpTitles, combineFollowUpDrafts, followUpActivity, followUpDraftKey, followUpNotePath, toggleFollowUp, followUpDirections, followUpTargets, followUpSpan} from '../src/workflowFollowUp.ts'
 import {buildCron, buildTraces, buildWorkflowAIPrompt, clampWindowFrame, connect, defaultWindowFrame, describeCron, dragWindowFrame, duplicateFlow, extractTraceOutcome, fitView, formatUpcomingRun, freshID, hasTrigger, ids, isValidCron, layout, minWindowWidth, nextCronRuns, nodeHeight, nodeIssues, nodeWidth, parseAgentTrace, parseApprovalPrompt, parseSchedule, placeBlock, readDraft, removeNode, resizeWindowFrame, toFlow, writeDraft} from '../src/workflows.ts'
@@ -804,6 +804,21 @@ test('all workflow views share one decision per terminal and prompt until pollin
   assert.equal(approvals.state(key), undefined)
   assert.equal(await approvals.submit('t1', signature, 'approve'), false)
   assert.deepEqual(sends, [['t1', ['enter']], ['t1', ['esc']]])
+})
+
+test('workflow approval revalidates the entire command, terminal and run before sending', async () => {
+  const output = 'Requesting permission for:\n' + 'a'.repeat(136) + ' file1\nRun this command?'
+  const record = {id:'one', workflow_id:'check', causation_id:'run', terminal:'t1', status:'blocked', output}
+  assert.equal(matchesWorkflowPrompt(record, [{...record}]), true)
+  for (const change of [{id:'two'}, {terminal:'t2'}, {causation_id:'later'}, {status:'done'},
+    {finished_at:'now'}, {output:output.replace('file1','file2')}, {output:''}]) {
+    assert.equal(matchesWorkflowPrompt(record, [{...record, ...change}]), false)
+  }
+  const blank = {...record,output:''}
+  const approvals = createWorkflowApprovals(() => assert.fail('empty prompt must not send keys'))
+  approvals.observe('menu', [blank])
+  assert.equal(matchesWorkflowPrompt(blank, [blank]), false)
+  assert.equal(await approvals.submit('t1','empty','approve'),false)
 })
 
 test('failed decisions can retry and finished prompts cannot lock a later block', async () => {

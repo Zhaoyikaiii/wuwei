@@ -186,6 +186,7 @@ function kanbanFixture(responses, history, agent) {
     {path:'local.md', title:'核对发布日程', entity:'task', value:'blocked', content_hash:'local.md-v1'},
     {path:'running.md', title:'检查安装包', entity:'task', value:'in_progress', content_hash:'running.md-v1'},
   )
+  if (params.has('blocked')) others.find(t => t.path === 'docs.md').dependencies = ['running.md']
   if (projects) others.push(
     {path:'ship.md',title:'发布安装包',entity:'task',value:'todo',content_hash:'ship-v1',dependencies:['running.md']},
     {path:'review.md',title:'检查更新日志',entity:'task',value:'todo',content_hash:'review-v1'},
@@ -421,7 +422,8 @@ if (location.hash === '#personal') {
     '/api/graph': {nodes:[{title:'Demo',path:'demo.md'}],edges:[]},
     '/api/canvas/workspace': {aliases:{},folders:[],tags:[],schema:'',views:[],relations:[]},
     '/api/workspace/actions': [], '/api/agent/herdr/inbox': [], '/api/agent/providers': [],
-    '/api/mcp/status': {available:true,clients:[]},
+    '/api/mcp/status': {available:true,clients:[{name:agent.machine,state:'connected'}]},
+    '/api/agent/herdr': {available:true,terminals:[],machines:[{name:agent.machine,state:'connected'}]},
     '/api/agent/usage': {checked_at:time,providers:[
       {provider:'codex',name:'Codex',installed:true,status:'ok',plan:'Pro',updated_at:time,
         credits:'47778.35',tokens_today:0,tokens_total:106075,context_window:258400,

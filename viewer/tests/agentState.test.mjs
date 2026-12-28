@@ -251,3 +251,21 @@ test('submitting an annotation draft clears the composer and keeps the reply tar
   assert.equal(sent.selection, undefined)
   assert.equal(sent.initialPrompt, undefined)
 })
+
+test('ACP keeps first observed times, tool order and partial input without retaining thoughts', () => {
+  const step = (s, tool, now) => applyAgentEvent(s,{...event, type:'tool_call', tool},now)
+  let s = emit(first, 'thought_chunk', {text:'internal deliberation'})
+  assert.equal(s.messages.at(-1).thought, true)
+  assert.ok(!JSON.stringify(s).includes('internal deliberation'))
+  s = step(s, {id:'a', status:'pending', name:'read', input:'{"path":"a"}'}, 100)
+  s = step(s, {id:'b', status:'running'}, 120)
+  s = step(s, {id:'a', status:'completed'}, 610)
+  s = step(s, {id:'a', status:'running', output:'late result'}, 800)
+  const [a,b] = s.messages.at(-1).tools
+  assert.deepEqual([a.id,a.name,a.status,a.input,a.output,a.started,a.finished],
+    ['a','read','completed','{"path":"a"}','late result',100,610])
+  assert.equal(b.started,120)
+  assert.equal(b.finished,undefined)
+  const last = applyAgentEvent(s,{...event,type:'turn_done',stop_reason:'cancelled'},960).messages.at(-1)
+  assert.deepEqual(last.tools.map(t=>[t.status,t.finished]), [['completed',610],['cancelled',960]])
+})

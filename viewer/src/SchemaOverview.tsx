@@ -2,6 +2,7 @@ import {tr} from './i18n.ts'
 import {useEffect, useMemo, useState} from 'react'
 import {useMutation} from '@tanstack/react-query'
 import {deleteSharedView, errorText, explainNoteSchema, inspectSchema} from './api'
+import {VaultDiagnostics} from './VaultTools'
 import {useDesk} from './desk'
 import {format, nodeTypeLabel, typeColor} from './globalTypes'
 import {Icon} from './Icon'
@@ -201,12 +202,13 @@ export function SchemaOverview({explainPath = '', close, filterEntity, filterFol
   explainPath?: string; close: () => void; filterEntity: (entity: string) => void; filterFolder?: (folder: string) => void; runView: (view: SchemaView) => void
 }) {
   const {root, revision, refresh} = useDesk()
-  const [tab, setTab] = useState<'graph' | 'entities' | 'fields' | 'views' | 'raw'>('graph')
+  const [tab, setTab] = useState<'graph' | 'entities' | 'fields' | 'views' | 'diagnostics' | 'raw'>('graph')
   const [overview, setOverview] = useState<OverviewData | null>(null)
   const [explain, setExplain] = useState<NoteSchemaExplanation | null>(null)
   const [selection, setSelection] = useState<SchemaSelection>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [selectedView, setSelectedView] = useState('')
   const [confirmDelete, setConfirmDelete] = useState('')
   const remove = useMutation({
     networkMode: 'always',
@@ -318,6 +320,7 @@ export function SchemaOverview({explainPath = '', close, filterEntity, filterFol
               <button role="tab" aria-selected={tab === 'entities'} onClick={() => setTab('entities')}>{tr('实体与规则 ({0})', overview.entities.length)}</button>
               <button role="tab" aria-selected={tab === 'fields'} onClick={() => setTab('fields')}>{tr('属性与关系 ({0})', overview.properties.length + overview.relations.length)}</button>
               <button role="tab" aria-selected={tab === 'views'} onClick={() => setTab('views')}>{tr('快捷视图 ({0})', overview.views.length)}</button>
+              <button role="tab" aria-selected={tab === 'diagnostics'} onClick={() => setTab('diagnostics')}>{tr('诊断')}</button>
               <button role="tab" aria-selected={tab === 'raw'} onClick={() => setTab('raw')}>{tr('约定与源码')}</button>
             </div>
           )}
@@ -529,13 +532,14 @@ export function SchemaOverview({explainPath = '', close, filterEntity, filterFol
 
           {tab !== 'graph' && (
             <div className="schema-body schema-tab-scroll">
+              {tab === 'diagnostics' ? <section className="vault-tools"><VaultDiagnostics /></section> :
               <div className="schema-summary-grid">
                 <div className="schema-stat"><strong>{format(overview.files.length)}</strong><span>{tr('配置文件')}{localCount > 0 ? tr('（含 {0} 局部）', localCount) : overview.has_root_schema ? tr('（单根文件）') : tr('（默认）')}</span></div>
                 <div className="schema-stat"><strong>{format(groups.size)}</strong><span>{tr('实体类型（{0} 条规则）', format(overview.entities.length))}</span></div>
                 <div className="schema-stat"><strong>{format(overview.relations.length)}</strong><span>{tr('声明关系')}</span></div>
                 <div className="schema-stat"><strong>{format(overview.views.length)}</strong><span>{tr('快捷视图')}</span></div>
                 <div className="schema-stat" data-enforce={overview.enforce_lint}><strong>{overview.enforce_lint ? tr('严格护栏') : tr('宽松提示')}</strong><span>lint.enforce: {String(overview.enforce_lint)}</span></div>
-              </div>
+              </div>}
 
               {tab === 'entities' && (
                 <div className="schema-section">
@@ -632,11 +636,18 @@ export function SchemaOverview({explainPath = '', close, filterEntity, filterFol
                   ) : (
                     <div className="schema-card-list">
                       {overview.views.map((v) => {
+                        const expanded = v.name === selectedView
                         const confirming = confirmDelete === v.name, deleting = remove.isPending && remove.variables === v.name
                         return (
-                          <div className="schema-view-row" key={v.name}>
+                          <div className="schema-view-row" key={v.name} data-selected={expanded}
+                            onKeyDown={e => {if (e.key === 'Escape' && expanded) {e.stopPropagation(); setSelectedView('')}}}>
                             <div className="schema-entity-head">
-                              <strong>{v.name}</strong>
+                              <button type="button" aria-expanded={expanded} className="schema-view-toggle"
+                                onClick={() => setSelectedView(expanded ? '' : v.name)} title={v.name}>
+                                <Icon name={expanded ? 'down' : 'right'}/>
+                                <strong>{v.name}</strong>
+                                <span>{v.description || v.q || v.folder || v.entity}</span>
+                              </button>
                               <div className="flex-row">
                                 <button type="button" className="plain-button" disabled={remove.isPending} onClick={() => { close(); runView(v) }}>{tr('立即查询')}</button>
                                 {confirming ? (
@@ -649,18 +660,20 @@ export function SchemaOverview({explainPath = '', close, filterEntity, filterFol
                                 )}
                               </div>
                             </div>
-                            {v.description && <p className="schema-entity-desc">{v.description}</p>}
-                            <div className="schema-cond-list">
-                              {v.q && <span className="schema-chip">{tr('关键词「{0}」', v.q)}</span>}
-                              {v.anchor && <span className="schema-chip">{tr('起点：{0}', v.anchor)}</span>}
-                              {v.direction && <span className="schema-chip">{tr('方向：{0}', v.direction)}</span>}
-                              {v.relation && <span className="schema-chip">{tr('关系：{0}', v.relation)}</span>}
-                              {v.entity && <span className="schema-chip">{tr('实体：{0}', v.entity)}</span>}
-                              {v.folder && <span className="schema-chip">{tr('目录：{0}', v.folder)}</span>}
-                              {Object.entries(v.where || {}).map(([k, val]) => (
-                                <span className="schema-chip" key={k}>{k}: {typeof val === 'object' ? JSON.stringify(val) : String(val)}</span>
-                              ))}
-                            </div>
+                            <div className="schema-view-details" inert={!expanded}><div>
+                              {v.description && <p className="schema-entity-desc">{v.description}</p>}
+                              <div className="schema-cond-list">
+                                {v.q && <span className="schema-chip">{tr('关键词「{0}」', v.q)}</span>}
+                                {v.anchor && <span className="schema-chip">{tr('起点：{0}', v.anchor)}</span>}
+                                {v.direction && <span className="schema-chip">{tr('方向：{0}', v.direction)}</span>}
+                                {v.relation && <span className="schema-chip">{tr('关系：{0}', v.relation)}</span>}
+                                {v.entity && <span className="schema-chip">{tr('实体：{0}', v.entity)}</span>}
+                                {v.folder && <span className="schema-chip">{tr('目录：{0}', v.folder)}</span>}
+                                {Object.entries(v.where || {}).map(([k, val]) => (
+                                  <span className="schema-chip" key={k}>{k}: {typeof val === 'object' ? JSON.stringify(val) : String(val)}</span>
+                                ))}
+                              </div>
+                            </div></div>
                           </div>
                         )
                       })}

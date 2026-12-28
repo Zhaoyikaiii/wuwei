@@ -6,6 +6,7 @@ import {useDesk} from './desk'
 import {tr} from './i18n'
 import {Icon} from './Icon'
 import type {Draft} from './ProjectHub'
+import {DiscardDraft} from './DiscardDraft'
 import {propertyRuleFor, templateFolder} from './queryBuilder'
 import type {Schema} from './vault'
 
@@ -124,8 +125,7 @@ export function ProjectPlan({project, created, busy, draft, update, discard}: Dr
     <div className="project-inline">
       <button type="button" className="text-button" disabled={pending || partial}
         onClick={() => update({steps:[...steps,{title:'',task:'',after:-1}]})}>{tr('添加任务')}</button>
-      {(goal || steps.length > 0 || draft.folder !== undefined) && <button type="button" className="text-button" disabled={pending}
-        onClick={() => { if (window.confirm(tr('确认放弃'))) discard() }}>{tr('放弃草稿')}</button>}
+      {(goal || steps.length > 0 || draft.folder !== undefined) && <DiscardDraft disabled={pending} discard={discard}/>}
       {!!steps.length && <button type="button" className="primary-button" disabled={pending || !valid || !rule}
         onClick={() => void save()}>{tr('创建 {0} 条任务笔记',steps.filter(t=>!t.saved).length)}</button>}
     </div>

@@ -13,7 +13,7 @@
 .live-reading .reading>.reading-gap[data-rows="0"],.live-reading .reading>.reading-gap+*{margin-top:0}
 .live-reading .block-handle{
   position:absolute;opacity:0;left:-15px;top:0;width:15px;height:24px;cursor:grab;color:var(--aui-secondary);
-  border-radius:var(--aui-radius-sm);transition:opacity .12s;display:grid;place-items:center
+  border-radius:var(--aui-radius-sm);transition:opacity .12s var(--aui-ease);display:grid;place-items:center
 }
 .block-handle::before{content:"";width:10px;height:15px;background:radial-gradient(circle,currentColor 1px,transparent 1.3px) 0 0 / 5px 5px}
 .live-reading .inline-block:hover>.block-handle,.live-reading .block-handle:focus{opacity:1}
@@ -56,7 +56,7 @@ dialog.modal.block-dialog[open]{width:min(640px,92vw);padding:16px;display:flex;
 .image-stage img{display:block;width:100%;border-radius:var(--aui-radius-sm)}
 .image-stage .image-handle{position:absolute;right:-7px;top:calc(50% - 16px);width:14px;height:32px;cursor:ew-resize;touch-action:none}
 .image-stage[data-align=right] .image-handle{left:-7px;right:auto}
-.image-handle::after{content:"";display:block;background:var(--aui-accent);border-radius:3px;width:5px;height:24px;margin:auto;box-shadow:0 0 0 1px var(--aui-surface)}
+.image-handle::after{content:"";display:block;background:var(--aui-accent);border-radius:var(--aui-radius-sm);width:5px;height:24px;margin:auto;box-shadow:var(--aui-shadow-cutout)}
 .image-caption{width:100%;height:32px}
 dialog.modal.history-dialog[open]{width:min(860px,94vw)}
 .history-dialog .version-diff{min-height:100px;max-height:54vh;overflow:auto}
@@ -85,7 +85,7 @@ dialog.modal.focus-reader.focus-writer[open]{
 @container note-card (max-width:540px){.card-meta:has(.typewriter-toggle) .card-chars{display:none}}
 @container note-card (max-width:426px){.card-meta:has(.typewriter-toggle) .card-entity-badge span{display:none}}
 @container note-card (max-width:390px){.card-content .card-tabs:has(.typewriter-toggle){flex-wrap:wrap;height:auto}}
-.focus-writer [data-dim=true] .reading:has(>.inline-source)>.inline-block{opacity:.42;transition:opacity .12s}
+.focus-writer [data-dim=true] .reading:has(>.inline-source)>.inline-block{opacity:.42;transition:opacity .12s var(--aui-ease)}
 .focus-writer [data-dim=true] .reading:has(>.inline-source)>.inline-block:hover{opacity:1}
 .cm-tooltip.cm-tooltip-autocomplete.writing-completion{
   z-index:550;max-width:calc(100vw - 16px);overflow:hidden;border:1px solid var(--aui-border);

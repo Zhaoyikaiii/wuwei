@@ -1,4 +1,4 @@
-import {createContext, useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode} from 'react'
+import {createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode} from 'react'
 import {flushSync} from 'react-dom'
 import {useBotMachine} from './machineBot'
 import {SessionActions} from './SessionActions'
@@ -7,7 +7,6 @@ import {getPersonalExecution, type PersonalChatAgent, type PersonalChatMessage, 
 import {activityTime, executionStep, HerdrActivity} from './HerdrActivity'
 import {Icon} from './Icon'
 import {tr} from './i18n'
-import {Modal} from './Search'
 import {matchesSession, PersonalSessions, SessionState, sessionRef, sessionContext, visibleAddress} from './PersonalSessions'
 
 const desktopQuery = '(min-width: 800px) and (hover: hover) and (pointer: fine)'
@@ -163,6 +162,8 @@ type ExecutionProps = {
 export function ExecutionBar({bar, input, show, disabled}: ExecutionProps) {
   const {selected, inline, choose, receipt, latest, id, same, query, replaced} = bar
   const [expanded, setExpanded] = useState('')
+  const trigger = useRef<HTMLButtonElement>(null)
+  const hide = () => {setExpanded(''); trigger.current?.focus({preventScroll:true})}
   useEffect(() => {
     if (expanded && expanded !== id) setExpanded('')
   }, [expanded, id])
@@ -184,8 +185,9 @@ export function ExecutionBar({bar, input, show, disabled}: ExecutionProps) {
         <span>{selected ? tr('发给') : tr('跟进')}</span><code title={id}>{visibleAddress(id)}</code>
         {selected && <Icon name="down" />}<small>{description}</small>
       </button>
-      <button type="button" className="execution-line" aria-label={tr('查看执行详情')} aria-haspopup="dialog" disabled={replaced}
-        title={line || tr('查看执行详情')} onClick={() => setExpanded(id)}>
+      <button type="button" ref={trigger} className="execution-line" aria-label={tr('查看执行详情')} aria-expanded={expanded === id} disabled={replaced}
+        title={line || tr('查看执行详情')} onClick={() => setExpanded(expanded === id ? '' : id)}
+        onKeyDown={e => {if (e.key === 'Escape' && expanded) {e.stopPropagation(); hide()}}}>
         {line && <span className="execution-step">{line}</span>}
         {!!snapshot?.turn && <code>{tr('第 {0} 轮', snapshot.turn)}</code>}
         <span className="personal-session-live" role="status" aria-live="polite">
@@ -199,18 +201,18 @@ export function ExecutionBar({bar, input, show, disabled}: ExecutionProps) {
         if (selected) choose(undefined, inline ? input : undefined)
       }}><Icon name="close" /></button>
     </div>
-    {!replaced && expanded === id && <Modal title={tr('执行详情')} close={() => setExpanded('')} className="execution-dialog">
+    {!replaced && expanded === id && <section aria-label={tr('执行详情')} className="execution-panel"
+      onKeyDown={e => {if (e.key === 'Escape') {e.stopPropagation(); hide()}}}>
       <div className="execution-head">
         <strong>{tr('执行详情')}</strong>
-        <button type="button" className="icon-button" title={tr('关闭')} aria-label={tr('关闭')} onClick={() => setExpanded('')}><Icon name="close" /></button>
+        <button type="button" className="icon-button" title={tr('关闭')} aria-label={tr('关闭')} onClick={hide}><Icon name="close" /></button>
       </div>
       <ExecutionDetail query={query} follow={disabled ? undefined : destination => {
-        // Dismiss the modal before choose() returns focus to the composer.
         // Changing the recipient is explicit and never sends the draft.
         flushSync(() => setExpanded(''))
         if (same) receipt?.hide()
         choose(sessionRef(destination), inline ? input : undefined)
       }} />
-    </Modal>}
+    </section>}
   </>
 }

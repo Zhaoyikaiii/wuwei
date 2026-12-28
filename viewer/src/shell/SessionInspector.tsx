@@ -1,12 +1,14 @@
 import {useCallback, useEffect, useMemo, useState} from 'react'
-import {agentApi, errorText, inboxSnapshot} from '../api'
+import {agentApi, errorText, inboxSnapshot, permissionSnapshot, readStorage} from '../api'
 import {isLiveTerminal} from '../agentLabels'
 import {ConsoleMarkdown} from '../ConsoleMarkdown'
 import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, toolsNotice} from '../HerdrActivity'
 import {HerdrScreen} from '../HerdrScreen'
 import {Glyph} from './MachineBar'
 import {sessionOffline, useBotMachine} from '../machineBot'
-import {tr} from '../i18n.ts'
+import {getLocale, tr} from '../i18n.ts'
+import {checkedPrices, estimatedUSD, priceKey} from '../fleetModel'
+import {UsageMeter} from '../UsageMeter'
 import {canLink, canVisit, inboxKey, type InboxRow} from '../inboxModel'
 import {MobileTerminal} from '../MobileTerminal'
 import {useExecution} from '../PersonalExecution'
@@ -82,6 +84,7 @@ export function SessionInspector({row, initialTab, board, agents, onRefresh, onD
   const waiting = live && !ended && state !== 'auth' && state !== 'needs_login' &&
     (sessionState(state).tone === 'blocked' || state === 'waiting' || state === 'attention')
   const permission = !!snapshot && (row.kind === 'permission' || t.status === 'permission')
+  const verified = permissionSnapshot(snapshot, data)
   const prompt = permission ? (row.message || data?.detail || '') : ''
 
   const {parts, activeId} = useMemo(() => {
@@ -181,9 +184,16 @@ export function SessionInspector({row, initialTab, board, agents, onRefresh, onD
     }
   }
 
+  const metrics = agents.herdr?.machines?.find(m => m.state === 'connected' &&
+    (t.machine ? m.name === t.machine : m.local))?.metrics
+  const usage = live && !offline && !ended && metrics?.activity?.details &&
+    Date.now() - metrics.sample_ms <= 35000 && metrics.sample_ms >= (row.created_ms ?? 0)
+    ? metrics.activity.usage?.find(u => t.address === (t.machine ? t.machine + '/' : '') + u.terminal) : undefined
+  const [prices] = useState(() => checkedPrices(readStorage(priceKey, {})))
+  const cost = usage && estimatedUSD(usage, prices)
   const terminal = tab === 'terminal' && live && !ended && !offline
   const decision = {
-    id: JSON.stringify([sessionKey, row.created_ms, t.turn, row.message]),
+    id: JSON.stringify([sessionKey, snapshot?.instance]),
     title: t.title || t.name || tr('需要授权'),
     detail: prompt || t.address,
   }
@@ -208,13 +218,20 @@ export function SessionInspector({row, initialTab, board, agents, onRefresh, onD
         {onRemove && <button type="button" disabled={removing || offline} onClick={() => void handleRemove()}>{live ? tr('结束终端') : tr('移除记录')}</button>}
       </div>
     </header>
+    {usage?.tokens != null && <div className="si-usage">
+      {usage.model && <code title={usage.model}>{usage.model}</code>}
+      <UsageMeter usage={usage}/>
+      <span>{usage.tokens.toLocaleString(getLocale())} Token</span>
+      {cost != null && <span title={tr('估算成本')}>≈ {cost > 0 && cost < 0.0001 ? '< $0.0001' : '$' + cost.toFixed(4)}</span>}
+    </div>}
     {terminal ? <div className="si-pty">
       {canAttach ? <AttachedTerminal row={row} root={board.walk.root}/> : <WatchTerminal row={row} end={end}/>}
     </div> :
       <div key={sessionKey} className="si-scroll" ref={setViewport} role="log" aria-label={tr('消息')}>
         <div className="si-log">
           {timeline.map(item => item.kind === 'activity'
-            ? <ConsoleActivity key={item.id} parts={item.parts} activeId={activeId} terminal={() => setTab('terminal')}/>
+            ? <ConsoleActivity key={item.id} parts={item.parts} activeId={activeId} terminal={() => setTab('terminal')}
+              retry={snapshot && isAgentSession && !waiting && !working && !sending ? text => send({text}) : undefined}/>
             : <article key={item.id} data-role={item.kind}>
               <div className="si-meta">{item.kind === 'user' ? tr('你') : data?.agent.provider || t.agent || 'Agent'}
                 <time>{activityTime(item.at)}</time>
@@ -231,8 +248,9 @@ export function SessionInspector({row, initialTab, board, agents, onRefresh, onD
         </div>
       </div>}
     <div className="si-bottom">
-      <DecisionInbox decisions={permission ? [decision] : []} disabled={sending || offline}
-        onDecide={(_, approve) => send({keys: [approve ? 'y' : 'n', 'enter']})}/>
+      <DecisionInbox key={sessionKey} decisions={permission ? [decision] : []} disabled={sending || !verified}
+        onDecide={(_, approve) => !!verified && send({keys: [approve ? 'y' : 'n', 'enter']})}/>
+      {permission && !verified && <span role="status">{tr('授权请求尚未核实，请刷新后重试。')}</span>}
       {!offline && receipt?.error && <span role="alert">{receipt.text}</span>}
       {live && !ended && !(terminal && canAttach) && <Composer className="si-compose"
         aria-label={tr('输入消息')} sendLabel={tr('发送')} value={input} pending={sending}
@@ -289,9 +307,11 @@ const styles = `
 .si-name code{width:100%;font:11.5px var(--aui-font-mono)}
 .si-actions{flex-wrap:wrap;gap:3px}
 .si-actions button{padding-inline:7px}
+.si-usage{display:flex;align-items:center;height:32px;flex:none;gap:8px;padding:0 12px;font:11.5px var(--aui-font-mono);font-variant-numeric:tabular-nums;color:var(--aui-secondary);border-bottom:1px solid var(--aui-border);white-space:nowrap}
+.si-usage code{min-width:0;max-width:35%;overflow:hidden;text-overflow:ellipsis}
 .si-scroll{overflow:auto;overscroll-behavior:contain}
-.si-log,.si-bottom{width:min(100% - 32px,680px);margin:0 auto;gap:12px}
-.si-log{padding:16px 0;user-select:text;font:12.5px/1.65 var(--aui-font);overflow-wrap:anywhere}
+.si-log,.si-bottom{width:calc(100% - 24px);margin:0 auto;gap:6px}
+.si-log{padding:8px 0;user-select:text;font:12.5px/1.65 var(--aui-font);overflow-wrap:anywhere}
 .si-meta{font-size:11.5px;font-variant-numeric:tabular-nums;margin-bottom:4px}
 .si-meta time{font-family:var(--aui-font-mono)}
 .si-log article[data-role=user]{align-self:flex-end;max-width:86%}
@@ -300,8 +320,6 @@ const styles = `
 .si-log :is(h1,h2,h3,h4,h5,h6,b,strong){font-size:13.5px;font-weight:500}
 .si-log :is(code,pre){font-size:11.5px;overflow:auto;border:none;box-shadow:none}
 .si-log .console-activity{margin:0}
-.si-log .console-toggle{display:grid;min-height:34px;height:auto;justify-content:stretch;align-items:center;gap:6px;padding:4px 10px;font:11.5px/1.5 var(--aui-font-mono);font-variant-numeric:tabular-nums}
-.si-log .console-call::before{width:6px;height:6px;inset:14px auto auto 0;border-radius:var(--aui-radius-round)}
 .si-log>p{color:var(--aui-muted)}
 .si-jump{position:sticky;bottom:8px;align-self:center;background:var(--aui-overlay)}
 .si-bottom:not(:empty){padding:8px 0 14px;max-height:55%;overflow:auto}

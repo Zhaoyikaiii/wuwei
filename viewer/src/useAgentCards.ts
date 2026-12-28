@@ -39,7 +39,8 @@ export interface AgentController {
   clearIdleTerminals: (targets: HerdrTerminal[]) => Promise<{ended: string[]; failures: string[]}>
   focusHerdr: (cardId: string, terminal: string, mode: 'focus' | 'peek') => Promise<void>; sendHerdrKeys: (cardId: string, terminal: string, keys: string[]) => Promise<void>
   refreshHerdr: () => Promise<void>
-  send: (id: string, text: string, activeNote: string | null, openNotes: string[]) => Promise<void>
+  send: (id: string, text: string, activeNote: string | null, openNotes: string[]) => Promise<boolean>
+  resolved: (id: string, request: string) => void
   cancel: (id: string) => void
   markSaved: (cardId: string, msgId: string, path: string) => void; reloadConfig: () => Promise<void>
 }
@@ -360,17 +361,24 @@ export function useAgentCards(root: string, groupId: string): AgentController {
 
   const send = useCallback<AgentController['send']>(async (id, text, activeNote, openNotes) => {
     const card = cardsRef.current.find((c) => c.id === id), trimmed = text.trim()
-    if (!card || card.status === 'connecting') return
-    if (!trimmed || !root || !card.provider || submissions.current.has(id) || card.turnId || card.policyPending) return
+    if (!card || card.status === 'connecting') return false
+    if (!trimmed || !root || !card.provider || submissions.current.has(id) || card.turnId || card.policyPending) return false
     const request = promptContext(card, trimmed, activeNote, openNotes), turn = uid('turn')
     setCards((prev) => prev.map((c) => (c.id === id ? beginAgentTurn(c, turn, c.annotationId ? trimmed : request.text, request.active_note) : c)))
     try {
       const accepted = agentApi.prompt({card_id: id, vault_root: root, group_id: groupId, turn_id: turn, provider: card.provider, policy: card.policy, terminal: card.terminal, ...request})
-      submissions.current.set(id, accepted); await accepted
-    } catch (e) { setCards((prev) => prev.map((c) => applyAgentEvent(c, {card_id: id, turn_id: turn, generation: c.generation || 0, session_id: c.sessionId, type: 'error', error: errorText(e)}))) }
-    finally { submissions.current.delete(id) }
+      submissions.current.set(id, accepted)
+      await accepted
+      return true
+    } catch (e) {
+      setCards((prev) => prev.map((c) => applyAgentEvent(c, {card_id: id, turn_id: turn, generation: c.generation || 0, session_id: c.sessionId, type: 'error', error: errorText(e)})))
+      return false
+    } finally { submissions.current.delete(id) }
   }, [root, groupId])
 
+  const resolved = useCallback((id: string, request: string) => {
+    setCards(prev => prev.map(c => c.id === id ? {...c, permissions: c.permissions.filter(p => p.request_id !== request)} : c))
+  }, [])
   const cancel = useCallback(async (id: string) => {
     const turnId = cardsRef.current.find((c) => c.id === id)?.turnId
     if (!turnId) return
@@ -386,6 +394,6 @@ export function useAgentCards(root: string, groupId: string): AgentController {
     assistantMode, moveAssistant, bubbleId, showBubble, newBubble, collapseBubble, askAboutMarks,
     hide, togglePanel, openHub, setHubOpen, setHubMachine, askAboutNote, activate, change, close,
     switchProvider, attachTerminal, openTerminalInPanel, spawnTerminal, listExternalTerminals, bindTerminal, unbindTerminal, killTerminal, clearIdleTerminals,
-    focusHerdr, sendHerdrKeys, refreshHerdr, send, cancel, markSaved, reloadConfig,
+    focusHerdr, sendHerdrKeys, refreshHerdr, send, resolved, cancel, markSaved, reloadConfig,
   }
 }

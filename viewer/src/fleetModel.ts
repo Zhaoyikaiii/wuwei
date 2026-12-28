@@ -1,5 +1,6 @@
 import type {AgentProcess, AgentUsage, DeviceProfile, HerdrMachine, TokenBreakdown} from './mygo'
 
+export const priceKey = 'wuwei.hostd.prices.v1'
 export const tokenKinds = ['input', 'cached_input', 'cache_write', 'output'] as const
 export type ModelPrices = Record<string, Partial<TokenBreakdown>>
 

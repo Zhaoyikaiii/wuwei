@@ -11,6 +11,8 @@ import {useDesk} from './desk'
 import type {GlobalNode} from './globalTypes'
 import type {ToolEvent} from './mygo'
 import type {AgentCardState, AgentController, AgentMessage} from './useAgentCards'
+import {AgentTools} from './ToolCallRow'
+import {AgentPermissions, HerdrInput} from './AgentPermissions'
 import {HerdrScreen} from './HerdrScreen'
 
 const notePrompts = () => [
@@ -78,23 +80,8 @@ function extractNotePaths(tool: ToolEvent, cards: Map<string, GlobalNode>): stri
   return [...found].slice(0, 4)
 }
 
-function ToolCallRow({tool, cards, openNote}: {tool: ToolEvent; cards: Map<string, GlobalNode>; openNote: (path: string) => void}) {
-  const [open, setOpen] = useState(false), paths = useMemo(() => extractNotePaths(tool, cards), [tool, cards])
-  const done = tool.status === 'completed', failed = tool.status === 'failed' || tool.status === 'error'
-  return (
-    <div className="agent-tool" data-wuwei={tool.is_wuwei_mcp} data-status={tool.status || 'in_progress'}>
-      <button type="button" className="agent-tool-head" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-        <span className="agent-tool-badge">{tool.is_wuwei_mcp ? 'Wuwei MCP' : tr('外部工具')}</span>
-        <span className="agent-tool-title" title={tool.name || tool.title}>{tool.title || tool.name || tool.id}</span>
-        <span className="agent-tool-state">{tool.status === 'cancelled' ? tr('已停止') : failed ? tr('失败') : done ? tr('完成') : tr('执行中…')}</span>
-      </button>
-      {paths.length > 0 && <div className="agent-tool-notes">{paths.map((p) => <button key={p} type="button" className="agent-note-chip" onClick={() => openNote(p)} title={tr('在画布打开 {0}', p)}><Icon name="file" /><span>{cards.get(p)?.title || p}</span></button>)}</div>}
-      {open && (tool.input || tool.output) && <div className="agent-tool-detail">{tool.input && <div><small>{tr('输入')}</small><pre>{tool.input}</pre></div>}{tool.output && <div><small>{tr('输出')}</small><pre>{tool.output}</pre></div>}</div>}
-    </div>
-  )
-}
-
-function MessageItem({msg, vaultRoot, cards, sourcePath, providerLabel, openNote, onSaveNote, reply}: {
+function MessageItem({msg, vaultRoot, cards, sourcePath, providerLabel, openNote, onSaveNote, reply, retry}: {
+  retry?: (text: string) => Promise<boolean>
   reply?: () => Promise<void>
   msg: AgentMessage; vaultRoot: string; cards: Map<string, GlobalNode>; sourcePath: string | null; providerLabel: string; openNote: (path: string) => void; onSaveNote: (msg: AgentMessage) => void
 }) {
@@ -105,8 +92,13 @@ function MessageItem({msg, vaultRoot, cards, sourcePath, providerLabel, openNote
   if (msg.role === 'user') return <div className="agent-msg user"><div className="agent-bubble">{msg.text}</div></div>
   return (
     <div className="agent-msg assistant">
-      {msg.thought && <details className="agent-thought"><summary>{tr('思考过程')}</summary><pre>{msg.thought}</pre></details>}
-      {!!msg.tools?.length && <div className="agent-tools">{msg.tools.map((t) => <ToolCallRow key={t.id} tool={t} cards={cards} openNote={openNote} />)}</div>}
+      <AgentTools tools={msg.tools} retry={retry} links={tool => {
+        const paths = extractNotePaths(tool, cards)
+        return paths.length ? <div className="agent-tool-notes">{paths.map(path =>
+          <button key={path} type="button" className="agent-note-chip" onClick={() => openNote(path)} title={tr('在画布打开 {0}', path)}>
+            <Icon name="file"/><span>{cards.get(path)?.title || path}</span>
+          </button>)}</div> : null
+      }}/>
       {doc ? <div className="agent-markdown"><Reading doc={doc} open={openNote} /></div> : !msg.done && !msg.error ? <div className="agent-typing">{tr('正在处理…')}</div> : null}
       {msg.cancelled && <div className="agent-typing">{tr('已停止生成')}</div>}
       {msg.error && <div className="agent-inline-error" role="alert">{msg.error}</div>}
@@ -149,11 +141,12 @@ export function AgentCard({card, liveTerm, active, vaultRoot, controller, cards,
   const client = useQueryClient()
   const desk = useDesk(), input = card.draft ?? card.initialPrompt ?? ''
   const setInput = (draft: string) => controller.change(card.id, {draft})
+  const following = useRef(true)
   const feedRef = useRef<HTMLDivElement>(null), inputRef = useRef<HTMLTextAreaElement>(null)
   const list = controller.providers
   const providerInfo = list.find((p) => p.id === card.provider), providerLabel = providerDisplayName(card.provider, list)
   const terminals = useMemo(() => [...(controller.herdr?.terminals || [])].sort((a, b) => Number(!!b.in_vault) - Number(!!a.in_vault)), [controller.herdr?.terminals])
-  const isBlocked = !!card.terminal && (card.status === 'blocked' || liveTerm?.status === 'blocked')
+  const isBlocked = !!card.terminal && (card.status === 'blocked' || liveTerm?.status === 'blocked' || liveTerm?.status === 'permission')
   const busy = !!card.turnId, contextPath = card.sourcePath || activeNote
 
   const viewing = !!card.terminal && !!card.sessionId && !!card.generation
@@ -165,7 +158,7 @@ export function AgentCard({card, liveTerm, active, vaultRoot, controller, cards,
   const prompts = source ? notePrompts() : vaultPrompts()
   const locked = busy || card.policyPending || card.status === 'connecting'
   useEffect(() => {
-    if (active && feedRef.current) feedRef.current.scrollTop = feedRef.current.scrollHeight
+    if (active && following.current && feedRef.current) feedRef.current.scrollTop = feedRef.current.scrollHeight
   }, [active, card.messages, card.permissions.length, isBlocked])
   useEffect(() => { if (active) inputRef.current?.focus({preventScroll: true}) }, [active, card.focusNonce])
 
@@ -202,7 +195,9 @@ export function AgentCard({card, liveTerm, active, vaultRoot, controller, cards,
           draft={controller.terminalDraft} dismissDraft={controller.dismissDraft}
           save={(body) => desk.saveAINote({body, sourcePath: card.messages.at(-1)?.sourcePath || card.sourcePath, provider: card.agentName || providerLabel})} />
       )}
-      <div className={viewing ? 'agent-notices' : 'agent-feed'} ref={feedRef}>
+      <div className={viewing ? 'agent-notices' : 'agent-feed'} ref={feedRef} onScroll={({currentTarget: el}) => {
+        following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32
+      }}>
         {viewing ? null : !card.messages.length ? (
           <div className="agent-empty">
             <div className="agent-empty-head">
@@ -222,6 +217,7 @@ export function AgentCard({card, liveTerm, active, vaultRoot, controller, cards,
           </div>
         ) : card.messages.map((m, index) => (
           <MessageItem key={m.id} msg={m} vaultRoot={vaultRoot} cards={cards} sourcePath={m.sourcePath || null} providerLabel={providerLabel} openNote={openNote}
+            retry={!locked && !input && m === card.messages.at(-1) ? text => controller.send(card.id, text, activeNote, openNotes) : undefined}
             reply={card.annotationId && card.sourcePath ? () => updateMark(client, vaultRoot, card.sourcePath!, card.annotationId!, mark => {
               if (mark.replies?.some(r => r.id === m.id)) return mark
               const question = card.messages.slice(0, index).reverse().find(item => item.role === 'user')?.text || mark.note
@@ -231,18 +227,11 @@ export function AgentCard({card, liveTerm, active, vaultRoot, controller, cards,
         ))}
         {controller.configError && <div className="agent-inline-error" role="alert">{controller.configError}</div>}
         {card.error && (viewing || card.error !== card.messages.at(-1)?.error) && <div className="agent-inline-error" role="alert">{card.error}</div>}
-        {isBlocked && card.terminal && (
-          <div className="agent-permission herdr-blocked" role="alert">
-            <div className="agent-perm-head"><span className="agent-tool-badge">{tr('Herdr 终端等待输入 · {0}', card.terminal)}</span><strong>{tr('终端正在等待交互确认')}</strong></div>
-            <div className="agent-perm-actions">
-              <button type="button" className="plain-button" onClick={() => void controller.sendHerdrKeys(card.id, card.terminal!, ['up'])}>{tr('上一项 ↑')}</button>
-              <button type="button" className="plain-button" onClick={() => void controller.sendHerdrKeys(card.id, card.terminal!, ['down'])}>{tr('下一项 ↓')}</button>
-              <button type="button" className="primary-button" onClick={() => void controller.sendHerdrKeys(card.id, card.terminal!, ['enter'])}>{tr('确认 Enter')}</button>
-              <button type="button" className="plain-button" onClick={() => void controller.sendHerdrKeys(card.id, card.terminal!, ['y', 'enter'])}>{tr('确认 y')}</button>
-              <button type="button" className="plain-button" onClick={() => void controller.sendHerdrKeys(card.id, card.terminal!, ['esc'])}>{tr('取消 Esc')}</button>
-              {!card.terminal?.includes('/') && <button type="button" className="agent-yolo-quick" onClick={() => void controller.focusHerdr(card.id, card.terminal!, 'focus')}>{tr('切到 Herdr 处理')}</button>}
-            </div>
-          </div>
+        <AgentPermissions key={card.id} permissions={card.permissions} resolved={id => controller.resolved(card.id, id)}/>
+        {card.terminal && (
+          <HerdrInput blocked={isBlocked && !card.permissions.length} key={card.terminal} root={vaultRoot} terminal={card.terminal} live={liveTerm}
+            keys={keys => void controller.sendHerdrKeys(card.id, card.terminal!, keys)}
+            focus={card.terminal.includes('/') ? undefined : () => void controller.focusHerdr(card.id, card.terminal!, 'focus')}/>
         )}
       </div>
 

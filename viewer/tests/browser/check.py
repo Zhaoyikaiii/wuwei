@@ -44,6 +44,7 @@ def check_kanban(page):
     page.emulate_media(reduced_motion="reduce")
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto("http://reader.test/index.html?kanban#personal")
+    page.get_by_role("button", name="无限画布", exact=True).click()
     board = page.locator(".kanban-sheet")
     toolbar = page.get_by_role("button", name="打开默认看板", exact=True)
     expect(toolbar).to_be_enabled()
@@ -84,12 +85,15 @@ def check_kanban(page):
     all_statuses.click()
     board.get_by_role("button", name="固定到当前工作组").click()
     page.reload()
+    page.get_by_role("button", name="无限画布", exact=True).click()
     expect(board).to_have_accessible_name("看板 · Team")
     expect(all_statuses).to_have_attribute("aria-pressed", "true")
     assert "Team" in toolbar.get_attribute("title")
-    page.locator(".quick-routes").click()
+    if not page.locator(".canvas-explorer").is_visible():
+        page.get_by_role("button", name="展开目录栏").click()
     page.get_by_role("button", name="视图选项 · Tasks").click()
     page.locator(".view-layout-options").get_by_role("button", name="看板").click()
+    page.get_by_role("button", name="收起目录栏").click()
     expect(board).to_have_accessible_name("看板 · Tasks")
     board.get_by_role("button", name="关闭看板").click()
     expect(board).to_have_accessible_name("看板 · Team")
@@ -276,6 +280,7 @@ def check_kanban_batch(page):
 def check_kanban_assistant(page):
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto("http://reader.test/index.html?kanban&assistant#personal")
+    page.get_by_role("button", name="无限画布", exact=True).click()
     page.get_by_role("button", name="打开默认看板").click()
     board = page.locator(".kanban-sheet")
     assist = board.locator(".kb-assist")
@@ -283,7 +288,7 @@ def check_kanban_assistant(page):
     assert not page.evaluate("requests.some(p => p.startsWith('/api/personal/agents'))")
     panel = page.locator(".personal-panel")
     field = panel.locator(".personal-composer textarea")
-    page.locator(".personal-launch").click()
+    page.get_by_role("button", name="助手", exact=True).click()
     field.fill("原来的草稿")
     field.press("Escape")
     assist.click()
@@ -340,6 +345,7 @@ def check_kanban_assistant(page):
 def check_kanban_tracking_filter(page):
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto("http://reader.test/index.html?kanban&tracking#personal")
+    page.get_by_role("button", name="无限画布", exact=True).click()
     page.get_by_role("button", name="打开默认看板").click()
     board = page.locator(".kanban-sheet")
     cards = board.locator(".kb-open")
@@ -549,8 +555,8 @@ def check_kanban_multi_review(page):
 def check_projects(page):
     page.set_viewport_size({"width": 320, "height": 640})
     page.goto("http://reader.test/index.html?kanban&briefing&review&projects&view=tasks#personal")
-    hub = page.get_by_role("dialog", name="项目总览")
-    button = lambda title: hub.get_by_role("button", name=title, exact=True)
+    hub = page.get_by_role("region", name="项目总览")
+    button = lambda title: hub.get_by_role("radio" if title in ("任务清单", "批量分派", "拆解目标", "项目复盘", "任务提醒") else "button", name=title, exact=True)
     row = lambda title: hub.locator(".project-row").filter(has=page.locator(".project-name", has_text=title))
     def failed_refresh():
         page.evaluate("kanban.projectError = true")
@@ -582,14 +588,13 @@ def check_projects(page):
     expect(row("核对发布日程")).to_contain_text("推迟至")
     page.reload()
     expect(row("核对发布日程")).to_contain_text("推迟至")
-    button("关闭").click()
-    page.locator(".personal-launch").click()
+    page.get_by_role("button", name="Personal Bot", exact=True).click()
     page.locator(".personal-brief").click()
     brief = page.locator(".personal-briefing")
     expect(brief.locator(".briefing-task")).to_have_count(3)
     expect(brief).not_to_contain_text("核对发布日程")
     brief.get_by_role("button", name="关闭").click()
-    page.locator(".personal-panel .project-trigger").click()
+    page.get_by_role("button", name="项目与任务", exact=True).click()
     reminders.click()
     hub.locator(".project-notice .task-delay").first.click()
     delay.get_by_role("button", name="取消推迟").click()
@@ -638,6 +643,7 @@ def check_projects(page):
     expect(form).to_contain_text("来源会话有新进展")
     expect(form.locator("textarea")).to_have_value("保留我的交接草稿")
     assert not page.evaluate("personalWrites.length")
+    button("任务清单").click()
     button("批量分派").click()
     for n, title in enumerate(["发布安装包", "检查更新日志"]):
         step = form.locator(".project-step").filter(has_text=title)
@@ -690,8 +696,12 @@ def check_projects(page):
     assert len(page.evaluate("personalWrites")) == 2
     row("更新安装文档").get_by_role("button", name="交接").click()
     expect(form.locator("textarea")).to_have_value("保留我的交接草稿")
-    page.once("dialog", lambda dialog: dialog.accept())
     button("放弃草稿").click()
+    button("确认放弃").press("Escape")
+    expect(button("放弃草稿")).to_be_focused()
+    expect(form.locator("textarea")).to_have_value("保留我的交接草稿")
+    button("放弃草稿").click()
+    button("确认放弃").click()
     expect(form.locator("textarea")).to_have_value(re.compile(r"docs/installation.md"))
     option = form.locator("option").filter(has_text="devbox/t12")
     form.locator("select").select_option(value=option.get_attribute("value"))
@@ -702,14 +712,15 @@ def check_projects(page):
     assert sent["board_follow"]["handoff_from"] == "devbox/t10"
     assert sent["board_follow"]["handoff_version"] == "2"*64
     assert "docs/installation.md" in sent["message"]
-    button("关闭").click()
+    page.get_by_role("button", name="Personal Bot", exact=True).click()
 
     # Briefing must respect the same prerequisite gate as the project list.
     page.goto("http://reader.test/index.html?kanban&review&briefing&projects&blocked#personal")
-    page.evaluate("kanban.others.find(t=>t.path==='docs.md').dependencies=['running.md']")
-    page.locator(".personal-launch").click()
     page.locator(".personal-brief").click()
     brief = page.locator(".personal-briefing")
+    all_tasks = brief.get_by_role("button", name="全部 4")
+    if all_tasks.is_visible():
+        all_tasks.click()
     expect(brief).to_contain_text("等待前置")
     brief.locator(".briefing-task").filter(has_text="更新安装文档").click()
     expect(page.locator(".kb-verdict")).to_contain_text("不允许")
@@ -726,15 +737,18 @@ def check_projects(page):
     page.wait_for_function("!!localStorage.getItem('wuwei.project.v1.fixture-projects')")
     banner = page.locator(".inbox-banner")
     expect(banner).to_have_count(1)
+    expect(banner).to_be_in_viewport()
     expect(banner).to_contain_text("签名授权")
 
 
 def check_personal_briefing(page):
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto("http://reader.test/index.html?kanban&review&briefing#personal")
-    page.locator(".personal-launch").click()
+    page.get_by_role("button", name="无限画布", exact=True).click()
+    page.get_by_role("button", name="助手", exact=True).click()
     panel = page.locator(".personal-panel")
     field = panel.locator(".personal-composer textarea")
+    page.get_by_role("combobox", name="目标机器").select_option("devbox")
     field.fill("保留这段草稿")
     summary = panel.locator(".personal-brief")
     expect(summary).to_contain_text("等待授权 1 · 需要处理 1 · 待验收 1 · 进行中 1")
@@ -808,7 +822,8 @@ def check_personal_briefing(page):
       kanban.others.find(item => item.path === 'docs.md').content_hash = 'external'
       kanban.links[0].state = 'done'
     }""")
-    page.locator(".personal-launch").click()
+    page.get_by_role("button", name="无限画布", exact=True).click()
+    page.get_by_role("button", name="助手", exact=True).click()
     expect(summary).to_contain_text("变化 2")
     summary.click()
     expect(briefing.locator(".briefing-task")).to_have_count(2)
@@ -827,7 +842,6 @@ def check_personal_briefing(page):
 def check_briefing_permissions(page):
     page.set_viewport_size({"width": 320, "height": 640})
     page.goto("http://reader.test/index.html?kanban&review&briefing&permission#personal")
-    page.locator(".personal-launch").click()
     field = page.locator(".personal-composer textarea")
     field.fill("别把我发出去")
     summary = page.locator(".personal-brief")
@@ -929,7 +943,7 @@ def check_kanban_assignment(page):
     page.locator(".personal-send").click()
     page.wait_for_function("!!kanban.finish")
     chat, = page.evaluate("personalWrites")
-    assert chat["path"] == "/api/personal/chat"
+    assert chat["path"] == "/api/personal/chat?bot=devbox"
     body = chat["body"]
     assert len(body.pop("request_id")) == 32
     assert body == {"message": "请核对这次构建", "agent_id": "devbox/t9", "exclude_context": True, "root": "fixture-kanban",
@@ -939,8 +953,7 @@ def check_kanban_assignment(page):
 def check_kanban_tracking_after_close(page):
     page.clock.install()
     page.set_viewport_size({"width": 375, "height": 812})
-    page.goto("http://reader.test/index.html?kanban&assistant#personal")
-    page.get_by_role("button", name="打开默认看板").click()
+    page.goto("http://reader.test/index.html?kanban&assistant&view=kanban#personal")
     board = page.locator(".kanban-sheet")
     board.locator(".kb-assist").click()
     panel = page.locator(".personal-panel")
@@ -949,7 +962,7 @@ def check_kanban_tracking_after_close(page):
     panel.get_by_role("checkbox", name="将执行进度写回笔记").check()
     panel.locator(".personal-send").click()
     page.wait_for_function("!!kanban.finish")
-    panel.get_by_role("button", name="收起对话").click()
+    page.locator(".assistant-drawer").get_by_role("button", name="关闭", exact=True).first.click()
     expect(panel).not_to_be_attached()
 
     # The first link is created after the chat's event stream has closed.
@@ -970,7 +983,8 @@ def check_personal(page):
     page.emulate_media(reduced_motion="reduce")
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto("http://reader.test/index.html?canvas#personal")
-    launch = page.locator(".canvas-toolbar .personal-launch")
+    page.get_by_role("button", name="无限画布", exact=True).click()
+    launch = page.get_by_role("button", name="助手", exact=True)
     canvas = page.locator(".global-plot")
     panel = page.locator(".personal-panel")
     field = panel.locator("textarea")
@@ -985,10 +999,10 @@ def check_personal(page):
     balance = usage.locator(".usage-balance strong")
     expect(balance).to_have_text("47,778.35")
     expect(usage.locator(".usage-metrics strong").nth(1)).to_have_text("0")
-    expect(usage.get_by_role("progressbar")).to_have_count(2)
-    expect(usage.get_by_role("progressbar", name="5 小时额度")).to_have_attribute("aria-valuenow", "80")
-    expect(usage.get_by_role("progressbar", name="每周额度")).to_have_attribute("aria-valuenow", "0")
-    expect(usage.locator(".usage-bucket-right strong").last).to_have_text("—")
+    expect(usage.get_by_role("meter")).to_have_count(2)
+    expect(usage.get_by_role("meter", name="5 小时额度")).to_have_attribute("aria-valuenow", "80")
+    expect(usage.get_by_role("meter", name="每周额度")).to_have_attribute("aria-valuenow", "0")
+    expect(usage.locator(".usage-bucket strong").last).to_have_text("—")
     assert balance.evaluate("""el => parseFloat(getComputedStyle(el).fontSize) >
         parseFloat(getComputedStyle(el.closest('.usage-metrics').querySelector('span:nth-child(2) strong')).fontSize)""")
     page.keyboard.press("Escape")
@@ -999,7 +1013,8 @@ def check_personal(page):
     before = canvas.bounding_box()
     launch.click()
     expect(panel.locator(".personal-assistant")).to_contain_text("Answer")
-    assert before == canvas.bounding_box()
+    after = canvas.bounding_box()
+    assert before["x"] == after["x"] and after["width"] < before["width"]
     field.fill("/")
     expect(panel.locator(".personal-commands")).to_be_visible()
     field.press("Escape")
@@ -1020,63 +1035,67 @@ def check_personal(page):
           swatch.style.color = 'var(--aui-ink)'
           const ok = matches(panel, 'surface') && matches(panel.querySelector('.personal-composer'), 'overlay')
             && reply.color === getComputedStyle(swatch).color && reply.backgroundColor === 'rgba(0, 0, 0, 0)'
-            && matches(panel.querySelector('.personal-user'), 'active') && matches(panel.querySelector('.personal-send'), 'accent')
+            && matches(panel.querySelector('.personal-user'), 'subtle') && matches(panel.querySelector('.personal-send'), 'ink')
           swatch.remove()
           return ok
         }""", {"palette": palette, "theme": theme})
     for width, height in [(1280, 800), (375, 812)]:
         page.set_viewport_size({"width": width, "height": height})
-        # A wrapped toolbar reports its new height through ResizeObserver.
-        page.wait_for_function("""() => {
-            const bar = document.querySelector('.canvas-toolbar')
-            return parseFloat(getComputedStyle(bar).getPropertyValue('--canvas-toolbar-height')) === bar.offsetHeight
-        }""")
-        box = panel.bounding_box()
-        assert abs(box["x"] + box["width"] / 2 - width / 2) < 1
-        assert box["y"] + box["height"] / 2 > height / 2
-        assert box["y"] + box["height"] <= launch.bounding_box()["y"]
+        drawer = page.locator(".assistant-drawer")
+        box = drawer.bounding_box()
+        body = page.locator(".workspace-body").bounding_box()
+        assert abs(box["x"] + box["width"] - body["x"] - body["width"]) < 1
+        if width < 740:
+            assert box["width"] == body["width"]
+        else:
+            assert box["width"] < body["width"] / 2
+        assert panel.evaluate("p => p.scrollWidth <= p.clientWidth")
         assert panel.locator(".personal-user").bounding_box()["x"] > panel.locator(".personal-assistant .personal-markdown").bounding_box()["x"]
         assert field.bounding_box()["y"] > height / 2
-    panel.locator(".personal-switch").click()
+    page.get_by_role("button", name="Personal Bot", exact=True).click()
     expect(canvas).not_to_be_visible()
     expect(field).to_have_value("Draft")
     assert not page.evaluate("window.requests.some(p => p.startsWith('/api/personal/execution'))")
-    panel.locator(".personal-mode select").select_option("fast")
+    panel.locator(".bot-engine").click()
+    expect(page.get_by_role("dialog", name=re.compile("机器模型"))).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog", name=re.compile("机器模型"))).not_to_be_visible()
     panel.locator(".personal-session-picker").click()
     panel.get_by_role("combobox", name="搜索 Herdr 会话").fill("devbox")
     panel.get_by_role("option", name="界面回归").click()
     expect(panel.locator(".execution-line")).to_contain_text("40%")
-    expect(panel.locator(".personal-mode")).not_to_be_attached()
+    expect(panel.locator(".bot-engine")).not_to_be_attached()
     expect(panel.locator(".personal-session-picker")).not_to_be_attached()
     panel.get_by_role("button", name="更换会话 devbox/t8").click()
     panel.get_by_role("option", name="界面回归").click()
     panel.locator(".execution-line").click()
-    dialog = page.locator(".execution-dialog")
+    dialog = page.locator(".execution-panel")
     expect(dialog).to_contain_text("界面回归")
     expect(dialog).to_contain_text("正在验证移动布局")
     dialog.get_by_role("button", name="暂停").click()
     dialog.get_by_role("button", name="取消").click()
     assert "/api/personal/session" not in page.evaluate("window.requests")
-    page.keyboard.press("Escape")
+    dialog.get_by_role("button", name="关闭").press("Escape")
     expect(dialog).not_to_be_attached()
+    expect(panel.locator(".execution-line")).to_be_focused()
     page.set_viewport_size({"width": 320, "height": 640})
     assert panel.evaluate("p => p.scrollWidth <= p.clientWidth")
     panel.locator(".personal-session-clear").click()
     expect(field).to_have_value("Draft")
     page.set_viewport_size({"width": 375, "height": 812})
-    panel.locator(".personal-switch").click()
+    page.get_by_role("button", name="无限画布", exact=True).click()
     expect(canvas).to_be_visible()
-    page.mouse.click(40, 100)
+    launch.click()
     expect(panel).not_to_be_attached()
     launch.click()
     expect(field).to_have_value("Draft")
     field.press("Escape")
     expect(launch).to_be_focused()
     page.goto("http://reader.test/personal?mode=bubble#personal")
-    expect(panel).to_have_attribute("data-mode", "bubble")
-    expect(launch).to_have_attribute("aria-expanded", "true")
+    expect(panel).to_be_visible()
+    expect(page.locator(".assistant-drawer")).not_to_be_attached()
     page.goto("http://reader.test/personal#personal")
-    expect(panel).to_have_attribute("data-mode", "focus")
+    expect(panel).to_be_visible()
     panel.locator(".personal-place").click()
     expect(panel).not_to_be_attached()
     expect(page.locator(".personal-reply")).to_contain_text("Answer")
@@ -1101,7 +1120,7 @@ def check_personal(page):
     expect(waiting).to_have_count(1)
     expect(keep).to_be_enabled()
     expect(panel.locator(".personal-turn").filter(has_text="提取本周的待办事项")).to_contain_text("已停止")
-    expect(panel.locator(".personal-status")).to_have_attribute("data-working", "true")
+    expect(panel.locator(".bot-tools [role=status]")).to_have_attribute("data-working", "true")
     page.evaluate("window.emitPersonal('delta', {turn_id:'active', delta:'，已找到三项决定'})")
     expect(live).to_have_text("正在整理记录，已找到三项决定")
     expect(field).to_have_value("未发送的草稿")

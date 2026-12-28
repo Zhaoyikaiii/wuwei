@@ -1,4 +1,4 @@
-import {createContext, useContext, useState} from 'react'
+import {createContext, useContext, useState, type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {Icon} from './Icon'
 import {getLocale, tr} from './i18n'
@@ -8,6 +8,7 @@ import type {BoardItem} from './mygo'
 
 export type ProjectTab = '任务清单' | '任务提醒' | '拆解目标' | '批量分派' | '项目复盘'
 type Controls = {
+  overview: ReactNode
   log: TaskLog; managed: Set<string>; count: number; tab?: ProjectTab
   show: (tab: ProjectTab) => void
   later: (path: string, until?: number) => void
@@ -20,7 +21,7 @@ export function ProjectButton() {
   if (!projects) return null
   const {count, show, tab} = projects
   return <button type="button" className="icon-button project-trigger" aria-label={tr('项目总览')}
-    title={count ? tr('项目总览 · {0} 条提醒', count) : tr('项目总览')} aria-haspopup="dialog" aria-expanded={!!tab}
+    title={count ? tr('项目总览 · {0} 条提醒', count) : tr('项目总览')} aria-pressed={!!tab}
     onClick={() => show(count ? '任务提醒' : '任务清单')}>
     <Icon name="layers" />{count > 0 && <b className="launcher-count">{count > 99 ? '99+' : count}</b>}
   </button>

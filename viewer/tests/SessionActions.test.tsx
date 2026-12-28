@@ -209,8 +209,6 @@ test('never offers to follow an unexpected handoff destination', async () => {
 })
 
 test('closes details on session changes and follows a fork only on request, keeping the draft', async () => {
-  HTMLDialogElement.prototype.showModal = function () { this.open = true }
-  HTMLDialogElement.prototype.close = function () { this.open = false }
   const choose = vi.fn()
   function Bar({inline}: {inline: typeof agent}) {
     return <ExecutionBar bar={useExecutionBar(inline)} input="草稿" show={vi.fn()} disabled={false} />
@@ -226,16 +224,18 @@ test('closes details on session changes and follows a fork only on request, keep
   const details = () => act(async () => document.querySelector<HTMLButtonElement>('.execution-line')!.click())
   await bar(agent)
   await details()
+  expect(document.querySelector('dialog')).toBeNull()
+  expect(document.querySelector('.execution-panel')).toBeTruthy()
   await click('暂停')
   await bar(target)
   await bar(agent)
-  expect(document.querySelector('dialog')).toBeNull()
+  expect(document.querySelector('.execution-panel')).toBeNull()
   await details()
   await click('分叉会话')
   await click('确认分叉会话')
   expect(choose).not.toHaveBeenCalled()
   await click('继续跟进')
-  expect(document.querySelector('dialog')).toBeNull()
+  expect(document.querySelector('.execution-panel')).toBeNull()
   expect(choose).toHaveBeenCalledWith(expect.objectContaining({id: 'dev/t3'}), '草稿')
   expect(posts).toEqual([{action: 'fork', version: 'v1', id: agent.id}])
 })

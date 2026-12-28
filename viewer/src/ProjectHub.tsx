@@ -1,5 +1,4 @@
 import {useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode} from 'react'
-import {createPortal} from 'react-dom'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
 import {Badge, SegmentedControl} from './ui'
 import {errorText, projectFeed, type BoardTracking} from './api'
@@ -21,7 +20,6 @@ import {ProjectPlan} from './ProjectPlan'
 import {ProjectRecap} from './ProjectRecap'
 import {coversInbox, delayTask, observeTasks, projectItems, readTaskLog, taskLogKey, type TaskLog, type WorkItem} from './projectTasks'
 import {propertyRuleFor} from './queryBuilder'
-import {Modal} from './Search'
 import {TaskPermission} from './TaskPermission'
 import {useProjectDrafts} from './WorkspaceDrafts'
 export type {Draft} from './WorkspaceDrafts'
@@ -33,13 +31,21 @@ const initial = (root:string) => ({root, log:readTaskLog(root),
   tab:new URLSearchParams(location.search).get('view') === 'tasks' ? tabs[0] : undefined as ProjectTab | undefined,
   alert:0, project:''})
 
-export function ProjectHub({children, inbox, inline, ...actions}: Actions & {children?:ReactNode; inbox:Inbox; inline?:boolean}) {
+export function ProjectWorkspace() {
+  return useProjects()?.overview ?? null
+}
+
+// Keep reminders and delayed tasks available to the agent inbox and briefing
+// while the project page is closed. Only the selected page mounts the list.
+export function ProjectHub({children, inbox, active, navigate, ...actions}: Actions & {
+  children?:ReactNode; inbox:Inbox; active?:boolean; navigate?: () => void
+}) {
   const desk = useDesk()
   const {root,workspaceReady,revision} = desk
   const [state, set] = useState(()=>initial(root))
   if (root !== state.root) set(initial(root))
   const {log, alert} = state
-  const tab = state.tab ?? (inline ? tabs[0] : undefined)
+  const tab = active === false ? undefined : state.tab ?? (active ? tabs[0] : undefined)
   const enabled = !!root && workspaceReady
   const query = useQuery({
     queryKey:['personal','tracking',root,'projects'],
@@ -87,7 +93,10 @@ export function ProjectHub({children, inbox, inline, ...actions}: Actions & {chi
     return ()=>clearTimeout(id)
   },[alert])
   const unread = log.reminders.filter(r=>!r.read && byPath.has(r.path))
-  const show = (tab?:ProjectTab)=>set(s=>({...s,tab,alert:0}))
+  const show = (tab?:ProjectTab) => {
+    set(s=>({...s,tab,alert:0}))
+    if (tab && !active) navigate?.()
+  }
   const read = (paths:Set<string>)=>{
     if (unread.some(r=>paths.has(r.path))) save({...log,reminders:log.reminders.map(r=>paths.has(r.path) ? {...r,read:true} : r)})
   }
@@ -96,28 +105,28 @@ export function ProjectHub({children, inbox, inline, ...actions}: Actions & {chi
   const linked = new Map(rows.flatMap(row=>row.links.filter(l=>!l.stale).map(l=>[l.agent_id, row] as const)))
   const managed = new Set(inbox.rows.filter(r=>r.current_vault &&
     coversInbox(log,linked.get(r.terminal.address),r.terminal.address,r.status,alert)).map(r=>inboxKey(r.terminal)))
-  const controls = enabled ? {log,count:unread.length,tab,show,managed,
-    later:(path:string,until?:number)=>save(delayTask(log,path,until))} : undefined
-  const overview = enabled && tab && <Overview key={root} inline={inline} tab={tab} show={show} rows={rows} byPath={byPath} {...actions}
+  const overview = enabled && tab && <Overview key={root} closable={active == null} tab={tab} show={show} rows={rows} byPath={byPath} {...actions}
     filter={state.project} setProject={project=>set(s=>({...s,project}))}
     projects={valid ? data!.projects : {}} loading={query.isLoading} error={!valid && !query.isLoading}
     refresh={()=>void refetch()} read={read} quiet={()=>save({...log,quiet:!log.quiet})} />
+  const controls = enabled ? {log,count:unread.length,tab,show,managed,overview,
+    later:(path:string,until?:number)=>save(delayTask(log,path,until))} : undefined
   return <ProjectControls value={controls}>
     {children}
     {subject && latest && !tab && (!inbox.alert || managed.has(inbox.alert.key)) && <button type="button" className="inbox-banner project-banner" aria-live="polite"
       onClick={()=>show('任务提醒')}>{tr(latest.reason)} · {subject.item.title || latest.path}{unread.length>1 && ' +' + (unread.length-1)}</button>}
-    {inline ? overview : overview && createPortal(overview,document.body)}
+    {(!children || active == null) && overview}
   </ProjectControls>
 }
 
 type Props = Actions & {
-  inline?:boolean
+  closable:boolean
   filter:string; setProject:(project:string)=>void
   tab:ProjectTab; show:(tab?:ProjectTab)=>void; rows:WorkItem[]; byPath:Map<string,WorkItem>
   projects:Record<string,string>; error:boolean; loading:boolean; refresh:()=>void
   read:(paths:Set<string>)=>void; quiet:()=>void
 }
-function Overview({inline,tab,show,rows,byPath,projects,loading,error,refresh,read,quiet,openNote,follow,
+function Overview({closable,tab,show,rows,byPath,projects,loading,error,refresh,read,quiet,openNote,follow,
   filter,setProject}:Props) {
   const {plans, assignments} = useProjectDrafts()
   const {log,count} = useProjects()!
@@ -187,7 +196,7 @@ function Overview({inline,tab,show,rows,byPath,projects,loading,error,refresh,re
           {Object.entries(projects).map(([path,name])=><option key={path} value={path}>{name || path}</option>)}
         </select>
         <button type="button" className="icon-button" aria-label={tr('刷新项目')} title={tr('刷新项目')} disabled={busy || loading} onClick={refreshView}><Icon name="refresh" /></button>
-        {!inline && <button type="button" className="icon-button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>}
+        {closable && <button type="button" className="icon-button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>}
       </header>
       <nav aria-label={title}>
         <SegmentedControl<ProjectTab>
@@ -243,8 +252,7 @@ function Overview({inline,tab,show,rows,byPath,projects,loading,error,refresh,re
       </div>
   </>
   return <>
-    {inline ? <section className="project-hub" aria-label={title}>{content}</section>
-      : <Modal title={title} close={close} className="project-hub">{content}</Modal>}
+    <section className="project-hub" aria-label={title}>{content}</section>
     {review && <KanbanReview root={desk.root} review={review} close={()=>setReview(undefined)}
       current={!!selected && selected.item.content_hash===review.item.content_hash && selected.item.value===review.item.value}
       links={selected?.links ?? []} open={(note,agent)=>{close();follow(note,agent)}} openNote={()=>open(review.item.path)}

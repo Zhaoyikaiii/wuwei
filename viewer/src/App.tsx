@@ -22,7 +22,7 @@ import {resizeFocusedNote, toggleFullscreenNote, toggleFullscreenTerminal} from 
 import {tileCanvas} from './TileControls'
 import {useWalk} from './useWalk'
 import type {Placement} from './walkState'
-import {ProjectHub} from './ProjectHub'
+import {ProjectHub, ProjectWorkspace} from './ProjectHub'
 import {WorkspaceDrafts} from './WorkspaceDrafts'
 import {HerdrInbox, useHerdrInbox} from './Inbox'
 import {MobileShell, mobileStatus, useMobileView} from './MobileShell'
@@ -54,7 +54,8 @@ import type {TextMode} from './queryBuilder'
 import {WorkflowDesigner} from './WorkflowDesigner'
 import {createWorkflowGuard} from './workflowGuard'
 import type {OpenDesignerTarget, WorkflowFocusRequest} from './workflows'
-import type {WorkflowLiveSnapshot} from './WorkflowStatusMenu'
+import {useWorkflowSnapshot} from './WorkflowControls'
+import {liveWorkflowRuns} from './workflows'
 import {Desk, useWorkspace} from './desk'
 import {HelpModal, IndexModal, SettingsPanel, WorkspaceDialogs} from './WorkspaceDialogs'
 import {ReadingAssistant} from './ReadingAssistant'
@@ -138,7 +139,6 @@ function Workspace() {
     setDialog('workspaceHistory')
   }, [])
   const [relationAnchorOverride, setRelationAnchorOverride] = useState('')
-  const [workflowSnap] = useState<WorkflowLiveSnapshot | null>(null)
   const [workflowFocusReq, setWorkflowFocusReq] = useState<WorkflowFocusRequest>()
   const workflowGuard = useMemo(() => createWorkflowGuard(), [])
   const [knowledgeTab, setKnowledgeTab] = useState<'explorer' | 'schema'>('explorer')
@@ -153,6 +153,11 @@ function Workspace() {
 
   const [pendingStrokes, setPendingStrokes] = useState<string[]>([])
   const seqTimer = useRef<number | undefined>(undefined)
+  const assistantTrigger = useRef<HTMLButtonElement>(null)
+  const closeAssistant = () => {
+    setCanvasDrawer(false)
+    assistantTrigger.current?.focus()
+  }
   const whichKeyHovered = useRef(false)
   const clearPendingSeq = useCallback(() => {
     window.clearTimeout(seqTimer.current)
@@ -343,6 +348,7 @@ function Workspace() {
     agents,
     mobile || mode === 'command' || mode === 'agents' || dialog === 'inbox',
     mobile ? mobileStatus : undefined,
+    mobile || mode === 'agents' || dialog === 'inbox',
   )
   const mcpStatus = useMCPStatus(walk.root)
   const machines = useMemo(() => {
@@ -392,7 +398,11 @@ function Workspace() {
   const openCreated = useCallback((path: string, placement: Placement) => {
     setMenu(null); closeDrawer(); setMode('canvas'); walk.created(path, placement)
   }, [closeDrawer, setMode, walk.created])
-  const desk = useWorkspace(walk.root, group.id, update, data.nodes, refresh, search, walk.open, openCreated, openSchema, openSettings)
+  const addCard = useCallback((path: string) => {
+    setMenu(null); setMode('canvas'); walk.open(path); closeDrawer()
+  }, [walk.open, closeDrawer, setMode])
+
+  const desk = useWorkspace(walk.root, group.id, update, data.nodes, refresh, search, addCard, openCreated, openSchema, openSettings)
   useAutoMCPRepair(mcpStatus.snapshot, desk.setIssue)
 
   useEffect(() => {
@@ -402,7 +412,7 @@ function Workspace() {
     else if (!views.some(v => v.name === sidebarView?.name)) selectView(views[0].name)
   }, [mode, desk.info.views, sidebarView, selectView])
 
-  const {open, minimizeAll} = walk
+  const {minimizeAll} = walk
   const kanban = useKanban(walk, desk, data, viewDays)
   const panel = kanban.panel
   const chooseFolder = useCallback((f: string) => setScope({...resetFilters, folder: f, trail: []}), [setScope])
@@ -446,10 +456,6 @@ function Workspace() {
     const frame = requestAnimationFrame(openLinkedBoard)
     return () => cancelAnimationFrame(frame)
   }, [walk.root, desk.workspaceReady, loading, mobile, setMode])
-
-  const addCard = useCallback((path: string) => {
-    setMenu(null); setMode('canvas'); open(path); closeDrawer()
-  }, [open, closeDrawer, setMode])
 
   const openGroupTerminal = useCallback(async (shellOnly: boolean) => {
     if (!desk.root) return
@@ -556,7 +562,7 @@ function Workspace() {
     if (placedId) window.requestAnimationFrame(() => focusCanvasTerminalById(placedId))
   }, [desk, group.launch, agents, canvasTerminals, walk.viewportCenter, setMode])
 
-  const spatialFocusCanvas = useCallback((dir: SpatialDirection, from?: {fromTerminalId?: string; fromSidebar?: boolean}) => {
+  const spatialFocusCanvas = useCallback((dir: SpatialDirection, from?: {fromTerminalId?: string}) => {
     const noteItems = walk.visible.map(c => ({path: 'note:' + c.path, x: c.x, y: c.y, w: c.w, h: c.h}))
     const termItems = canvasTerminals.visible.map(t => ({path: 'term:' + t.id, x: t.x, y: t.y, w: t.w, h: t.h}))
     const all = [...noteItems, ...termItems]
@@ -596,7 +602,7 @@ function Workspace() {
     else if (fromTermId) { canvasTerminals.deactivate(); focusCanvasFromTerminal() }
   }, [walk, canvasTerminals])
 
-  const cycleOpenNotes = useCallback((delta: 1 | -1 = 1, from?: {fromTerminalId?: string; fromSidebar?: boolean}) => {
+  const cycleOpenNotes = useCallback((delta: 1 | -1 = 1, from?: {fromTerminalId?: string}) => {
     type CycleEntry =
       | {key: string; kind: 'note'; path: string; x: number; y: number}
       | {key: string; kind: 'term'; id: string; x: number; y: number}
@@ -637,7 +643,7 @@ function Workspace() {
     }).catch(() => {})
   }, [agents, canvasTerminals, walk])
 
-  const moveFocusedToAdjacentGroup = useCallback((delta: -1 | 1, from?: {fromTerminalId?: string; fromSidebar?: boolean}) => {
+  const moveFocusedToAdjacentGroup = useCallback((delta: -1 | 1, from?: {fromTerminalId?: string}) => {
     if (groups.length < 2) return
     const idx = groups.findIndex(g => g.id === group.id)
     if (idx < 0) return
@@ -669,11 +675,11 @@ function Workspace() {
   }, [groups, group.id, canvasTerminals.activeId, canvasTerminals.items, walk, moveTerminalToGroup])
 
   const onSpatialSwitchEvent = useEffectEvent((ev: Event) => {
-    const detail = (ev as CustomEvent<{dir: SpatialDirection; fromTerminalId?: string; fromSidebar?: boolean}>).detail
+    const detail = (ev as CustomEvent<{dir: SpatialDirection; fromTerminalId?: string}>).detail
     if (detail?.dir) spatialFocusCanvas(detail.dir, detail)
   })
   const onSwitchOpenNoteEvent = useEffectEvent((ev: Event) => {
-    const detail = (ev as CustomEvent<{delta?: 1 | -1; fromTerminalId?: string; fromSidebar?: boolean}>).detail
+    const detail = (ev as CustomEvent<{delta?: 1 | -1; fromTerminalId?: string}>).detail
     cycleOpenNotes(detail?.delta ?? 1, detail)
   })
   const onTerminalFullscreenEvent = useEffectEvent((ev: Event) => {
@@ -687,7 +693,7 @@ function Workspace() {
     if (typeof idx === 'number' && idx >= 0 && idx < groups.length) selectGroup(groups[idx].id)
   })
   const onMoveToGroupEvent = useEffectEvent((ev: Event) => {
-    const detail = (ev as CustomEvent<{delta?: -1 | 1; fromTerminalId?: string; fromSidebar?: boolean}>).detail
+    const detail = (ev as CustomEvent<{delta?: -1 | 1; fromTerminalId?: string}>).detail
     if (detail?.delta === -1 || detail?.delta === 1) moveFocusedToAdjacentGroup(detail.delta, detail)
   })
   useEffect(() => {
@@ -712,7 +718,7 @@ function Workspace() {
 
   const toggleCanvasTerminalFocus = useCallback(() => {
     const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    if (activeEl?.closest('.herdr-screen,.agent-panel,.terminal-card')) {
+    if (activeEl?.closest('.herdr-screen,.terminal-card')) {
       canvasTerminals.deactivate()
       focusCanvasFromTerminal()
       return
@@ -884,7 +890,7 @@ function Workspace() {
       if (pendingStrokes.length) { e.preventDefault(); clearPendingSeq(); return }
       if (noteFind) { e.preventDefault(); closeNoteFind(); return }
       if (menu) setMenu(null)
-      else if (mode === 'canvas' && canvasDrawer) setCanvasDrawer(false)
+      else if (mode === 'canvas' && canvasDrawer) closeAssistant()
       else if (center) back()
       return
     }
@@ -1067,11 +1073,16 @@ function Workspace() {
     void revealInFinder(breadcrumbPath).catch(e => desk.setIssue(tr('打开目录失败 · {0}', errorText(e))))
   }, [desk, breadcrumbPath])
 
-  const workflowBanner: WorkflowBanner | undefined = desk.root && workflowSnap ? {
-    summary: workflowSnap.summary,
-    tone: workflowSnap.tone,
-    detail: workflowSnap.nextRun,
-    onOpen: () => setMode('workflows'),
+  const workflowSnapshot = useWorkflowSnapshot(!mobile && desk.workspaceReady ? desk.root : '',
+    mode === 'workflows' || mode === 'agents' ? 'open' : 'closed')
+  const records = workflowSnapshot.loadError ? [] : workflowSnapshot.view?.recent ?? []
+  const activeRuns = liveWorkflowRuns(records)
+  const blocked = activeRuns.filter(r => r.status === 'blocked').length
+  const workflowBanner: WorkflowBanner | undefined = activeRuns.length ? {
+    summary: blocked ? tr('工作流 · {0} 项待确认', blocked) : tr('工作流 · {0} 项活动执行', activeRuns.length),
+    tone: blocked ? 'warn' : 'running',
+    detail: activeRuns[0].workflow_id,
+    onOpen: () => openWorkflowDesigner({panel: 'activity'}),
   } : undefined
 
   const paletteCommands = useMemo<CommandItem[]>(() => {
@@ -1238,6 +1249,12 @@ function Workspace() {
   const whichKeyHints = useMemo(() => buildWhichKeyHints(pendingStrokes, boundSequences, leaderKey), [pendingStrokes, boundSequences, leaderKey])
   const searchCommands = useMemo(() => paletteCommands.filter(c => c.id !== 'palette.open' && c.id !== 'palette.commands'), [paletteCommands])
 
+  const inboxView = (<HerdrInbox detached={mode !== 'canvas'} inbox={inbox} walk={walk} terminals={canvasTerminals} agents={agents} onUsage={() => setDialog('usage')}
+        open={dialog === 'inbox'} onOpenChange={nextOpen => {
+          if (!nextOpen) inbox.setTarget('')
+          if (nextOpen) setMenu(null)
+          setDialog(current => nextOpen ? 'inbox' : current === 'inbox' ? null : current)
+        }} />)
   const canvasControls = (
     <>
       <button className="icon-button" aria-label={tr('打开默认看板')} disabled={!kanban.preferred}
@@ -1256,12 +1273,7 @@ function Workspace() {
           <label>{tr('隐藏孤立节点')}<input type="checkbox" checked={connected || !!relation} disabled={!!relation} onChange={(e) => setScope({connected: e.target.checked})} /></label>
         </div>
       )}
-      <HerdrInbox inbox={inbox} walk={walk} terminals={canvasTerminals} agents={agents} onUsage={() => setDialog('usage')}
-        open={dialog === 'inbox'} onOpenChange={nextOpen => {
-          if (!nextOpen) inbox.setTarget('')
-          if (nextOpen) setMenu(null)
-          setDialog(current => nextOpen ? 'inbox' : current === 'inbox' ? null : current)
-        }} />
+      {inboxView}
     </>
   )
 
@@ -1343,7 +1355,7 @@ function Workspace() {
           drafts={draftsFor(botId)}
           followTask={followTask}
           hasPendingNote={desk.drafts.hasPending}
-          close={drawer ? () => setCanvasDrawer(false) : undefined}
+          close={drawer ? closeAssistant : undefined}
           openNote={openNoteOnCanvas}
         />
       </PersonalCanvas>
@@ -1357,7 +1369,7 @@ function Workspace() {
       assistant={makeAssistant(drawer)}
       opsOpen={!drawer && opsRailOpen}
       onToggleOps={() => setOpsRailOpen(!opsRailOpen)}
-      close={drawer ? () => setCanvasDrawer(false) : undefined}
+      close={drawer ? closeAssistant : undefined}
       inbox={inbox}
       onOpenSession={openInboxSession}
       onOpenAgents={() => {setSelectedAgentKey(''); setMode('agents')}}
@@ -1387,7 +1399,9 @@ function Workspace() {
 
   return (
     <Desk value={desk}><MachineContext value={machines}>
-      {canvas && <button type="button" className="mobile-return" onClick={switchView}><Icon name="terminal" />{tr('手机视图')}</button>}
+      <ProjectHub active={mode === 'projects'} inbox={inbox} navigate={() => setMode('projects')}
+        openNote={openNoteOnCanvas} follow={(note,agent) => {followTask(note,agent); setMode('command')}}>
+      {mode !== 'canvas' && inboxView}
       {closing && <div className="vault-transition" role="status"><span>{tr('正在保存并结束当前工作区…')}</span></div>}
 
       <div className="app" data-mode={mode} inert={closing}>
@@ -1405,6 +1419,7 @@ function Workspace() {
           onOpenSearch={() => search()}
           onOpenVaultSettings={() => openSettings('vault')}
           onToggleTheme={toggleThemeMode}
+          onMobile={canvas ? switchView : undefined}
           isDark={isDark}
           paletteCombo={paletteCombo}
           leaderKey={leaderKey}
@@ -1413,7 +1428,7 @@ function Workspace() {
             running: runningAgentsCount,
             tasks: 0,
             canvasCards: walk.items.length,
-            workflowsRunning: workflowSnap?.tone === 'running',
+            workflowsRunning: activeRuns.length > 0,
             indexIssue: !!indexIssue,
             indexBusy,
           }}
@@ -1481,6 +1496,9 @@ function Workspace() {
               botView()
             ) : mode === 'agents' ? (
               <AgentsWorkspace
+                key={desk.root}
+                workflows={records}
+                refreshWorkflows={workflowSnapshot.refresh}
                 board={board}
                 agents={agents}
                 inbox={inbox}
@@ -1491,15 +1509,7 @@ function Workspace() {
             ) : mode === 'projects' ? (
               <section className="stage" aria-label={tr('项目与任务')}>
                 <div className="projects-embedded">
-                  <ProjectHub
-                    inline
-                    inbox={inbox}
-                    openNote={openNoteOnCanvas}
-                    follow={(note, agent) => {
-                      followTask(note, agent)
-                      setMode('command')
-                    }}
-                  />
+                  <ProjectWorkspace />
                 </div>
               </section>
             ) : mode === 'workflows' ? (
@@ -1579,6 +1589,8 @@ function Workspace() {
                       icon={<Icon name="network" />}
                     />
                     <Button
+                      ref={assistantTrigger}
+                      aria-expanded={canvasDrawer}
                       appearance={canvasDrawer ? 'solid' : 'outline'}
                       onClick={() => {
                         captureSelection()
@@ -1921,6 +1933,7 @@ function Workspace() {
           </div>
         )}
       </div>
+      </ProjectHub>
     </MachineContext></Desk>
   )
 }

@@ -1,7 +1,7 @@
 /* Live steps for the active turn */
 .personal-steps{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 0;font-size:12px;color:var(--aui-secondary)}
 .personal-steps li{display:flex;align-items:center;gap:6px}
-.personal-steps li::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--aui-caption)}
+.personal-steps li::before{content:"";flex:none;width:6px;height:6px;border-radius:var(--aui-radius-round);background:var(--aui-caption)}
 .personal-steps li:not(:last-child)::after{content:"";width:16px;height:1px;margin-inline:8px;background:var(--aui-border)}
 .personal-steps li[data-state=done]{color:var(--aui-caption)}
 .personal-steps li[data-state=active]{color:var(--aui-ink)}
@@ -23,7 +23,7 @@
 .personal-card-group+.personal-card-group{border-top:1px solid var(--aui-border)}
 .personal-card-group h4{margin:0;display:flex;align-items:center;gap:8px;padding:8px 12px 2px;font-size:12px;font-weight:500;color:var(--aui-secondary)}
 .personal-card-group h4 code{font-size:11px;color:var(--aui-caption)}
-:is(.personal-card-group h4,.personal-agent-head)::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--ui-personal-tone);transition:background-color .3s ease-out}
+:is(.personal-card-group h4,.personal-agent-head)::before{content:"";flex:none;width:6px;height:6px;border-radius:var(--aui-radius-round);background:var(--ui-personal-tone);transition:background-color .3s var(--aui-ease)}
 .personal-card-group .personal-link{display:flex;align-items:baseline;gap:12px;width:100%;padding:5px 12px 5px 26px;color:var(--aui-ink)}
 .personal-card-group button.personal-link:hover{background:var(--aui-hover)}
 .personal-card-group li:last-child .personal-link{padding-bottom:8px}
@@ -37,15 +37,15 @@
 .personal-agent small{flex:none;font-size:12px;color:var(--aui-secondary)}
 .personal-agent:is([data-tone=blocked],[data-tone=error]) small{color:var(--ui-personal-tone)}
 .personal-agent code{padding-left:14px;font-size:11px;color:var(--aui-caption)}
-.personal-progress{height:2px;margin:6px 0 2px 14px;border-radius:1px;background:var(--aui-border);overflow:hidden}
-.personal-progress span{display:block;height:100%;background:var(--ui-personal-tone);transition:width .4s ease-out}
+.personal-progress{height:2px;margin:6px 0 2px 14px;border-radius:var(--aui-radius-dot);background:var(--aui-border);overflow:hidden}
+.personal-progress span{display:block;height:100%;background:var(--ui-personal-tone);transition:width .4s var(--aui-ease)}
 
 /* Markdown checklists */
 .personal-markdown input:not([type=checkbox]){display:none}
 .personal-markdown li:has(input[type=checkbox]){list-style:none}
 .personal-markdown li input[type=checkbox]{
   appearance:none;width:14px;height:14px;margin:0 8px 0 -22px;vertical-align:-2px;
-  border:1px solid color-mix(in srgb,var(--aui-ink) 22%,transparent);border-radius:4px;background:var(--aui-overlay);
+  border:1px solid color-mix(in srgb,var(--aui-ink) 22%,transparent);border-radius:var(--aui-radius-sm);background:var(--aui-overlay);
 }
 .personal-markdown li input[type=checkbox]:checked{
   border-color:var(--aui-accent);background:var(--aui-accent);

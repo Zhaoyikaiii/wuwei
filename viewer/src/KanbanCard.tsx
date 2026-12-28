@@ -280,6 +280,9 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
       return
     }
     if (target.closest('select')) return
+    if (e.key === 'Escape') {
+      e.preventDefault(); e.stopPropagation(); minimize(); return
+    }
     if (e.key === '/' && input) {
       e.preventDefault(); e.stopPropagation(); input.focus(); input.select()
       return
@@ -500,7 +503,7 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
                 <button className="kb-open" data-path={item.path} tabIndex={tabIndex} aria-pressed={selected} disabled={selecting && (disabled || !eligible)}
                   title={selecting ? item.path : hint + '\n' + item.path} onClick={() => selecting ? mode.toggle([item]) : openNote(item.path)}>
                   {selecting && eligible && <span className="kb-check" aria-hidden="true">{selected && <Icon name="check" />}</span>}
-                  <strong>{item.title || item.path}</strong>
+                  <strong title={item.title || item.path}>{item.title || item.path}</strong>
                   <small data-path={!meta.length}>{meta.length ? meta.join(' · ') : item.path}</small>
                 </button>
                 {!selecting && groups && <div className="kb-groups">

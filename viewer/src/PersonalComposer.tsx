@@ -98,12 +98,9 @@ export function PersonalComposer({composer, voice, text, change, send, openSetti
       const box = form.getBoundingClientRect()
       const bar = form.previousElementSibling?.getBoundingClientRect()
       const viewport = window.visualViewport
-      const header = list.closest('.personal-chat')?.querySelector('.personal-top')?.getBoundingClientRect()
+      const header = list.closest('.personal-chat')?.querySelector('.bot-tools')?.getBoundingClientRect()
       const top = viewport?.offsetTop ?? 0
-      // A compact bubble may have no transcript. Let its picker extend over
-      // the canvas, while the full-page view keeps its header accessible.
-      const bubble = form.closest('.personal-panel[data-mode=bubble]')
-      const edge = bubble ? top : Math.max(header?.bottom ?? 0, top)
+      const edge = Math.max(header?.bottom ?? 0, top)
       const gap = bar && bar.top - edge > 124 ? box.top - bar.top : 0
       list.style.setProperty('--picker-gap', gap + 'px')
       const above = box.top - gap - edge - 12

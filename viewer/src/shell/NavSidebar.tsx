@@ -38,6 +38,7 @@ export interface NavSidebarProps {
   hasVault: boolean
   onOpenSearch: () => void
   onOpenVaultSettings: () => void
+  onMobile?: () => void
   onToggleTheme: () => void
   isDark: boolean
   paletteCombo?: string
@@ -64,6 +65,7 @@ export function NavSidebar({
   hasVault,
   onOpenSearch,
   onOpenVaultSettings,
+  onMobile,
   onToggleTheme,
   isDark,
   paletteCombo,
@@ -233,6 +235,12 @@ export function NavSidebar({
           </div>
         )}
 
+        {onMobile && <Tooltip content={tr('手机视图')} side="right" disabled={!collapsed}>
+          <button type="button" className="nav-item mobile-return" aria-label={tr('手机视图')} onClick={onMobile}>
+            <Icon name="terminal" />
+            {!collapsed && <span className="nav-item-label">{tr('手机视图')}</span>}
+          </button>
+        </Tooltip>}
         <div className="nav-footer-row">
           <Tooltip content={tr('设置')} side="right" disabled={!collapsed}>
             <button

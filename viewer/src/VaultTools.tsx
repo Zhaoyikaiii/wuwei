@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react'
 import {useQuery, useMutation, useQueryClient} from '@tanstack/react-query'
 import {copyText, createDocument, errorText, lintDocument, native, reviewVault} from './api'
 import {readNote, useDesk} from './desk'
+import {VaultProblems} from './VaultProblems'
 import {Library} from './mygo'
 import {tr} from './i18n'
 import {restoreVersion, VersionDiff} from './VersionDiff'
@@ -85,20 +86,20 @@ export function useBackgroundReview(root: string, revision: number, ready: boole
     if (!root || !ready || localStorage.getItem(autoReviewKey(root)) !== '1') return
     // 多次索引更新只在安静后检查一次，不在启动关键路径遍历文件。
     const timer = window.setTimeout(() => {
-      void cache.prefetchQuery({queryKey: ['vault-review', root], queryFn: () => reviewVault(root), staleTime: 0, retry: false})
+      void cache.prefetchQuery({queryKey: ['vault-review', root, revision], queryFn: () => reviewVault(root), staleTime: 0, retry: false})
     }, 30000)
     return () => clearTimeout(timer)
   }, [root, revision, ready, cache, version])
 }
 
-function Review() {
+export function VaultDiagnostics() {
   const desk = useDesk()
   const [auto, setAuto] = useState(() => localStorage.getItem(autoReviewKey(desk.root)) === '1')
   const rules = useQuery({queryKey: ['vault-lint', desk.root, desk.revision],
-    queryFn: ({signal}) => lintDocument(desk.root, {}, signal), enabled: false, retry: false, gcTime: 0})
-  const {data, dataUpdatedAt, error, isFetching, refetch} = useQuery({queryKey: ['vault-review', desk.root], queryFn: () => reviewVault(desk.root),
+    queryFn: ({signal}) => lintDocument(desk.root, {}, signal), refetchOnWindowFocus: false, retry: false, gcTime: 0})
+  const {data, dataUpdatedAt, error, isFetching, refetch} = useQuery({queryKey: ['vault-review', desk.root, desk.revision], queryFn: () => reviewVault(desk.root),
     staleTime: 30000, retry: false, refetchOnWindowFocus: false})
-  const link = (path: string, label = path) => <button type="button" key={path} onClick={() => desk.canvasOpen(path)}>{label}</button>
+  const busy = isFetching || rules.isFetching
   function plan(agent: boolean) {
     if (!data) return
     const groups: [string, string[]][] = [
@@ -129,31 +130,14 @@ function Review() {
       window.dispatchEvent(new Event('wuwei:review-settings'))
     }} />{tr('打开或索引更新后静置 30 秒自动检查')}</label>
     <div className="git-sync-row">
-    <button disabled={isFetching} onClick={() => void refetch()}>{isFetching ? tr('检查中…') : tr('重新检查')}</button>
-    <button disabled={rules.isFetching} onClick={() => void rules.refetch()}>{rules.isFetching ? tr('检查中…') : tr('检查知识库规则')}</button>
-    <button disabled={!data || !!error || isFetching} onClick={() => plan(false)}>{tr('预览维护清单')}</button>
-    <button disabled={!data || !!error || isFetching} onClick={() => plan(true)}>{tr('复制维护指令')}</button>
+    <button disabled={busy} onClick={() => {void refetch(); void rules.refetch()}}>{busy ? tr('检查中…') : tr('重新检查')}</button>
+    <button disabled={!data || !!error || busy} onClick={() => plan(false)}>{tr('预览维护清单')}</button>
+    <button disabled={!data || !!error || busy} onClick={() => plan(true)}>{tr('复制维护指令')}</button>
     </div>
     {rules.error && <p role="alert">{errorText(rules.error)}</p>}
-    {rules.data && <details open><summary>{tr('规则检查 · {0}', rules.data.length)}</summary>
-      <div className="vault-results">{rules.data.slice(0, 100).map((issue, i) => <div key={i}>{link(issue.path, issue.path + ' · ' + issue.line + ' · ' + issue.message)}</div>)}</div></details>}
     {error && <p role="alert">{errorText(error)}</p>}
-    {data && <>
-      <p>{tr('上次检查 · {0}', new Date(dataUpdatedAt).toLocaleTimeString())} · {tr('每类最多展示 500 项。重复内容按文件全文完全相同分组。')}</p>
-      <details><summary>{tr('指向旧版笔记 · {0}', data.stale_total)}</summary>
-        <div className="vault-results">{data.stale_links.map((b, i) => <div key={i}>{link(b.origin, b.origin + ' → ' + b.raw)}</div>)}</div></details>
-      <details><summary>{tr('循环关系 · {0}', data.cycle_total)}</summary>
-        <div className="vault-results">{data.cycles.map((chain, i) => <div key={i}>{link(chain[0], chain.join(' → '))}</div>)}</div></details>
-      <details><summary>{tr('90 天未更新 · {0}', data.inactive_total)}</summary>
-        <p>{tr('优先使用笔记更新日期，缺失时采用文件修改时间。换机可能改变文件时间，仅供复查。')}</p>
-        <div className="vault-results">{data.inactive.map(n => link(n.path, n.date + ' · ' + n.source + ' · ' + n.path))}</div></details>
-      <details><summary>{tr('失效或歧义链接 · {0}', data.broken_total)}</summary>
-        <div className="vault-results">{data.broken.map((b, i) => <div key={i}>{link(b.origin, b.origin + ' → ' + b.raw)}</div>)}</div></details>
-      <details><summary>{tr('孤立笔记 · {0}', data.isolated_total)}</summary>
-        <div className="vault-results">{data.isolated.map(p => link(p))}</div></details>
-      <details><summary>{tr('重复内容 · {0} 组', data.duplicate_total)}</summary>
-        <div className="vault-results">{data.duplicates.map(group => <div key={group[0]}>{group.map(p => link(p))}</div>)}</div></details>
-    </>}
+    {data && <small>{tr('上次检查 · {0}', new Date(dataUpdatedAt).toLocaleTimeString())} · {tr('每类最多展示 500 项。重复内容按文件全文完全相同分组。')}</small>}
+    <VaultProblems review={data} issues={rules.data ?? []} busy={busy}/>
   </>
 }
 
@@ -165,6 +149,6 @@ export function VaultTools() {
     <div className="git-sync-row">{(Object.keys(tabs) as (keyof typeof tabs)[]).map(tab =>
       (native || tab !== 'trash') && <button key={tab} aria-pressed={tab === mode}
         onClick={() => setMode(mode === tab ? undefined : tab)}>{tabs[tab]}</button>)}</div>
-    {mode === 'check' ? <Review /> : mode && <Recover key={mode} source={mode} />}
+    {mode === 'check' ? <VaultDiagnostics /> : mode && <Recover key={mode} source={mode} />}
   </section>
 }

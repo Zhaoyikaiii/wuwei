@@ -37,7 +37,7 @@ function terminalHost(grid: HTMLElement) {
     *,*::before,*::after{box-sizing:border-box}
     textarea{font:inherit;color:inherit}
     .xterm-scrollable-element>.scrollbar{display:none!important}
-    .xterm .xterm-viewport{background:var(--ui-terminal-viewport-bg,${darkTerminal.background})}
+    .xterm .xterm-viewport{background:var(--aui-ansi-dark-background)}
   `
   root.replaceChildren(style, host)
   return host
@@ -49,17 +49,11 @@ function terminalInput(scope: string) {
 
 export function focusActiveTerminal(): boolean {
   const xtermInput =
-    terminalInput('.agent-panel:not([hidden])') ||
     terminalInput('.terminal-card[data-active=true]') ||
     terminalInput('.terminal-card') ||
     terminalInput('.herdr-screen')
   if (xtermInput) {
     xtermInput.focus()
-    return true
-  }
-  const composer = document.querySelector<HTMLElement>('.agent-panel:not([hidden]) textarea, .agent-panel:not([hidden]) input')
-  if (composer) {
-    composer.focus()
     return true
   }
   return false
@@ -151,35 +145,17 @@ function writeTerminalFontSize(size: number) {
   return next
 }
 
-const darkTerminal = {
-  background: '#12151a',
-  foreground: '#e4e8f0',
-  cursor: '#f1f5f9',
-  cursorAccent: '#12151a',
-  selectionBackground: '#335478',
-  black: '#1e242c',
-  red: '#f87171',
-  green: '#6ee7b7',
-  yellow: '#fcd34d',
-  blue: '#7dd3fc',
-  magenta: '#d8b4fe',
-  cyan: '#67e8f9',
-  white: '#e2e8f0',
-  brightBlack: '#8896a8',
-  brightRed: '#fca5a5',
-  brightGreen: '#86efac',
-  brightYellow: '#fde68a',
-  brightBlue: '#93c5fd',
-  brightMagenta: '#e9d5ff',
-  brightCyan: '#a5f3fc',
-  brightWhite: '#f8fafc',
-}
-const lightTerminal = {
-  background: '#00000000', foreground: '#24282c', cursor: '#24282c', cursorAccent: '#ffffff',
-  selectionBackground: '#b7d8fa', black: '#202429', red: '#ae2424', green: '#126744', yellow: '#865000',
-  blue: '#19519d', magenta: '#7d349b', cyan: '#006478', white: '#4e5663', brightBlack: '#626b76',
-  brightRed: '#c42929', brightGreen: '#08734b', brightYellow: '#975700', brightBlue: '#1261ba',
-  brightMagenta: '#963dbc', brightCyan: '#007087', brightWhite: '#414853',
+// xterm parses CSS colors itself, so resolve the design tokens at the host.
+const ansiKeys = [
+  'background', 'foreground', 'cursor', 'cursorAccent', 'selectionBackground', 'black',
+  'red', 'green', 'yellow', 'blue', 'magenta', 'cyan',
+  'white', 'brightBlack', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue',
+  'brightMagenta', 'brightCyan', 'brightWhite',
+]
+
+function terminalTheme(grid: HTMLElement) {
+  const styles = getComputedStyle(grid)
+  return Object.fromEntries(ansiKeys.map(key => [key, styles.getPropertyValue('--aui-ansi-dark-' + key.toLowerCase()).trim()]))
 }
 
 function panelSize(t: Terminal, grid: HTMLElement, box: HTMLElement) {
@@ -304,16 +280,11 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
       const {Terminal} = await import('@xterm/xterm')
       if (signal.aborted) return
       if (!measurable()) { waitForPanel(); return }
-      const sidebar = !!grid.closest('.agent-panel')
-      const theme = () => {
-        if (!sidebar) return darkTerminal
-        return getComputedStyle(grid).colorScheme === 'dark' ? {...darkTerminal, background: '#00000000'} : lightTerminal
-      }
       const term = new Terminal({
         disableStdin: true, scrollback: 3000, scrollOnUserInput: false, cursorInactiveStyle: 'outline',
         fontSize: fontSizeRef.current, lineHeight: 1.25, fontWeight: '400', fontWeightBold: '600', customGlyphs: true,
         fontFamily: TERMINAL_FONT_FAMILY,
-        allowTransparency: sidebar, theme: theme(),
+        theme: terminalTheme(grid),
       })
       t = term
       const syncTerminalSize = () => {
@@ -390,7 +361,6 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
             detail: {
               delta: (ev.code === 'ArrowLeft' || ev.key === 'ArrowLeft') ? -1 : 1,
               fromTerminalId: termEl?.dataset.terminalId || '',
-              fromSidebar: sidebar,
             },
           }))
           return false
@@ -410,7 +380,7 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
             term.blur()
             const termCard = grid.closest<HTMLElement>('.terminal-card')
             window.dispatchEvent(new CustomEvent('wuwei:spatial-switch', {
-              detail: {dir, fromTerminalId: termCard?.dataset.terminalId || '', fromSidebar: sidebar},
+              detail: {dir, fromTerminalId: termCard?.dataset.terminalId || ''},
             }))
             return false
           }
@@ -433,7 +403,7 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
           term.blur()
           const termCard = grid.closest<HTMLElement>('.terminal-card')
           window.dispatchEvent(new CustomEvent('wuwei:switch-open-note', {
-            detail: {delta: ev.shiftKey ? -1 : 1, fromTerminalId: termCard?.dataset.terminalId || '', fromSidebar: sidebar},
+            detail: {delta: ev.shiftKey ? -1 : 1, fromTerminalId: termCard?.dataset.terminalId || ''},
           }))
           return false
         }
@@ -473,13 +443,6 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
       for (const code of [8, 52]) term.parser.registerOscHandler(code, () => true)
       term.open(terminalHost(grid))
       grid.dataset.mounted = 'true'
-      if (sidebar) {
-        const refreshTheme = () => { term.options.theme = theme() }
-        const appearance = new MutationObserver(refreshTheme)
-        appearance.observe(document.documentElement, {attributeFilter: ['data-theme']})
-        signal.addEventListener('abort', () => appearance.disconnect(), {once: true})
-        matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshTheme, {signal})
-      }
       const dimensions = panelSize(term, grid, box)
       let frame = await agentApi.watchHerdr({...request, action: 'open', control: true, ...dimensions}, signal)
       // Slow startup can yield empty responses before the initial size frame.
@@ -586,7 +549,7 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
           const el = e.currentTarget
           const termCard = el.closest<HTMLElement>('.terminal-card')
           window.dispatchEvent(new CustomEvent('wuwei:switch-open-note', {
-            detail: {delta: e.shiftKey ? -1 : 1, fromTerminalId: termCard?.dataset.terminalId || '', fromSidebar: !!el.closest('.agent-panel')},
+            detail: {delta: e.shiftKey ? -1 : 1, fromTerminalId: termCard?.dataset.terminalId || ''},
           }))
           return
         }
@@ -599,7 +562,6 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
             detail: {
               delta: (e.code === 'ArrowLeft' || e.key === 'ArrowLeft') ? -1 : 1,
               fromTerminalId: termEl?.dataset.terminalId || '',
-              fromSidebar: !!el.closest('.agent-panel'),
             },
           }))
           return
@@ -619,7 +581,7 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
         const el = e.currentTarget
         const termCard = el.closest<HTMLElement>('.terminal-card')
         window.dispatchEvent(new CustomEvent('wuwei:spatial-switch', {
-          detail: {dir, fromTerminalId: termCard?.dataset.terminalId || '', fromSidebar: !!el.closest('.agent-panel')},
+          detail: {dir, fromTerminalId: termCard?.dataset.terminalId || ''},
         }))
       }}
     >

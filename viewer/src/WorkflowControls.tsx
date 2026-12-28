@@ -4,10 +4,10 @@ import {errorText, workflowApi} from './api'
 import {Icon} from './Icon'
 import {tr} from './i18n.ts'
 import type {ScheduledJob, WorkflowRecord, WorkflowView} from './mygo'
-import {liveRun, setScheduleEnabled} from './workflows'
-import {WorkflowRunDialog} from './WorkflowRunDialog'
+import {DecisionInbox, type Decision} from './ui/DecisionInbox'
+import {liveRun, parseApprovalPrompt, setScheduleEnabled} from './workflows'
 import {useDesk} from './desk'
-import {approvalKey} from './workflowApprovals'
+import {approvalKey, matchesWorkflowPrompt} from './workflowApprovals'
 
 // A keyed vault switch unmounts the old owner. Invalidate its callbacks during
 // commit, including requests that finish after switching away and back.
@@ -20,14 +20,14 @@ export function useWorkflowRoot(root: string) {
   return rootRef
 }
 
-// The launcher polls for new runs even when the designer is closed. Both
-// surfaces subscribe to the same snapshot, independently of unsaved edits.
+// The workspace keeps the inbox, command palette and designer on the same
+// server snapshot. Unsaved changes in the designer stay local.
 export function useWorkflowSnapshot(root: string, monitor?: 'open' | 'closed') {
   const client = useQueryClient()
   const {data: view, error, refetch} = useQuery({
     queryKey: ['workflows', root],
     queryFn: ({signal}) => workflowApi.load(root, signal),
-    enabled: !!root,
+    enabled: !!root, retry: false,
     gcTime: 0,
     refetchInterval: monitor ? query => {
       if (query.state.data?.recent?.some(liveRun)) return 2000
@@ -46,43 +46,6 @@ export function useWorkflowSnapshot(root: string, monitor?: 'open' | 'closed') {
   return {view, setView, refresh, loadError: error ? errorText(error) : ''}
 }
 
-export function useWorkflowJobs(root: string, open: boolean) {
-  const rootRef = useWorkflowRoot(root)
-  const snapshot = useWorkflowSnapshot(root, open ? 'open' : 'closed')
-  const [error, setError] = useState('')
-  const [runningId, setRunningId] = useState<string | null>(null)
-  const [pendingRunJob, setPendingRunJob] = useState<{root: string; job: ScheduledJob} | null>(null)
-  async function executeJob(job: ScheduledJob, skipNext: boolean, origin: string) {
-    const targetRoot = root
-    if (!targetRoot || runningId || origin !== targetRoot || rootRef.current !== targetRoot) return
-    setPendingRunJob(null)
-    setRunningId(job.workflow_id)
-    setError('')
-    try {
-      await workflowApi.run({root: targetRoot, workflow_id: job.workflow_id, skip_next: skipNext})
-      if (rootRef.current !== targetRoot) return
-      await snapshot.refresh(true)
-    } catch (e) {
-      if (rootRef.current === targetRoot) setError(errorText(e))
-    } finally {
-      if (rootRef.current === targetRoot) setRunningId(null)
-    }
-  }
-
-  function requestRun(job: ScheduledJob) {
-    if (runningId || rootRef.current !== root) return
-    if (job.enabled && job.next_run) setPendingRunJob({root, job})
-    else void executeJob(job, false, root)
-  }
-
-  const runDialog = pendingRunJob?.root === root && (
-    <WorkflowRunDialog job={pendingRunJob.job} busy={!!runningId}
-      onConfirm={skipNext => void executeJob(pendingRunJob.job, skipNext, pendingRunJob.root)}
-      onClose={() => setPendingRunJob(null)} />
-  )
-  return {...snapshot, error, setError, runningId, requestRun, runDialog}
-}
-
 export function useWorkflowApprovalRecords(source: 'menu' | 'designer', records?: WorkflowRecord[]) {
   const {approvals} = useDesk()
   useLayoutEffect(() => { approvals.observe(source, records) }, [approvals, source, records])
@@ -90,33 +53,38 @@ export function useWorkflowApprovalRecords(source: 'menu' | 'designer', records?
   useLayoutEffect(() => () => approvals.observe(source, []), [approvals, source])
 }
 
-export function WorkflowApprovalButtons({terminal, signature, compact, onSent}: {
-  terminal: string
-  signature: string
-  compact?: boolean
-  onSent?: () => void
-}) {
-  const {approvals} = useDesk()
-  const key = approvalKey(terminal, signature)
-  const state = useSyncExternalStore(approvals.subscribe, () => approvals.state(key))
-  if (state === 'sent') {
-    const waiting = tr('已发送，等待终端更新…')
-    return <button type="button" className={compact ? 'plain-button wf-sched-run' : 'plain-button'}
-      disabled title={waiting}>{compact ? tr('已发送') : waiting}</button>
+export function WorkflowDecisions({records, onSent}: {records: WorkflowRecord[]; onSent?: () => void}) {
+  const {approvals, root} = useDesk()
+  const rootRef = useWorkflowRoot(root)
+  useSyncExternalStore(approvals.subscribe, approvals.revision)
+  const requests = new Map<string, {terminal: string; signature: string; record: WorkflowRecord}>()
+  const decisions: Decision[] = []
+  for (const record of records) {
+    if (record.status !== 'blocked' || record.finished_at || !record.terminal) continue
+    const {terminal} = record
+    const info = parseApprovalPrompt(record.output)
+    const key = approvalKey(terminal, info.signature)
+    const id = JSON.stringify([record.causation_id, record.id, key, approvals.instance(key)])
+    if (requests.has(id)) continue
+    requests.set(id, {terminal, signature: info.signature, record})
+    const verified = !!record.id && !!record.output?.trim()
+    decisions.push({
+      id, title: [record.workflow_id, info.title, info.selected].filter(Boolean).join(' · '),
+      disabled: !verified,
+      detail: [info.subject || record.target || terminal, verified ? info.question : tr('授权请求尚未核实，请刷新后重试。')].filter(Boolean).join('\n'),
+      risk: info.kind === 'permission' ? undefined : 'high', receipt: approvals.receipt(key),
+    })
   }
-  async function decide(kind: 'approve' | 'reject') {
-    if (await approvals.submit(terminal, signature, kind)) onSent?.()
-  }
-  return <>
-    <button type="button" className={compact ? 'primary-button wf-sched-run' : 'primary-button'}
-      disabled={!!state} onClick={() => void decide('approve')}>
-      <Icon name="check" /><span>{state === 'approve' ? tr('放行中…') : compact ? tr('批准') : tr('批准放行')}</span>
-    </button>
-    {!compact && <button type="button" className="plain-button"
-      disabled={!!state} onClick={() => void decide('reject')}>
-      <Icon name="close" /><span>{state === 'reject' ? tr('取消中…') : tr('拒绝')}</span>
-    </button>}
-  </>
+  return <DecisionInbox decisions={decisions} onDecide={async ({id}, approved) => {
+    const request = requests.get(id)
+    if (!request || !root || rootRef.current !== root) return false
+    // A workflow terminal may have moved on since the last poll.
+    const current = await workflowApi.load(root, AbortSignal.timeout(8000))
+    if (rootRef.current !== root || !matchesWorkflowPrompt(request.record, current.recent)) return false
+    const ok = await approvals.submit(request.terminal, request.signature, approved ? 'approve' : 'reject')
+    if (ok) onSent?.()
+    return ok
+  }}/>
 }
 
 export function WorkflowScheduleButton({root, view, job, disabled, dirty, onSaved, onError}: {

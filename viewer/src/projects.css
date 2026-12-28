@@ -2,12 +2,11 @@
 .project-trigger .launcher-count{position:absolute;top:-2px;right:-4px;pointer-events:none}
 .task-delay.icon-button{flex:none;width:28px;height:28px;color:var(--aui-secondary)}
 .task-delay .icon{width:15px;height:15px}
-.modal.project-hub[open],.modal.project-delay[open]{
+.project-hub,.modal.project-delay[open]{
   container-type:inline-size;
   width:min(648px,100vw - 24px);max-width:none;max-height:85dvh;
   display:flex;flex-direction:column;overflow:hidden;padding:0;font-size:13px;line-height:1.5;
 }
-.modal.project-hub[open]{height:min(660px,85dvh)}
 .modal.project-delay[open]{width:min(344px,100vw - 24px);padding:12px 16px;gap:12px;overflow:auto}
 :is(.project-delay,.project-hub) header,.project-delay>div,.project-inline,.project-notice,.project-deps,.project-hub nav{
   display:flex;align-items:center;gap:8px;min-width:0;
@@ -57,7 +56,6 @@
 .project-recap section button{display:block;white-space:pre-line;padding:4px 0}
 .project-recap section{margin-top:12px;border-top:1px solid var(--aui-border)}
 @container (width < 520px){
-  .modal.project-hub[open]{width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0;padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom)}
   .project-hub header{padding-inline:12px;gap:4px}
   .project-hub header select{max-width:40%}
   .project-hub nav{padding-inline:4px;gap:0;flex-wrap:wrap}
@@ -74,11 +72,3 @@
   .project-content .task-delay{height:34px;width:30px}
   .project-hub .project-inline:has(.primary-button){flex-wrap:wrap}
 }
-.modal.permission-terminal[open]{
-  display:flex;flex-direction:column;padding:0;overflow:hidden;width:min(840px,100vw);
-  height:min(704px,100dvh);max-width:100vw;max-height:100dvh;
-}
-.permission-terminal header{display:flex;align-items:center;justify-content:space-between;padding:4px 12px}
-.permission-terminal code{font:13px/1.4 var(--aui-font-mono)}
-.permission-terminal p{margin:0;padding:4px 12px 8px;color:var(--aui-secondary);font-size:12px}
-.permission-terminal [role=alert]{color:var(--aui-danger)}

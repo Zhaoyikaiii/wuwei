@@ -75,6 +75,9 @@ function check(lintViewer) {
     }
     if (rustChanged || protoChanged) {
       paths += git(['ls-files', '-z', '--', 'hostd/', 'proto/'])
+    } else if (goChanged) {
+      // The download handler imports hostd, whose Go package embeds Cargo.toml.
+      paths += git(['ls-files', '-z', '--', 'hostd/*.go', 'hostd/Cargo.toml'])
     }
     if (scriptsChanged) {
       paths += git(['ls-files', '-z', '--', 'scripts/', '.githooks/'])

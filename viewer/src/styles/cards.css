@@ -155,15 +155,15 @@
 .note-find-count[data-empty=true] { color: var(--aui-warning); }
 .note-find-count small {
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: var(--aui-radius-sm);
   background: var(--aui-subtle);
   color: var(--aui-text);
   font: 500 10.5px / 1.3 var(--aui-font-mono);
 }
 .note-find-btn { width: 22px; height: 22px; border-radius: var(--aui-radius-sm); color: var(--aui-secondary); flex: none; }
 .note-find-btn .icon { width: 12.5px; height: 12.5px; }
-mark.note-find-hit { background: color-mix(in srgb, var(--aui-accent) 22%, transparent); color: inherit; border-radius: 2px; padding: 0 1px; }
-mark.note-find-hit[data-current=true] { background: var(--aui-accent); color: var(--aui-on-accent); border-radius: 2px; }
+mark.note-find-hit { background: color-mix(in srgb, var(--aui-accent) 22%, transparent); color: inherit; border-radius: var(--aui-radius-sm); padding: 0 1px; }
+mark.note-find-hit[data-current=true] { background: var(--aui-accent); color: var(--aui-on-accent); border-radius: var(--aui-radius-sm); }
 
 /* Reading prose & inline editor */
 .note-scroll {
@@ -254,7 +254,7 @@ mark.note-find-hit[data-current=true] { background: var(--aui-accent); color: va
   text-decoration-color: color-mix(in srgb, var(--aui-accent) 42%, transparent);
   text-underline-offset: 0.22em;
   text-align: left;
-  border-radius: 3px;
+  border-radius: var(--aui-radius-sm);
 }
 .reading a:hover, .reading-link:enabled:hover { text-decoration-color: currentColor; background: var(--aui-active); }
 .reading a > .icon { width: 0.9em; height: 0.9em; stroke-width: 2; vertical-align: -0.06em; margin-left: 1px; }
@@ -273,7 +273,7 @@ mark.note-find-hit[data-current=true] { background: var(--aui-accent); color: va
   padding: 4px 10px;
   border-top-right-radius: var(--aui-radius);
   background: var(--aui-sidebar);
-  box-shadow: 0 0 0 1px var(--aui-border);
+  box-shadow: var(--aui-shadow-edge);
   color: var(--aui-text);
   font-size: 11.5px;
 }
@@ -342,7 +342,7 @@ mark.note-find-hit[data-current=true] { background: var(--aui-accent); color: va
 .inline-source .cm-editor.cm-focused { outline: none; }
 .inline-source .cm-editor .cm-scroller { font: inherit; overflow: visible; }
 .inline-source .cm-editor .cm-content, .inline-source .cm-editor .cm-line { padding: 0; caret-color: var(--aui-accent); }
-.inline-source .cm-preview-code { font: 12px / 1.5 var(--aui-font-mono); background: var(--aui-subtle); padding: 1px 4px; border-radius: 4px; }
+.inline-source .cm-preview-code { font: 12px / 1.5 var(--aui-font-mono); background: var(--aui-subtle); padding: 1px 4px; border-radius: var(--aui-radius-sm); }
 .inline-source .cm-preview-link { color: var(--aui-accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--aui-accent) 45%, transparent); text-underline-offset: 0.2em; }
 .inline-source .cm-editor .cm-line.cm-preview-item { padding-inline-start: var(--item-indent); text-indent: -1.45em; }
 .inline-source .cm-preview-marker { display: inline-block; min-width: 1.45em; text-indent: 0; text-align: center; font-variant-numeric: tabular-nums; color: var(--aui-ink); }
@@ -438,29 +438,29 @@ mark.note-find-hit[data-current=true] { background: var(--aui-accent); color: va
 .pdf-receiving span { overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
 .pdf-receiving .icon { width: 13px; height: 13px; }
 .reading > .excerpt-anchor { position: relative; height: 1px; margin: 0 0 -1px; pointer-events: none; }
-.excerpt-anchor::after { content: ""; position: absolute; inset: 4px 0 auto; height: 2px; background: var(--aui-accent); border-radius: 2px; opacity: 0.7; }
+.excerpt-anchor::after { content: ""; position: absolute; inset: 4px 0 auto; height: 2px; background: var(--aui-accent); border-radius: var(--aui-radius-sm); opacity: 0.7; }
 .global-camera .translate-selection:enabled { color: var(--aui-accent); background: var(--aui-active); }
 .global-camera .translate-selection:enabled:hover { background: var(--aui-selected); }
 
-::highlight(mark-yellow) { background: light-dark(rgb(255 218 51 / 46%), rgb(255 218 51 / 30%)); }
-::highlight(mark-orange) { background: light-dark(rgb(242 158 50 / 38%), rgb(242 158 50 / 30%)); }
-::highlight(mark-green) { background: rgb(82 198 138 / 40%); }
-::highlight(mark-blue) { background: rgb(98 175 255 / 40%); }
-::highlight(mark-flash) { background: rgb(248 169 40 / 65%); text-decoration: underline; }
+::highlight(mark-yellow) { background: color-mix(in srgb, var(--aui-mark-yellow) 46%, transparent); }
+::highlight(mark-orange) { background: color-mix(in srgb, var(--aui-mark-orange) 38%, transparent); }
+::highlight(mark-green) { background: color-mix(in srgb, var(--aui-mark-green) 40%, transparent); }
+::highlight(mark-blue) { background: color-mix(in srgb, var(--aui-mark-blue) 40%, transparent); }
+::highlight(mark-flash) { background: var(--aui-mark-flash); text-decoration: underline; }
 .mark-float { width: max-content; max-width: calc(100vw - 12px); flex-wrap: wrap; justify-content: center; position: fixed; transform: translateX(-50%); display: flex; align-items: center; padding: 4px; gap: 4px; background: var(--aui-overlay); box-shadow: var(--aui-shadow-popover); z-index: 40; border-radius: var(--aui-radius-lg); }
 .mark-colors { display: flex; align-items: center; }
-.mark-colors button { width: 25px; height: 26px; display: grid; place-items: center; border-radius: 4px; }
-.mark-colors button::after { content: ""; width: 13px; height: 13px; border-radius: 50%; background: var(--ui-mark-color); box-shadow: inset 0 0 0 1px var(--aui-border); }
+.mark-colors button { width: 25px; height: 26px; display: grid; place-items: center; border-radius: var(--aui-radius-sm); }
+.mark-colors button::after { content: ""; width: 13px; height: 13px; border-radius: var(--aui-radius-round); background: var(--ui-mark-color); box-shadow: var(--aui-shadow-edge); }
 .mark-colors button[aria-pressed=true]::after { outline: 1px solid var(--aui-text); outline-offset: 2px; }
-[data-color=yellow] { --ui-mark-color: #ffda33; }
-[data-color=orange] { --ui-mark-color: #f29e32; }
-[data-color=green] { --ui-mark-color: #52c68a; }
-[data-color=blue] { --ui-mark-color: #62afff; }
+[data-color=yellow] { --ui-mark-color: var(--aui-mark-yellow); }
+[data-color=orange] { --ui-mark-color: var(--aui-mark-orange); }
+[data-color=green] { --ui-mark-color: var(--aui-mark-green); }
+[data-color=blue] { --ui-mark-color: var(--aui-mark-blue); }
 .mark-row small[data-color] { border-left: 3px solid var(--ui-mark-color); padding-left: 6px; }
 .mark-row .text-button { flex: none; }
 .card-meta .mark-issue { position: absolute; top: 36px; right: 4px; z-index: 3; background: var(--aui-surface); box-shadow: var(--aui-shadow-card); }
 .card-meta .mark-panel { top: 42px; }
-.mark-highlight:enabled { color: var(--aui-warning); background: color-mix(in srgb, #ffd839 22%, transparent); }
+.mark-highlight:enabled { color: var(--aui-warning); background: color-mix(in srgb, var(--aui-mark-yellow) 22%, transparent); }
 .mark-issue { display: flex; align-items: center; justify-content: space-between; color: var(--aui-danger); padding: 2px 8px; overflow-wrap: anywhere; font-size: 12px; }
 .mark-panel { position: absolute; right: 8px; top: 44px; z-index: 2; width: min(320px, 100% - 16px); max-height: calc(100% - 52px); overflow: auto; overscroll-behavior: contain; background: var(--aui-overlay); border-radius: var(--aui-radius-lg); box-shadow: var(--aui-shadow-popover); padding: 10px 12px; font-size: 12.5px; }
 .mark-issue + .mark-panel { top: 80px; max-height: calc(100% - 88px); }
@@ -502,7 +502,7 @@ mark.note-find-hit[data-current=true] { background: var(--aui-accent); color: va
 .mark-reply { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
 .mark-reply summary { cursor: pointer; }
 .mark-rail { position: absolute; right: 1px; top: 50px; bottom: 12px; width: 7px; z-index: 1; pointer-events: none; }
-.mark-rail button { position: absolute; right: 0; width: 7px; height: 6px; border-radius: 2px; background: var(--ui-mark-color); pointer-events: auto; }
+.mark-rail button { position: absolute; right: 0; width: 7px; height: 6px; border-radius: var(--aui-radius-sm); background: var(--ui-mark-color); pointer-events: auto; }
 .mark-rail button:hover { width: 14px; }
 .mark-margin { position: absolute; top: 52px; right: 12px; width: min(220px, 50%); max-height: calc(100% - 72px); overflow: auto; z-index: 2; background: var(--aui-surface); box-shadow: var(--aui-shadow-card); border: 1px solid var(--aui-border); border-radius: var(--aui-radius-lg); padding: 8px; font-size: 13px; }
 .mark-margin > button { display: block; width: 100%; border-left: 3px solid var(--ui-mark-color); text-align: left; padding: 4px 8px; margin-block: 8px; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -530,7 +530,7 @@ mark.note-find-hit[data-current=true] { background: var(--aui-accent); color: va
 .pdf-nav header, .pdf-find-steps, .pdf-heading, .pdf-heading-link { display: flex; align-items: center; }
 .pdf-nav header { flex: none; gap: 10px; flex-wrap: wrap; padding: 4px 8px 0 12px; border-bottom: 1px solid var(--aui-border); }
 .pdf-nav header button { height: 30px; color: var(--aui-secondary); }
-.pdf-nav header button[aria-pressed=true] { box-shadow: inset 0 -1.5px var(--aui-ink); color: var(--aui-ink); font-weight: 600; }
+.pdf-nav header button[aria-pressed=true] { box-shadow: var(--aui-shadow-line); color: var(--aui-ink); font-weight: 600; }
 .pdf-nav header .icon-button { margin-left: auto; }
 .pdf-nav input { margin: 8px 10px 6px; min-width: 0; flex: none; height: 28px; padding: 0 8px; color: var(--aui-ink); background: var(--aui-surface); border: 1px solid var(--aui-border); border-radius: var(--aui-radius-sm); }
 .pdf-nav input:focus { outline: none; border-color: var(--aui-accent); }
@@ -588,10 +588,10 @@ mark.note-find-hit[data-current=true] { background: var(--aui-accent); color: va
 .pdf-recognition textarea { width: 100%; margin-top: 8px; padding: 8px; resize: vertical; font: 12.5px / 1.5 var(--aui-font-mono); border: 1px solid var(--aui-border); border-radius: var(--aui-radius); color: var(--aui-ink); background: var(--aui-surface); }
 .pdf-recognition .modal-actions { flex-wrap: wrap; }
 .pdf-area { position: absolute; inset: 0; cursor: crosshair; touch-action: none; }
-.pdf-area > div { position: absolute; pointer-events: none; border: 1px solid var(--aui-accent); background: rgb(98 175 255 / 20%); }
+.pdf-area > div { position: absolute; pointer-events: none; border: 1px solid var(--aui-accent); background: color-mix(in srgb, var(--aui-mark-blue) 20%, transparent); }
 
 /* Translation & Excerpt Picker */
-.translation-bubble {
+.translation-bubble { container-type: inline-size;
   --bubble-bottom: clamp(88px, 10dvh, 116px);
   position: fixed;
   z-index: 44;
@@ -700,7 +700,7 @@ body:has(> .translation-bubble) > .mark-tools { display: none; }
   .pdf-controls .pdf-fit { min-width: 4ch; }
 }
 @container (width < 540px) {
-  .pdf-percent { display: none; }
+  .pdf-percent { display: none; font-variant-numeric: tabular-nums; }
   .pdf-controls { gap: 0; }
   .pdf-controls .icon-button { width: 24px; }
   .pdf-nav { width: calc(100% - 16px); max-height: min(48%, 100% - 16px); }
@@ -729,7 +729,11 @@ body:has(> .translation-bubble) > .mark-tools { display: none; }
   .tile-all { position: static; }
   .tile-all::after { right: 50%; translate: 50% 0; bottom: calc(100% + var(--popover-gap)); }
 }
-@media (width < 460px) {
+@container canvas (width < 300px) {
+  .canvas-tools { max-width: 100%; flex-wrap: wrap; justify-content: center; padding-inline: 3px; }
+  .canvas-tools .icon-button { width: 26px; }
+}
+@container (width < 460px) {
   .translation-controls { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 28px 28px; }
   .translation-controls select:first-child { grid-area: 1 / 1 / 2 / 3; }
   .translation-controls select:nth-child(2) { grid-row: 2; }

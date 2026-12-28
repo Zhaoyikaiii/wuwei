@@ -482,6 +482,17 @@ export interface HerdrFrame {
   can_control?: boolean;
 }
 
+export interface HerdrInboxInput {
+  pid: number;
+  created_ms: number;
+  turn: number;
+  status: string;
+  kind: string;
+  group_id: string;
+  vault: string;
+  message: string;
+}
+
 /**
  * HerdrInboxItem is a read-only snapshot. A matching cwd alone never grants
  * access to open a terminal in a workspace.
@@ -1795,6 +1806,8 @@ export const Agent = {
   respondPermission: bind<[string, string], void>("Agent.RespondPermission", (reqID: string, optID: string) => [reqID, optID]),
   saveConfig: bind<[Config], void>("Agent.SaveConfig", (cfg: Config) => [cfg]),
   sendHerdrKeys: bind<[string, string[]], void>("Agent.SendHerdrKeys", (t: string, keys: string[]) => [t, keys]),
+  /** SendInboxInput uses the same session and prompt checks as the web inbox. */
+  sendInboxInput: bind<[string, HerdrInboxInput, string, string[]], void>("Agent.SendInboxInput", (terminal: string, instance: HerdrInboxInput, text: string, keys: string[]) => [terminal, instance, text, keys]),
   sessionReports: bind<[SessionReportRequest], SessionReport[]>("Agent.SessionReports", (req: SessionReportRequest) => [req]),
   setPolicy: bind<[string, string], void>("Agent.SetPolicy", (cardID: string, policy: string) => [cardID, policy]),
   spawnHerdr: bind<[SpawnHerdrRequest], HerdrTerminal>("Agent.SpawnHerdr", (req: SpawnHerdrRequest) => [req]),

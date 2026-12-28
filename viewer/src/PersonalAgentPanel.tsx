@@ -23,6 +23,7 @@ import type {SettingsSection} from './personalCommands'
 import {PersonalActivity, PersonalProblem, skillProblem} from './PersonalActivity'
 import {matchesSession, PersonalSessions, SessionTag} from './PersonalSessions'
 import {PersonalStart, usePersonalOverview} from './PersonalStart'
+import {ProjectButton} from './ProjectControls'
 import {PersonalBriefing} from './PersonalBriefing'
 import type {FollowTask} from './KanbanReview'
 import {PersonalReview, ReviewContext, reviewBatch} from './PersonalReview'
@@ -258,6 +259,7 @@ export function PersonalAgentPanel({close, followTask, openNote, openGroup, vaul
                 connection === 'polling' ? tr('定时刷新') : working ? tr('处理中…') : connection === 'connecting' ? tr('连接中…') : ''}
               {host.online && chat.queued_count > 0 && tr('排队 {0}', chat.queued_count)}
             </span>
+            <ProjectButton />
             {host.online && vaultRoot && openNote && followTask && info && !config.error && !draft.excludeContext && !draft.board && !draft.target && !voice.preview &&
               <PersonalBriefing config={info.config} openNote={openNote} follow={(note, agent) => {
                 setBoardIssue('')

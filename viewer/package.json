@@ -8,7 +8,7 @@
     "lint": "tsc --noEmit && eslint . --max-warnings 0 && stylelint \"src/**/*.css\" --max-warnings 0",
     "lint:complexity": "eslint -c eslint.complexity.config.mjs src *.mjs",
     "ui-slop-lint": "node scripts/ui-slop-lint.mjs",
-    "test:browser": "python tests/browser/check.py",
+    "test:browser": "python tests/browser/primitives.py && python tests/browser/workbench.py && python tests/browser/check.py",
     "pretest": "npm run lint",
     "test": "node --no-experimental-webstorage --experimental-strip-types --test tests/*.test.mjs && vitest run .test.tsx",
     "build:desktop": "tsc --noEmit && node build.mjs --desktop",

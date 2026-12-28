@@ -42,8 +42,6 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   setLanguage('zh-CN')
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
-  HTMLDialogElement.prototype.showModal = function () { this.open=true }
-  HTMLDialogElement.prototype.close = function () { this.open=false }
   root = createRoot(document.body.appendChild(document.createElement('div')))
   client = new QueryClient()
   feed = {projects:{'p.md':'P','q.md':'Q'},links:[],tasks:['A','B'].map(title=>({
@@ -76,7 +74,8 @@ test('a partial plan survives dismissal, tab, project and vault switches and onl
   await change('.project-step + .project-step textarea','edited')
   await click('创建 2 条任务笔记')
   expect(create).toHaveBeenCalledTimes(2)
-  await act(async () => { el('.project-hub').dispatchEvent(new Event('cancel',{cancelable:true})) })
+  expect(document.querySelector('dialog.project-hub')).toBeNull()
+  await click('关闭')
   expect(el('.project-hub')).toBeNull()
   await act(async () => fail(Error('disk full')))
   expect(el('.project-hub')).toBeNull()

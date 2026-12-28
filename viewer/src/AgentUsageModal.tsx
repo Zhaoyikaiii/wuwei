@@ -1,3 +1,4 @@
+import {UsageMeter} from './UsageMeter'
 import {useEffect, useMemo, useState} from 'react'
 import {SessionTotals, useSessionReports} from './SessionReports'
 import {groupLabel} from './groupState'
@@ -204,24 +205,17 @@ export function AgentUsageModal({walk, close, onOpenWorkspaceAgent}: {walk: Walk
                           )}
                           <div className="usage-buckets">
                             {g.items.map(b => {
-                              const pct = b.remaining_percent == null ? undefined : Math.max(0, Math.min(100, b.remaining_percent))
+                              const remaining = b.remaining_percent ?? (b.used_percent == null ? undefined : 100 - b.used_percent)
+                              const pct = remaining == null ? undefined : Math.max(0, Math.min(100, remaining))
                               const tone = quotaTone(pct)
                               const label = formatWindowLabel(b)
                               const resetText = formatResetCountdown(b.reset_time)
                               return (
                                 <div className="usage-bucket" key={b.id} title={b.detail || undefined}>
-                                  <div className="usage-bucket-top">
-                                    <span className="usage-bucket-label">{label}</span>
-                                    <span className="usage-bucket-right">
-                                      {resetText && <small>{resetText}</small>}
-                                      <strong data-tone={tone}>
-                                        {pct !== undefined ? tr('{0}% 剩余', Math.round(pct)) : '—'}
-                                      </strong>
-                                    </span>
-                                  </div>
-                                  {pct !== undefined && <div className="usage-bar" role="progressbar" aria-label={label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-                                    <div className="usage-bar-fill" data-tone={tone} style={{width: `${pct}%`}} />
-                                  </div>}
+                                  <span className="usage-bucket-label" title={label}>{label}</span>
+                                  {pct == null ? <span/> : <UsageMeter label={label} percent={pct}/>}
+                                  <strong data-tone={tone}>{pct != null ? tr('{0}% 剩余', Math.round(pct)) : '—'}</strong>
+                                  <time dateTime={b.reset_time} title={formatClock(b.reset_time)}>{resetText}</time>
                                 </div>
                               )
                             })}

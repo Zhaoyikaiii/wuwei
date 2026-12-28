@@ -1,6 +1,20 @@
 # Wuwei 前端 Anti-Slop 审计与清退清单
 
-## 阶段 2 复查
+## 阶段 3 封版
+
+2026-12-28，阶段 2 遗留的 431 条诊断已清零。提交钩子检查暂存区中的完整前端，CI 检查整个 viewer，任意违规都会阻断。CI 在失败时仍会上传 JSON 报告。
+
+- 会话和运行记录按 [Agent Activity Log](https://www.affectui.com/components/agent-activity-log)、[Tool Call Card](https://www.affectui.com/components/tool-call-card) 和 [Decision Inbox](https://www.affectui.com/components/decision-inbox) 收紧。工具详情按需展开，审批收到回执后原地折叠。
+- [Trace Waterfall](https://www.affectui.com/components/trace-waterfall) 和 [Usage Meter](https://www.affectui.com/components/usage-meter) 仅展示有依据的时长、分支与用量。缺少计价信息时不显示估算成本。
+- [看板](https://www.affectui.com/screens/kanban)、[表格](https://www.affectui.com/components/data-table) 和[诊断列表](https://www.affectui.com/components/agent-findings) 使用紧凑行。修复前复核笔记版本和校验结果。
+
+浏览器回归需要 Python Playwright 和 Chromium。在仓库根目录运行以下命令，检查明暗主题、窄容器、键盘操作、减少动态效果和实际任务路径。
+
+```sh
+npm --prefix viewer run test:browser
+```
+
+## 阶段 2 复查（历史记录）
 
 2026-12-28，已移除引入 Radix 的会话运行时和相关传递依赖。消息、工具调用和输入框直接使用业务数据与 React。锁文件和浏览器、桌面构建的第三方依赖清单均无禁用包。
 
@@ -35,8 +49,8 @@ python viewer/tests/browser/primitives.py
 | 优先处理 | 证据 | 清退动作 |
 | --- | --- | --- |
 | 共享样式 | [tokens.css](../viewer/src/styles/tokens.css#L116) 仍以旧变量定义 `--aui-*`。[style.css](../viewer/src/style.css#L17) 另有调色板和图节点色。全局 `--muted`、`--ink`、`--hairline` 分别命中 515、397、273 次 | 将全局设计值收归令牌文件，同步替换引用与调色板测试，删除旧名称和回退值。优先处理 `styles/workflow.css` 845 条、`styles/overlays.css` 543 条、`styles/agents.css` 502 条 |
-| 组件内样式 | [ui/](../viewer/src/ui) 的 35 个 TSX 文件共 1,481 条，其中裸色 873 条。[Card](../viewer/src/ui/card.tsx#L91) 和 [Dialog](../viewer/src/ui/dialog.tsx#L511) 的明暗主题都嵌有裸色和阴影回退 | 删除样板默认值。组件局部变量直接引用全局令牌，为每个组件使用独立前缀 |
-| 弹窗 | 31 个文件共 39 处 `<Modal>`。入口分散在 [Search](../viewer/src/Search.tsx#L25)、[WorkspaceDialogs](../viewer/src/WorkspaceDialogs.tsx#L33) 的二次包装和 [ui/dialog](../viewer/src/ui/dialog.tsx#L73)。[App](../viewer/src/App.tsx#L133) 的 `dialog` 状态有 11 个分支 | 短编辑就地完成，菜单只做选择。阻断操作统一到可管理焦点的原生对话框，迁完直接删除多余包装 |
+| 组件内样式 | [ui/](../viewer/src/ui) 的 35 个 TSX 文件共 1,481 条，其中裸色 873 条。`ui/card.tsx` 和 `ui/dialog.tsx` 的明暗主题都嵌有裸色和阴影回退 | 删除样板默认值。组件局部变量直接引用全局令牌，为每个组件使用独立前缀 |
+| 弹窗 | 31 个文件共 39 处 `<Modal>`。入口分散在 [Search](../viewer/src/Search.tsx#L25)、[WorkspaceDialogs](../viewer/src/WorkspaceDialogs.tsx#L33) 的二次包装和 `ui/dialog.tsx`。[App](../viewer/src/App.tsx#L133) 的 `dialog` 状态有 11 个分支 | 短编辑就地完成，菜单只做选择。阻断操作统一到可管理焦点的原生对话框，迁完直接删除多余包装 |
 | 工作流 | [Designer](../viewer/src/WorkflowDesigner.tsx#L329)、[Inspector](../viewer/src/WorkflowInspector.tsx#L320)、[RunDialog](../viewer/src/WorkflowRunDialog.tsx#L25) 各自创建遮罩。[Designer](../viewer/src/WorkflowDesigner.tsx#L140) 和 [RunsView](../viewer/src/WorkflowRunsView.tsx#L39) 各有一份 `ReadableResultCard` | 合并结果呈现。步骤、调度和执行记录收为单行摘要，展开看细节。保留确实需要确认的操作 |
 | 卡片列表 | 通用 `<Card>` 共 4 处，[Appearance](../viewer/src/Appearance.tsx#L13) 连用 3 处，[WelcomeView](../viewer/src/shell/WelcomeView.tsx#L18) 1 处。[移动端](../viewer/src/mobile.css#L454) 的运行、通知、笔记列表给每行加阴影，底部还有 [18px 模糊](../viewer/src/mobile.css#L686) | 设置组及长列表改用分隔线，收紧行高。单独评审欢迎页。画布笔记、终端、PDF 和看板有拖拽、缩放或阅读语义，避免按名称批量移除 |
 | 布局与数字 | [overlays.css](../viewer/src/styles/overlays.css#L761) 有 5 个视口宽度查询。[EmptyState](../viewer/src/ui/empty-state.tsx#L161) 也有一处。[usage-metrics](../viewer/src/styles/overlays.css#L672) 和 [nav-sys-count](../viewer/src/styles/shell.css#L243) 等类缺少直接声明 | 将布局断点移到实际可用宽度的容器。数字类直接声明等宽数字或全局等宽字体 |
@@ -102,12 +116,12 @@ python viewer/tests/browser/primitives.py
 - 密度按静态等价值判定。圆角从 16px 起，阴影模糊半径从 15px 起，非零背景模糊也会命中。`em` 和 `rem` 在检查中按 16px 换算。宽度规则覆盖 `min-width`、`max-width` 和范围表达式，保留容器、偏好和无障碍查询。
 - 数字规则按语义类名匹配，包括 `timer`、`countdown`、`metric`、`count`、`token-usage` 等。跨文件合并同名类的声明，仅在状态选择器或后代上设置不足以满足基础类。静态检查无法推断所有运行时拼接、继承关系和业务含义。弹窗必要性、卡片嵌套、焦点及动效仍需人工核对。
 
-## 复现和切换门禁
+## 复现强制检查
 
 在仓库根目录使用 Node 24 和 `npm --prefix viewer ci` 安装的依赖。
 
 ```sh
-node viewer/scripts/ui-slop-lint.mjs --report-only --output ui-slop-lint.json
+node viewer/scripts/ui-slop-lint.mjs --output ui-slop-lint.json
 node viewer/scripts/ui-slop-lint.mjs
 node --test viewer/tests/ui-slop-lint.test.mjs
 ```
@@ -116,4 +130,4 @@ node --test viewer/tests/ui-slop-lint.test.mjs
 
 [提交钩子](../.githooks/pre-commit) 在前端发生非文档改动时，复用 [暂存区快照](../scripts/pre-commit.cjs) 并写入 `git rev-parse --git-path ui-slop-lint.json` 返回的路径。[CI](../.github/workflows/ci.yml) 在安装前端依赖后全量检查，上传 `ui-slop-lint` 工件。默认干净返回 0，违规返回 1，输入、解析或输出错误返回 2。`--report-only` 仅改变违规时的退出码。
 
-阶段 2 清退依赖和旧令牌，阶段 3 收敛交互、密度与布局。全量归零后，同一提交删除钩子与 CI 中的 `--report-only`。不使用基线豁免或兼容层。
+提交钩子和 CI 均使用默认阻断模式，不使用基线豁免。

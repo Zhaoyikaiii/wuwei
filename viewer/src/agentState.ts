@@ -2,9 +2,11 @@ import {tr} from './i18n.ts'
 import type {AgentRuntime, AgentStreamEvent} from './api'
 import type {Capabilities, PermissionPolicy, PermissionRequest, ToolEvent} from './mygo'
 
+export type TimedTool = ToolEvent & {started?: number; finished?: number}
+
 export interface AgentMessage {
   model?: string
-  id: string; role: 'user' | 'assistant'; text: string; thought?: string; tools?: ToolEvent[]
+  id: string; role: 'user' | 'assistant'; text: string; thought?: boolean; tools?: TimedTool[]
   requestedPermission?: boolean
   done?: boolean; error?: string; savedPath?: string; sourcePath?: string; cancelled?: boolean
 }
@@ -32,12 +34,22 @@ export function promptContext(card: AgentCardState, text: string, activeNote: st
   }
 }
 
-function upsertTool(list: ToolEvent[] | undefined, next: ToolEvent): ToolEvent[] {
-  const prev = list ? [...list] : [], idx = prev.findIndex((t) => t.id === next.id)
-  if (idx < 0) return [...prev, next]
-  const cur = prev[idx]
-  prev[idx] = {...cur, ...next, name: next.name || cur.name, title: next.title || cur.title, kind: next.kind || cur.kind, input: next.input || cur.input, output: next.output || cur.output, locations: next.locations?.length ? next.locations : cur.locations, is_wuwei_mcp: next.is_wuwei_mcp}
-  return prev
+// ACP sends partial updates without timestamps. Keep the first observation
+// and the first terminal event stable across subsequent output patches.
+function upsertTool(list: TimedTool[] = [], next: ToolEvent, now: number): TimedTool[] {
+  const index = list.findIndex(t => t.id === next.id)
+  const current = list[index]
+  const status = current?.finished != null ? current.status : next.status || current?.status
+  const ended = ['completed', 'failed', 'error', 'cancelled'].includes(status ?? '')
+  const tool: TimedTool = {
+    ...current, ...next, status,
+    started: current?.started ?? (ended ? undefined : now),
+    finished: current?.finished ?? (ended ? now : undefined),
+    name: next.name || current?.name, title: next.title || current?.title, kind: next.kind || current?.kind,
+    input: next.input || current?.input, output: next.output || current?.output,
+    locations: next.locations?.length ? next.locations : current?.locations,
+  }
+  return index < 0 ? [...list, tool] : list.map((item, i) => index === i ? tool : item)
 }
 
 export const beginAgentTurn = (card: AgentCardState, turnId: string, text: string, sourcePath?: string): AgentCardState => ({
@@ -72,7 +84,7 @@ export function canFailOver(reply: AgentMessage) {
 }
 
 // Events never create assistant messages. Only a user submission opens a turn.
-export function applyAgentEvent(card: AgentCardState, ev: AgentStreamEvent): AgentCardState {
+export function applyAgentEvent(card: AgentCardState, ev: AgentStreamEvent, now = Date.now()): AgentCardState {
   if (card.id !== ev.card_id || ev.generation < (card.generation ?? 0)) return card
   const disconnected = ev.type === 'status' && ev.status === 'disconnected'
   if (disconnected ? Boolean(ev.turn_id && ev.turn_id !== card.turnId) : !ev.turn_id || ev.turn_id !== card.turnId) return card
@@ -97,7 +109,7 @@ export function applyAgentEvent(card: AgentCardState, ev: AgentStreamEvent): Age
     const diagnostic = !cancelled && !next.terminal && providerDiagnostic(tail?.text || '')
     const error = (ev.error && providerDiagnostic(ev.error)) || ev.error || diagnostic || (ev.type === 'error' ? tr('AI 请求失败') : '')
     update({done: true, error, cancelled, model: ev.model || tail?.model, text: diagnostic && !ev.error ? '' : tail?.text || '',
-      tools: tail?.tools?.map((t) => (cancelled && t.status !== 'completed' && t.status !== 'failed' ? {...t, status: 'cancelled'} : t))})
+      tools: tail?.tools?.map((t) => (t.finished == null ? {...t, status: cancelled || disconnected ? 'cancelled' : error ? 'failed' : 'completed', finished: now} : t))})
     next.turnId = undefined
     if (disconnected) next.sessionId = undefined
     next.permissions = []; next.error = error
@@ -109,10 +121,10 @@ export function applyAgentEvent(card: AgentCardState, ev: AgentStreamEvent): Age
   switch (ev.type) {
     case 'status': if (ev.status === 'running' || ev.status === 'blocked') next.status = ev.status; return next
     case 'message_chunk': update({text: (tail?.text || '') + (ev.text || '')}); return next
-    case 'thought_chunk': update({thought: (tail?.thought || '') + (ev.text || '')}); return next
+    case 'thought_chunk': if (!tail?.thought) update({thought: true}); return next
     case 'tool_call':
       if (!ev.tool) return card
-      update({tools: upsertTool(tail?.tools, ev.tool)})
+      update({tools: upsertTool(tail?.tools, ev.tool, now)})
       if (ev.tool.is_wuwei_mcp && ev.tool.status === 'completed') next.mcpVerified = true
       return next
     case 'permission':

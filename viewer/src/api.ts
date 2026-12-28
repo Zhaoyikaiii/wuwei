@@ -270,6 +270,17 @@ export function inboxSnapshot({terminal: t, created_ms, kind, message}: HerdrInb
   })})
 }
 
+// Execution normalizes blocked + permission to permission. Neither a
+// generic blocked state nor a free-text question is a yes/no prompt.
+export function permissionSnapshot(snapshot: ReturnType<typeof inboxSnapshot>, data?: PersonalExecution) {
+  if (!snapshot || data?.agent.state !== 'permission') return
+  const {status, kind, message, turn, pid, created_ms} = snapshot.instance
+  const permission = status === 'permission' && (!kind || kind === 'permission') ||
+    status === 'blocked' && kind === 'permission'
+  return permission && message?.trim() && data.detail === message && data.turn === turn &&
+    data.pid === pid && data.created_ms === created_ms ? snapshot : undefined
+}
+
 export const agentApi = {
   capabilityCatalog: (kind: 'mcp' | 'skill', machine = '') => {
     if (native) return Agent.capabilityCatalog(kind, machine)
@@ -313,6 +324,9 @@ export const agentApi = {
     const prompt = model && !req.terminal ? {...req, model} : req
     await (native ? Agent.prompt(prompt as PromptRequest) : webPost('agent/prompt', prompt))
   },
+  respondPermission: async (request_id: string, option_id: string) => {
+    await (native ? Agent.respondPermission(request_id, option_id) : webPost('agent/permission', {request_id, option_id}))
+  },
   cancel: async (card_id: string, turn_id: string) => {
     await (native ? Agent.cancel(card_id, turn_id) : webPost('agent/cancel', {card_id, turn_id}))
   },
@@ -351,8 +365,16 @@ export const agentApi = {
     }
     return close
   },
-  sendInboxInput: (snapshot: NonNullable<ReturnType<typeof inboxSnapshot>>, input: {text: string} | {keys: string[]}) =>
-    webPost<{ok: boolean}>('agent/herdr/keys', {...snapshot, ...input}),
+  sendInboxInput: async (snapshot: NonNullable<ReturnType<typeof inboxSnapshot>>, input: {text: string} | {keys: string[]}) => {
+    if (!native) return webPost<{ok: boolean}>('agent/herdr/keys', {...snapshot, ...input})
+    const {terminal, instance} = snapshot
+    await Agent.sendInboxInput(terminal, {
+      turn: instance.turn ?? 0, status: instance.status ?? '', kind: instance.kind ?? '',
+      group_id: instance.group_id ?? '', vault: instance.vault ?? '', message: instance.message ?? '',
+      pid: instance.pid, created_ms: instance.created_ms,
+    }, 'text' in input ? input.text : '', 'keys' in input ? input.keys : [])
+    return {ok:true}
+  },
   spawnHerdr: async (req: SpawnHerdrRequest) => {
     await workspaceSync
     return native ? Agent.spawnHerdr(req) : webPost<HerdrTerminal>('agent/herdr/spawn', req)

@@ -1,3 +1,4 @@
+import {UsageMeter} from './UsageMeter'
 import {getLocale, tr} from './i18n'
 import {deviceBytes, deviceUptime} from './machineModel'
 import type {AgentActivity} from './mygo'
@@ -43,6 +44,7 @@ export function DeviceActivity({activity}: {activity: AgentActivity}) {
             {u.model && <code>{u.model}</code>}
           </div>
           <div className="activity-resources">
+            <UsageMeter usage={u}/>
             {u.tokens != null && <code>{u.tokens.toLocaleString(getLocale())} Token</code>}
             {u.last_task_ms != null && <span>{tr('最近任务耗时')} <code>{duration(u.last_task_ms)}</code></span>}
           </div>

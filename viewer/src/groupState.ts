@@ -26,7 +26,7 @@ export function retainGroups(groups: Group[]) {
   return expired.size ? groups.filter(g => !expired.has(g)) : groups
 }
 
-export const groupColors = [['松绿', '#0d9488'], ['蓝色', '#3b82f6'], ['紫色', '#8b5cf6'], ['琥珀', '#d97706'], ['玫红', '#e11d48'], ['青色', '#0284c7']] as const
+export const groupColors = [['松绿', 'var(--aui-node-1)'], ['蓝色', 'var(--aui-node-0)'], ['紫色', 'var(--aui-node-3)'], ['琥珀', 'var(--aui-node-2)'], ['玫红', 'var(--aui-node-4)'], ['青色', 'var(--aui-node-9)']] as const
 
 // Localize the built-in label without changing saved names or MCP identifiers.
 export const groupLabel = (group: Pick<Group, 'id' | 'name'>) =>

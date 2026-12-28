@@ -17,7 +17,7 @@ def check_controls(page):
         expect(root).to_have_css("background-color", "rgb(23, 23, 23)")
         expect(button("Details")).to_have_css("color", "rgba(255, 255, 255, 0.88)")
         root.evaluate("(el, name) => el.removeAttribute(name)", attr)
-    expect(button("Details")).to_have_css("border-radius", "7px")
+    expect(button("Details")).to_have_css("border-radius", "8px")
     active = page.locator(".ui-badge:has([data-pulse])")
     expect(active).to_have_count(1)
     expect(active).to_have_text("Current")

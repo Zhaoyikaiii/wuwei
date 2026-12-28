@@ -336,6 +336,7 @@
 }
 
 .workspace-body {
+  container: workspace / inline-size;
   display: flex;
   position: relative;
   min-height: 0;
@@ -373,13 +374,22 @@
 .assistant-drawer {
   display: flex;
   flex-direction: column;
-  width: min(var(--drawer-width), 46vw);
+  width: min(var(--drawer-width), 46cqi);
   flex: none;
   background: var(--aui-surface);
   border-left: 1px solid var(--aui-border);
   min-height: 0;
   overflow: hidden;
   z-index: 4;
+}
+
+@container workspace (width < 740px) {
+  .assistant-drawer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    border: 0;
+  }
 }
 
 /* Workspace groups bar — affectUI recessed segmented tray */
@@ -540,7 +550,6 @@
   overflow: hidden;
   background: var(--aui-surface);
 }
-.workflow-embedded .workflow-space,
 .workflow-embedded .wf-window {
   position: relative !important;
   inset: 0 !important;
@@ -562,23 +571,6 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-}
-.knowledge-workspace .schema-backdrop {
-  position: relative;
-  inset: auto;
-  flex: 1;
-  background: transparent;
-  padding: 0;
-  backdrop-filter: none;
-}
-.knowledge-workspace .schema-modal {
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
 }
 
 /* Knowledge explorer */
@@ -604,6 +596,14 @@
   font-variant-numeric: tabular-nums;
 }
 .know-section:not(:first-child) { border-top: 1px solid var(--aui-border); margin-top: 6px; }
+.know-view {
+  border: 1px solid var(--aui-border);
+  border-radius: var(--aui-radius-lg);
+  margin-bottom: 4px;
+  padding-right: 3px;
+  height: 34px;
+}
+.know-view:is(:hover, :focus-within) { background: var(--aui-subtle); }
 .know-view > button:first-child {
   flex: 1;
   padding: 0 8px;
@@ -712,47 +712,6 @@
   min-height: 0;
   overflow: hidden;
   background: var(--aui-recessed);
-}
-
-.open-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 30px;
-  margin: 8px 10px 4px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--aui-radius);
-  background: var(--aui-surface);
-  box-shadow: var(--aui-shadow-card);
-  color: var(--aui-secondary);
-  font-size: 12.5px;
-  flex: none;
-}
-.open-search:hover { box-shadow: var(--aui-shadow-hover); color: var(--aui-ink); }
-.open-search span { flex: 1; text-align: left; }
-.open-search kbd { font-size: 10.5px; color: var(--aui-caption); }
-
-.sidebar-routes {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--aui-border);
-  overflow-y: auto;
-  max-height: 46%;
-  flex: none;
-}
-
-.sidebar-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  padding: 4px 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--aui-caption);
 }
 
 .sidebar-notes {
@@ -873,7 +832,7 @@
 .panel-resize { position: absolute; top: 0; right: -3px; bottom: 0; width: 6px; cursor: col-resize; z-index: 8; }
 .panel-resize:hover, .panel-resize:focus-visible { background: color-mix(in srgb, var(--aui-accent) 28%, transparent); }
 
-.view-item, .folder-row, .type-item {
+.view-item, .folder-row {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -882,7 +841,7 @@
   font-size: 12.5px;
   color: var(--aui-text);
 }
-.view-item button, .folder-choice, .type-item {
+.view-item button, .folder-choice {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -894,8 +853,8 @@
   text-align: left;
   color: inherit;
 }
-.view-item:hover, .folder-row:hover, .type-item:hover { background: var(--aui-hover); color: var(--aui-ink); }
-.view-item[data-active=true], .folder-row[data-active=true], .type-item[data-active=true] {
+.view-item:hover, .folder-row:hover { background: var(--aui-hover); color: var(--aui-ink); }
+.view-item[data-active=true], .folder-row[data-active=true] {
   background: var(--aui-surface);
   box-shadow: var(--aui-shadow-card);
   color: var(--aui-ink);
@@ -1044,12 +1003,7 @@
 .which-key-sep { color: var(--aui-caption); font-style: normal; }
 .which-key-guide, .which-key-esc { font-size: 11px; color: var(--aui-secondary); }
 
-@container workspace (max-width: 1040px) {
-  .command-ops-rail { width: 280px; }
-}
-
 @container workspace (max-width: 820px) {
-  .command-ops-rail { display: none; }
   .nav-sidebar { width: var(--nav-collapsed-width); padding-inline: 8px; align-items: center; }
   .app-shell { margin: 6px 6px 6px 0; }
 }

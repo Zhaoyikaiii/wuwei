@@ -1,4 +1,7 @@
 import {useState} from 'react'
+import type {WorkflowRecord} from '../mygo'
+import {useWorkflowApprovalRecords, WorkflowDecisions} from '../WorkflowControls'
+import {InboxApprovals} from '../AgentPermissions'
 import {errorText, type HerdrTerminal} from '../api'
 import {isLiveTerminal} from '../agentLabels'
 import {tr} from '../i18n'
@@ -15,6 +18,8 @@ import {SessionInspector, sessionBadge} from './SessionInspector'
 import {useDismissedSessions} from './dismissedSessions'
 
 export interface AgentsWorkspaceProps {
+  workflows: WorkflowRecord[]
+  refreshWorkflows: () => Promise<void>
   board: Board
   agents: AgentController
   inbox: ReturnType<typeof useHerdrInbox>
@@ -27,10 +32,11 @@ const keyOf = (row: InboxRow) => inboxKey(row.terminal)
 const lane = (row: InboxRow) => !isLiveTerminal(row.terminal) ? 2
   : row.status === 'blocked' || row.status === 'error' ? 0 : row.status === 'working' ? 1 : 2
 
-export function AgentsWorkspace({board, agents, inbox, initialKey = '', onOpenUsage, onOpenInboxDialog}: AgentsWorkspaceProps) {
+export function AgentsWorkspace({board, agents, inbox, workflows, refreshWorkflows, initialKey = '', onOpenUsage, onOpenInboxDialog}: AgentsWorkspaceProps) {
   const [selected, setSelected] = useState(initialKey)
   const [external, setExternal] = useState(initialKey)
-  const [list, setList] = useState(false)
+  useWorkflowApprovalRecords('menu', workflows)
+  const [list, setList] = useState(true)
   const [machine, setMachine] = useState('')
   const [search, setSearch] = useState('')
   const [batch, setBatch] = useState<Set<string>>()
@@ -116,6 +122,10 @@ export function AgentsWorkspace({board, agents, inbox, initialKey = '', onOpenUs
           <button type="button" onClick={() => setBatch(new Set(visible.filter(r => lane(r) === 2 && !sessionOffline(r, hosts)).map(keyOf)))}>{tr('选已完成/空闲')}</button>
           <button type="button" disabled={!picked.length || busy} onClick={() => void remove(picked)}>{tr('删除所选 ({0})', picked.length)}</button>
         </div>}
+        <WorkflowDecisions records={workflows} onSent={() => void refreshWorkflows()}/>
+        <InboxApprovals rows={visible.filter(row => !sessionOffline(row, hosts) &&
+          !workflows.some(r => r.status === 'blocked' && !r.finished_at && r.terminal === row.terminal.address))}
+          refresh={refresh} disabled={inbox.query.isError || busy}/>
         <div className="ai-board" data-list={list}>
           {[tr('待处理'),tr('运行中'),tr('已完成')].map((name, index) => {
             const items = visible.filter(r => lane(r) === index)
@@ -227,19 +237,19 @@ const styles = `
 .ai-heading>strong{margin-right:auto;white-space:nowrap}
 .ai-toggle{width:max-content;gap:2px;padding:3px;border-radius:var(--aui-radius-lg);background:var(--aui-subtle)}
 .ai-toggle button{color:var(--aui-muted)}
-.ai-toggle button[aria-pressed=true]{background:var(--aui-overlay);color:var(--aui-ink);box-shadow:var(--aui-shadow-card)}
+.ai-toggle button[aria-pressed=true]{background:var(--aui-subtle);color:var(--aui-ink);box-shadow:var(--aui-shadow-card)}
 .ai-filters{padding:4px 16px 10px;color:var(--aui-muted);flex-wrap:wrap}
 .ai-filters :is(select,input){height:30px;max-width:160px;background:none;color:inherit;border:none;border-radius:var(--aui-radius);font:inherit;padding:0 6px;min-width:0}
 .ai-filters input{flex:1;max-width:none;min-width:90px}
 .ai-filters select:hover,.ai-filters input:focus{background:var(--aui-subtle)}
 .ai-back{padding:5px 10px;color:var(--aui-muted)}
-.ai-board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;padding:0 16px 16px;gap:12px;overflow:auto}
+.ai-board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;padding:0 8px 8px;gap:6px;overflow:auto}
 .ai-lane{min-width:0;background:var(--aui-subtle);border-radius:var(--aui-radius-lg)}
 .ai-lane>header{justify-content:space-between;padding:0 11px;height:34px;color:var(--aui-muted);font-weight:500}
 .ai-row{position:relative;padding-left:11px;background:var(--aui-surface);border:1px solid var(--aui-border);border-radius:var(--aui-radius-lg)}
 .ai-row+.ai-row{margin-top:4px}
-.ai-row:hover,.ai-row:focus-within{background:var(--aui-overlay)}
-.ai-row .ai-open{display:grid;grid-template-columns:minmax(0,1fr);width:100%;min-width:0;text-align:left;gap:6px;align-items:start;padding:10px 11px 10px 0;height:auto}
+.ai-row:hover,.ai-row:focus-within{background:var(--aui-subtle)}
+.ai-row .ai-open{display:grid;grid-template-columns:minmax(0,1fr);width:100%;min-width:0;text-align:left;gap:3px;align-items:start;padding:5px 11px 5px 0;height:auto}
 .ai-row .ai-open:hover{background:none}
 .ai-open :is(strong,span,code),.ai-compose code{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ai-open strong{font-weight:500;font-size:13px;padding-right:22px}
@@ -255,10 +265,10 @@ const styles = `
 .ai-row:hover .ai-remove,.ai-row:focus-within .ai-remove{opacity:1}
 .ai-board[data-list=true]{display:flex;flex-direction:column;align-items:stretch}
 .ai-board[data-list=true] .ai-row{border:0;border-bottom:1px solid var(--aui-border);border-radius:0;margin:0}
-.ai-board[data-list=true] .ai-open{grid-template-columns:1fr 1fr 1fr;height:36px;align-items:center;padding:0 34px 0 0}
+.ai-board[data-list=true] .ai-open{grid-template-columns:1fr 1.5fr 1fr;height:34px;align-items:center;padding:0 34px 0 0}
 .ai-board[data-list=true] .ai-open span{display:block;white-space:nowrap}
 .ai-launch{width:min(100% - 32px,600px);margin:auto;min-height:0;overflow:auto}
-.ai-compose{margin:10px 0;border-radius:var(--aui-radius-lg);overflow:hidden;border:1px solid var(--aui-border-strong);background:var(--aui-overlay)}
+.ai-compose{margin:10px 0;border-radius:var(--aui-radius-lg);overflow:hidden;border:1px solid var(--aui-border-strong);background:var(--aui-subtle)}
 .ai-compose textarea,.ai-compose input{font:inherit;color:inherit;width:100%;padding:12px;border:0;background:none;min-width:0;resize:none}
 .ai-compose input{padding:0;height:32px;font:11.5px var(--aui-font-mono)}
 .ai-compose label{padding:0 12px;color:var(--aui-muted)}

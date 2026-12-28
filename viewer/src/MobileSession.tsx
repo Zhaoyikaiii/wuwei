@@ -1,7 +1,7 @@
 import {useFollowOutput} from './useFollowOutput'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {useQueryClient} from '@tanstack/react-query'
-import {agentApi, inboxSnapshot, type PersonalChatAgent, type PersonalExecution} from './api'
+import {agentApi, inboxSnapshot, permissionSnapshot, type PersonalChatAgent} from './api'
 import {isLiveTerminal} from './agentLabels'
 import {ConsoleMarkdown} from './ConsoleMarkdown'
 import {useDesk} from './desk'
@@ -28,17 +28,6 @@ type Keys = ['enter' | 'esc' | 'ctrl+c'] | ['y' | 'n', 'enter']
 type Delivery = {state: 'sending'} | {state: 'sent'; at: number} | {state: 'error'; key?: {keys: Keys; context: string}}
 export type SessionDraft = {text: string; sent: Sent[]; delivery?: Delivery; refreshing?: boolean}
 const offlineStates = new Set(['finished', 'removed', 'exited', 'disconnected', 'lost', 'offline'])
-
-// Execution normalizes blocked + permission to permission. Neither a
-// generic blocked state nor a free-text question is a yes/no prompt.
-function permissionSnapshot(snapshot: ReturnType<typeof inboxSnapshot>, data?: PersonalExecution) {
-  if (!snapshot || data?.agent.state !== 'permission') return
-  const {status, kind, message, turn, pid, created_ms} = snapshot.instance
-  const permission = status === 'permission' && (!kind || kind === 'permission') ||
-    status === 'blocked' && kind === 'permission'
-  return permission && message?.trim() && data.detail === message && data.turn === turn &&
-    data.pid === pid && data.created_ms === created_ms ? snapshot : undefined
-}
 
 export function useKeyboardViewport<T extends HTMLElement = HTMLTextAreaElement>() {
   const input = useRef<T>(null)
@@ -212,7 +201,7 @@ export function MobileSession({session, selected, current, title, target, machin
         <div className="mobile-scroll" ref={setViewport} aria-label={tr('动态')} role="log">
           <div>
             {messages.map(message => message.kind === 'activity'
-              ? <ConsoleActivity key={message.id} parts={message.parts} activeId={activeId} terminal={showTerminal} />
+              ? <ConsoleActivity groupBare key={message.id} parts={message.parts} activeId={activeId} terminal={showTerminal} />
               : <div key={message.id} className="mobile-message" data-user={message.kind === 'user'}>
                 <div className="console-meta">
                   <span>{message.kind === 'user' ? 'you' : 'agent'}</span>

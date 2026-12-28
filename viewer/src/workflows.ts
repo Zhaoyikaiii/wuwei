@@ -1247,7 +1247,7 @@ export function parseApprovalPrompt(output?: string): ApprovalSummary {
       subject,
       question,
       selected,
-      signature: `cmd:${subject.slice(0, 120)}:${selected}`,
+      signature: `cmd:${subject}:${question}:${selected}`,
     }
   }
 
@@ -1270,7 +1270,7 @@ export function parseApprovalPrompt(output?: string): ApprovalSummary {
     subject,
     question,
     selected,
-    signature: `perm:${question}:${subject.slice(0, 80)}:${selected}`,
+    signature: `perm:${question}:${subject}:${selected}`,
   }
 }
 

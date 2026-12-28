@@ -84,9 +84,9 @@ export interface SourceFindTarget {
   seq: number
 }
 
-export function CardEditor({groupId, session, open, edit, heading, finish, changed, cursor, lintPanel, find}: {
+export function CardEditor({groupId, session, open, edit, heading, finish, changed, cursor, lintPanel, find, jump}: {
   groupId: string; session: CanvasDraft; open: (path: string) => void; edit?: Edit; heading?: number; finish?: () => void
-  changed?: (content: string) => void; cursor: RefObject<number>; lintPanel?: number; find?: SourceFindTarget | null
+  changed?: (content: string) => void; cursor: RefObject<number>; lintPanel?: number; find?: SourceFindTarget | null; jump?: {line: number}
 }) {
   const {locale} = useLanguage()
   const typewriter = useView(s => s.typewriter)
@@ -264,6 +264,14 @@ export function CardEditor({groupId, session, open, edit, heading, finish, chang
       view.dispatch({effects})
     }
   }, [find, edit])
+
+  useLayoutEffect(() => {
+    const view = cm.current
+    if (!view || !jump) return
+    const {from, to} = view.state.doc.line(Math.max(1, Math.min(jump.line, view.state.doc.lines)))
+    view.dispatch({selection: {anchor: from, head: to}, effects: EditorView.scrollIntoView(from, {y: 'center'})})
+    view.focus()
+  }, [jump])
 
   return (
     <>

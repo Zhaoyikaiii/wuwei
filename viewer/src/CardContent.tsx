@@ -414,6 +414,8 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
   useEffect(() => { void session.load(revision, desk.changedPaths) }, [session, revision, desk.changedPaths])
   const cursor = useRef(0), [mode, setMode] = useState<NoteMode>('read'), [lintPanel, setLintPanel] = useState(0)
   const source = mode === 'source'
+  const jump = active && desk.diagnostic?.root === desk.root && desk.diagnostic?.path === note.path
+    ? desk.diagnostic : undefined
   const [tab, setTab] = useState<Tab>('document'), [linkMode, setLinkMode] = useState<'direct' | 'query'>('direct')
   const [focus, setFocus] = useState(false)
   const docPanelRef = useRef<HTMLDivElement>(null)
@@ -433,7 +435,7 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
     const match = block && !link.citation && pdfExcerpt(block)
     if (block && (link.citation || (match && match.path === link.pdf && match.text === link.text && match.page === link.page))) {
       viewport.scrollTop = headingOffset(viewport, block) - viewport.clientHeight * 0.3
-      block.animate([{backgroundColor: 'rgba(255,191,0,0.45)'}, {backgroundColor: 'transparent'}], 2600)
+      block.animate([{backgroundColor: 'var(--aui-mark-flash)'}, {backgroundColor: 'transparent'}], 2600)
     } else if (!loadError) desk.setIssue(tr('摘录位置已更改，请在笔记中核对'))
     excerpts.followed()
   }, [active, link, note.path, source, tab, doc, loadError])
@@ -614,6 +616,13 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
   }, [findOpen, noteFind?.step, stepMatch])
 
   useEffect(() => { if (active && session.snapshot().issues) session.check() }, [active, session, revision])
+  useEffect(() => {
+    if (!jump || !doc || recover) return
+    setMode('source')
+    setTab('document')
+    if (source && tab === 'document') desk.setDiagnostic(undefined)
+  }, [jump, doc, recover, source, tab, desk.setDiagnostic])
+
   const fresh = active && desk.created === note.path && !!doc
   useEffect(() => { if (fresh) { setMode('edit'); setTab('document'); desk.setCreated('') } }, [fresh])
 
@@ -725,7 +734,7 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
       )}
       <Panel id={id + 'document'} tab="document" visible={tab === 'document'} source={source} panelRef={docPanelRef}>
         {focus ? null : !doc ? (!loadError && <p className="empty-inline" role="status">{tr('正在读取正文…')}</p>)
-          : source ? <CardEditor groupId={groupId} session={session} open={open} cursor={cursor} lintPanel={lintPanel} find={sourceFindTarget} />
+          : source ? <CardEditor groupId={groupId} session={session} open={open} cursor={cursor} lintPanel={lintPanel} find={sourceFindTarget} jump={jump} />
           : (
             <ActiveReader value={active ? showDocument : null}>
               <CanvasReading groupId={groupId} session={session} current={doc} blocked={!!recover || (mode === 'read' && !fresh)} open={open} cursor={cursor} fresh={fresh}

@@ -201,7 +201,7 @@ jobs:
           toolchain: ${{ env.RUST_VERSION }}
       - run: npm --prefix viewer ci
       - name: Audit viewer with ui-slop-lint
-        run: node viewer/scripts/ui-slop-lint.mjs --report-only --output ui-slop-lint.json
+        run: node viewer/scripts/ui-slop-lint.mjs --output ui-slop-lint.json
       - name: Upload UI audit
         if: always() && hashFiles('ui-slop-lint.json') != ''
         uses: actions/upload-artifact@v7

@@ -3,7 +3,7 @@
   --aui-font: "Inter", "InterVariable", system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
   --aui-font-mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
   --aui-radius-sm: 5px;
-  --aui-radius: 7px;
+  --aui-radius: 8px;
   --aui-radius-lg: 10px;
   --aui-radius-dot: 1px;
   --aui-radius-round: 50%;
@@ -11,6 +11,47 @@
   --aui-ease-linear: linear;
   --aui-dur-fast: 120ms;
   --aui-dur-normal: 200ms;
+
+  --aui-shadow-line: inset 0 -1px var(--aui-ink);
+  --aui-shadow-edge: 0 0 0 1px var(--aui-border);
+  --aui-shadow-swatch: 0 0 0 2px var(--aui-surface), 0 0 0 3px var(--aui-ink);
+  --aui-mark-flash: rgb(248 169 40 / 65%);
+  --aui-mark-yellow: #ffda33;
+  --aui-mark-orange: #f29e32;
+  --aui-mark-green: #52c68a;
+  --aui-mark-blue: #62afff;
+  --aui-search-match: light-dark(#fef08a, #713f12);
+  --aui-terminal-muted: #a3aebc;
+  --aui-terminal-scroll: #69737e;
+  --aui-terminal-active: #57deb2;
+  --aui-terminal-alert: #fbbf77;
+  --aui-swatch-ink: #fff;
+  --aui-avatar: #398074;
+  --aui-ansi-dark-background: #12151a;
+  --aui-ansi-dark-foreground: #e4e8f0;
+  --aui-ansi-dark-cursor: #f1f5f9;
+  --aui-ansi-dark-cursoraccent: #12151a;
+  --aui-ansi-dark-selectionbackground: #335478;
+  --aui-ansi-dark-black: #1e242c;
+  --aui-ansi-dark-red: #f87171;
+  --aui-ansi-dark-green: #6ee7b7;
+  --aui-ansi-dark-yellow: #fcd34d;
+  --aui-ansi-dark-blue: #7dd3fc;
+  --aui-ansi-dark-magenta: #d8b4fe;
+  --aui-ansi-dark-cyan: #67e8f9;
+  --aui-ansi-dark-white: #e2e8f0;
+  --aui-ansi-dark-brightblack: #8896a8;
+  --aui-ansi-dark-brightred: #fca5a5;
+  --aui-ansi-dark-brightgreen: #86efac;
+  --aui-ansi-dark-brightyellow: #fde68a;
+  --aui-ansi-dark-brightblue: #93c5fd;
+  --aui-ansi-dark-brightmagenta: #e9d5ff;
+  --aui-ansi-dark-brightcyan: #a5f3fc;
+  --aui-ansi-dark-brightwhite: #f8fafc;
+  --aui-shadow-success-bottom: inset 0 -1px var(--aui-success);
+  --aui-shadow-success-top: inset 0 1px var(--aui-success);
+  --aui-shadow-danger-bottom: inset 0 -1px var(--aui-danger);
+  --aui-shadow-danger-top: inset 0 1px var(--aui-danger);
 
   /* Framed-Inset Shell Geometry */
   --bar-height: max(44px, var(--mygo-titlebar-height, 0px));
@@ -68,13 +109,10 @@
   --aui-primary: #171717;
   --aui-on-primary: #ffffff;
   --aui-danger: #b42318;
-  --aui-danger-soft: rgba(180, 35, 24, 0.08);
   --aui-warning: #a15c07;
   --aui-warning-soft: rgba(161, 92, 7, 0.09);
   --aui-success: #167342;
-  --aui-success-soft: rgba(22, 115, 66, 0.09);
   --aui-info: #215db6;
-  --aui-info-soft: rgba(33, 93, 182, 0.08);
 }
 
 .dark, [data-theme="dark"] {
@@ -89,13 +127,10 @@
   --aui-primary: #ffffff;
   --aui-on-primary: #171717;
   --aui-danger: #ff948a;
-  --aui-danger-soft: rgba(255, 148, 138, 0.12);
   --aui-warning: #edb96d;
   --aui-warning-soft: rgba(237, 185, 109, 0.12);
   --aui-success: #7ad5a0;
-  --aui-success-soft: rgba(122, 213, 160, 0.12);
   --aui-info: #94bdf6;
-  --aui-info-soft: rgba(148, 189, 246, 0.12);
 }
 
 /* Secondary copy and code need more contrast than placeholders and muted icons. */
@@ -118,20 +153,16 @@
   --aui-selected: light-dark(rgba(0, 0, 0, 0.065), rgba(255, 255, 255, 0.09));
   --aui-active: color-mix(in srgb, var(--aui-accent) 10%, transparent);
   --aui-on-accent: light-dark(#ffffff, #101010);
-  --aui-current-note: color-mix(in srgb, var(--aui-accent) 9%, var(--aui-surface));
   --aui-focus: var(--aui-accent);
   --aui-grid-dot: light-dark(rgba(0, 0, 0, 0.085), rgba(255, 255, 255, 0.085));
   --aui-wire: light-dark(rgba(0, 0, 0, 0.18), rgba(255, 255, 255, 0.2));
   --aui-scrim: light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.5));
-  --aui-sheen: light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.08));
   --aui-shadow-card: 0 1px 2px var(--aui-border);
   --aui-shadow-hover: 0 0 0 1px var(--aui-border-strong), 0 1px 2px var(--aui-border);
   --aui-shadow-popover: 0 0 0 1px var(--aui-border), 0 1px 2px var(--aui-border);
   --aui-shadow-focus: 0 0 0 2px var(--aui-focus);
   --aui-shadow-inset: inset 0 0 0 1px var(--aui-border);
-  --aui-shadow-inset-strong: inset 0 0 0 1px var(--aui-border-strong);
   --aui-shadow-danger: 0 0 0 1px var(--aui-danger);
-  --aui-shadow-danger-focus: 0 0 0 2px var(--aui-danger);
   --aui-shadow-divider: inset 0 -1px var(--aui-border);
   --aui-shadow-marker: inset 2px 0 var(--aui-accent);
   --aui-shadow-outline: inset 0 0 0 1px var(--aui-focus);

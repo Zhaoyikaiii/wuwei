@@ -1,5 +1,6 @@
 import {useEffect, useEffectEvent, useMemo, useRef, useState} from 'react'
 import {useQuery} from '@tanstack/react-query'
+import {InboxApprovals} from './AgentPermissions'
 import {agentApi, onHerdrEvent, readStorage, type HerdrTerminal} from './api'
 import {canLink, sameCandidate, inboxMachine} from './inboxModel'
 import {machineAccent} from './HerdrHub'
@@ -20,7 +21,7 @@ import type {Walk} from './useWalk'
 
 export const inboxQueryKey = (root: string) => ['herdr-inbox', root]
 
-export function useHerdrInbox(root: string, groupId: string, agents: AgentController, open: boolean, classify?: Parameters<typeof inboxRows>[3]) {
+export function useHerdrInbox(root: string, groupId: string, agents: AgentController, open: boolean, classify?: Parameters<typeof inboxRows>[3], viewing = open) {
   const storageKey = 'wuwei.inbox.v1.' + root
   const load = () => readStorage<InboxLog>(storageKey, emptyInbox())
   const [state, setState] = useState(() => ({root, log: load()}))
@@ -60,7 +61,7 @@ export function useHerdrInbox(root: string, groupId: string, agents: AgentContro
   const rows = useMemo(() => inboxRows(data || [], groupId, agents.cards, classify), [data, groupId, agents.cards, classify])
   const observe = useEffectEvent(() => {
     const next = observeInbox(log, rows, Date.now())
-    if (!open && next.events[0] && next.events[0] !== log.events[0]) setBanner(next.events[0].at)
+    if (!viewing && next.events[0] && next.events[0] !== log.events[0]) setBanner(next.events[0].at)
     updateLog(next)
   })
   useEffect(() => { if (enabled && data && !isError) observe() }, [enabled, data, isError, query.dataUpdatedAt])
@@ -100,7 +101,7 @@ function MachineTag({info}: {info: ReturnType<typeof machineInfo>}) {
   </span>
 }
 
-export function HerdrInbox({open, onOpenChange, ...props}: Props & {open: boolean; onOpenChange: (open: boolean) => void}) {
+export function HerdrInbox({open, onOpenChange, detached, ...props}: Props & {detached?: boolean; open: boolean; onOpenChange: (open: boolean) => void}) {
   const {anchor, bubble} = useToolbarBubble(open)
   const combo = resolveShortcut('workspace.inbox', useView(s => s.keybindings))
   const leader = useView(s => s.leaderKey)
@@ -109,7 +110,7 @@ export function HerdrInbox({open, onOpenChange, ...props}: Props & {open: boolea
   const label = tr('Herdr 收件箱 · {0} 未读 · {1} 待处理', unread, count)
   const badge = unread || count
   return <>
-    <button type="button" className="icon-button inbox-trigger" ref={anchor} popoverTarget="herdr-inbox"
+    <button type="button" className="icon-button inbox-trigger" hidden={detached} ref={anchor} popoverTarget="herdr-inbox"
       aria-haspopup="dialog" aria-expanded={open} data-active={open} aria-label={label}
       title={withShortcutHint(label, combo, leader)} aria-keyshortcuts={toAriaKeyShortcuts(combo, leader)}>
       <Icon name="inbox" />{badge > 0 && <b className="launcher-count" data-unread={!!unread} aria-hidden="true">{badge > 99 ? '99+' : badge}</b>}
@@ -380,6 +381,7 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
           {row.message && row.message !== name && <span className="inbox-message">{row.message}</span>}
           <span className="inbox-action">{action}</span>
           </button>
+          <InboxApprovals rows={[row]} disabled={busy || !reachable(row)} refresh={refresh}/>
           {expanded && !jump && <div className="inbox-link">
             <div>{origin.detail}{t.cwd && ' · ' + t.cwd}</div>
             {bind && t.machine && <div>{tr('关联后会话仍在 {0} 上运行', t.machine)}</div>}
