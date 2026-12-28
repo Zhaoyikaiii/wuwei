@@ -25,21 +25,21 @@
     "@codemirror/lint": "6.9.8",
     "@codemirror/search": "6.7.3",
     "@codemirror/state": "6.7.6",
-    "@codemirror/view": "6.44.3",
+    "@codemirror/view": "6.44.5",
     "@tanstack/react-query": "5.108.9",
     "@xterm/xterm": "6.0.0",
     "d3-force": "3.0.1",
     "d3-hierarchy": "3.1.3",
-    "dompurify": "3.5.1",
+    "dompurify": "3.5.2",
     "highlight.js": "11.13.0",
-    "katex": "0.19.1",
-    "marked": "18.4.2",
+    "katex": "0.19.2",
+    "marked": "18.4.4",
     "mermaid": "13.0.0",
     "mygo-runtime": "0.11.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "yaml": "2.9.1",
-    "zustand": "5.1.0"
+    "zustand": "5.1.1"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -51,12 +51,12 @@
     "esbuild": "0.28.2",
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
-    "globals": "17.15.0",
+    "globals": "17.15.1",
     "jsdom": "30.1.3",
-    "stylelint": "18.2.0",
+    "stylelint": "18.3.0",
     "stylelint-config-recommended": "19.1.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "8.76.0",
-    "vitest": "5.0.5"
+    "typescript-eslint": "8.77.0",
+    "vitest": "5.1.2"
   }
 }
