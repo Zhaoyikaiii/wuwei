@@ -103,7 +103,7 @@ export const CompanionPortrait = memo(function CompanionPortrait({pose, robot, p
     <MangaPortrait pose={pose}/>
   </svg>
   return <svg ref={ref} className="aw-portrait" viewBox="0 0 240 236" data-pose={pose} data-avatar="robot" aria-hidden="true">
-    <ellipse cx="120" cy="134" rx="96" ry="96" fill="var(--accent)" opacity=".09"/>
+    <ellipse cx="120" cy="134" rx="96" ry="96" fill="var(--aui-accent)" opacity=".09"/>
     <Jacket/>
     <g className="aw-head"><Robot pose={pose}/></g>
     {pose === 'wave' && <Hand/>}

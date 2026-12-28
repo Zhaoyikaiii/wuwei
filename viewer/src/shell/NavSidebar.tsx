@@ -171,6 +171,8 @@ export function NavSidebar({
                 key={item.id}
                 type="button"
                 className="nav-item"
+                aria-label={item.label}
+                title={collapsed ? undefined : item.label}
                 aria-current={active ? 'page' : undefined}
                 onClick={() => onSelectMode(item.id)}
               >
@@ -181,7 +183,7 @@ export function NavSidebar({
                     {item.badge ?? tr('运行中')}
                   </span>
                 )}
-                {collapsed && (item.badge != null || item.live) && (
+                {(item.badge != null || item.live) && (
                   <i
                     className="nav-item-badge-dot"
                     data-tone={item.badgeTone === 'warning' ? 'warn' : undefined}
@@ -236,6 +238,7 @@ export function NavSidebar({
             <button
               type="button"
               className="nav-item settings-launch"
+              aria-label={tr('设置')}
               aria-current={mode === 'settings' ? 'page' : undefined}
               data-index={counts.indexIssue ? 'error' : counts.indexBusy ? 'busy' : 'ok'}
               onClick={() => onSelectMode('settings')}

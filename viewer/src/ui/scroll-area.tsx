@@ -239,15 +239,15 @@ const css = /* css */ `
 
 /* Colors and sizes as variables – override them on .ui-sac (see Theming in the docs) */
 .ui-sac {
-  --ui-sac-thumb: rgba(0, 0, 0, 0.2);
-  --ui-sac-thumb-hover: rgba(0, 0, 0, 0.34);
-  --ui-sac-thumb-active: rgba(0, 0, 0, 0.45);
+  --ui-sac-thumb: var(--aui-border-strong);
+  --ui-sac-thumb-hover: var(--aui-placeholder);
+  --ui-sac-thumb-active: var(--aui-muted);
   --ui-sac-size: 5px;
   --ui-sac-size-hover: 7px;
   --ui-sac-inset: 2px;
   --ui-sac-fade: 24px;
-  --ui-sac-focus: var(--aui-focus, rgba(0, 96, 226, 0.7));
-  --ui-sac-ease: var(--aui-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  --ui-sac-focus: var(--aui-focus);
+  --ui-sac-ease: var(--aui-ease);
 
   /* A column, so a height or max-height on the box is what the viewport fills */
   position: relative;
@@ -284,20 +284,20 @@ const css = /* css */ `
 
 /* Soft fades where there is more – a mask, so it works on any background */
 .ui-sac[data-fade][data-scroll-y] > .ui-sac__viewport {
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--ui-sac-y-start), #000 calc(100% - var(--ui-sac-y-end)), transparent);
-  mask-image: linear-gradient(to bottom, transparent, #000 var(--ui-sac-y-start), #000 calc(100% - var(--ui-sac-y-end)), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, var(--aui-primary) var(--ui-sac-y-start), var(--aui-primary) calc(100% - var(--ui-sac-y-end)), transparent);
+  mask-image: linear-gradient(to bottom, transparent, var(--aui-primary) var(--ui-sac-y-start), var(--aui-primary) calc(100% - var(--ui-sac-y-end)), transparent);
 }
 .ui-sac[data-fade][data-scroll-x]:not([data-scroll-y]) > .ui-sac__viewport {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--ui-sac-x-start), #000 calc(100% - var(--ui-sac-x-end)), transparent);
-  mask-image: linear-gradient(to right, transparent, #000 var(--ui-sac-x-start), #000 calc(100% - var(--ui-sac-x-end)), transparent);
+  -webkit-mask-image: linear-gradient(to right, transparent, var(--aui-primary) var(--ui-sac-x-start), var(--aui-primary) calc(100% - var(--ui-sac-x-end)), transparent);
+  mask-image: linear-gradient(to right, transparent, var(--aui-primary) var(--ui-sac-x-start), var(--aui-primary) calc(100% - var(--ui-sac-x-end)), transparent);
 }
 .ui-sac[data-fade][dir="rtl"][data-scroll-x]:not([data-scroll-y]) > .ui-sac__viewport,
 [dir="rtl"] .ui-sac[data-fade][data-scroll-x]:not([data-scroll-y]) > .ui-sac__viewport {
-  -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--ui-sac-x-start), #000 calc(100% - var(--ui-sac-x-end)), transparent);
-  mask-image: linear-gradient(to left, transparent, #000 var(--ui-sac-x-start), #000 calc(100% - var(--ui-sac-x-end)), transparent);
+  -webkit-mask-image: linear-gradient(to left, transparent, var(--aui-primary) var(--ui-sac-x-start), var(--aui-primary) calc(100% - var(--ui-sac-x-end)), transparent);
+  mask-image: linear-gradient(to left, transparent, var(--aui-primary) var(--ui-sac-x-start), var(--aui-primary) calc(100% - var(--ui-sac-x-end)), transparent);
 }
 .ui-sac[data-fade] {
-  transition: --ui-sac-y-start 160ms ease, --ui-sac-y-end 160ms ease, --ui-sac-x-start 160ms ease, --ui-sac-x-end 160ms ease;
+  transition: --ui-sac-y-start 160ms var(--aui-ease), --ui-sac-y-end 160ms var(--aui-ease), --ui-sac-x-start 160ms var(--aui-ease), --ui-sac-x-end 160ms var(--aui-ease);
 }
 
 /* The bar: a 10px strip over the content's edge, the thumb in it – hidden until there is something to scroll */
@@ -319,10 +319,10 @@ const css = /* css */ `
 
 .ui-sac__thumb {
   position: absolute;
-  border-radius: 999px;
+  border-radius: var(--aui-radius-round);
   background: var(--ui-sac-thumb);
   cursor: default;
-  transition: background-color 150ms ease, width 150ms var(--ui-sac-ease), height 150ms var(--ui-sac-ease);
+  transition: background-color 150ms var(--aui-ease), width 150ms var(--ui-sac-ease), height 150ms var(--ui-sac-ease);
   will-change: transform;
 }
 /* A wider, invisible grab area around the thin thumb */
@@ -362,13 +362,5 @@ const css = /* css */ `
 /* Windows high contrast: the thumb keeps a system color */
 @media (forced-colors: active) {
   .ui-sac__thumb { background: CanvasText; }
-}
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-sac {
-  --ui-sac-thumb: rgba(255, 255, 255, 0.2);
-  --ui-sac-thumb-hover: rgba(255, 255, 255, 0.34);
-  --ui-sac-thumb-active: rgba(255, 255, 255, 0.46);
-  --ui-sac-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
 }
 `;

@@ -1,14 +1,11 @@
-import {
-  AssistantRuntimeProvider, ComposerPrimitive, MessagePrimitive, ThreadPrimitive, useExternalStoreRuntime,
-  type AppendMessage, type ThreadAssistantMessagePart, type ThreadMessageLike,
-} from '@assistant-ui/react'
-import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
+import {useFollowOutput} from './useFollowOutput'
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {useQueryClient} from '@tanstack/react-query'
 import {agentApi, inboxSnapshot, type PersonalChatAgent, type PersonalExecution} from './api'
 import {isLiveTerminal} from './agentLabels'
 import {ConsoleMarkdown} from './ConsoleMarkdown'
 import {useDesk} from './desk'
-import {activityTime, bareStatus, ConsoleActivity, consoleParts, toolsNotice} from './HerdrActivity'
+import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, toolsNotice} from './HerdrActivity'
 import {Icon} from './Icon'
 import {tr} from './i18n'
 import {inboxQueryKey, type useHerdrInbox} from './Inbox'
@@ -18,7 +15,7 @@ import {mobileExecutionKey, useExecution} from './PersonalExecution'
 import {matchesSession, sessionState} from './PersonalSessions'
 import {Modal} from './Search'
 import {useSessionDraft} from './WorkspaceDrafts'
-import {Avatar} from './ui'
+import {Avatar, Badge, Composer} from './ui'
 
 type Props = {
   startInTerminal?: boolean
@@ -41,60 +38,6 @@ function permissionSnapshot(snapshot: ReturnType<typeof inboxSnapshot>, data?: P
     status === 'blocked' && kind === 'permission'
   return permission && message?.trim() && data.detail === message && data.turn === turn &&
     data.pid === pid && data.created_ms === created_ms ? snapshot : undefined
-}
-
-function timeline(sent: Sent[], parts: ThreadAssistantMessagePart[], replies?: PersonalExecution['replies']) {
-  const messages: ThreadMessageLike[] = sent.map(item => ({
-    id: item.id, role: 'user', createdAt: new Date(item.at), content: item.text, metadata: {custom: {pending: item.pending}},
-  }))
-  for (const [i, reply] of (replies ?? []).entries()) {
-    const previous = replies?.[i - 1]
-    if (previous?.at === reply.at && previous.text === reply.text) continue
-    messages.push({id: 'reply-' + reply.at + '-' + i, role: 'assistant', createdAt: new Date(reply.at), content: reply.text})
-  }
-  messages.sort((a, b) => a.createdAt!.getTime() - b.createdAt!.getTime())
-  // Place paired calls by start time, even if a follow-up preceded completion.
-  const result: ThreadMessageLike[] = []
-  let start = 0
-  function activityBefore(end: number) {
-    let i = start
-    for (; i < parts.length; ++i) {
-      const part = parts[i]
-      const time = part.type === 'tool-call' ? part.timing?.startedAt ?? Number(part.artifact)
-        : part.type === 'data' ? part.data.at : 0
-      if (time >= end) break
-    }
-    if (i > start) {
-      result.push({id: 'activity-' + (result.at(-1)?.id ?? 'start'), role: 'assistant', content: parts.slice(start, i)})
-      start = i
-    }
-  }
-  for (const message of messages) {
-    activityBefore(message.createdAt!.getTime())
-    result.push(message)
-  }
-  activityBefore(Infinity)
-  return result
-}
-
-function SessionMessages({activeId, terminal}: {activeId?: string; terminal: () => void}) {
-  return <ThreadPrimitive.Messages>{({message}) => {
-    if (!message.content.length) return null
-    const user = message.role === 'user'
-    if (message.role === 'assistant' && message.id.startsWith('activity-')) {
-      return <MessagePrimitive.Root>
-        <ConsoleActivity parts={message.content} activeId={activeId} terminal={terminal} />
-      </MessagePrimitive.Root>
-    }
-    return <MessagePrimitive.Root className="mobile-message" data-user={user}>
-      <div className="console-meta">
-        <span>{user ? 'you' : 'agent'}</span>
-        <time>{activityTime(message.createdAt.getTime())}</time>
-        {user && message.metadata.custom.pending === true && <span>{tr('发送中…')}</span>}
-      </div>
-      <MessagePrimitive.Content components={{Text: ConsoleMarkdown}} />
-    </MessagePrimitive.Root>
-  }}</ThreadPrimitive.Messages>
 }
 
 export function useKeyboardViewport<T extends HTMLElement = HTMLTextAreaElement>() {
@@ -174,7 +117,7 @@ export function MobileSession({session, selected, current, title, target, machin
   const unverified = permission && !verified
   const locked = !available || ended || !!refreshing || delivery?.state === 'sending'
   const inputLocked = locked || unverified
-  const messages = useMemo(() => timeline(sent, parts, replies), [sent, parts, replies])
+  const messages = useMemo(() => buildTimeline(sent, parts, replies), [sent, parts, replies])
   const keyContext = JSON.stringify([snapshot, turn, state, preview?.detail, events?.at(-1)])
 
   async function send(action: {text: string} | {keys: Keys}) {
@@ -210,21 +153,8 @@ export function MobileSession({session, selected, current, title, target, machin
       sending.current = false
     }
   }
-  const onNew = (message: AppendMessage) => send({text: message.content.filter(c => c.type === 'text').map(c => c.text).join('\n')})
-  const interrupt = () => send({keys: ['ctrl+c']})
-  const runtime = useExternalStoreRuntime<ThreadMessageLike>({
-    messages, convertMessage: row => row, isDisabled: !available || ended, isSendDisabled: inputLocked,
-    isRunning: working, onNew, onCancel: interrupt,
-    // During a run assistant-ui requires a queue adapter for Send. Herdr
-    // accepts follow-ups directly. Keep no backlog to dispatch on reconnect.
-    queue: working ? {
-      items: [], steerItems: [], enqueue: onNew, steer: onNew, move() {}, edit() {}, remove() {},
-    } : undefined,
-  })
-  useLayoutEffect(() => {
-    const composer = runtime.thread.composer
-    if (composer.getState().text !== text) composer.setText(text)
-  }, [runtime, text])
+  const {setViewport, pinned, jump} = useFollowOutput()
+  const submit = () => { if (text.trim()) void send({text}) }
   const label = sessionState(state).label
   const statusText = !live || stopped || ended ? tr('已断开') : changed ? tr('状态未知')
     : waiting && label === '状态未知' ? tr('等待确认') : working ? tr('运行中') : tr(label)
@@ -237,13 +167,13 @@ export function MobileSession({session, selected, current, title, target, machin
     <header className="mdeck-sheet-header mobile-header">
       <button type="button" className="mobile-back icon-button" aria-label={tr('返回')} onClick={close}><Icon name="left" /></button>
       <div className="mobile-title" data-offline={!connected}>
-        <Avatar kind="agent" size={24} seed={t.address} name={title} working={working} />
+        <Avatar kind="agent" size={24} seed={t.address} name={title} />
         <div className="mdeck-session-head">
           <div className="mdeck-session-top">
             <strong title={title}>{title}</strong>
             <span className="mobile-state" data-status={!available || ended ? 'unknown' : waiting ? 'blocked' : working ? 'working' : status}
-              role="img" aria-label={statusText} title={statusText}>
-              <i className="mobile-state-dot" data-tone={badgeTone}/>{statusText}
+              title={statusText}>
+              <Badge state={working && !ended ? 'running' : badgeTone} active>{statusText}</Badge>
             </span>
           </div>
           <code>{address} · <span>{machine}</span>{turn != null && ' · #' + turn}</code>
@@ -276,51 +206,57 @@ export function MobileSession({session, selected, current, title, target, machin
       {waiting && <span>{statusText}</span>}
       {preview && <time title={tr('上次刷新')}>{activityTime(preview.observed_ms)}</time>}
     </div>
-    <AssistantRuntimeProvider runtime={runtime}>
-      <ThreadPrimitive.Root className="mobile-thread">
-        {terminal ? available && !ended ? <MobileTerminal session={selected} end={end} /> :
-          <div className="mobile-scroll"><p role="status">{notice}</p></div> :
-          <ThreadPrimitive.Viewport className="mobile-scroll" aria-label={tr('动态')} role="log" scrollToBottomOnRunStart={false}>
-            <SessionMessages activeId={activeId} terminal={showTerminal} />
+    <div className="mobile-thread">
+      {terminal ? available && !ended ? <MobileTerminal session={selected} end={end} /> :
+        <div className="mobile-scroll"><p role="status">{notice}</p></div> :
+        <div className="mobile-scroll" ref={setViewport} aria-label={tr('动态')} role="log">
+          <div>
+            {messages.map(message => message.kind === 'activity'
+              ? <ConsoleActivity key={message.id} parts={message.parts} activeId={activeId} terminal={showTerminal} />
+              : <div key={message.id} className="mobile-message" data-user={message.kind === 'user'}>
+                <div className="console-meta">
+                  <span>{message.kind === 'user' ? 'you' : 'agent'}</span>
+                  <time>{activityTime(message.at)}</time>
+                  {message.kind === 'user' && message.pending && <span>{tr('发送中…')}</span>}
+                </div>
+                <ConsoleMarkdown text={message.text} />
+              </div>)}
             {toolsIssue && <p>{toolsIssue}</p>}
             {!messages.length && !detail && !prompt && !notice && !toolsIssue && <p>{tr('暂无执行记录，切换到「终端」查看实时输出。')}</p>}
             {detail && !changed && <div className="mobile-step"><ConsoleMarkdown text={detail} /></div>}
             {notice && <p role="status">{notice}</p>}
-          </ThreadPrimitive.Viewport>}
-        <footer className="mobile-controls">
-          {!terminal && latest && <ThreadPrimitive.ScrollToBottom className="console-latest" behavior="smooth" title={tr('回到最新消息')}>
-            <span>{latest}</span>{activeId && <small>{tr('运行中')}</small>}<Icon name="down" />
-          </ThreadPrimitive.ScrollToBottom>}
-          {prompt && <div className="mobile-prompt" key={prompt}>{prompt}</div>}
-          {unverified && available && !ended && <div className="mobile-prompt" role="status">{tr('授权请求尚未核实，请刷新后重试。')}</div>}
-          <div className="mobile-keys">
-            <button type="button" disabled={inputLocked} onClick={() => void send({keys: ['enter']})}>⏎ enter</button>
-            <button type="button" disabled={inputLocked} onClick={() => void send({keys: ['esc']})}>esc</button>
-            {working ? <ComposerPrimitive.Cancel disabled={locked} aria-label={tr('中断')} title="Ctrl+C">^C</ComposerPrimitive.Cancel> :
-              <button type="button" disabled={locked} aria-label={tr('中断')} title="Ctrl+C" onClick={() => void interrupt()}>^C</button>}
-            {permission && <>
-              <button type="button" key={'y' + keyContext} disabled={locked || !verified} aria-label={tr('允许 (y)')} onClick={() => void send({keys: ['y','enter']})}>y</button>
-              <button type="button" key={'n' + keyContext} disabled={locked || !verified} aria-label={tr('拒绝 (n)')} onClick={() => void send({keys: ['n','enter']})}>n</button>
-            </>}
-            <div className="console-receipt" role={delivery?.state === 'error' ? 'alert' : 'status'}>
-              {delivery?.state === 'sending' && tr('发送中…')}
-              {delivery?.state === 'sent' && <>{tr('已发送')} <time>{activityTime(delivery.at).slice(0, 5)}</time></>}
-              {delivery?.state === 'error' && <span>{tr('未确认送达，请先核对终端再重试。')}</span>}
-              {retry && <ComposerPrimitive.Send disabled={inputLocked}>{tr('重试')}</ComposerPrimitive.Send>}
-              {retryKeys && <button type="button" disabled={retryKeys[0] === 'ctrl+c' ? locked : inputLocked} onClick={() => void send({keys: retryKeys})}>
-                {tr('重试')} {retryKeys[0]}
-              </button>}
-            </div>
           </div>
-          <ComposerPrimitive.Root className="mobile-compose">
-            <ComposerPrimitive.Input ref={input} minRows={1} maxRows={4} submitMode="none" cancelOnEscape={false}
-              readOnly={delivery?.state === 'sending'} autoCapitalize="off" autoCorrect="off" spellCheck={false} aria-label={tr('发给会话 {0}', t.address)}
-              placeholder={available && !ended ? terminal ? tr('输入命令或文本') : tr('发给会话 {0}', t.address) : tr('会话已断开')}
-              onChange={e => { if (delivery?.state !== 'sending') update({text: e.target.value, delivery: undefined}) }} />
-            <ComposerPrimitive.Send aria-label={tr(retry ? '重试' : '发送')} disabled={inputLocked}><Icon name="arrowUp" /></ComposerPrimitive.Send>
-          </ComposerPrimitive.Root>
-        </footer>
-      </ThreadPrimitive.Root>
-    </AssistantRuntimeProvider>
+        </div>}
+      <footer className="mobile-controls">
+        {!terminal && latest && <button className="console-latest" type="button" onClick={jump} disabled={pinned} title={tr('回到最新消息')}>
+          <span>{latest}</span>{activeId && <small>{tr('运行中')}</small>}<Icon name="down" />
+        </button>}
+        {prompt && <div className="mobile-prompt" key={prompt}>{prompt}</div>}
+        {unverified && available && !ended && <div className="mobile-prompt" role="status">{tr('授权请求尚未核实，请刷新后重试。')}</div>}
+        <div className="mobile-keys">
+          <button type="button" disabled={inputLocked} onClick={() => void send({keys: ['enter']})}>⏎ enter</button>
+          <button type="button" disabled={inputLocked} onClick={() => void send({keys: ['esc']})}>esc</button>
+          <button type="button" disabled={locked} aria-label={tr('中断')} title="Ctrl+C" onClick={() => void send({keys: ['ctrl+c']})}>^C</button>
+          {permission && <>
+            <button type="button" key={'y' + keyContext} disabled={locked || !verified} aria-label={tr('允许 (y)')} onClick={() => void send({keys: ['y','enter']})}>y</button>
+            <button type="button" key={'n' + keyContext} disabled={locked || !verified} aria-label={tr('拒绝 (n)')} onClick={() => void send({keys: ['n','enter']})}>n</button>
+          </>}
+          <div className="console-receipt" role={delivery?.state === 'error' ? 'alert' : 'status'}>
+            {delivery?.state === 'sending' && tr('发送中…')}
+            {delivery?.state === 'sent' && <>{tr('已发送')} <time>{activityTime(delivery.at).slice(0, 5)}</time></>}
+            {delivery?.state === 'error' && <span>{tr('未确认送达，请先核对终端再重试。')}</span>}
+            {retry && <button type="button" disabled={inputLocked || !text.trim()} onClick={submit}>{tr('重试')}</button>}
+            {retryKeys && <button type="button" disabled={retryKeys[0] === 'ctrl+c' ? locked : inputLocked} onClick={() => void send({keys: retryKeys})}>
+              {tr('重试')} {retryKeys[0]}
+            </button>}
+          </div>
+        </div>
+        <Composer className="mobile-compose" ref={input} value={text} sendOnEnter={false}
+          pending={delivery?.state === 'sending'} blocked={inputLocked} disabled={!available || ended}
+          aria-label={tr('发给会话 {0}', t.address)} sendLabel={tr(retry ? '重试' : '发送')}
+          placeholder={available && !ended ? terminal ? tr('输入命令或文本') : tr('发给会话 {0}', t.address) : tr('会话已断开')}
+          onEdit={text => update({text, delivery: undefined})} onSend={submit} />
+      </footer>
+    </div>
   </Modal>
 }

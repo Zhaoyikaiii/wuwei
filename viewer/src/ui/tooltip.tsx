@@ -306,11 +306,11 @@ function place(el: HTMLElement, trigger: HTMLElement, side: "top" | "bottom" | "
 const css = /* css */ `
 /* Colors and motion as variables – override them on .ui-tipc (see Theming in the docs) */
 .ui-tipc {
-  --ui-tipc-bg: rgba(24, 24, 27, 0.92);
-  --ui-tipc-ink: #fcfcfc;
-  --ui-tipc-muted: rgba(255, 255, 255, 0.6);
-  --ui-tipc-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.24);
-  --ui-tipc-ease: var(--aui-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  --ui-tipc-bg: var(--aui-primary);
+  --ui-tipc-ink: var(--aui-on-primary);
+  --ui-tipc-muted: color-mix(in srgb, var(--aui-on-primary) 72%, transparent);
+  --ui-tipc-shadow: var(--aui-shadow-popover);
+  --ui-tipc-ease: var(--aui-ease);
 
   /* A small dark label in the top layer – it fits its text and wraps at 240px */
   position: fixed;
@@ -325,13 +325,11 @@ const css = /* css */ `
   margin: 0;
   padding: 4px 8px;
   border: 0;
-  border-radius: var(--aui-radius, 6px);
+  border-radius: var(--aui-radius);
   background: var(--ui-tipc-bg);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
   box-shadow: var(--ui-tipc-shadow);
   color: var(--ui-tipc-ink);
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
@@ -371,14 +369,5 @@ const css = /* css */ `
 
 @media (prefers-reduced-motion: reduce) {
   .ui-tipc { animation: none; }
-}
-
-/* Dark mode: a light label – follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-tipc {
-  --ui-tipc-bg: rgba(250, 250, 250, 0.94);
-  --ui-tipc-ink: #111113;
-  --ui-tipc-muted: rgba(0, 0, 0, 0.5);
-  --ui-tipc-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.6);
-  color-scheme: dark;
 }
 `;

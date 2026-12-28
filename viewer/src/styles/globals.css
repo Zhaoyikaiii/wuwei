@@ -1,0 +1,22 @@
+:root {
+  font: 400 calc(13px * var(--mygo-text-scale, 1)) / 1.5 var(--aui-font);
+  font-variant-numeric: tabular-nums;
+  color: var(--aui-ink);
+  background: var(--aui-sidebar);
+  accent-color: var(--aui-accent);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizelegibility;
+}
+
+code, kbd, pre, samp, time {
+  font-family: var(--aui-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, *::backdrop {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

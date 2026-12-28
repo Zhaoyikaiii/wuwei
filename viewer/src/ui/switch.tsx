@@ -71,23 +71,23 @@ export function Switch({ label, description, placement = "start", size = "md", c
 const css = /* css */ `
 /* Colors and motion as variables – override them on .ui-swc (see Theming in the docs) */
 .ui-swc {
-  --ui-swc-ink: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-swc-subtle: var(--aui-muted, rgba(0, 0, 0, 0.45));
-  --ui-swc-off: rgba(0, 0, 0, 0.12);
-  --ui-swc-off-hover: rgba(0, 0, 0, 0.18);
-  --ui-swc-on: var(--aui-primary, rgba(0, 0, 0, 0.88));
-  --ui-swc-on-hover: rgba(0, 0, 0, 0.78);
-  --ui-swc-thumb: #ffffff;
-  --ui-swc-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
-  --ui-swc-focus: var(--aui-focus, rgba(0, 96, 226, 0.7));
-  --ui-swc-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-swc-ink: var(--aui-ink);
+  --ui-swc-subtle: var(--aui-muted);
+  --ui-swc-off: var(--aui-border-strong);
+  --ui-swc-off-hover: var(--aui-placeholder);
+  --ui-swc-on: var(--aui-primary);
+  --ui-swc-on-hover: var(--aui-ink);
+  --ui-swc-thumb: light-dark(var(--aui-surface), var(--aui-primary));
+  --ui-swc-thumb-shadow: var(--aui-shadow-card);
+  --ui-swc-focus: var(--aui-focus);
+  --ui-swc-ease: var(--aui-ease);
 
   /* The track: --w × --h, the thumb --h minus 4px */
   --w: 32px;
   --h: 20px;
 
   min-width: 0;
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   font-size: 13px;
   line-height: 20px;
   color: var(--ui-swc-ink);
@@ -108,10 +108,10 @@ const css = /* css */ `
   display: block;
   width: var(--w);
   height: var(--h);
-  border-radius: 999px;
+  border-radius: var(--aui-radius-lg);
   background: var(--ui-swc-off);
   pointer-events: none;
-  transition: background-color 200ms ease;
+  transition: background-color 200ms var(--aui-ease);
 }
 .ui-swc__thumb {
   position: absolute;
@@ -119,13 +119,13 @@ const css = /* css */ `
   left: 2px;
   width: calc(var(--h) - 4px);
   height: calc(var(--h) - 4px);
-  border-radius: 999px;
+  border-radius: var(--aui-radius-lg);
   background: var(--ui-swc-thumb);
   box-shadow: var(--ui-swc-thumb-shadow);
   transition: transform 260ms var(--ui-swc-ease), width 160ms var(--ui-swc-ease);
 }
 .ui-swc__row:hover .ui-swc__input:not(:disabled):not(:checked) + .ui-swc__track { background: var(--ui-swc-off-hover); }
-.ui-swc__input:checked + .ui-swc__track { background: var(--ui-swc-on); }
+.ui-swc__input:checked + .ui-swc__track { --ui-swc-thumb: var(--aui-on-primary); background: var(--ui-swc-on); }
 .ui-swc__row:hover .ui-swc__input:not(:disabled):checked + .ui-swc__track { background: var(--ui-swc-on-hover); }
 .ui-swc__input:checked + .ui-swc__track .ui-swc__thumb { transform: translateX(calc(var(--w) - var(--h))); }
 /* Pressed: the thumb stretches toward where it's going */
@@ -147,17 +147,4 @@ const css = /* css */ `
 @media (prefers-reduced-motion: reduce) {
   .ui-swc__track, .ui-swc__thumb { transition-duration: 1ms; }
 }
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-swc {
-  --ui-swc-ink: var(--aui-ink, rgba(255, 255, 255, 0.9));
-  --ui-swc-subtle: var(--aui-muted, rgba(255, 255, 255, 0.46));
-  --ui-swc-off: rgba(255, 255, 255, 0.16);
-  --ui-swc-off-hover: rgba(255, 255, 255, 0.22);
-  --ui-swc-on: var(--aui-primary, rgba(255, 255, 255, 0.9));
-  --ui-swc-on-hover: rgba(255, 255, 255, 0.8);
-  --ui-swc-thumb: #ffffff;
-  --ui-swc-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
-}
-:where(.dark, [data-theme="dark"]) .ui-swc__input:checked + .ui-swc__track .ui-swc__thumb { background: #161618; box-shadow: none; }
 `;

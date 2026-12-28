@@ -357,11 +357,11 @@ function place(el: HTMLElement, trigger: HTMLElement, side: "top" | "bottom" | "
 const css = /* css */ `
 /* Colors and motion as variables – override them on .ui-hvcc (see Theming in the docs) */
 .ui-hvcc {
-  --ui-hvcc-surface: var(--aui-overlay, var(--aui-surface, #ffffff));
-  --ui-hvcc-ink: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-hvcc-shadow: var(--aui-shadow-popover, 0 0 0 0.5px var(--aui-border-strong, rgba(0, 0, 0, 0.1)), 0 12px 32px -8px rgba(0, 0, 0, 0.16));
-  --ui-hvcc-focus: var(--aui-focus, rgba(0, 96, 226, 0.7));
-  --ui-hvcc-ease: var(--aui-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  --ui-hvcc-surface: var(--aui-overlay);
+  --ui-hvcc-ink: var(--aui-ink);
+  --ui-hvcc-shadow: var(--aui-shadow-popover);
+  --ui-hvcc-focus: var(--aui-focus);
+  --ui-hvcc-ease: var(--aui-ease);
 
   /* A white card in the top layer: a 0.5px edge and a soft drop. It fits its content up to 320px; width lifts the cap */
   position: fixed;
@@ -375,11 +375,11 @@ const css = /* css */ `
   margin: 0;
   padding: 14px;
   border: 0;
-  border-radius: calc(var(--aui-radius-lg, 10px) + 2px);
+  border-radius: var(--aui-radius-lg);
   background: var(--ui-hvcc-surface);
   box-shadow: var(--ui-hvcc-shadow);
   color: var(--ui-hvcc-ink);
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   font-size: 13px;
   line-height: 20px;
   font-weight: 400;
@@ -421,14 +421,5 @@ const css = /* css */ `
 
 @media (prefers-reduced-motion: reduce) {
   .ui-hvcc { animation: none; }
-}
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-hvcc {
-  --ui-hvcc-surface: var(--aui-overlay, var(--aui-surface, #1b1b1e));
-  --ui-hvcc-ink: var(--aui-ink, rgba(255, 255, 255, 0.9));
-  --ui-hvcc-shadow: var(--aui-shadow-popover, 0 0 0 0.5px var(--aui-border-strong, rgba(255, 255, 255, 0.14)), 0 12px 32px -8px rgba(0, 0, 0, 0.6));
-  --ui-hvcc-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
-  color-scheme: dark;
 }
 `;

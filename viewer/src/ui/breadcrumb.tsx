@@ -390,21 +390,21 @@ function NestIcon() {
 const css = /* css */ `
 /* Colors as variables – override them on .ui-bcrc (see Theming in the docs) */
 .ui-bcrc {
-  --ui-bcrc-ink: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-bcrc-muted: var(--aui-muted, rgba(0, 0, 0, 0.45));
-  --ui-bcrc-faint: var(--aui-placeholder, rgba(0, 0, 0, 0.27));
-  --ui-bcrc-wash: rgba(0, 0, 0, 0.04);
-  --ui-bcrc-surface: var(--aui-overlay, var(--aui-surface, #ffffff));
-  --ui-bcrc-text: rgba(0, 0, 0, 0.61);
-  --ui-bcrc-glow: rgba(0, 0, 0, 0.035);
-  --ui-bcrc-shadow: var(--aui-shadow-popover, 0 0 0 0.5px var(--aui-border-strong, rgba(0, 0, 0, 0.1)), 0 12px 32px -8px rgba(0, 0, 0, 0.16));
-  --ui-bcrc-focus: var(--aui-focus, rgba(0, 96, 226, 0.7));
-  --ui-bcrc-ease: var(--aui-ease, cubic-bezier(0.22, 1, 0.36, 1));
-  --ui-bcrc-radius: calc(var(--aui-radius-sm, 5px) - 1px);
+  --ui-bcrc-ink: var(--aui-ink);
+  --ui-bcrc-muted: var(--aui-muted);
+  --ui-bcrc-faint: var(--aui-placeholder);
+  --ui-bcrc-wash: var(--aui-hover);
+  --ui-bcrc-surface: var(--aui-overlay);
+  --ui-bcrc-text: var(--aui-secondary);
+  --ui-bcrc-glow: var(--aui-subtle);
+  --ui-bcrc-shadow: var(--aui-shadow-popover);
+  --ui-bcrc-focus: var(--aui-focus);
+  --ui-bcrc-ease: var(--aui-ease);
+  --ui-bcrc-radius: var(--aui-radius-sm);
 
   display: block;
   min-width: 0;
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   font-size: 13px;
   line-height: 20px;
   font-weight: 400;
@@ -458,7 +458,7 @@ const css = /* css */ `
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
 }
-.ui-bcrc__link { cursor: pointer; transition: color 120ms ease; }
+.ui-bcrc__link { cursor: pointer; transition: color 120ms var(--aui-ease); }
 .ui-bcrc__link[data-static] { cursor: default; }
 .ui-bcrc__link:not([data-static]):hover { color: var(--ui-bcrc-ink); }
 .ui-bcrc__link:focus-visible,
@@ -488,7 +488,7 @@ const css = /* css */ `
   font: inherit;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color 120ms var(--aui-ease), color 120ms var(--aui-ease);
 }
 .ui-bcrc__more:hover, .ui-bcrc__more[aria-expanded="true"] { background: var(--ui-bcrc-wash); color: var(--ui-bcrc-ink); }
 .ui-bcrc__more > svg { display: block; width: 16px; height: 16px; }
@@ -509,11 +509,11 @@ const css = /* css */ `
   margin: 0;
   padding: 4px;
   border: 0;
-  border-radius: calc(var(--aui-radius-lg, 10px) + 2px);
+  border-radius: var(--aui-radius-lg);
   background: var(--ui-bcrc-surface);
   box-shadow: var(--ui-bcrc-shadow);
   color: var(--ui-bcrc-text);
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   font-size: 13px;
   line-height: 20px;
   overflow-x: hidden; overflow-y: auto;
@@ -534,7 +534,7 @@ const css = /* css */ `
   margin: 0;
   padding: 0 10px 0 calc(10px + var(--depth, 0) * 12px);
   border: 0;
-  border-radius: calc(var(--aui-radius-sm, 5px) + 3px);
+  border-radius: var(--aui-radius-sm);
   background: none;
   font: inherit;
   color: inherit;
@@ -544,7 +544,7 @@ const css = /* css */ `
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color 120ms var(--aui-ease), color 120ms var(--aui-ease);
 }
 .ui-bcrc__menu-item:hover:not([aria-disabled]), .ui-bcrc__menu-item:focus { background: var(--ui-bcrc-glow); color: var(--ui-bcrc-ink); outline: none; }
 .ui-bcrc__menu-item:focus-visible { outline: 2px solid var(--ui-bcrc-focus); outline-offset: -2px; }
@@ -569,18 +569,5 @@ const css = /* css */ `
 @media (prefers-reduced-motion: reduce) {
   .ui-bcrc__current, .ui-bcrc__menu { animation: none; }
   .ui-bcrc__link, .ui-bcrc__more, .ui-bcrc__menu-item { transition-duration: 1ms; }
-}
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-bcrc {
-  --ui-bcrc-ink: var(--aui-ink, rgba(255, 255, 255, 0.9));
-  --ui-bcrc-muted: var(--aui-muted, rgba(255, 255, 255, 0.45));
-  --ui-bcrc-faint: var(--aui-placeholder, rgba(255, 255, 255, 0.28));
-  --ui-bcrc-wash: rgba(255, 255, 255, 0.06);
-  --ui-bcrc-surface: var(--aui-overlay, var(--aui-surface, #1b1b1e));
-  --ui-bcrc-text: rgba(255, 255, 255, 0.62);
-  --ui-bcrc-glow: rgba(255, 255, 255, 0.06);
-  --ui-bcrc-shadow: var(--aui-shadow-popover, 0 0 0 0.5px var(--aui-border-strong, rgba(255, 255, 255, 0.14)), 0 12px 32px -8px rgba(0, 0, 0, 0.6));
-  --ui-bcrc-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
 }
 `;

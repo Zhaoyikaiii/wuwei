@@ -81,32 +81,31 @@ export function DecisionInbox({decisions, onDecide, disabled}: DecisionInboxProp
 
 const styles = `
 .decision-inbox {
-  --ui-line:rgba(0,0,0,.08);--ui-fg:var(--aui-ink,#202023);--ui-muted:var(--aui-fg-muted,var(--aui-muted,#68686b));
-  --ui-bg:var(--aui-bg-subtle,var(--aui-subtle,#f6f6f7));container-type:inline-size;
-  border:1px solid var(--ui-line);border-radius:9px;overflow:hidden;font:12.5px/1.4 var(--sans,system-ui);
-  font-variant-numeric:tabular-nums;color:var(--ui-fg)
+  --ui-decision-fg:var(--aui-ink);--ui-decision-muted:var(--aui-muted);
+  --ui-decision-bg:var(--aui-subtle);container-type:inline-size;
+  border:1px solid var(--aui-border);border-radius:var(--aui-radius-lg);overflow:hidden;font:12.5px/1.4 var(--aui-font);
+  font-variant-numeric:tabular-nums;color:var(--ui-decision-fg)
 }
-:is(.dark,[data-theme=dark]) .decision-inbox{--ui-line:rgba(255,255,255,.08);--ui-fg:var(--aui-ink,#eee);--ui-muted:var(--aui-fg-muted,var(--aui-muted,#a4a4ab));--ui-bg:var(--aui-bg-subtle,var(--aui-subtle,#27272a))}
 .decision-row{display:flex;align-items:center;gap:8px;padding:0 10px;box-sizing:border-box}
 .decision-row{position:relative}
-.decision-row+.decision-row:before{content:"";position:absolute;inset:0 0 auto;height:1px;background:var(--ui-line)}
+.decision-row+.decision-row:before{content:"";position:absolute;inset:0 0 auto;height:1px;background:var(--aui-border)}
 .decision-copy{min-width:0;flex:1}
 .decision-copy>span,.decision-fold code{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .decision-copy>span{line-height:34px;font-weight:500}
-.decision-fold{display:grid;grid-template-rows:1fr;transition:grid-template-rows 200ms cubic-bezier(.22,1,.36,1)}
-.decision-fold code{min-width:0;min-height:0;font:11.5px/20px var(--mono,monospace);font-variant-numeric:tabular-nums;color:var(--ui-muted)}
+.decision-fold{display:grid;grid-template-rows:1fr;transition:grid-template-rows 200ms var(--aui-ease)}
+.decision-fold code{min-width:0;min-height:0;font:11.5px/20px var(--aui-font-mono);font-variant-numeric:tabular-nums;color:var(--ui-decision-muted)}
 .decision-fold code:after{content:"";display:block;height:6px}
 .decision-buttons,.decision-result{flex:none;display:flex;align-items:center;gap:6px;white-space:nowrap}
-.decision-buttons button{display:grid;place-items:center;border:none;height:26px;padding:0 10px;border-radius:7px;background:var(--ui-bg);color:var(--ui-fg);font:inherit;cursor:pointer}
-.decision-buttons button:first-child{background:var(--ui-fg);color:var(--aui-on-primary,white)}
+.decision-buttons button{display:grid;place-items:center;border:none;height:26px;padding:0 10px;border-radius:var(--aui-radius);background:var(--ui-decision-bg);color:var(--ui-decision-fg);font:inherit;cursor:pointer}
+.decision-buttons button:first-child{background:var(--ui-decision-fg);color:var(--aui-on-primary)}
 .decision-buttons button:enabled:hover{opacity:.8}
 .decision-buttons svg{display:none}
-.decision-row[data-state=resolved]{color:var(--ui-muted);background:var(--ui-bg)}
+.decision-row[data-state=resolved]{color:var(--ui-decision-muted);background:var(--ui-decision-bg)}
 .decision-row[data-state=resolved] .decision-fold{grid-template-rows:0fr}
 .decision-row[data-state=resolved] .decision-copy>span{font-weight:400}
 .decision-row svg{flex:none}
-.decision-row svg[data-approved=true]{color:var(--success,#3aa66b)}
-.decision-row svg[data-approved=false]{color:var(--danger,#d4534a)}
+.decision-row svg[data-approved=true]{color:var(--aui-success)}
+.decision-row svg[data-approved=false]{color:var(--aui-danger)}
 .decision-inbox :focus-visible{outline:1.5px solid currentColor;outline-offset:-2px}
 @container(max-width:319px){
   .decision-buttons button{width:26px;padding:0}

@@ -1,0 +1,104 @@
+import {useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type Ref} from 'react'
+
+export type ComposerProps = {
+  ref?: Ref<HTMLTextAreaElement>
+  className?: string
+  'aria-label': string
+  placeholder?: string
+  value: string
+  sendLabel: string
+  onEdit: (text: string) => void
+  onSend: (text: string) => void
+  tools?: ReactNode
+  pending?: boolean
+  disabled?: boolean
+  blocked?: boolean
+  sendOnEnter?: boolean
+}
+
+export function Composer({ref, className, 'aria-label': label, placeholder, value, onEdit, onSend,
+  tools, pending, disabled, blocked, sendLabel, sendOnEnter = true}: ComposerProps) {
+  const field = useRef<HTMLTextAreaElement>(null)
+  useImperativeHandle(ref, () => field.current!, [])
+  const locked = disabled || pending || blocked || !value.trim()
+
+  useLayoutEffect(() => {
+    const input = field.current!
+    function fit() {
+      input.style.height = 'auto'
+      input.style.height = input.scrollHeight + 'px'
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(input)
+    return () => observer.disconnect()
+  }, [value])
+
+  return <>
+    <style href="wuwei-composer" precedence="default">{css}</style>
+    <form className={['ui-compose', className].filter(Boolean).join(' ')} aria-busy={pending}
+      onSubmit={event => {
+        event.preventDefault()
+        if (!locked) onSend(value)
+      }}>
+      <div className="ui-compose-body">
+        <textarea ref={field} rows={1} disabled={disabled} readOnly={pending} value={value}
+          placeholder={placeholder} aria-label={label} autoCapitalize="off" autoCorrect="off" spellCheck={false}
+          onChange={event => onEdit(event.currentTarget.value)}
+          onKeyDown={event => {
+            if (!sendOnEnter || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
+            event.preventDefault()
+            if (!locked && !event.repeat) event.currentTarget.form?.requestSubmit()
+          }} />
+        <footer>
+          {tools}
+          <button className="ui-compose-send" type="submit" aria-label={sendLabel} title={sendLabel} disabled={locked}>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+              strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6"><path d="M3 7.5 8 2.5l5 5M8 3v10.5" /></svg>
+          </button>
+        </footer>
+      </div>
+    </form>
+  </>
+}
+
+const css = `
+.ui-compose {
+  --ui-compose-edge: var(--aui-border-strong);
+  container: ui-compose / inline-size;
+  min-width: 0;
+  background: var(--aui-surface);
+  border: 1px solid var(--ui-compose-edge);
+  border-radius: var(--aui-radius-lg);
+  color: var(--aui-ink);
+  transition: border-color 120ms var(--aui-ease);
+}
+.ui-compose:focus-within { border-color: var(--aui-focus); }
+.ui-compose-body, .ui-compose-body footer { display: flex; gap: 4px; }
+.ui-compose-body { align-items: flex-end; padding: 6px; flex-wrap: wrap; }
+.ui-compose-body textarea {
+  min-width: 0; flex: 1; min-height: 32px; max-height: min(120px, 24dvh);
+  resize: none; padding: 6px; background: transparent; color: inherit;
+  font: 400 13px/20px var(--aui-font); border: 0; border-radius: var(--aui-radius);
+}
+.ui-compose-body textarea:focus-visible { outline: none; }
+.ui-compose-body textarea::placeholder { color: var(--aui-placeholder); }
+.ui-compose-body footer { align-items: center; min-width: 0; color: var(--aui-secondary); }
+.ui-compose-body footer:has(> :not(.ui-compose-send)) { flex-basis: 100%; }
+.ui-compose-body .ui-compose-send {
+  display: grid; place-items: center;
+  flex: none; width: 32px; height: 32px; padding: 0; margin-inline-start: auto;
+  background: var(--aui-primary); color: var(--aui-on-primary);
+  border-radius: var(--aui-radius);
+}
+.ui-compose-body .ui-compose-send:enabled:hover { opacity: 0.85; }
+.ui-compose-body button:focus-visible { outline: 2px solid var(--aui-focus); outline-offset: 1px; }
+@container ui-compose (max-width: 320px) {
+  .ui-compose-body { padding: 4px; }
+  .ui-compose-body footer { flex-wrap: wrap; }
+}
+@media (pointer: coarse) {
+  .ui-compose-body textarea { font-size: 16px; min-height: 40px; }
+  .ui-compose-body .ui-compose-send { width: 40px; height: 40px; }
+}
+`

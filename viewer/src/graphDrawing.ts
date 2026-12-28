@@ -9,10 +9,10 @@ export function readPalette(canvas: HTMLElement): ThemePalette {
   const s = getComputedStyle(canvas)
   return {
     bg: getComputedStyle(canvas.parentElement!).backgroundColor,
-    ink: s.color || '#1e293b',
-    wire: s.borderTopColor || 'rgba(100,116,139,0.35)',
+    ink: s.color,
+    wire: s.borderTopColor,
     grid: s.borderLeftColor,
-    accent: s.caretColor || '#0d7a5f',
+    accent: s.caretColor,
     nodes: nodeColors.map(name => s.getPropertyValue(name).trim()),
     accentOnFocus: document.documentElement.dataset.palette === 'silver35',
   }

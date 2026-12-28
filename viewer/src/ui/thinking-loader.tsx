@@ -208,13 +208,13 @@ export function ThinkingLoader({
 
 const css = /* css */ `
 .ui-tlc {
-  --ui-tlc-ink: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-tlc-text: var(--aui-muted, rgba(0, 0, 0, 0.61));
-  --ui-tlc-accent: rgba(0, 96, 226, 0.765);
-  --ui-tlc-bg: var(--aui-surface, #ffffff);
-  --ui-tlc-shadow: var(--aui-shadow-card, 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 1px -1px rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.05));
-  --ui-tlc-shine: rgba(255, 255, 255, 0.82);
-  --ui-tlc-ease: var(--aui-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  --ui-tlc-ink: var(--aui-ink);
+  --ui-tlc-text: var(--aui-muted);
+  --ui-tlc-accent: var(--aui-accent);
+  --ui-tlc-bg: var(--aui-surface);
+  --ui-tlc-shadow: var(--aui-shadow-card);
+  --ui-tlc-shine: var(--aui-on-primary);
+  --ui-tlc-ease: var(--aui-ease);
   --ui-tlc-h: 32px;
   --ui-tlc-font: 13px;
   --ui-tlc-lh: 20px;
@@ -225,11 +225,11 @@ const css = /* css */ `
   box-sizing: border-box;
   height: var(--ui-tlc-h);
   padding: 0 10px 0 8px;
-  border-radius: calc(var(--aui-radius, 7px) + 1px);
+  border-radius: var(--aui-radius);
   background: var(--ui-tlc-bg);
   box-shadow: var(--ui-tlc-shadow);
   color: var(--ui-tlc-text);
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   font-size: var(--ui-tlc-font);
   font-weight: 500;
   line-height: var(--ui-tlc-lh);
@@ -245,7 +245,7 @@ const css = /* css */ `
   --ui-tlc-icon: 14px;
   gap: 5px;
   padding: 0 8px 0 6px;
-  border-radius: calc(var(--aui-radius, 7px) - 1px);
+  border-radius: var(--aui-radius);
 }
 .ui-tlc[data-variant="plain"] {
   height: auto;
@@ -267,7 +267,7 @@ const css = /* css */ `
   width: 100%;
   height: 100%;
   overflow: visible;
-  transition: opacity 240ms ease, transform 420ms var(--ui-tlc-ease);
+  transition: opacity 240ms var(--aui-ease), transform 420ms var(--ui-tlc-ease);
 }
 /* Thin rays in the accent blue – they fade one after another, so the spinner turns without rotating */
 .ui-tlc__spinner line {
@@ -275,7 +275,7 @@ const css = /* css */ `
   stroke-width: 1.1;
   stroke-linecap: round;
   opacity: 0.2;
-  animation: ui-tlc-ray 800ms linear infinite;
+  animation: ui-tlc-ray 800ms var(--aui-ease-linear) infinite;
 }
 .ui-tlc__check {
   opacity: 0;
@@ -357,7 +357,7 @@ const css = /* css */ `
   background: linear-gradient(90deg, transparent 38%, var(--ui-tlc-shine) 50%, transparent 62%) 100% 0 / 300% 100% no-repeat;
   -webkit-background-clip: text;
   background-clip: text;
-  animation: ui-tlc-sweep 1.6s linear infinite;
+  animation: ui-tlc-sweep 1.6s var(--aui-ease-linear) infinite;
   pointer-events: none;
 }
 
@@ -392,15 +392,5 @@ const css = /* css */ `
   .ui-tlc__spinner line { opacity: 0.6; }
   .ui-tlc__shine::after { display: none; }
   .ui-tlc__check path { stroke-dashoffset: 0; }
-}
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-tlc {
-  --ui-tlc-ink: var(--aui-ink, rgba(255, 255, 255, 0.9));
-  --ui-tlc-text: var(--aui-muted, rgba(255, 255, 255, 0.62));
-  --ui-tlc-accent: var(--aui-blue, #4fb0fe);
-  --ui-tlc-bg: var(--aui-surface, #1c1c1e);
-  --ui-tlc-shadow: var(--aui-shadow-card, 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 1px 2px rgba(0, 0, 0, 0.4));
-  --ui-tlc-shine: #ffffff;
 }
 `;

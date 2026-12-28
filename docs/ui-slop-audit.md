@@ -1,5 +1,24 @@
 # Wuwei 前端 Anti-Slop 审计与清退清单
 
+## 阶段 2 复查
+
+2026-12-28，已移除引入 Radix 的会话运行时和相关传递依赖。消息、工具调用和输入框直接使用业务数据与 React。锁文件和浏览器、桌面构建的第三方依赖清单均无禁用包。
+
+[全局令牌](../viewer/src/styles/tokens.css) 定义明暗色、字体、圆角、阴影与缓动。[全局样式](../viewer/src/styles/globals.css) 统一数字排版与减少动态效果。[组件目录](../viewer/src/ui) 中的 Button、SegmentedControl、TextField、Composer、DropdownMenu、Popover、Badge 和 SplitPane 已按新接口接入。仅给当前查看的运行节点传入 `<Badge state="running" active>`，列表里的运行节点保持静止。
+
+全量扫描共 321 个文件，剩余 21 个文件的 431 条诊断中，405 条涉及令牌，1 条涉及密度，25 条涉及布局。共享组件目录与全局样式的严格扫描已通过，并纳入 `npm --prefix viewer test`，同时检查锁文件的传递依赖。全量审计继续保留阶段 1 的报告模式。
+
+在仓库根目录复查共享组件和浏览器交互。第二条命令需要 Python Playwright 和 Chromium。
+
+```sh
+node viewer/scripts/ui-slop-lint.mjs viewer/src/ui viewer/src/styles/tokens.css viewer/src/styles/globals.css viewer/src/styles/primitives.css viewer/package.json
+python viewer/tests/browser/primitives.py
+```
+
+## 阶段 1 基线
+
+下文保留清退前的诊断、版本和排查步骤，文件行号对应阶段 1 快照。
+
 2026-12-28，基于 `4e56ea2` 的前端代码及本次检查器。阶段 1 扫描 **316 个文件，76 个文件命中 5,708 条诊断**。其中 5,638 条涉及设计令牌。先处理共享令牌和高频变量，再逐个组件清退，能覆盖最多使用点。
 
 | 规则 | 诊断数 | 组成 |
@@ -11,7 +30,7 @@
 
 按文件、行、列去重后为 **5,696 个位置，分布在 3,893 行**。12 个圆角同时违反令牌和密度规则。每个数字类名最多报一次。弹窗和卡片调用统计单独供人工评审，不计入四项诊断。
 
-## 清退顺序
+### 清退顺序
 
 | 优先处理 | 证据 | 清退动作 |
 | --- | --- | --- |
@@ -24,7 +43,7 @@
 
 评审按 [affectUI 索引](https://www.affectui.com/llms.txt) 对照 [Dialog](https://www.affectui.com/components/dialog)、[Popover](https://www.affectui.com/components/popover) 和 [Card](https://www.affectui.com/components/card) 的使用场景。审批、工具执行和指标行分别对照 [Decision Inbox](https://www.affectui.com/components/decision-inbox)、[Tool Call Card](https://www.affectui.com/components/tool-call-card) 和 [Change Summary](https://www.affectui.com/components/change-summary)。最终遵循 [Wuwei 设计契约](../AGENT.md)。
 
-## 依赖核查
+### 依赖核查
 
 [package.json](../viewer/package.json) 与业务代码没有直接引入 Radix。依赖清单、锁文件和业务代码均未引入 `shadcn`、`shadcn-ui`、`class-variance-authority`、`tailwind-merge`、`tailwindcss`、`tailwindcss-animate`、`tw-animate-css`、`clsx`、`cmdk`、`vaul`、`lucide-react` 或 `sonner`。现有 `ui/` 是本地 React 组件。
 

@@ -1,14 +1,16 @@
-/*
- * Wuwei v3 Design Tokens — Framed-Inset affectUI Clean Workbench
- * 3-tier tinted neutral surfaces, 0.5px micro-hairline elevation, monochrome ink primary, cobalt accent.
- */
-
+/* Global metrics and interaction tokens. */
 :root {
-  color-scheme: light dark;
-
-  /* Typography */
-  --sans: "Inter", "InterVariable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", system-ui, sans-serif;
-  --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  --aui-font: "Inter", "InterVariable", system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --aui-font-mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  --aui-radius-sm: 5px;
+  --aui-radius: 7px;
+  --aui-radius-lg: 10px;
+  --aui-radius-dot: 1px;
+  --aui-radius-round: 50%;
+  --aui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --aui-ease-linear: linear;
+  --aui-dur-fast: 120ms;
+  --aui-dur-normal: 200ms;
 
   /* Framed-Inset Shell Geometry */
   --bar-height: max(44px, var(--mygo-titlebar-height, 0px));
@@ -37,130 +39,211 @@
   --h-md: 34px;
   --h-lg: 38px;
 
-  /* Nested-Concentric Radii */
-  --r-xs: 5px;
-  --r-sm: 8px;
-  --r-md: 10px;
-  --r-lg: 12px;
-  --r-pill: 999px;
+  /* Fixed dark console surfaces, including read-only terminal previews. */
+  --aui-terminal-bg: #18181a;
+  --aui-terminal-fg: #ececef;
+  --aui-terminal-hover: rgba(255, 255, 255, 0.07);
 
-  /* 3-Tier Semantic Surface Ladder */
-  --surface-shell: var(--sidebar);
-  --surface-canvas: var(--paper);
-  --surface-subtle: light-dark(#f7f7f9, #18181c);
-  --surface-raised: var(--raised);
-
-  /* Micro-Hairlines & Borders */
-  --hairline: light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 6.5%));
-  --line: light-dark(rgb(0 0 0 / 8.5%), rgb(255 255 255 / 9.5%));
-  --line-strong: light-dark(rgb(0 0 0 / 14%), rgb(255 255 255 / 16%));
-  --line-control: light-dark(rgb(0 0 0 / 11%), rgb(255 255 255 / 13%));
-
-  /* Neutral Interactive Overlays */
-  --soft: light-dark(rgb(0 0 0 / 3.5%), rgb(255 255 255 / 4.5%));
-  --hover: light-dark(rgb(0 0 0 / 4.5%), rgb(255 255 255 / 6%));
-  --selected: light-dark(rgb(0 0 0 / 6.5%), rgb(255 255 255 / 9%));
-  --active: color-mix(in srgb, var(--accent) 10%, transparent);
-  --on-accent: light-dark(#ffffff, #0e0e10);
-  --current-note: color-mix(in srgb, var(--accent) 9%, var(--paper));
-  --focus: var(--accent);
-
-  /* Canvas Surface & Graph Tokens */
-  --bg: var(--surface-shell);
-  --grid-dot: light-dark(rgb(0 0 0 / 8.5%), rgb(255 255 255 / 8.5%));
-  --wire: light-dark(rgb(0 0 0 / 18%), rgb(255 255 255 / 20%));
-
-  /* Semantic Status Colors (Strictly for 6px–14px Dots, Badges & Diff Deltas) */
-  --wf-running: var(--accent);
-  --danger: light-dark(#c4320a, #f87171);
-  --warn: light-dark(#b45309, #fbbf24);
-  --success: light-dark(#15803d, #4ade80);
-  --info: light-dark(#0058d0, #60a5fa);
-
-  /* Monochrome Navigation Defaults */
-  --nav-blue: var(--muted);
-  --nav-green: var(--muted);
-  --nav-amber: var(--muted);
-  --nav-violet: var(--muted);
-  --nav-slate: var(--muted);
-
-  /* Signature affectUI Clean Micro-Hairline + Whisper Lift Shadows */
-  --shadow-pane:
-    0 0 0 0.5px light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 9%)),
-    0 1px 3px 0 light-dark(rgb(0 0 0 / 4%), rgb(0 0 0 / 42%));
-  --shadow-card:
-    0 0 0 0.5px light-dark(rgb(0 0 0 / 7%), rgb(255 255 255 / 10%)),
-    0 1px 2px 0 light-dark(rgb(0 0 0 / 4%), rgb(0 0 0 / 32%));
-  --shadow-card-hover:
-    0 0 0 0.5px light-dark(rgb(0 0 0 / 13%), rgb(255 255 255 / 16%)),
-    0 2px 6px -1px light-dark(rgb(0 0 0 / 7%), rgb(0 0 0 / 46%));
-  --shadow-composer:
-    0 0 0 0.5px light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 13%)),
-    0 4px 18px -4px light-dark(rgb(0 0 0 / 7%), rgb(0 0 0 / 48%));
-  --shadow-low: var(--shadow-card);
-  --shadow-med:
-    0 0 0 0.5px light-dark(rgb(0 0 0 / 9%), rgb(255 255 255 / 12%)),
-    0 6px 20px -4px light-dark(rgb(0 0 0 / 9%), rgb(0 0 0 / 50%));
-  --shadow-high:
-    0 0 0 0.5px light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 14%)),
-    0 20px 44px -10px light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 64%));
-  --shadow: var(--shadow-med);
-  --float: var(--shadow-card);
-  --elev: var(--shadow-high);
-  --ring-focus: 0 0 0 1px var(--focus), 0 0 0 3px color-mix(in srgb, var(--focus) 16%, transparent);
-
-  /* Quiet Motion */
-  --dur-fast: 120ms;
-  --dur-normal: 200ms;
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-
-  /* affectUI Clean Native Tokens (--aui-*) */
-  --aui-font: var(--sans);
-  --aui-font-mono: var(--mono);
-  --aui-surface: var(--surface-canvas);
-  --aui-overlay: var(--surface-raised);
-  --aui-subtle: light-dark(rgb(0 0 0 / 3.5%), rgb(255 255 255 / 5%));
-  --aui-ink: var(--ink);
-  --aui-muted: var(--muted);
-  --aui-placeholder: var(--faint);
-  --aui-border: light-dark(rgb(0 0 0 / 7%), rgb(255 255 255 / 10%));
-  --aui-border-strong: light-dark(rgb(0 0 0 / 13%), rgb(255 255 255 / 17%));
-  --aui-primary: light-dark(#141416, #f4f4f5);
-  --aui-on-primary: light-dark(#fcfcfc, #111113);
-  --aui-focus: var(--accent);
-  --aui-radius-sm: 5px;
-  --aui-radius: 8px;
-  --aui-radius-lg: 10px;
-  --aui-shadow-card: var(--shadow-card);
-  --aui-shadow-popover: var(--shadow-high);
-  --aui-ease: var(--ease-out);
-  --aui-success: var(--success);
-  --aui-success-soft: color-mix(in srgb, var(--success) 11%, transparent);
-  --aui-warning: var(--warn);
-  --aui-warning-soft: color-mix(in srgb, var(--warn) 11%, transparent);
-  --aui-danger: var(--danger);
-  --aui-danger-soft: color-mix(in srgb, var(--danger) 10%, transparent);
-  --aui-info: var(--info);
-  --aui-info-soft: color-mix(in srgb, var(--info) 10%, transparent);
-  --aui-red: var(--danger);
-  --aui-green: var(--success);
-  --aui-amber: var(--warn);
-  --aui-blue: var(--info);
-  --aui-purple: var(--keyword);
-  --aui-orange: var(--number);
-  --aui-cyan: var(--accent);
-
-  font: 400 calc(13px * var(--mygo-text-scale, 1)) / 1.5 var(--sans);
-  color: var(--ink);
-  background: var(--bg);
-  accent-color: var(--accent);
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizelegibility;
+  --aui-node-0: #0060e2;
+  --aui-node-1: #0d9488;
+  --aui-node-2: #d97706;
+  --aui-node-3: #7c3aed;
+  --aui-node-4: #e11d48;
+  --aui-node-5: #059669;
+  --aui-node-6: #c026d3;
+  --aui-node-7: #ea580c;
+  --aui-node-8: #65a30d;
+  --aui-node-9: #0284c7;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme=light]) { color-scheme: dark; }
+:root, [data-theme="light"] {
+  color-scheme: light;
+  --aui-ink: rgba(0, 0, 0, 0.88);
+  --aui-muted: rgba(0, 0, 0, 0.45);
+  --aui-placeholder: rgba(0, 0, 0, 0.30);
+  --aui-surface: #ffffff;
+  --aui-subtle: rgba(0, 0, 0, 0.03);
+  --aui-border: rgba(0, 0, 0, 0.08);
+  --aui-border-strong: rgba(0, 0, 0, 0.13);
+  --aui-primary: #171717;
+  --aui-on-primary: #ffffff;
+  --aui-danger: #b42318;
+  --aui-danger-soft: rgba(180, 35, 24, 0.08);
+  --aui-warning: #a15c07;
+  --aui-warning-soft: rgba(161, 92, 7, 0.09);
+  --aui-success: #167342;
+  --aui-success-soft: rgba(22, 115, 66, 0.09);
+  --aui-info: #215db6;
+  --aui-info-soft: rgba(33, 93, 182, 0.08);
 }
 
-:root[data-theme=light] { color-scheme: light; }
-:root[data-theme=dark] { color-scheme: dark; }
+.dark, [data-theme="dark"] {
+  color-scheme: dark;
+  --aui-ink: rgba(255, 255, 255, 0.88);
+  --aui-muted: rgba(255, 255, 255, 0.45);
+  --aui-placeholder: rgba(255, 255, 255, 0.30);
+  --aui-surface: #171717;
+  --aui-subtle: rgba(255, 255, 255, 0.03);
+  --aui-border: rgba(255, 255, 255, 0.08);
+  --aui-border-strong: rgba(255, 255, 255, 0.13);
+  --aui-primary: #ffffff;
+  --aui-on-primary: #171717;
+  --aui-danger: #ff948a;
+  --aui-danger-soft: rgba(255, 148, 138, 0.12);
+  --aui-warning: #edb96d;
+  --aui-warning-soft: rgba(237, 185, 109, 0.12);
+  --aui-success: #7ad5a0;
+  --aui-success-soft: rgba(122, 213, 160, 0.12);
+  --aui-info: #94bdf6;
+  --aui-info-soft: rgba(148, 189, 246, 0.12);
+}
+
+/* Secondary copy and code need more contrast than placeholders and muted icons. */
+:root, [data-palette=affect] {
+  --aui-sidebar: light-dark(#f5f5f7, #111111);
+  --aui-graph: light-dark(#ededf0, #0d0d0d);
+  --aui-overlay: light-dark(#ffffff, #202020);
+  --aui-text: light-dark(#27272a, #d4d4d8);
+  --aui-secondary: light-dark(#52525b, #a1a1aa);
+  --aui-caption: light-dark(#63636e, #94949e);
+  --aui-accent: light-dark(#0058d0, #79b1ff);
+  --aui-keyword: light-dark(#6d28d9, #c4b5fd);
+  --aui-string: light-dark(#0369a1, #7dd3fc);
+  --aui-number: light-dark(#9a4a06, #f5b968);
+}
+
+:root, .dark, [data-theme], [data-palette] {
+  --aui-recessed: light-dark(#f7f7f8, #181818);
+  --aui-hover: light-dark(rgba(0, 0, 0, 0.045), rgba(255, 255, 255, 0.06));
+  --aui-selected: light-dark(rgba(0, 0, 0, 0.065), rgba(255, 255, 255, 0.09));
+  --aui-active: color-mix(in srgb, var(--aui-accent) 10%, transparent);
+  --aui-on-accent: light-dark(#ffffff, #101010);
+  --aui-current-note: color-mix(in srgb, var(--aui-accent) 9%, var(--aui-surface));
+  --aui-focus: var(--aui-accent);
+  --aui-grid-dot: light-dark(rgba(0, 0, 0, 0.085), rgba(255, 255, 255, 0.085));
+  --aui-wire: light-dark(rgba(0, 0, 0, 0.18), rgba(255, 255, 255, 0.2));
+  --aui-scrim: light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.5));
+  --aui-sheen: light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.08));
+  --aui-shadow-card: 0 1px 2px var(--aui-border);
+  --aui-shadow-hover: 0 0 0 1px var(--aui-border-strong), 0 1px 2px var(--aui-border);
+  --aui-shadow-popover: 0 0 0 1px var(--aui-border), 0 1px 2px var(--aui-border);
+  --aui-shadow-focus: 0 0 0 2px var(--aui-focus);
+  --aui-shadow-inset: inset 0 0 0 1px var(--aui-border);
+  --aui-shadow-inset-strong: inset 0 0 0 1px var(--aui-border-strong);
+  --aui-shadow-danger: 0 0 0 1px var(--aui-danger);
+  --aui-shadow-danger-focus: 0 0 0 2px var(--aui-danger);
+  --aui-shadow-divider: inset 0 -1px var(--aui-border);
+  --aui-shadow-marker: inset 2px 0 var(--aui-accent);
+  --aui-shadow-outline: inset 0 0 0 1px var(--aui-focus);
+  --aui-shadow-target: inset 0 0 0 2px var(--aui-focus), var(--aui-shadow-popover);
+  --aui-shadow-cutout: 0 0 0 2px var(--aui-surface);
+}
+
+/* Registered colors resolve to the same value in Canvas and CSS. */
+@property --aui-node-0 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --aui-node-1 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --aui-node-2 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --aui-node-3 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --aui-node-4 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --aui-node-5 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --aui-node-6 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --aui-node-7 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --aui-node-8 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --aui-node-9 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+
+[data-palette=wuwei] {
+  --aui-surface: light-dark(#ffffff, #18191c);
+  --aui-sidebar: light-dark(#f7f8fa, #121316);
+  --aui-graph: light-dark(#f0f2f5, #0c0d10);
+  --aui-overlay: light-dark(#ffffff, #202227);
+  --aui-ink: light-dark(#18191c, #f1f2f5);
+  --aui-text: light-dark(#3b3f47, #cfd3dc);
+  --aui-secondary: light-dark(#5d636f, #9ca2b0);
+  --aui-caption: light-dark(#69707d, #89909e);
+  --aui-accent: light-dark(#0c7366, #53c9b5);
+  --aui-keyword: light-dark(#76389e, #c8a3ee);
+  --aui-string: light-dark(#205aa8, #8dbbf5);
+  --aui-number: light-dark(#9c4e10, #ebb678);
+}
+[data-palette=silver35] {
+  --aui-surface: light-dark(#fcfbf8, #1c1d1b);
+  --aui-sidebar: light-dark(#f5f4ef, #161715);
+  --aui-graph: light-dark(#ecebe4, #101110);
+  --aui-overlay: light-dark(#ffffff, #242522);
+  --aui-ink: light-dark(#1d1e1b, #f3f2ec);
+  --aui-text: light-dark(#383934, #d6d5ce);
+  --aui-secondary: light-dark(#5d5f58, #aeb0a7);
+  --aui-caption: light-dark(#686a63, #94978e);
+  --aui-accent: light-dark(#8f461e, #e8b47b);
+  --aui-keyword: light-dark(#6e421e, #eab886);
+  --aui-string: light-dark(#46574c, #b8ccb9);
+  --aui-number: light-dark(#7d5129, #e0b88e);
+  --aui-node-0: light-dark(#087872, #52c5b1);
+  --aui-node-1: light-dark(#3658b3, #789cf6);
+  --aui-node-2: light-dark(#8d6206, #e6c45c);
+  --aui-node-3: light-dark(#725c94, #b9a5d8);
+  --aui-node-4: light-dark(#9e4c42, #da897d);
+  --aui-node-5: light-dark(#3e7554, #7abc92);
+  --aui-node-6: light-dark(#7a5c3e, #c6ab90);
+  --aui-node-7: light-dark(#a95c2b, #de986c);
+  --aui-node-8: light-dark(#5d733b, #a2b67b);
+  --aui-node-9: light-dark(#3d6783, #7dafcc);
+  --aui-grid-dot: color-mix(in srgb,var(--aui-ink) 8.5%,transparent);
+  --aui-wire: color-mix(in srgb,var(--aui-text) 20%,transparent);
+}
+[data-palette=github] {
+  --aui-surface: light-dark(#fff, #0d1117);
+  --aui-sidebar: light-dark(#f6f8fa, #010409);
+  --aui-graph: light-dark(#eff2f5, #080c12);
+  --aui-overlay: light-dark(#fff, #161b22);
+  --aui-ink: light-dark(#1f2328, #f0f6fc);
+  --aui-text: light-dark(#39414b, #c9d1d9);
+  --aui-secondary: light-dark(#59636e, #a2acb7);
+  --aui-caption: light-dark(#66717d, #9198a1);
+  --aui-accent: light-dark(#0969da, #58a6ff);
+  --aui-keyword: light-dark(#cf222e, #ff7b72);
+  --aui-string: light-dark(#0a3069, #a5d6ff);
+  --aui-number: light-dark(#6639ba, #d2a8ff);
+}
+[data-palette=one] {
+  --aui-surface: light-dark(#fafafa, #282c34);
+  --aui-sidebar: light-dark(#f0f0f1, #21252b);
+  --aui-graph: light-dark(#eaeaec, #1b1d23);
+  --aui-overlay: light-dark(#fff, #30353f);
+  --aui-ink: light-dark(#282c34, #e5e9f0);
+  --aui-text: light-dark(#383a42, #c1c8d5);
+  --aui-secondary: light-dark(#565c69, #abb2bf);
+  --aui-caption: light-dark(#676c77, #979fad);
+  --aui-accent: light-dark(#1668a7, #61afef);
+  --aui-keyword: light-dark(#a626a4, #ce83e3);
+  --aui-string: light-dark(#417b14, #98c379);
+  --aui-number: light-dark(#916000, #e5c07b);
+}
+[data-palette=nord] {
+  --aui-surface: light-dark(#f8fafc, #2e3440);
+  --aui-sidebar: light-dark(#eceff4, #272e39);
+  --aui-graph: light-dark(#e5e9f0, #222834);
+  --aui-overlay: light-dark(#fff, #3b4252);
+  --aui-ink: light-dark(#242b38, #eceff4);
+  --aui-text: light-dark(#3b4252, #d8dee9);
+  --aui-secondary: light-dark(#4c566a, #b5c0d2);
+  --aui-caption: light-dark(#5e6a7e, #a1afc5);
+  --aui-accent: light-dark(#386780, #88c0d0);
+  --aui-keyword: light-dark(#79597d, #d2a8ca);
+  --aui-string: light-dark(#4c713d, #a3be8c);
+  --aui-number: light-dark(#995437, #ebcb8b);
+}
+[data-palette=solarized] {
+  --aui-surface: light-dark(#fdf6e3, #073642);
+  --aui-sidebar: light-dark(#eee8d5, #002b36);
+  --aui-graph: light-dark(#e9e2cd, #00252e);
+  --aui-overlay: light-dark(#fff9e9, #0c404b);
+  --aui-ink: light-dark(#073642, #fdf6e3);
+  --aui-text: light-dark(#405a61, #c2d2cf);
+  --aui-secondary: light-dark(#52696f, #a4bab9);
+  --aui-caption: light-dark(#56696e, #94aeae);
+  --aui-accent: light-dark(#006e73, #52c7ba);
+  --aui-keyword: light-dark(#a62e67, #ef8dbc);
+  --aui-string: light-dark(#176495, #72b9e9);
+  --aui-number: light-dark(#925608, #e8b950);
+}

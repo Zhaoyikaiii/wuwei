@@ -46,7 +46,7 @@ const css = /* css */ `
   display: inline-block;
   flex: none;
   vertical-align: middle;
-  animation: ui-spnc-turn var(--ui-spnc-speed) linear infinite;
+  animation: ui-spnc-turn var(--ui-spnc-speed) var(--aui-ease-linear) infinite;
 }
 @keyframes ui-spnc-turn { to { rotate: 360deg; } }
 

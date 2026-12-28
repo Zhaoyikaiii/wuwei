@@ -95,7 +95,7 @@ function machineInfo(machine: ReturnType<typeof inboxMachine>) {
 
 function MachineTag({info}: {info: ReturnType<typeof machineInfo>}) {
   return <span className="inbox-machine" data-online={info.online} title={info.detail}>
-    <i style={{backgroundColor: info.online ? machineAccent(info.name, !info.name) : 'var(--warn)'}} />
+    <i style={{backgroundColor: info.online ? machineAccent(info.name, !info.name) : 'var(--aui-warning)'}} />
     <span>{info.title}</span>{!info.online && <b>{info.status}</b>}
   </span>
 }

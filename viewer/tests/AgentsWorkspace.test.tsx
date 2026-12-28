@@ -98,6 +98,7 @@ function renderWorkspace(rows: InboxRow[], initialKey = '') {
 }
 
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   setLanguage('zh-CN')
   localStorage.clear()
   restoreDismissedSessions()

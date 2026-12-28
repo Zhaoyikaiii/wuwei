@@ -17,7 +17,6 @@
     "start": "tsc --noEmit && node start.mjs"
   },
   "dependencies": {
-    "@assistant-ui/react": "0.16.0",
     "@codemirror/autocomplete": "6.20.4",
     "@codemirror/commands": "6.11.2",
     "@codemirror/lang-markdown": "6.5.3",

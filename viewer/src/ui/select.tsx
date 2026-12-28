@@ -367,41 +367,39 @@ function CheckIcon() {
 const css = /* css */ `
 /* Colors and motion as variables – override them on .ui-selc (see Theming in the docs) */
 .ui-selc {
-  --ui-selc-title: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-selc-ink: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-selc-subtle: var(--aui-muted, rgba(0, 0, 0, 0.45));
-  --ui-selc-faint: var(--aui-placeholder, rgba(0, 0, 0, 0.3));
-  --ui-selc-icon: var(--aui-muted, rgba(0, 0, 0, 0.447));
-  --ui-selc-surface: var(--aui-surface, #ffffff);
-  --ui-selc-menu: var(--aui-surface, #ffffff);
-  --ui-selc-glow: rgba(0, 0, 0, 0.045);
-  --ui-selc-readonly: rgba(0, 0, 0, 0.02);
-  --ui-selc-shadow: 0 0 0 0.5px var(--aui-border, rgba(0, 0, 0, 0.08)), 0 1px 1px -1px rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  --ui-selc-shadow-hover: 0 0 0 0.5px var(--aui-border-strong, rgba(0, 0, 0, 0.13)), 0 1px 1px -1px rgba(0, 0, 0, 0.12), 0 1px 2px 0 rgba(0, 0, 0, 0.06);
-  --ui-selc-shadow-open: 0 0 0 1px var(--aui-border-strong, rgba(0, 0, 0, 0.28)), 0 1px 2px 0 rgba(0, 0, 0, 0.06);
-  --ui-selc-shadow-menu: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 8px 24px -6px rgba(0, 0, 0, 0.14), 0 2px 6px -2px rgba(0, 0, 0, 0.06);
-  --ui-selc-danger: var(--aui-danger, #c4320a);
-  --ui-selc-danger-edge: color-mix(in srgb, var(--aui-red, #f04438) 55%, transparent);
-  --ui-selc-focus: var(--aui-focus, rgba(0, 96, 226, 0.7));
-  --ui-selc-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-selc-title: var(--aui-ink);
+  --ui-selc-ink: var(--aui-ink);
+  --ui-selc-subtle: var(--aui-muted);
+  --ui-selc-faint: var(--aui-placeholder);
+  --ui-selc-icon: var(--aui-muted);
+  --ui-selc-surface: var(--aui-surface);
+  --ui-selc-menu: var(--aui-surface);
+  --ui-selc-glow: var(--aui-subtle);
+  --ui-selc-readonly: var(--aui-subtle);
+  --ui-selc-shadow: var(--aui-shadow-popover);
+  --ui-selc-shadow-hover: var(--aui-shadow-hover);
+  --ui-selc-shadow-open: var(--aui-shadow-focus);
+  --ui-selc-shadow-menu: var(--aui-shadow-popover);
+  --ui-selc-danger: var(--aui-danger);
+  --ui-selc-focus: var(--aui-focus);
+  --ui-selc-ease: var(--aui-ease);
 
   --h: 32px;
   --px: 10px;
   --fs: 13px;
-  --radius: var(--aui-radius, 7px);
 
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   font-size: 13px;
   line-height: 20px;
   color: var(--ui-selc-ink);
   -webkit-font-smoothing: antialiased;
 }
-.ui-selc[data-size="sm"] { --h: 28px; --px: 8px; --radius: calc(var(--aui-radius, 7px) - 1px); }
-.ui-selc[data-size="lg"] { --h: 36px; --px: 12px; --fs: 14px; --radius: calc(var(--aui-radius, 7px) + 1px); }
+.ui-selc[data-size="sm"] { --h: 28px; --px: 8px; }
+.ui-selc[data-size="lg"] { --h: 36px; --px: 12px; --fs: 14px; }
 /* Touch screens: a comfortable tap height and 16px text */
 @media (pointer: coarse) {
   .ui-selc { --fs: 16px; }
@@ -426,7 +424,7 @@ const css = /* css */ `
   margin: 0;
   padding: 0 calc(var(--px) - 2px) 0 var(--px);
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--aui-radius);
   background: var(--ui-selc-surface);
   box-shadow: var(--ui-selc-shadow);
   font: inherit;
@@ -435,13 +433,13 @@ const css = /* css */ `
   text-align: start;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: box-shadow 140ms ease, background-color 140ms ease;
+  transition: box-shadow 140ms var(--aui-ease), background-color 140ms var(--aui-ease);
 }
 .ui-selc__trigger:hover { box-shadow: var(--ui-selc-shadow-hover); }
 .ui-selc[data-open] .ui-selc__trigger { box-shadow: var(--ui-selc-shadow-open); }
 .ui-selc__trigger:focus-visible { outline: 2px solid var(--ui-selc-focus); outline-offset: 2px; }
-.ui-selc[data-invalid] .ui-selc__trigger { box-shadow: 0 0 0 1px var(--ui-selc-danger-edge), 0 1px 2px 0 rgba(0, 0, 0, 0.05); }
-.ui-selc__trigger:disabled { background: var(--ui-selc-readonly); box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06); cursor: not-allowed; }
+.ui-selc[data-invalid] .ui-selc__trigger { box-shadow: var(--aui-shadow-danger); }
+.ui-selc__trigger:disabled { background: var(--ui-selc-readonly); box-shadow: var(--aui-shadow-inset); cursor: not-allowed; }
 .ui-selc[data-disabled] { opacity: 0.55; }
 
 .ui-selc__value { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -460,7 +458,7 @@ const css = /* css */ `
   margin: 0;
   padding: 4px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--aui-radius-lg);
   background: var(--ui-selc-menu);
   box-shadow: var(--ui-selc-shadow-menu);
   color: var(--ui-selc-ink);
@@ -480,7 +478,7 @@ const css = /* css */ `
   top: 0;
   left: 4px;
   right: 4px;
-  border-radius: 6px;
+  border-radius: var(--aui-radius);
   background: var(--ui-selc-glow);
   pointer-events: none;
   transition: transform 180ms var(--ui-selc-ease), height 180ms var(--ui-selc-ease);
@@ -494,7 +492,7 @@ const css = /* css */ `
   min-height: 32px;
   padding: 6px 8px;
   box-sizing: border-box;
-  border-radius: 6px;
+  border-radius: var(--aui-radius);
   font-size: 13px;
   line-height: 20px;
   cursor: pointer;
@@ -533,25 +531,5 @@ const css = /* css */ `
 @media (prefers-reduced-motion: reduce) {
   .ui-selc *, .ui-selc__list { animation-duration: 1ms !important; }
   .ui-selc__glow, .ui-selc__chevron, .ui-selc__trigger { transition-duration: 1ms; }
-}
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-selc {
-  --ui-selc-title: var(--aui-ink, rgba(255, 255, 255, 0.92));
-  --ui-selc-ink: var(--aui-ink, rgba(255, 255, 255, 0.9));
-  --ui-selc-subtle: var(--aui-muted, rgba(255, 255, 255, 0.46));
-  --ui-selc-faint: var(--aui-placeholder, rgba(255, 255, 255, 0.3));
-  --ui-selc-icon: var(--aui-muted, rgba(255, 255, 255, 0.5));
-  --ui-selc-surface: var(--aui-surface, #1c1c1e);
-  --ui-selc-menu: var(--aui-surface, #1f1f22);
-  --ui-selc-glow: rgba(255, 255, 255, 0.07);
-  --ui-selc-readonly: rgba(255, 255, 255, 0.03);
-  --ui-selc-shadow: 0 0 0 0.5px var(--aui-border, rgba(255, 255, 255, 0.14)), 0 1px 2px 0 rgba(0, 0, 0, 0.4);
-  --ui-selc-shadow-hover: 0 0 0 0.5px var(--aui-border-strong, rgba(255, 255, 255, 0.2)), 0 1px 2px 0 rgba(0, 0, 0, 0.4);
-  --ui-selc-shadow-open: 0 0 0 1px var(--aui-border-strong, rgba(255, 255, 255, 0.3)), 0 1px 2px 0 rgba(0, 0, 0, 0.4);
-  --ui-selc-shadow-menu: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 12px 32px -8px rgba(0, 0, 0, 0.6);
-  --ui-selc-danger: var(--aui-danger, #ff8a7a);
-  --ui-selc-danger-edge: color-mix(in srgb, var(--aui-red, #ff6b5f) 50%, transparent);
-  --ui-selc-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
 }
 `;

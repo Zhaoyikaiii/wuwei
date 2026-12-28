@@ -1,11 +1,11 @@
-import {useEffectEvent, useId, useLayoutEffect, useState} from 'react'
+import {useEffectEvent, useLayoutEffect, useRef} from 'react'
 import {tilingArea} from './boardViewport'
 import {planTiles, sheetTabGroupId} from './walkState'
 import {formatCombo, resolveShortcut, toAriaKeyShortcuts} from './commands'
 import {tr} from './i18n'
 import {Icon} from './Icon'
 import {useView} from './store'
-import {useToolbarBubble} from './useToolbarBubble'
+import {DropdownMenu} from './ui/dropdown-menu'
 import type {Walk} from './useWalk'
 import type {Board} from './WalkLayer'
 import type {CanvasTerminalsController} from './useCanvasTerminals'
@@ -28,9 +28,7 @@ export function tileCanvas(plot: Element, walk: Walk, terminals?: CanvasTerminal
 }
 
 export function TileControls({walk, terminals, kanban}: Pick<Board, 'walk' | 'terminals' | 'kanban'>) {
-  const [open, setOpen] = useState(false)
-  const {anchor, bubble} = useToolbarBubble(open)
-  const id = useId()
+  const anchor = useRef<HTMLButtonElement>(null)
   const mode = walk.group.tiling
   const free = independentTerminals(walk, terminals)
   const board = kanban?.rect ? kanban.name : undefined
@@ -57,25 +55,17 @@ export function TileControls({walk, terminals, kanban}: Pick<Board, 'walk' | 'te
 
   const choices = [[undefined, tr('自由布局')], ['columns', tr('左右分栏')], ['rows', tr('上下分栏')], ['grid', tr('网格')]] as const
   return <>
-    <button className="icon-button tile-all" disabled={!count} data-active={!!mode} aria-label={tr('平铺卡片')}
+    <button ref={anchor} className="icon-button tile-all" disabled={!count} data-active={!!mode} aria-label={tr('平铺卡片')}
       aria-keyshortcuts={toAriaKeyShortcuts(combo, leader)} title={title} aria-description={title}
       onClick={e => tileCanvas(e.currentTarget.closest('.global-plot')!, walk, terminals, kanban)}>
       <Icon name="layoutGrid" />
     </button>
-    <button className="icon-button tile-options" ref={anchor} popoverTarget={id} data-active={!!mode}
-      aria-label={tr('自动平铺')} title={tr('自动平铺')} aria-expanded={open} aria-haspopup="dialog">
-      <Icon name="down" />
-    </button>
-    <div ref={bubble} id={id} popover="auto" role="dialog" aria-label={tr('自动平铺')} className="toolbar-bubble tile-menu"
-      onToggle={e => setOpen(e.newState === 'open')} onKeyDown={e => e.stopPropagation()}>
-      <strong>{tr('自动平铺')}</strong>
-      {choices.map(([value, label]) => <button key={label} aria-pressed={mode === value} onClick={() => {
-        if (mode !== value) walk.setTiling(value)
-        bubble.current!.hidePopover()
-      }}>
-        {label}{mode === value && <Icon name="check" />}
-      </button>)}
-      <small>{tr('仅对当前工作组生效。打开或关闭卡片时自动调整布局。')}</small>
-    </div>
+    <DropdownMenu label={tr('自动平铺')}
+      button={{className: 'icon-button tile-options', title: tr('自动平铺'), children: <Icon name="down" />}}
+      actions={choices.map(([value, label]) => ({
+        label, checked: mode === value,
+        run: () => { if (mode !== value) walk.setTiling(value) },
+      }))}
+      note={tr('仅对当前工作组生效。打开或关闭卡片时自动调整布局。')} />
   </>
 }

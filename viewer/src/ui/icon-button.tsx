@@ -88,23 +88,21 @@ const STROKE = 1.9;
 const css = /* css */ `
 /* Colors as variables – override them on .ui-icbc (see Theming in the docs) */
 .ui-icbc {
-  --ui-icbc-icon: var(--aui-muted, rgba(0, 0, 0, 0.45));
-  --ui-icbc-ink: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-icbc-wash: rgba(0, 0, 0, 0.04);
-  --ui-icbc-pressed: var(--aui-subtle, rgba(0, 0, 0, 0.06));
-  --ui-icbc-surface: var(--aui-surface, #ffffff);
-  --ui-icbc-shadow: 0 0 0 0.5px var(--aui-border, rgba(0, 0, 0, 0.06)), 0 1px 1px -1px rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  --ui-icbc-shadow-hover: 0 0 0 0.5px var(--aui-border-strong, rgba(0, 0, 0, 0.1)), 0 2px 6px -1px rgba(0, 0, 0, 0.08), 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  --ui-icbc-line: var(--aui-border, rgba(0, 0, 0, 0.06));
-  --ui-icbc-solid: var(--aui-primary, rgba(0, 0, 0, 0.88));
-  --ui-icbc-solid-hover: rgba(0, 0, 0, 0.8);
-  --ui-icbc-on-solid: var(--aui-on-primary, #fcfcfc);
-  --ui-icbc-focus: var(--aui-focus, rgba(0, 96, 226, 0.7));
-  --ui-icbc-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-icbc-icon: var(--aui-muted);
+  --ui-icbc-ink: var(--aui-ink);
+  --ui-icbc-wash: var(--aui-hover);
+  --ui-icbc-pressed: var(--aui-subtle);
+  --ui-icbc-surface: var(--aui-surface);
+  --ui-icbc-shadow: var(--aui-shadow-popover);
+  --ui-icbc-shadow-hover: var(--aui-shadow-hover);
+  --ui-icbc-solid: var(--aui-primary);
+  --ui-icbc-solid-hover: var(--aui-ink);
+  --ui-icbc-on-solid: var(--aui-on-primary);
+  --ui-icbc-focus: var(--aui-focus);
+  --ui-icbc-ease: var(--aui-ease);
 
   --size: 28px;
   --icon: 15px;
-  --radius: var(--aui-radius, 6px);
 
   position: relative;
   display: inline-grid;
@@ -116,7 +114,7 @@ const css = /* css */ `
   padding: 0;
   margin: 0;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--aui-radius);
   background: transparent;
   color: var(--ui-icbc-icon);
   font: inherit;
@@ -124,11 +122,11 @@ const css = /* css */ `
   user-select: none;
   -webkit-tap-highlight-color: transparent;
   transition:
-    background-color 140ms ease,
-    color 140ms ease,
-    box-shadow 140ms ease,
+    background-color 140ms var(--aui-ease),
+    color 140ms var(--aui-ease),
+    box-shadow 140ms var(--aui-ease),
     transform 160ms var(--ui-icbc-ease),
-    opacity 140ms ease;
+    opacity 140ms var(--aui-ease);
 }
 .ui-icbc[data-size="sm"] {
   --size: 24px;
@@ -171,7 +169,7 @@ const css = /* css */ `
 /* Pressed sinks into a gray fill with only the hairline left */
 .ui-icbc[data-variant="secondary"][aria-pressed="true"] {
   background: var(--ui-icbc-pressed);
-  box-shadow: inset 0 0 0 0.5px var(--ui-icbc-line);
+  box-shadow: var(--aui-shadow-inset);
   color: var(--ui-icbc-ink);
 }
 
@@ -214,29 +212,6 @@ const css = /* css */ `
   }
   .ui-icbc:active:not(:disabled) {
     transform: none;
-  }
-}
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-icbc {
-  --ui-icbc-icon: var(--aui-muted, rgba(255, 255, 255, 0.45));
-  --ui-icbc-ink: var(--aui-ink, rgba(255, 255, 255, 0.9));
-  --ui-icbc-wash: rgba(255, 255, 255, 0.06);
-  --ui-icbc-pressed: var(--aui-subtle, rgba(255, 255, 255, 0.09));
-  --ui-icbc-surface: var(--aui-surface, #1b1b1e);
-  --ui-icbc-shadow: 0 0 0 0.5px var(--aui-border, rgba(255, 255, 255, 0.1)), 0 1px 2px rgba(0, 0, 0, 0.4);
-  --ui-icbc-shadow-hover: 0 0 0 0.5px var(--aui-border-strong, rgba(255, 255, 255, 0.16)), 0 2px 6px rgba(0, 0, 0, 0.4);
-  --ui-icbc-line: var(--aui-border, rgba(255, 255, 255, 0.08));
-  --ui-icbc-solid: var(--aui-primary, rgba(255, 255, 255, 0.9));
-  --ui-icbc-solid-hover: rgba(255, 255, 255, 0.82);
-  --ui-icbc-on-solid: var(--aui-on-primary, #161618);
-  --ui-icbc-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
-}
-
-/* Hover of the dark chip follows its fill – also a brand color from --aui-primary */
-@supports (color: color-mix(in srgb, red 50%, transparent)) {
-  .ui-icbc {
-    --ui-icbc-solid-hover: color-mix(in srgb, var(--ui-icbc-solid) 91%, transparent);
   }
 }
 `;

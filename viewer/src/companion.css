@@ -1,5 +1,5 @@
 .personal-companion{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
-.aw-greet{display:grid;place-items:center;width:40px;height:44px;flex:none;border-radius:var(--r-sm);touch-action:manipulation}
+.aw-greet{display:grid;place-items:center;width:40px;height:44px;flex:none;border-radius:var(--aui-radius);touch-action:manipulation}
 .aw-greet .aw-portrait{max-height:44px}
 button.aw-greet:enabled:is(:hover,:active){background:transparent}
 .aw-portrait{display:block;width:100%;height:auto;overflow:visible;pointer-events:none;filter:grayscale(1)}
@@ -17,15 +17,15 @@ button.aw-greet:enabled:is(:hover,:active){background:transparent}
 .aw-caption{flex:1;min-width:0;line-height:1.5}
 .aw-caption>div{display:flex;align-items:center;gap:8px}
 .aw-caption strong,.aw-caption p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.aw-caption strong{font-size:14px;font-weight:600;letter-spacing:-.015em;color:var(--ink)}
-.aw-caption p{color:var(--muted);font-size:12px}
-.aw-settings summary span{font-weight:400;color:var(--muted);margin-left:8px}
+.aw-caption strong{font-size:14px;font-weight:600;letter-spacing:-.015em;color:var(--aui-ink)}
+.aw-caption p{color:var(--aui-secondary);font-size:12px}
+.aw-settings summary span{font-weight:400;color:var(--aui-secondary);margin-left:8px}
 .aw-preview .aw-portrait{width:80px}
 .aw-preview p{flex:1;min-width:100px}
-.personal-evidence{font-size:12px;line-height:1.65;color:var(--muted);margin-top:8px}
-.personal-problem{color:var(--muted);font-size:13px;margin-block:4px}
-.personal-problem button{padding:2px 6px;border-radius:var(--r-sm);font-size:12px;color:var(--muted)}
-.personal-problem pre{font:12px/1.5 var(--mono);max-height:16dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.personal-evidence{font-size:12px;line-height:1.65;color:var(--aui-secondary);margin-top:8px}
+.personal-problem{color:var(--aui-secondary);font-size:13px;margin-block:4px}
+.personal-problem button{padding:2px 6px;border-radius:var(--aui-radius);font-size:12px;color:var(--aui-secondary)}
+.personal-problem pre{font:12px/1.5 var(--aui-font-mono);max-height:16dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 
 @media(prefers-reduced-motion:no-preference){
   .aw-iris{transform:translate(calc(var(--look-x,0px) * 3),calc(var(--look-y,0px) * 3));transition:transform .12s ease-out}

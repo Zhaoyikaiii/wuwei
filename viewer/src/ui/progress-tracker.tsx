@@ -156,22 +156,21 @@ const num = new Intl.NumberFormat("en");
 const css = /* css */ `
 /* Colors and motion as variables – override them on .ui-progressc (see Theming in the docs) */
 .ui-progressc {
-  --ui-pgc-card: var(--aui-surface, #ffffff);
-  --ui-pgc-strong: var(--aui-ink, #000000);
-  --ui-pgc-ink: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-pgc-muted: var(--aui-muted, rgba(0, 0, 0, 0.45));
-  --ui-pgc-faint: var(--aui-placeholder, rgba(0, 0, 0, 0.27));
-  --ui-pgc-icon: var(--aui-muted, rgba(0, 0, 0, 0.447));
-  --ui-pgc-ring: var(--aui-border-strong, rgba(0, 0, 0, 0.2));
-  --ui-pgc-track: rgba(0, 0, 0, 0.06);
-  --ui-pgc-hover: var(--aui-subtle, rgba(0, 0, 0, 0.03));
-  --ui-pgc-accent: rgba(0, 96, 226, 0.765);
-  --ui-pgc-on-accent: #ffffff;
-  --ui-pgc-shine: rgba(255, 255, 255, 0.82);
-  --ui-pgc-focus: var(--aui-focus, rgba(0, 96, 226, 0.7));
+  --ui-pgc-card: var(--aui-surface);
+  --ui-pgc-strong: var(--aui-ink);
+  --ui-pgc-ink: var(--aui-ink);
+  --ui-pgc-muted: var(--aui-muted);
+  --ui-pgc-faint: var(--aui-placeholder);
+  --ui-pgc-icon: var(--aui-muted);
+  --ui-pgc-track: var(--aui-border);
+  --ui-pgc-hover: var(--aui-subtle);
+  --ui-pgc-accent: var(--aui-accent);
+  --ui-pgc-on-accent: var(--aui-on-accent);
+  --ui-pgc-shine: var(--aui-on-primary);
+  --ui-pgc-focus: var(--aui-focus);
   /* Strokes are shadows: a 0.5px hairline plus a soft lift */
-  --ui-pgc-shadow: var(--aui-shadow-card, 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 1px -1px rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.05));
-  --ui-pgc-ease: var(--aui-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  --ui-pgc-shadow: var(--aui-shadow-card);
+  --ui-pgc-ease: var(--aui-ease);
 
   container-type: inline-size;
   box-sizing: border-box;
@@ -179,9 +178,9 @@ const css = /* css */ `
   max-width: 340px;
   padding: 14px 6px 6px;
   background: var(--ui-pgc-card);
-  border-radius: var(--aui-radius-lg, 10px);
+  border-radius: var(--aui-radius-lg);
   box-shadow: var(--ui-pgc-shadow);
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   font-size: 13px;
   font-weight: 400;
   line-height: 20px;
@@ -243,7 +242,7 @@ const css = /* css */ `
   position: relative;
   height: 4px;
   margin: 10px 10px 8px;
-  border-radius: 2px;
+  border-radius: var(--aui-radius-dot);
   background: var(--ui-pgc-track);
   overflow: hidden;
 }
@@ -262,7 +261,7 @@ const css = /* css */ `
   inset: 0;
   background: linear-gradient(90deg, transparent 30%, var(--ui-pgc-shine) 50%, transparent 70%) 0 0 / 220% 100%
     no-repeat;
-  animation: ui-progressc-shine 1400ms ease-out both;
+  animation: ui-progressc-shine 1400ms var(--aui-ease) both;
 }
 
 .ui-progressc__list {
@@ -289,12 +288,12 @@ const css = /* css */ `
   gap: 10px;
   width: 100%;
   padding: 6px 10px;
-  border-radius: calc(var(--aui-radius-sm, 5px) + 1px);
+  border-radius: var(--aui-radius-sm);
   background: transparent;
   font-size: 13px;
   line-height: 20px;
   text-align: left;
-  transition: background-color 90ms ease-out;
+  transition: background-color 90ms var(--aui-ease);
 }
 .ui-progressc__step:hover {
   background: var(--ui-pgc-hover);
@@ -312,9 +311,9 @@ const css = /* css */ `
   place-items: center;
   width: 16px;
   height: 16px;
-  border-radius: 50%;
+  border-radius: var(--aui-radius-round);
   background: transparent;
-  box-shadow: inset 0 0 0 1px var(--ui-pgc-ring);
+  box-shadow: var(--aui-shadow-inset);
   transition:
     background-color 220ms var(--ui-pgc-ease),
     box-shadow 220ms var(--ui-pgc-ease);
@@ -329,11 +328,11 @@ const css = /* css */ `
   stroke-linejoin: round;
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  transition: stroke-dashoffset 120ms ease-in;
+  transition: stroke-dashoffset 120ms var(--aui-ease);
 }
 .ui-progressc__step[aria-checked="true"] .ui-progressc__check {
   background: var(--ui-pgc-accent);
-  box-shadow: inset 0 0 0 1px transparent;
+  box-shadow: none;
   animation: ui-progressc-pop 560ms var(--ui-pgc-ease);
 }
 .ui-progressc__step[aria-checked="true"] .ui-progressc__check svg {
@@ -348,7 +347,7 @@ const css = /* css */ `
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: color 300ms ease;
+  transition: color 300ms var(--aui-ease);
 }
 .ui-progressc__label > span {
   background: linear-gradient(var(--ui-pgc-faint), var(--ui-pgc-faint)) 0 60% / 0% 1px no-repeat;
@@ -369,7 +368,7 @@ const css = /* css */ `
   width: 16px;
   height: 16px;
   color: var(--ui-pgc-icon);
-  transition: opacity 300ms ease;
+  transition: opacity 300ms var(--aui-ease);
 }
 /* Any icon – an svg or an image of any shape – fits its 16px tile */
 .ui-progressc__icon {
@@ -434,23 +433,5 @@ const css = /* css */ `
     transition-duration: 1ms !important;
     transition-delay: 0ms !important;
   }
-}
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-progressc {
-  --ui-pgc-card: var(--aui-surface, #1c1c1e);
-  --ui-pgc-strong: var(--aui-ink, #ffffff);
-  --ui-pgc-ink: var(--aui-ink, rgba(255, 255, 255, 0.9));
-  --ui-pgc-muted: var(--aui-muted, rgba(255, 255, 255, 0.46));
-  --ui-pgc-faint: var(--aui-placeholder, rgba(255, 255, 255, 0.3));
-  --ui-pgc-icon: var(--aui-muted, rgba(255, 255, 255, 0.5));
-  --ui-pgc-ring: var(--aui-border-strong, rgba(255, 255, 255, 0.24));
-  --ui-pgc-track: rgba(255, 255, 255, 0.08);
-  --ui-pgc-hover: var(--aui-subtle, rgba(255, 255, 255, 0.04));
-  --ui-pgc-accent: var(--aui-blue, #4fb0fe);
-  --ui-pgc-on-accent: #ffffff;
-  --ui-pgc-shine: #ffffff;
-  --ui-pgc-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
-  --ui-pgc-shadow: var(--aui-shadow-card, 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.4));
 }
 `;

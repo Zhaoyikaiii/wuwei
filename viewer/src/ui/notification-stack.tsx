@@ -228,28 +228,27 @@ const ArrowIcon = () => (
 const css = /* css */ `
 /* Colors and motion as variables – override them on .ui-nsc */
 .ui-nsc {
-  --ui-nsc-card: var(--aui-surface, #ffffff);
-  --ui-nsc-strong: var(--aui-ink, #000000);
-  --ui-nsc-ink: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-nsc-text: var(--aui-muted, rgba(0, 0, 0, 0.61));
-  --ui-nsc-icon: var(--aui-muted, rgba(0, 0, 0, 0.447));
-  --ui-nsc-line: var(--aui-border, rgba(0, 0, 0, 0.06));
-  --ui-nsc-wash: var(--aui-subtle, rgba(0, 0, 0, 0.03));
-  --ui-nsc-fill: var(--aui-subtle, rgba(0, 0, 0, 0.06));
-  --ui-nsc-art: rgba(0, 0, 0, 0.07);
-  --ui-nsc-accent: rgba(0, 96, 226, 0.765);
-  --ui-nsc-accent-bg: rgba(0, 96, 226, 0.05);
-  --ui-nsc-focus: var(--aui-focus, rgba(0, 96, 226, 0.7));
+  --ui-nsc-card: var(--aui-surface);
+  --ui-nsc-strong: var(--aui-ink);
+  --ui-nsc-ink: var(--aui-ink);
+  --ui-nsc-text: var(--aui-muted);
+  --ui-nsc-icon: var(--aui-muted);
+  --ui-nsc-wash: var(--aui-subtle);
+  --ui-nsc-fill: var(--aui-subtle);
+  --ui-nsc-art: var(--aui-border);
+  --ui-nsc-accent: var(--aui-accent);
+  --ui-nsc-accent-bg: var(--aui-active);
+  --ui-nsc-focus: var(--aui-focus);
   /* Strokes are shadows: a 0.5px hairline plus a soft lift */
-  --ui-nsc-shadow: 0 0 0 0.5px var(--aui-border, rgba(0, 0, 0, 0.06)), 0 1px 1px -1px rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  --ui-nsc-shadow-hover: 0 0 0 0.5px var(--aui-border-strong, rgba(0, 0, 0, 0.1)), 0 1px 1px -1px rgba(0, 0, 0, 0.12), 0 1px 3px 0 rgba(0, 0, 0, 0.07);
-  --ui-nsc-ease: var(--aui-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  --ui-nsc-shadow: var(--aui-shadow-popover);
+  --ui-nsc-shadow-hover: var(--aui-shadow-hover);
+  --ui-nsc-ease: var(--aui-ease);
   position: relative;
   box-sizing: border-box;
   container-type: inline-size;
   width: 100%;
   max-width: 380px;
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   font-size: 13px;
   font-weight: 400;
   line-height: 20px;
@@ -271,22 +270,22 @@ const css = /* css */ `
   left: 0;
   right: 0;
   overflow: hidden;
-  border-radius: var(--aui-radius-lg, 10px);
+  border-radius: var(--aui-radius-lg);
   background: var(--ui-nsc-card);
-  box-shadow: var(--aui-shadow-card, var(--ui-nsc-shadow));
+  box-shadow: var(--aui-shadow-card);
   transform-origin: 50% 100%;
   transition:
     transform 460ms var(--ui-nsc-ease),
-    opacity 300ms ease,
-    box-shadow 300ms ease;
+    opacity 300ms var(--aui-ease),
+    box-shadow 300ms var(--aui-ease);
 }
 /* Cards behind show only their edge */
-.ui-nsc__card > * { transition: opacity 260ms ease; }
+.ui-nsc__card > * { transition: opacity 260ms var(--aui-ease); }
 .ui-nsc__card:not([data-depth="0"]) > * { opacity: 0; }
 .ui-nsc__card[data-leaving] {
   opacity: 0;
   transform: translateX(40px) scale(0.98) !important;
-  transition: transform 320ms var(--ui-nsc-ease), opacity 240ms ease;
+  transition: transform 320ms var(--ui-nsc-ease), opacity 240ms var(--aui-ease);
 }
 
 /* Quiet hairline art in the top-right corner, with one blue mark */
@@ -299,8 +298,8 @@ const css = /* css */ `
   stroke: var(--ui-nsc-art);
   stroke-width: 0.75;
   pointer-events: none;
-  -webkit-mask-image: radial-gradient(120% 110% at 100% 0%, #000 20%, transparent 70%);
-  mask-image: radial-gradient(120% 110% at 100% 0%, #000 20%, transparent 70%);
+  -webkit-mask-image: radial-gradient(120% 110% at 100% 0%, var(--aui-primary) 20%, transparent 70%);
+  mask-image: radial-gradient(120% 110% at 100% 0%, var(--aui-primary) 20%, transparent 70%);
 }
 .ui-nsc__dot { fill: var(--ui-nsc-accent); stroke: none; }
 .ui-nsc__fill { fill: var(--ui-nsc-accent-bg); }
@@ -320,7 +319,7 @@ const css = /* css */ `
 /* Tiny label: tinted fill, 10px uppercase */
 .ui-nsc__badge {
   padding: 2px 6px;
-  border-radius: var(--aui-radius-sm, 5px);
+  border-radius: var(--aui-radius-sm);
   background: var(--ui-nsc-fill);
   font-size: 10px;
   font-weight: 500;
@@ -340,8 +339,8 @@ const css = /* css */ `
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: calc(var(--aui-radius-sm, 5px) + 1px);
-  transition: background-color 140ms ease, color 140ms ease;
+  border-radius: var(--aui-radius-sm);
+  transition: background-color 140ms var(--aui-ease), color 140ms var(--aui-ease);
 }
 :where(.ui-nsc) .ui-nsc__close { color: var(--ui-nsc-icon); }
 .ui-nsc__close:hover { background: var(--ui-nsc-wash); color: var(--ui-nsc-ink); }
@@ -376,14 +375,14 @@ const css = /* css */ `
   max-width: 100%;
   margin-top: 12px;
   padding: 4px 10px;
-  border-radius: calc(var(--aui-radius, 7px) - 1px);
+  border-radius: var(--aui-radius);
   text-align: start;
   overflow-wrap: anywhere;
   font-size: 13px;
   font-weight: 500;
   line-height: 20px;
   text-decoration: none;
-  transition: background-color 140ms ease, box-shadow 140ms ease, transform 160ms var(--ui-nsc-ease);
+  transition: background-color 140ms var(--aui-ease), box-shadow 140ms var(--aui-ease), transform 160ms var(--ui-nsc-ease);
 }
 :where(.ui-nsc) .ui-nsc__btn { background: var(--ui-nsc-card); box-shadow: var(--ui-nsc-shadow); color: var(--ui-nsc-strong); }
 .ui-nsc__btn:has(svg) { padding: 4px 8px 4px 10px; }
@@ -406,23 +405,4 @@ const css = /* css */ `
 @media (prefers-reduced-motion: reduce) {
   .ui-nsc, .ui-nsc__card, .ui-nsc__card > * { transition: none; }
 }
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-nsc {
-  --ui-nsc-card: var(--aui-surface, #1c1c1e);
-  --ui-nsc-strong: var(--aui-ink, #ffffff);
-  --ui-nsc-ink: var(--aui-ink, rgba(255, 255, 255, 0.9));
-  --ui-nsc-text: var(--aui-muted, rgba(255, 255, 255, 0.62));
-  --ui-nsc-icon: var(--aui-muted, rgba(255, 255, 255, 0.46));
-  --ui-nsc-line: var(--aui-border, rgba(255, 255, 255, 0.08));
-  --ui-nsc-wash: var(--aui-subtle, rgba(255, 255, 255, 0.04));
-  --ui-nsc-fill: var(--aui-subtle, rgba(255, 255, 255, 0.08));
-  --ui-nsc-art: rgba(255, 255, 255, 0.07);
-  --ui-nsc-accent: var(--aui-blue, #4fb0fe);
-  --ui-nsc-accent-bg: rgba(77, 141, 255, 0.1);
-  --ui-nsc-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
-  --ui-nsc-shadow: 0 0 0 0.5px var(--aui-border, rgba(255, 255, 255, 0.1)), 0 1px 2px 0 rgba(0, 0, 0, 0.4);
-  --ui-nsc-shadow-hover: 0 0 0 0.5px var(--aui-border-strong, rgba(255, 255, 255, 0.16)), 0 1px 2px 0 rgba(0, 0, 0, 0.4);
-}
-:where(.dark, [data-theme="dark"]) .ui-nsc .ui-nsc__btn { background: rgba(255, 255, 255, 0.04); }
 `;

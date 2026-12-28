@@ -151,19 +151,19 @@ const shows = (v: ReactNode) => v != null && typeof v !== "boolean" && v !== "";
 const css = /* css */ `
 /* Colors and motion as variables – override them on .ui-fldc (see Theming in the docs) */
 .ui-fldc {
-  --ui-fldc-title: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-fldc-ink: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-fldc-muted: var(--aui-muted, rgba(0, 0, 0, 0.61));
-  --ui-fldc-subtle: var(--aui-muted, rgba(0, 0, 0, 0.45));
-  --ui-fldc-faint: var(--aui-placeholder, rgba(0, 0, 0, 0.3));
-  --ui-fldc-danger: var(--aui-danger, #c4320a);
-  --ui-fldc-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-fldc-title: var(--aui-ink);
+  --ui-fldc-ink: var(--aui-ink);
+  --ui-fldc-muted: var(--aui-muted);
+  --ui-fldc-subtle: var(--aui-muted);
+  --ui-fldc-faint: var(--aui-placeholder);
+  --ui-fldc-danger: var(--aui-danger);
+  --ui-fldc-ease: var(--aui-ease);
 
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   font-size: 13px;
   line-height: 20px;
   color: var(--ui-fldc-ink);
@@ -197,15 +197,5 @@ const css = /* css */ `
 }
 @media (prefers-reduced-motion: reduce) {
   .ui-fldc__message { animation-duration: 1ms; }
-}
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-fldc {
-  --ui-fldc-title: var(--aui-ink, rgba(255, 255, 255, 0.92));
-  --ui-fldc-ink: var(--aui-ink, rgba(255, 255, 255, 0.9));
-  --ui-fldc-muted: var(--aui-muted, rgba(255, 255, 255, 0.62));
-  --ui-fldc-subtle: var(--aui-muted, rgba(255, 255, 255, 0.46));
-  --ui-fldc-faint: var(--aui-placeholder, rgba(255, 255, 255, 0.3));
-  --ui-fldc-danger: var(--aui-danger, #ff8a7a);
 }
 `;

@@ -1,9 +1,8 @@
-import {AssistantRuntimeProvider, useExternalStoreRuntime, type ThreadMessage} from '@assistant-ui/react'
 import {useQuery} from '@tanstack/react-query'
 import {useEffect, useRef, useState, type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
-import {getBoardExecution, type BoardTracking, type PersonalChatAgent, type PersonalExecution} from './api'
-import {activityTime, executionStep, HerdrActivity, HerdrActivityUI} from './HerdrActivity'
+import {getBoardExecution, type BoardTracking, type PersonalChatAgent} from './api'
+import {activityTime, executionStep, HerdrActivity} from './HerdrActivity'
 import {Icon} from './Icon'
 import {boardNote, boardStage, trackingLabel} from './KanbanTask'
 import {matchesSession, SessionState, SessionTitle, useSessionList} from './PersonalSessions'
@@ -98,16 +97,6 @@ function Assign({choose, disabled}: {choose: (agent: PersonalChatAgent) => void;
   </>
 }
 
-// Reuse the assistant's structured timeline without opening chat, subscribing
-// to its event stream, or giving the read-only inspector a composer.
-export function ReadOnlyActivity({data}: {data: PersonalExecution}) {
-  const runtime = useExternalStoreRuntime<ThreadMessage>({messages: [], isDisabled: true, onNew: async () => {}})
-  return <AssistantRuntimeProvider runtime={runtime}>
-    <HerdrActivityUI />
-    <HerdrActivity data={data} />
-  </AssistantRuntimeProvider>
-}
-
 type InspectionProps = Pick<ReviewProps, 'root' | 'current' | 'finish' | 'reversible' | 'openNote'> & {
   picker: ReactNode
   title: string
@@ -180,7 +169,7 @@ function Inspection({root, link, picker, title, current, choose, finish, reversi
           {current && agent?.herdr && agent.state === 'permission' && !link.stale && data.exit_code == null &&
             <TaskPermission root={root} link={link} turn={data.turn} disabled={query.isFetching} />}
           {!report && data.detail && data.exit_code != null && <p>{tr('退出码 {0}', data.exit_code)}</p>}
-          {!!data.events.length && <ReadOnlyActivity data={data} />}
+          {!!data.events.length && <HerdrActivity data={data} />}
           {!report && data.events_unavailable && <p>{tr('暂时无法读取执行记录')}</p>}
           {done && !otherPending && !data.pending && <p className="kb-verdict">{!finish ? tr('当前列不允许直接移至「已完成」') :
             reversible ? tr('核对结果后可将任务移至「已完成」') :

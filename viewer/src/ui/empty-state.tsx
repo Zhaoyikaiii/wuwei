@@ -84,23 +84,22 @@ const FILE: HugeIcon = [
 const css = /* css */ `
 /* Colors as variables – override them on .ui-estc (see Theming in the docs) */
 .ui-estc {
-  --ui-estc-title: var(--aui-ink, #000000);
-  --ui-estc-text: var(--aui-muted, rgba(0, 0, 0, 0.45));
-  --ui-estc-icon: var(--aui-muted, rgba(0, 0, 0, 0.45));
-  --ui-estc-tile: var(--aui-subtle, rgba(0, 0, 0, 0.04));
-  --ui-estc-frame: rgba(0, 0, 0, 0.02);
-  --ui-estc-line: var(--aui-border, rgba(0, 0, 0, 0.06));
+  --ui-estc-title: var(--aui-ink);
+  --ui-estc-text: var(--aui-muted);
+  --ui-estc-icon: var(--aui-muted);
+  --ui-estc-tile: var(--aui-subtle);
+  --ui-estc-frame: var(--aui-subtle);
 
   display: flex;
   flex-direction: column;
   align-items: center;
   box-sizing: border-box;
   min-width: 0;
-  padding: 48px 24px 52px;
-  border-radius: calc(var(--aui-radius-lg, 10px) + 2px);
+  padding: 20px 16px;
+  border-radius: var(--aui-radius-lg);
   background: var(--ui-estc-frame);
-  box-shadow: inset 0 0 0 0.5px var(--ui-estc-line);
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  box-shadow: var(--aui-shadow-inset);
+  font-family: var(--aui-font);
   font-size: 13px;
   line-height: 20px;
   text-align: center;
@@ -124,7 +123,7 @@ const css = /* css */ `
   flex: none;
   width: 42px;
   height: 42px;
-  border-radius: 11px;
+  border-radius: var(--aui-radius-lg);
   background: var(--ui-estc-tile);
   color: var(--ui-estc-icon);
 }
@@ -157,20 +156,10 @@ const css = /* css */ `
   margin-top: 18px;
 }
 
-/* Small screens: a tighter frame */
-@media (max-width: 560px) {
+/* Narrow containers: a tighter frame */
+@container (max-width: 560px) {
   .ui-estc:not([data-bare]) {
-    padding: 36px 18px 40px;
+    padding: 16px 12px;
   }
-}
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-estc {
-  --ui-estc-title: var(--aui-ink, #ffffff);
-  --ui-estc-text: var(--aui-muted, rgba(255, 255, 255, 0.45));
-  --ui-estc-icon: var(--aui-muted, rgba(255, 255, 255, 0.45));
-  --ui-estc-tile: var(--aui-subtle, rgba(255, 255, 255, 0.06));
-  --ui-estc-frame: rgba(255, 255, 255, 0.03);
-  --ui-estc-line: var(--aui-border, rgba(255, 255, 255, 0.08));
 }
 `;

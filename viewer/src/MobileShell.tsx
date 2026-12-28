@@ -24,7 +24,7 @@ import type {AgentController} from './useAgentCards'
 import type {MCPStatusController} from './useMCPStatus'
 import {readVisits, recordVisits, visitsKey} from './workspaceHistory'
 import {
-  Avatar, Badge as UiBadge, Button, EmptyState, IconButton, SegmentedControl, Select, TextField,
+  Avatar, Badge, Button, EmptyState, IconButton, SegmentedControl, Select, TextField,
   type SelectOption,
 } from './ui'
 
@@ -109,11 +109,11 @@ function Detail({title, back, refresh, busy, children}: {
 function State({status}: {status: InboxStatus}) {
   const tone = status === 'blocked' ? 'warning'
     : status === 'error' ? 'danger'
-    : status === 'working' ? 'info'
+    : status === 'working' ? 'running'
     : status === 'done' || status === 'finished' ? 'success'
     : 'neutral'
   return <span className="mobile-state" data-status={status}>
-    <UiBadge tone={tone} live={status === 'working'} dot={status !== 'working'}>{tr(labels[status])}</UiBadge>
+    <Badge state={tone}>{tr(labels[status])}</Badge>
   </span>
 }
 
@@ -221,8 +221,9 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
         <i /><span>{connection}</span><Icon name="down" />
       </button>
       <div className="mdeck-header-actions">
-        {tab === '会话' && !history && <Button size="sm" variant="primary" className="mdeck-new mobile-new"
-          aria-haspopup="dialog" aria-label={tr('新建会话')} icon={<Icon name="plus" />} onClick={() => startSession(machine)}>
+        {tab === '会话' && !history && <Button appearance="solid" className="mdeck-new mobile-new"
+          aria-haspopup="dialog" aria-label={tr('新建会话')} onClick={() => startSession(machine)}>
+          <Icon name="plus" />
           {tr('新建')}
         </Button>}
         {tab !== '任务' && <IconButton icon={<Icon name="refresh" />} label={tr('刷新')} disabled={query.isFetching} onClick={refresh} />}
@@ -234,13 +235,12 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
       <section className="mdeck-toolbar" aria-label={tr('会话状态')}>
         <div className="mdeck-toolbar-row">
           <SegmentedControl<Filter>
+            aria-label={tr('会话状态')}
             className="mdeck-filters"
-            size="sm"
-            variant="buttons"
-            value={history ? 'all' : filter}
-            onChange={next => { setFilter(next); setHistory(false) }}
-            options={filters.map(([id, label]) => ({
-              value: id,
+            selected={history ? 'all' : filter}
+            onSelect={next => { setFilter(next); setHistory(false) }}
+            items={filters.map(([id, label]) => ({
+              id,
               label: tr(label),
               count: matches.filter(r => matchFilter(r, id)).length,
             }))}
@@ -256,17 +256,16 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
             options={machineOptions}
           />
           <SegmentedControl<'sessions' | 'notifications'>
+            aria-label={tr('通知')}
             className="mdeck-mode"
-            size="sm"
-            variant="tray"
-            value={history ? 'notifications' : 'sessions'}
-            onChange={v => setHistory(v === 'notifications')}
-            options={[
-              {value: 'sessions', label: tr('会话')},
-              {value: 'notifications', label: tr('通知'), count: unread || undefined},
+            selected={history ? 'notifications' : 'sessions'}
+            onSelect={v => setHistory(v === 'notifications')}
+            items={[
+              {id: 'sessions', label: tr('会话')},
+              {id: 'notifications', label: tr('通知'), count: unread || undefined},
             ]}
           />
-          {history && <Button size="sm" variant="ghost" disabled={!unreadHere.length} onClick={() => {
+          {history && <Button appearance="quiet" disabled={!unreadHere.length} onClick={() => {
             updateLog(markInboxRead(log, e => unreadHere.includes(e))); setUnreadOnly(false)
           }}>{tr('全部标为已读')}</Button>}
         </div>
@@ -274,7 +273,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
 
       {offline && <div className="mobile-availability" role="status">
         <span>{query.dataUpdatedAt && query.isError ? tr('刷新失败，以下为上次结果') : tr('Herdr 暂时无法连接')}</span>
-        <Button size="sm" variant="secondary" disabled={query.isFetching} onClick={refresh}>{tr('重试')}</Button>
+        <Button disabled={query.isFetching} onClick={refresh}>{tr('重试')}</Button>
       </div>}
 
       <div className="mobile-scroll mdeck-scroll" key={JSON.stringify([history, filter, machine])}>
@@ -314,7 +313,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
                 <i className="mdeck-spotlight-dot" data-error={leadAttention.status === 'error'} />
                 {tr('需要你处理')}
               </span>
-              <UiBadge tone={leadAttention.status === 'error' ? 'danger' : 'warning'}>{attentionRows.length}</UiBadge>
+              <Badge state={leadAttention.status === 'error' ? 'danger' : 'warning'}>{attentionRows.length}</Badge>
             </div>
             {(() => {
               const t = leadAttention.terminal
@@ -331,10 +330,10 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
                 </div>
                 {snippet && <p className="mdeck-spotlight-msg">{snippet}</p>}
                 <div className="mdeck-spotlight-actions">
-                  <Button size="sm" variant="primary" onClick={() => inspect(leadAttention)}>
+                  <Button appearance="solid" onClick={() => inspect(leadAttention)}>
                     {leadAttention.status === 'error' ? tr('查看异常') : tr('立即处理')}
                   </Button>
-                  <Button size="sm" variant="secondary" onClick={() => select({row: leadAttention, terminal: true})}>
+                  <Button onClick={() => select({row: leadAttention, terminal: true})}>
                     {tr('终端')}
                   </Button>
                   {restAttention.length > 0 && <button type="button" className="mdeck-spotlight-more"
@@ -363,7 +362,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
               bare
               icon={<Icon name="terminal" />}
               title={query.isPending ? tr('正在读取终端…') : rows.length ? tr('没有匹配的终端') : tr('暂无 Herdr 会话')}
-              action={!query.isPending && !rows.length ? <Button size="sm" variant="primary" onClick={() => startSession(machine)}>{tr('新建会话')}</Button> : undefined}
+              action={!query.isPending && !rows.length ? <Button appearance="solid" onClick={() => startSession(machine)}>{tr('新建会话')}</Button> : undefined}
             />
           </div>}
 
@@ -375,7 +374,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
               const snippet = rowSnippet(row, name)
               return <button type="button" className="mdeck-run-card mobile-row" data-offline={!isOnline} data-status={isOnline ? row.status : undefined} key={key} onClick={() => inspect(row)}>
                 <div className="mdeck-run-main">
-                  <Avatar kind="agent" size={32} seed={key} name={name} working={isOnline && row.status === 'working'} />
+                  <Avatar kind="agent" size={32} seed={key} name={name} />
                   <div className="mdeck-run-info">
                     <div className="mdeck-run-top">
                       <strong className="mdeck-run-title">{name}</strong>
@@ -406,7 +405,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
         if (row) select({row, target})
         else { setTab('会话'); setHistory(false); setFilter('all'); setMachine('*') }
       }} /> : <div className="mobile-error mdeck-alert" role="status"><span>{desk.issue || tr('正在读取…')}</span>
-        {desk.issue && <Button size="sm" variant="secondary" onClick={refresh}>{tr('重试')}</Button>}</div>}
+        {desk.issue && <Button onClick={refresh}>{tr('重试')}</Button>}</div>}
     </Activity>}
 
     {tab === '笔记' && <NoteList search={search} setSearch={setSearch} open={openNote} />}
@@ -489,13 +488,12 @@ function NoteList({search, setSearch, open}: {search: string; setSearch: (text: 
     <div className="mdeck-search-bar">
       <TextField
         type="search"
-        size="md"
-        clearable
-        prefix={<Icon name="search" />}
+        clearLabel={tr('清除筛选')}
+        leading={<Icon name="search" />}
         placeholder={tr('搜索笔记')}
         aria-label={tr('搜索笔记')}
         value={search}
-        onChange={e => setSearch(e.target.value)}
+        onEdit={setSearch}
         onKeyDown={e => {
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur()
         }}
@@ -504,7 +502,7 @@ function NoteList({search, setSearch, open}: {search: string; setSearch: (text: 
     <div className="mobile-scroll mdeck-scroll" key={q}>
       {query.isError && <div className="mobile-error mdeck-alert" role="alert">
         <span>{tr('无法读取笔记')}</span>
-        <Button size="sm" variant="secondary" onClick={() => void query.refetch()}>{tr('重试')}</Button>
+        <Button onClick={() => void query.refetch()}>{tr('重试')}</Button>
       </div>}
       {q !== search.trim() || query.isPending ? <p role="status" className="mdeck-status">{tr('正在读取…')}</p>
         : !notes.size && !query.isError ? <div className="mdeck-empty">

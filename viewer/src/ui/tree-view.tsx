@@ -351,22 +351,22 @@ const Chevron = () => (
 const css = /* css */ `
 /* Colors and motion as variables – override them on .ui-tvc (see Theming in the docs) */
 .ui-tvc {
-  --ui-tvc-ink: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-tvc-icon: var(--aui-muted, rgba(0, 0, 0, 0.447));
-  --ui-tvc-meta: var(--aui-muted, rgba(0, 0, 0, 0.45));
-  --ui-tvc-faint: var(--aui-placeholder, rgba(0, 0, 0, 0.27));
-  --ui-tvc-wash: rgba(0, 0, 0, 0.03);
-  --ui-tvc-fill: rgba(0, 0, 0, 0.06);
-  --ui-tvc-guide: rgba(0, 0, 0, 0.07);
-  --ui-tvc-guide-on: rgba(0, 0, 0, 0.2);
-  --ui-tvc-focus: var(--aui-focus, rgba(0, 96, 226, 0.7));
-  --ui-tvc-ease: var(--aui-ease, cubic-bezier(0.25, 0.9, 0.3, 1));
+  --ui-tvc-ink: var(--aui-ink);
+  --ui-tvc-icon: var(--aui-muted);
+  --ui-tvc-meta: var(--aui-muted);
+  --ui-tvc-faint: var(--aui-placeholder);
+  --ui-tvc-wash: var(--aui-hover);
+  --ui-tvc-fill: var(--aui-selected);
+  --ui-tvc-guide: var(--aui-border);
+  --ui-tvc-guide-on: var(--aui-placeholder);
+  --ui-tvc-focus: var(--aui-focus);
+  --ui-tvc-ease: var(--aui-ease);
   /* Sizes: 28px rows, 16px per level */
   --ui-tvc-h: 28px;
   --ui-tvc-pad: 6px;
   --ui-tvc-indent: 16px;
   --ui-tvc-chev: 16px;
-  --ui-tvc-r: var(--aui-radius, 6px);
+  --ui-tvc-r: var(--aui-radius);
 
   display: block;
   box-sizing: border-box;
@@ -374,7 +374,7 @@ const css = /* css */ `
   margin: 0;
   padding: 0;
   list-style: none;
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   font-size: 13px;
   font-weight: 400;
   line-height: 20px;
@@ -398,7 +398,7 @@ const css = /* css */ `
   -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 90ms ease;
+  transition: background-color 90ms var(--aui-ease);
 }
 .ui-tvc__item[aria-selected="true"] > .ui-tvc__row { background: var(--ui-tvc-fill); }
 @media (hover: hover) {
@@ -418,7 +418,7 @@ const css = /* css */ `
   width: var(--ui-tvc-chev);
   height: var(--ui-tvc-chev);
   color: var(--ui-tvc-faint);
-  transition: transform 200ms var(--ui-tvc-ease), color 90ms ease;
+  transition: transform 200ms var(--ui-tvc-ease), color 90ms var(--aui-ease);
 }
 .ui-tvc__chev svg { display: block; }
 .ui-tvc__chev:dir(rtl) svg { transform: scaleX(-1); }
@@ -449,7 +449,7 @@ const css = /* css */ `
   display: grid;
   grid-template-rows: 0fr;
   visibility: hidden;
-  transition: grid-template-rows 220ms var(--ui-tvc-ease), visibility 0s linear 220ms;
+  transition: grid-template-rows 220ms var(--ui-tvc-ease), visibility 0s var(--aui-ease-linear) 220ms;
 }
 .ui-tvc__fold[data-open] { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows 220ms var(--ui-tvc-ease), visibility 0s; }
 
@@ -463,7 +463,7 @@ const css = /* css */ `
   width: 1px;
   background: var(--ui-tvc-guide);
   pointer-events: none;
-  transition: background-color 160ms ease;
+  transition: background-color 160ms var(--aui-ease);
 }
 .ui-tvc[data-guides] .ui-tvc__group:has(> .ui-tvc__item[aria-selected="true"])::before { background: var(--ui-tvc-guide-on); }
 
@@ -483,18 +483,5 @@ const css = /* css */ `
 }
 @media (prefers-reduced-motion: reduce) {
   .ui-tvc__row, .ui-tvc__chev, .ui-tvc__fold, .ui-tvc__fold[data-open], .ui-tvc[data-guides] .ui-tvc__group::before { transition: none; }
-}
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-tvc {
-  --ui-tvc-ink: var(--aui-ink, rgba(255, 255, 255, 0.9));
-  --ui-tvc-icon: var(--aui-muted, rgba(255, 255, 255, 0.46));
-  --ui-tvc-meta: var(--aui-muted, rgba(255, 255, 255, 0.45));
-  --ui-tvc-faint: var(--aui-placeholder, rgba(255, 255, 255, 0.28));
-  --ui-tvc-wash: rgba(255, 255, 255, 0.04);
-  --ui-tvc-fill: rgba(255, 255, 255, 0.08);
-  --ui-tvc-guide: rgba(255, 255, 255, 0.08);
-  --ui-tvc-guide-on: rgba(255, 255, 255, 0.24);
-  --ui-tvc-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
 }
 `;

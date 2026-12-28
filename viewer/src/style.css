@@ -1,4 +1,5 @@
 @import "./styles/tokens.css";
+@import "./styles/globals.css";
 @import "./styles/primitives.css";
 @import "./styles/shell.css";
 @import "./styles/settings.css";
@@ -13,57 +14,3 @@
 @import "./personal-desktop.css";
 @import "./kanban.css";
 @import "./mobile.css";
-
-/* Typed colors give Canvas and HTML the same resolved value, including in system mode. */
-@property --node-0{syntax:"<color>";inherits:true;initial-value:#0060e2}
-@property --node-1{syntax:"<color>";inherits:true;initial-value:#0d9488}
-@property --node-2{syntax:"<color>";inherits:true;initial-value:#d97706}
-@property --node-3{syntax:"<color>";inherits:true;initial-value:#7c3aed}
-@property --node-4{syntax:"<color>";inherits:true;initial-value:#e11d48}
-@property --node-5{syntax:"<color>";inherits:true;initial-value:#059669}
-@property --node-6{syntax:"<color>";inherits:true;initial-value:#c026d3}
-@property --node-7{syntax:"<color>";inherits:true;initial-value:#ea580c}
-@property --node-8{syntax:"<color>";inherits:true;initial-value:#65a30d}
-@property --node-9{syntax:"<color>";inherits:true;initial-value:#0284c7}
-
-/* Default affectUI Clean Palette — crisp alabaster/obsidian neutrals + electric cobalt accent */
-:root,[data-palette=affect]{
-  --paper:light-dark(#ffffff,#161618);--sidebar:light-dark(#f5f5f7,#0e0e10);--graph:light-dark(#ededf0,#09090b);--raised:light-dark(#ffffff,#1e1e21);
-  --ink:light-dark(#111113,#f4f4f5);--text:light-dark(#27272a,#d4d4d8);--muted:light-dark(#52525b,#a1a1aa);--faint:light-dark(#63636e,#94949e);
-  --accent:light-dark(#0058d0,#60a5fa);--keyword:light-dark(#6d28d9,#c4b5fd);--string:light-dark(#0369a1,#7dd3fc);--number:light-dark(#9a4a06,#f5b968);
-}
-[data-palette=wuwei]{
-  --paper:light-dark(#ffffff,#18191c);--sidebar:light-dark(#f7f8fa,#121316);--graph:light-dark(#f0f2f5,#0c0d10);--raised:light-dark(#ffffff,#202227);
-  --ink:light-dark(#18191c,#f1f2f5);--text:light-dark(#3b3f47,#cfd3dc);--muted:light-dark(#5d636f,#9ca2b0);--faint:light-dark(#69707d,#89909e);
-  --accent:light-dark(#0c7366,#53c9b5);--keyword:light-dark(#76389e,#c8a3ee);--string:light-dark(#205aa8,#8dbbf5);--number:light-dark(#9c4e10,#ebb678);
-}
-[data-palette=silver35]{
-  --paper:light-dark(#fcfbf8,#1c1d1b);--sidebar:light-dark(#f5f4ef,#161715);--graph:light-dark(#ecebe4,#101110);--raised:light-dark(#ffffff,#242522);
-  --ink:light-dark(#1d1e1b,#f3f2ec);--text:light-dark(#383934,#d6d5ce);--muted:light-dark(#5d5f58,#aeb0a7);--faint:light-dark(#686a63,#94978e);
-  --accent:light-dark(#8f461e,#e8b47b);--keyword:light-dark(#6e421e,#eab886);--string:light-dark(#46574c,#b8ccb9);--number:light-dark(#7d5129,#e0b88e);
-  --node-0:light-dark(#087872,#52c5b1);--node-1:light-dark(#3658b3,#789cf6);--node-2:light-dark(#8d6206,#e6c45c);
-  --node-3:light-dark(#725c94,#b9a5d8);--node-4:light-dark(#9e4c42,#da897d);--node-5:light-dark(#3e7554,#7abc92);
-  --node-6:light-dark(#7a5c3e,#c6ab90);--node-7:light-dark(#a95c2b,#de986c);--node-8:light-dark(#5d733b,#a2b67b);--node-9:light-dark(#3d6783,#7dafcc);
-  --grid-dot:color-mix(in srgb,var(--ink) 8.5%,transparent);--wire:color-mix(in srgb,var(--text) 20%,transparent);
-  --float:0 0 0 1px var(--line),0 2px 5px light-dark(#2824180d,#0d0c0a36);
-}
-[data-palette=github]{
-  --paper:light-dark(#fff,#0d1117);--sidebar:light-dark(#f6f8fa,#010409);--graph:light-dark(#eff2f5,#080c12);--raised:light-dark(#fff,#161b22);
-  --ink:light-dark(#1f2328,#f0f6fc);--text:light-dark(#39414b,#c9d1d9);--muted:light-dark(#59636e,#a2acb7);--faint:light-dark(#66717d,#9198a1);
-  --accent:light-dark(#0969da,#58a6ff);--keyword:light-dark(#cf222e,#ff7b72);--string:light-dark(#0a3069,#a5d6ff);--number:light-dark(#6639ba,#d2a8ff);
-}
-[data-palette=one]{
-  --paper:light-dark(#fafafa,#282c34);--sidebar:light-dark(#f0f0f1,#21252b);--graph:light-dark(#eaeaec,#1b1d23);--raised:light-dark(#fff,#30353f);
-  --ink:light-dark(#282c34,#e5e9f0);--text:light-dark(#383a42,#c1c8d5);--muted:light-dark(#565c69,#abb2bf);--faint:light-dark(#676c77,#979fad);
-  --accent:light-dark(#1668a7,#61afef);--keyword:light-dark(#a626a4,#ce83e3);--string:light-dark(#417b14,#98c379);--number:light-dark(#916000,#e5c07b);
-}
-[data-palette=nord]{
-  --paper:light-dark(#f8fafc,#2e3440);--sidebar:light-dark(#eceff4,#272e39);--graph:light-dark(#e5e9f0,#222834);--raised:light-dark(#fff,#3b4252);
-  --ink:light-dark(#242b38,#eceff4);--text:light-dark(#3b4252,#d8dee9);--muted:light-dark(#4c566a,#b5c0d2);--faint:light-dark(#5e6a7e,#a1afc5);
-  --accent:light-dark(#386780,#88c0d0);--keyword:light-dark(#79597d,#d2a8ca);--string:light-dark(#4c713d,#a3be8c);--number:light-dark(#995437,#ebcb8b);
-}
-[data-palette=solarized]{
-  --paper:light-dark(#fdf6e3,#073642);--sidebar:light-dark(#eee8d5,#002b36);--graph:light-dark(#e9e2cd,#00252e);--raised:light-dark(#fff9e9,#0c404b);
-  --ink:light-dark(#073642,#fdf6e3);--text:light-dark(#405a61,#c2d2cf);--muted:light-dark(#52696f,#a4bab9);--faint:light-dark(#56696e,#94aeae);
-  --accent:light-dark(#006e73,#52c7ba);--keyword:light-dark(#a62e67,#ef8dbc);--string:light-dark(#176495,#72b9e9);--number:light-dark(#925608,#e8b950);
-}

@@ -1,9 +1,5 @@
-/*
- * Wuwei UI Kit — powered by affectUI Clean (MIT, https://www.affectui.com)
- * All 35 primitives are self-contained React 19 components themed via --aui-* tokens.
- */
 export {Avatar, AvatarGroup, type AvatarGroupProps, type AvatarProps, type AvatarSize} from './avatar'
-export {Badge, type BadgeProps, type BadgeTone} from './badge'
+export {Badge, type BadgeProps} from './badge'
 export {Breadcrumb, type BreadcrumbItem, type BreadcrumbProps} from './breadcrumb'
 export {Button, type ButtonProps} from './button'
 export {
@@ -11,11 +7,12 @@ export {
   type CardContentProps, type CardFooterProps, type CardHeaderProps, type CardProps,
 } from './card'
 export {ChangeSummary, type ChangeSummaryProps, type MetricChange} from './change-summary'
+export {Composer, type ComposerProps} from './composer'
 export {Checkbox, type CheckboxProps} from './checkbox'
 export {CodeBlock, type CodeBlockProps} from './code-block'
 export {DecisionInbox, type Decision, type DecisionInboxProps} from './DecisionInbox'
 export {AlertDialog, Dialog, type AlertDialogProps, type DialogProps} from './dialog'
-export {DropdownMenu, type DropdownMenuItem, type DropdownMenuProps, type DropdownMenuTriggerProps} from './dropdown-menu'
+export {DropdownMenu, type MenuAction, type DropdownMenuProps} from './dropdown-menu'
 export {EmptyState, type EmptyStateProps} from './empty-state'
 export {FilterMenu, type FilterGroup, type FilterMenuProps, type FilterOption, type FilterValue} from './filter-menu'
 export {FormField, type FormFieldControlProps, type FormFieldProps} from './form-field'
@@ -27,10 +24,11 @@ export {NotificationStack, type Notice, type NoticePattern, type NotificationSta
 export {Popover, type PopoverProps} from './popover'
 export {ProgressTracker, type ProgressStep, type ProgressTrackerProps} from './progress-tracker'
 export {ScrollArea, type ScrollAreaProps} from './scroll-area'
-export {SegmentedControl, type SegmentOption, type SegmentedControlProps} from './segmented-control'
+export {SegmentedControl, type Segment, type SegmentedControlProps} from './segmented-control'
 export {Select, type SelectOption, type SelectProps} from './select'
 export {Separator, type SeparatorProps} from './separator'
 export {Loading, Skeleton, type LoadingProps, type SkeletonProps} from './skeleton'
+export {SplitPane, type SplitPaneProps} from './split-pane'
 export {Spinner, type SpinnerProps} from './spinner'
 export {Switch, type SwitchProps} from './switch'
 export {TextArea, type TextAreaProps} from './text-area'

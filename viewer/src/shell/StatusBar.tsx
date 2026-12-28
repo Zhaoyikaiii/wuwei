@@ -128,9 +128,9 @@ export function StatusBar({
         {(runningAgents > 0 || attentionAgents > 0) && (
           <button type="button" className="statusbar-btn" onClick={onOpenAgents}>
             {attentionAgents > 0 ? (
-              <Badge tone="warning" dot>{tr('{0} 待处理', attentionAgents)}</Badge>
+              <Badge state="warning">{tr('{0} 待处理', attentionAgents)}</Badge>
             ) : (
-              <Badge tone="info" live>{tr('{0} 运行中', runningAgents)}</Badge>
+              <Badge state="running">{tr('{0} 运行中', runningAgents)}</Badge>
             )}
           </button>
         )}

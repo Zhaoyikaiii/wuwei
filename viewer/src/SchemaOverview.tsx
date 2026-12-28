@@ -384,7 +384,7 @@ export function SchemaOverview({explainPath = '', close, filterEntity, filterFol
                   <div className="schema-inspector-content">
                     <div className="schema-inspector-head">
                       <div className="schema-inspector-title">
-                        {selection.isFolder ? <Icon name="folder" /> : <i className="note-dot" style={{background: selection.id === WILDCARD_ID ? 'var(--muted)' : typeColor(selection.id)}} />}
+                        {selection.isFolder ? <Icon name="folder" /> : <i className="note-dot" style={{background: selection.id === WILDCARD_ID ? 'var(--aui-secondary)' : typeColor(selection.id)}} />}
                         <h3>{formatEndpoint(selection.id, !!selection.isFolder)}</h3>
                         {selection.id !== WILDCARD_ID && (
                           <small>{tr('{0} 篇', format(selection.isFolder ? (overview.folder_counts?.[selection.id] || 0) : (overview.entity_counts[selection.id] || 0)))}</small>

@@ -106,26 +106,24 @@ export function Checkbox({
 const css = /* css */ `
 /* Colors and motion as variables – override them on .ui-chkc (see Theming in the docs) */
 .ui-chkc {
-  --ui-chkc-ink: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-chkc-subtle: var(--aui-muted, rgba(0, 0, 0, 0.45));
-  --ui-chkc-surface: var(--aui-surface, #ffffff);
-  --ui-chkc-edge: var(--aui-border-strong, rgba(0, 0, 0, 0.18));
-  --ui-chkc-edge-hover: rgba(0, 0, 0, 0.32);
-  --ui-chkc-fill: var(--aui-primary, rgba(0, 0, 0, 0.88));
-  --ui-chkc-on-fill: var(--aui-on-primary, #ffffff);
-  --ui-chkc-card-shadow: 0 0 0 0.5px var(--aui-border, rgba(0, 0, 0, 0.08)), 0 1px 1px -1px rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  --ui-chkc-card-shadow-hover: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 4px 12px -6px rgba(0, 0, 0, 0.09), 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  --ui-chkc-card-shadow-on: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  --ui-chkc-card-wash: rgba(0, 0, 0, 0.025);
-  --ui-chkc-danger: var(--aui-danger, #c4320a);
-  --ui-chkc-focus: var(--aui-focus, rgba(0, 96, 226, 0.7));
-  --ui-chkc-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-chkc-ink: var(--aui-ink);
+  --ui-chkc-subtle: var(--aui-muted);
+  --ui-chkc-surface: var(--aui-surface);
+  --ui-chkc-fill: var(--aui-primary);
+  --ui-chkc-on-fill: var(--aui-on-primary);
+  --ui-chkc-card-shadow: var(--aui-shadow-popover);
+  --ui-chkc-card-shadow-hover: var(--aui-shadow-hover);
+  --ui-chkc-card-shadow-on: var(--aui-shadow-hover);
+  --ui-chkc-card-wash: var(--aui-subtle);
+  --ui-chkc-danger: var(--aui-danger);
+  --ui-chkc-focus: var(--aui-focus);
+  --ui-chkc-ease: var(--aui-ease);
 
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   font-size: 13px;
   line-height: 20px;
   color: var(--ui-chkc-ink);
@@ -145,18 +143,18 @@ const css = /* css */ `
   width: 16px;
   height: 16px;
   box-sizing: border-box;
-  border-radius: 4.5px;
+  border-radius: var(--aui-radius-sm);
   background: var(--ui-chkc-surface);
-  box-shadow: inset 0 0 0 1px var(--ui-chkc-edge), 0 1px 1px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--aui-shadow-inset);
   color: var(--ui-chkc-on-fill);
   pointer-events: none;
-  transition: background-color 160ms ease, box-shadow 160ms ease, transform 160ms var(--ui-chkc-ease);
+  transition: background-color 160ms var(--aui-ease), box-shadow 160ms var(--aui-ease), transform 160ms var(--ui-chkc-ease);
 }
-.ui-chkc__row:hover .ui-chkc__input:not(:checked):not(:indeterminate):not(:disabled) + .ui-chkc__box { box-shadow: inset 0 0 0 1px var(--ui-chkc-edge-hover), 0 1px 1px rgba(0, 0, 0, 0.04); }
+.ui-chkc__row:hover .ui-chkc__input:not(:checked):not(:indeterminate):not(:disabled) + .ui-chkc__box { box-shadow: var(--aui-shadow-inset-strong); }
 .ui-chkc__input:active:not(:disabled) + .ui-chkc__box { transform: scale(0.9); }
 .ui-chkc__input:is(:checked, :indeterminate) + .ui-chkc__box { background: var(--ui-chkc-fill); box-shadow: none; }
 .ui-chkc__input:focus-visible + .ui-chkc__box { outline: 2px solid var(--ui-chkc-focus); outline-offset: 2px; }
-.ui-chkc[data-invalid] .ui-chkc__input:not(:checked) + .ui-chkc__box { box-shadow: inset 0 0 0 1px var(--ui-chkc-danger); }
+.ui-chkc[data-invalid] .ui-chkc__input:not(:checked) + .ui-chkc__box { box-shadow: var(--aui-shadow-danger); }
 
 /* The check draws itself; the dash grows from the middle */
 .ui-chkc__mark { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -172,10 +170,10 @@ const css = /* css */ `
 /* Card: a bordered row, clickable as a whole – a soft shadow on hover; checked, it takes a faint gray fill (no dark edge) */
 .ui-chkc[data-variant="card"] .ui-chkc__row {
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--aui-radius);
   background: var(--ui-chkc-surface);
   box-shadow: var(--ui-chkc-card-shadow);
-  transition: box-shadow 200ms ease, background-color 200ms ease;
+  transition: box-shadow 200ms var(--aui-ease), background-color 200ms var(--aui-ease);
 }
 .ui-chkc[data-variant="card"]:not([data-disabled]) .ui-chkc__row:hover { box-shadow: var(--ui-chkc-card-shadow-hover); }
 .ui-chkc[data-variant="card"] .ui-chkc__row:has(.ui-chkc__input:checked) { background: var(--ui-chkc-card-wash); box-shadow: var(--ui-chkc-card-shadow-on); }
@@ -187,7 +185,7 @@ const css = /* css */ `
 @media (pointer: coarse) {
   .ui-chkc { font-size: 15px; line-height: 22px; }
   .ui-chkc__control { width: 20px; height: 22px; }
-  .ui-chkc__box { width: 20px; height: 20px; border-radius: 5.5px; }
+  .ui-chkc__box { width: 20px; height: 20px; border-radius: var(--aui-radius-sm); }
   .ui-chkc__mark { width: 18px; height: 18px; }
 }
 
@@ -197,22 +195,5 @@ const css = /* css */ `
 
 @media (prefers-reduced-motion: reduce) {
   .ui-chkc *, .ui-chkc__row { transition-duration: 1ms !important; animation-duration: 1ms !important; }
-}
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-chkc {
-  --ui-chkc-ink: var(--aui-ink, rgba(255, 255, 255, 0.9));
-  --ui-chkc-subtle: var(--aui-muted, rgba(255, 255, 255, 0.46));
-  --ui-chkc-surface: var(--aui-surface, #1c1c1e);
-  --ui-chkc-edge: var(--aui-border-strong, rgba(255, 255, 255, 0.22));
-  --ui-chkc-edge-hover: rgba(255, 255, 255, 0.36);
-  --ui-chkc-fill: var(--aui-primary, rgba(255, 255, 255, 0.9));
-  --ui-chkc-on-fill: var(--aui-on-primary, #161618);
-  --ui-chkc-card-shadow: 0 0 0 0.5px var(--aui-border, rgba(255, 255, 255, 0.14)), 0 1px 2px 0 rgba(0, 0, 0, 0.4);
-  --ui-chkc-card-shadow-hover: 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 6px 14px -6px rgba(0, 0, 0, 0.45);
-  --ui-chkc-card-shadow-on: 0 0 0 0.5px rgba(255, 255, 255, 0.18), 0 1px 2px 0 rgba(0, 0, 0, 0.4);
-  --ui-chkc-card-wash: rgba(255, 255, 255, 0.045);
-  --ui-chkc-danger: var(--aui-danger, #ff8a7a);
-  --ui-chkc-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
 }
 `;

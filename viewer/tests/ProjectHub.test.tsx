@@ -39,6 +39,7 @@ async function open(vault='first') {
   await click('项目总览')
 }
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   setLanguage('zh-CN')
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
   HTMLDialogElement.prototype.showModal = function () { this.open=true }

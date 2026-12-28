@@ -81,10 +81,10 @@ export function Loading({ label = "Loading", className, children, ...rest }: Loa
 const css = /* css */ `
 /* Colors and motion as variables – override them on .ui-sklc (see Theming in the docs) */
 .ui-sklc {
-  --ui-sklc-fill: rgba(0, 0, 0, 0.06);
-  --ui-sklc-sheen: rgba(255, 255, 255, 0.7);
+  --ui-sklc-fill: var(--aui-selected);
+  --ui-sklc-sheen: var(--aui-sheen);
   --ui-sklc-speed: 1.6s;
-  --ui-sklc-ease: var(--aui-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  --ui-sklc-ease: var(--aui-ease);
 
   position: relative;
   display: block;
@@ -92,7 +92,7 @@ const css = /* css */ `
   box-sizing: border-box;
   max-width: 100%;
   overflow: hidden;
-  border-radius: var(--aui-radius-sm, 6px);
+  border-radius: var(--aui-radius-sm);
   background: var(--ui-sklc-fill);
 }
 /* The sheen: every skeleton sweeps at the same time, so a whole list breathes as one */
@@ -110,16 +110,10 @@ const css = /* css */ `
 .ui-sklc__line { display: flex; align-items: center; min-width: 0; max-width: 100%; }
 
 /* The wrapper fades in a beat late – a load under 150ms never shows the skeletons at all */
-.ui-sklc-loading { --ui-sklc-delay: 150ms; animation: ui-sklc-in 300ms ease var(--ui-sklc-delay) both; }
+.ui-sklc-loading { --ui-sklc-delay: 150ms; animation: ui-sklc-in 300ms var(--aui-ease) var(--ui-sklc-delay) both; }
 @keyframes ui-sklc-in { from { opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
   .ui-sklc::after { display: none; }
-}
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-sklc {
-  --ui-sklc-fill: rgba(255, 255, 255, 0.09);
-  --ui-sklc-sheen: rgba(255, 255, 255, 0.06);
 }
 `;

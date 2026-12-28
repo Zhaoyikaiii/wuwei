@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
-import {AssistantRuntimeProvider, useExternalStoreRuntime, type ThreadMessage} from '@assistant-ui/react'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, test, vi} from 'vitest'
-import {HerdrActivity, HerdrActivityUI} from '../src/HerdrActivity'
+import {HerdrActivity} from '../src/HerdrActivity'
 import {setLanguage} from '../src/i18n'
 import {PersonalAgentPanel} from '../src/PersonalAgentPanel'
 
@@ -78,10 +77,7 @@ test('keeps live tool progress across queue updates and replaces it with the per
 })
 
 function Receipt() {
-  const runtime = useExternalStoreRuntime<ThreadMessage>({messages: [], onNew: async () => {}})
-  return <AssistantRuntimeProvider runtime={runtime}>
-    <HerdrActivityUI />
-    <HerdrActivity since={1000} data={{
+  return <HerdrActivity since={1000} data={{
       agent: {id: 'a', machine: 'local', provider: 'codex', state: 'working'}, observed_ms: 3000,
       events: [{kind: 'status', state: 'working', at: 1500}],
       tools: [
@@ -90,7 +86,6 @@ function Receipt() {
         {name: 'read', started_ms: 1700, state: 'started'},
       ],
     }} />
-  </AssistantRuntimeProvider>
 }
 
 test('merges structured Codex tools with session events and excludes calls predating the message', async () => {

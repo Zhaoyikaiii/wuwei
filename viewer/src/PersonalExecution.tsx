@@ -4,7 +4,7 @@ import {useBotMachine} from './machineBot'
 import {SessionActions} from './SessionActions'
 import {useQuery} from '@tanstack/react-query'
 import {getPersonalExecution, type PersonalChatAgent, type PersonalChatMessage, type PersonalExecution} from './api'
-import {activityTime, executionStep, HerdrActivity, HerdrActivityUI} from './HerdrActivity'
+import {activityTime, executionStep, HerdrActivity} from './HerdrActivity'
 import {Icon} from './Icon'
 import {tr} from './i18n'
 import {Modal} from './Search'
@@ -82,7 +82,6 @@ export function ExecutionProvider({request, children}: {request?: PersonalChatMe
     if (active?.status === 'done') void refetch({cancelRefetch: false})
   }, [active?.id, active?.status, refetch])
   return <Receipt value={active && {request: active, query, hide: () => setHidden(active.id)}}>
-    <HerdrActivityUI />
     {children}
   </Receipt>
 }

@@ -67,8 +67,8 @@ export function Separator({ orientation = "horizontal", decorative = true, label
 const css = /* css */ `
 /* Colors as variables – override them on .ui-sepc (see Theming in the docs) */
 .ui-sepc {
-  --ui-sepc-line: var(--aui-border, rgba(0, 0, 0, 0.06));
-  --ui-sepc-text: var(--aui-muted, rgba(0, 0, 0, 0.45));
+  --ui-sepc-line: var(--aui-border);
+  --ui-sepc-text: var(--aui-muted);
   --ui-sepc-weight: 0.5px;
   flex: none;
   box-sizing: border-box;
@@ -98,7 +98,7 @@ const css = /* css */ `
   gap: 10px;
   width: 100%;
   min-width: 0;
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   font-size: 12px;
   line-height: 16px;
   color: var(--ui-sepc-text);
@@ -122,11 +122,5 @@ const css = /* css */ `
 /* Windows high contrast: the line keeps a system color */
 @media (forced-colors: active) {
   .ui-sepc { --ui-sepc-line: CanvasText; }
-}
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-sepc {
-  --ui-sepc-line: var(--aui-border, rgba(255, 255, 255, 0.08));
-  --ui-sepc-text: var(--aui-muted, rgba(255, 255, 255, 0.45));
 }
 `;

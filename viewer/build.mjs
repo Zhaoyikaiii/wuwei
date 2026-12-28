@@ -50,15 +50,12 @@ for (const output of Object.values(result.metafile.outputs)) {
   }
 }
 const sections = [...packages].map((dir) => {
-  const {name, version, license} = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+  const {name, version} = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
   const id = name + '@' + version
   const files = readdirSync(dir).filter((f) => /^(licen[cs]e|notice|copying)(\.|$)/i.test(f)).sort()
   const notices = files.map((f) => readFileSync(join(dir, f), 'utf8').trimEnd())
   if (!files.some((f, i) => !/^notice/i.test(f) && notices[i])) {
-    if (name !== 'use-composed-ref' || version !== '1.4.0' || license !== 'MIT') {
-      throw new Error('Missing license file for ' + id)
-    }
-    notices.unshift(readFileSync(new URL('./THIRD-PARTY-NOTICES-EXTRA.txt', import.meta.url), 'utf8').trimEnd())
+    throw new Error('Missing license file for ' + id)
   }
   return id + '\n\n' + notices.join('\n\n')
 }).sort()

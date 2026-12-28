@@ -185,7 +185,7 @@ export function SchemaGraph({overview, selection, onSelect}: {
               <path d="M0 1.5L9 5L0 8.5L2 5Z" fill="currentColor" />
             </marker>
             <marker id="schema-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0 1.5L9 5L0 8.5L2 5Z" fill="var(--accent)" />
+              <path d="M0 1.5L9 5L0 8.5L2 5Z" fill="var(--aui-accent)" />
             </marker>
           </defs>
           {layout.edges.map(edge => {
@@ -247,7 +247,7 @@ export function SchemaGraph({overview, selection, onSelect}: {
           const selected = selection?.kind === 'entity' && selection.id === node.id
           const highlighted = connectedNodes ? connectedNodes.has(node.id) : false
           const dimmed = connectedNodes ? !highlighted : false
-          const color = node.wildcard ? 'var(--muted)' : typeColor(node.id)
+          const color = node.wildcard ? 'var(--aui-secondary)' : typeColor(node.id)
           return (
             <article
               key={node.id}

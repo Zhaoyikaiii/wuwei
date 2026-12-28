@@ -15,15 +15,13 @@ export function Appearance() {
         <CardContent>
           <div style={{display: 'flex', flexDirection: 'column', gap: 12}}>
             <SegmentedControl<Theme>
-              size="sm"
-              variant="tray"
-              value={theme}
-              onChange={setTheme}
+              selected={theme}
+              onSelect={setTheme}
               aria-label={tr('明暗模式')}
-              options={[
-                {value: 'system', label: tr('跟随系统')},
-                {value: 'light', label: tr('浅色')},
-                {value: 'dark', label: tr('深色')},
+              items={[
+                {id: 'system', label: tr('跟随系统')},
+                {id: 'light', label: tr('浅色')},
+                {id: 'dark', label: tr('深色')},
               ]}
             />
             <LanguageSelect />

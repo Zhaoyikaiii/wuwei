@@ -13,7 +13,7 @@ import {
 /*
  * Avatar – a single self-contained file, clean style.
  * A person's picture, falling back to their initials on a soft color of their own; workspaces as rounded squares; an
- * agent as its own pixel mark that twinkles while it works; a status dot; and AvatarGroup, which overlaps them and
+ * agent with its own pixel mark, a status dot, and AvatarGroup, which overlaps them and
  * ends in +N.
  * The styles are injected below, so no extra files are needed.
  */
@@ -37,8 +37,6 @@ export type AvatarProps = Omit<ComponentPropsWithRef<"span">, "children"> & {
   seed?: string;
   /** agent: the mark's color – blue when left out */
   color?: string;
-  /** agent: the mark twinkles in a wave while the agent works */
-  working?: boolean;
 };
 
 export function Avatar({
@@ -50,7 +48,6 @@ export function Avatar({
   kind = "person",
   seed,
   color,
-  working,
   className,
   style,
   ...rest
@@ -82,7 +79,6 @@ export function Avatar({
         data-kind={agent ? "agent" : "person"}
         data-hue={agent || !key ? undefined : hueOf(key)}
         data-ready={ready ? "" : undefined}
-        data-working={agent && working ? "" : undefined}
         role={label ? "img" : undefined}
         aria-label={label}
         aria-hidden={label ? undefined : true}
@@ -210,9 +206,6 @@ function Initials({ name }: { name: string }) {
 
 /* ---------- The agent's pixel mark ---------- */
 
-/** Twinkle order of the mark – a diagonal wave from the top left */
-const WAVE = [0, 120, 240, 120, 240, 360, 240, 360, 480];
-
 /** An agent's own 3×3 pattern, mirrored left to right, from its id – never fewer than five squares */
 const pattern = (id: string) => {
   let h = 0;
@@ -234,7 +227,7 @@ function Mark({ cells }: { cells: number[] }) {
   return (
     <span className="ui-avtc__mark" aria-hidden="true">
       {cells.map((on, i) => (
-        <i key={i} data-on={on ? "" : undefined} style={{ animationDelay: `${WAVE[i]}ms` }} />
+        <i key={i} data-on={on ? "" : undefined} />
       ))}
     </span>
   );
@@ -246,22 +239,15 @@ const css = /* css */ `
 /* Colors as variables – override them on .ui-avtc or .ui-avtc__group (see Theming in the docs) */
 .ui-avtc,
 .ui-avtc__group {
-  --ui-avtc-ink: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-avtc-text: rgba(0, 0, 0, 0.61);
-  --ui-avtc-fill: var(--aui-subtle, rgba(0, 0, 0, 0.06));
-  --ui-avtc-tile: var(--aui-surface, #ffffff);
-  --ui-avtc-edge: rgba(0, 0, 0, 0.08);
-  /* The ring that cuts each avatar out of the one before – set it to the background the group sits on */
-  --ui-avtc-ring: var(--aui-surface, #ffffff);
-  --ui-avtc-mark: rgba(0, 96, 226, 0.78);
-  --ui-avtc-online: var(--aui-green, #5fc88a);
-  --ui-avtc-away: var(--aui-amber, #e8b000);
-  --ui-avtc-busy: var(--aui-red, #f04438);
-  /* The soft colors behind initials: lightness and saturation of the tint and of the letters */
-  --ui-avtc-bg-l: 93%;
-  --ui-avtc-bg-s: 70%;
-  --ui-avtc-fg-l: 36%;
-  --ui-avtc-fg-s: 48%;
+  --ui-avtc-ink: var(--aui-ink);
+  --ui-avtc-text: var(--aui-secondary);
+  --ui-avtc-fill: var(--aui-subtle);
+  --ui-avtc-tile: var(--aui-surface);
+  --ui-avtc-ring: var(--aui-surface);
+  --ui-avtc-mark: var(--aui-info);
+  --ui-avtc-online: var(--aui-success);
+  --ui-avtc-away: var(--aui-warning);
+  --ui-avtc-busy: var(--aui-danger);
 
   --s: 32px;
   --fs: 12px;
@@ -281,7 +267,7 @@ const css = /* css */ `
   width: var(--s);
   height: var(--s);
   vertical-align: middle;
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }
@@ -292,26 +278,26 @@ const css = /* css */ `
   overflow: hidden;
   width: 100%;
   height: 100%;
-  border-radius: 50%;
+  border-radius: var(--aui-radius-round);
   background: var(--ui-avtc-fill);
   color: var(--ui-avtc-text);
 }
 /* Rounded squares keep the same curve at every size: a quarter of the side */
-.ui-avtc[data-shape="square"] .ui-avtc__face { border-radius: calc(var(--s) / 4); }
+.ui-avtc[data-shape="square"] .ui-avtc__face { border-radius: var(--aui-radius); }
 
 /* Initials sit on a soft color of their own, picked from the name */
 .ui-avtc[data-hue] .ui-avtc__face {
-  background: hsl(var(--h) var(--ui-avtc-bg-s) var(--ui-avtc-bg-l));
-  color: hsl(var(--h) var(--ui-avtc-fg-s) var(--ui-avtc-fg-l));
+  background: color-mix(in srgb, var(--ui-avtc-tint) 9%, var(--aui-surface));
+  color: color-mix(in srgb, var(--ui-avtc-tint) 30%, var(--aui-ink));
 }
-.ui-avtc[data-hue="0"] { --h: 214; }
-.ui-avtc[data-hue="1"] { --h: 152; }
-.ui-avtc[data-hue="2"] { --h: 40; }
-.ui-avtc[data-hue="3"] { --h: 22; }
-.ui-avtc[data-hue="4"] { --h: 330; }
-.ui-avtc[data-hue="5"] { --h: 268; }
-.ui-avtc[data-hue="6"] { --h: 174; }
-.ui-avtc[data-hue="7"] { --h: 196; }
+.ui-avtc[data-hue="0"] { --ui-avtc-tint: var(--aui-node-0); }
+.ui-avtc[data-hue="1"] { --ui-avtc-tint: var(--aui-node-5); }
+.ui-avtc[data-hue="2"] { --ui-avtc-tint: var(--aui-node-2); }
+.ui-avtc[data-hue="3"] { --ui-avtc-tint: var(--aui-node-7); }
+.ui-avtc[data-hue="4"] { --ui-avtc-tint: var(--aui-node-4); }
+.ui-avtc[data-hue="5"] { --ui-avtc-tint: var(--aui-node-3); }
+.ui-avtc[data-hue="6"] { --ui-avtc-tint: var(--aui-node-1); }
+.ui-avtc[data-hue="7"] { --ui-avtc-tint: var(--aui-node-9); }
 
 .ui-avtc__initials {
   grid-area: 1 / 1;
@@ -335,7 +321,7 @@ const css = /* css */ `
   height: 100%;
   object-fit: cover;
   opacity: 0;
-  transition: opacity 180ms ease;
+  transition: opacity 180ms var(--aui-ease);
 }
 .ui-avtc[data-ready] .ui-avtc__img { opacity: 1; }
 .ui-avtc[data-ready] .ui-avtc__initials { visibility: hidden; }
@@ -347,7 +333,7 @@ const css = /* css */ `
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 0.5px var(--ui-avtc-edge);
+  box-shadow: var(--aui-shadow-inset);
   pointer-events: none;
 }
 
@@ -361,19 +347,12 @@ const css = /* css */ `
   gap: var(--gap);
 }
 .ui-avtc__mark i {
-  border-radius: calc(var(--sq) / 4);
+  border-radius: var(--aui-radius-dot);
   background: var(--ui-avtc-mark);
   opacity: 0;
-  transition: opacity 240ms ease;
+  transition: opacity 240ms var(--aui-ease);
 }
 .ui-avtc__mark i[data-on] { opacity: 1; }
-/* Working: every square twinkles, in a diagonal wave */
-.ui-avtc[data-working] .ui-avtc__mark i { animation: ui-avtc-pixel 1.2s ease-in-out infinite both; }
-.ui-avtc[data-working] .ui-avtc__mark i:not([data-on]) { opacity: 0.16; }
-@keyframes ui-avtc-pixel {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.2; }
-}
 
 /* Status: a dot on the corner, cut out of the avatar by a ring in the background color */
 .ui-avtc__status {
@@ -382,9 +361,9 @@ const css = /* css */ `
   bottom: 0;
   width: var(--dot);
   height: var(--dot);
-  border-radius: 50%;
+  border-radius: var(--aui-radius-round);
   background: var(--ui-avtc-online);
-  box-shadow: 0 0 0 1.5px var(--ui-avtc-ring);
+  box-shadow: var(--aui-shadow-cutout);
 }
 .ui-avtc[data-shape="square"] .ui-avtc__status { inset-inline-end: -2px; bottom: -2px; }
 .ui-avtc__status[data-status="away"] { background: var(--ui-avtc-away); }
@@ -397,7 +376,7 @@ const css = /* css */ `
   vertical-align: middle;
   isolation: isolate;
 }
-.ui-avtc__group > .ui-avtc .ui-avtc__face { box-shadow: 0 0 0 2px var(--ui-avtc-ring); }
+.ui-avtc__group > .ui-avtc .ui-avtc__face { box-shadow: var(--aui-shadow-cutout); }
 .ui-avtc__group > :is(.ui-avtc, .ui-avtc__more) + :is(.ui-avtc, .ui-avtc__more) { margin-inline-start: calc(var(--s) / -4); }
 .ui-avtc__more {
   display: inline-grid;
@@ -406,11 +385,11 @@ const css = /* css */ `
   min-width: var(--s);
   height: var(--s);
   padding: 0 4px;
-  border-radius: 999px;
+  border-radius: var(--aui-radius-round);
   /* The gray tint laid over the ring color, so the face behind it doesn't show through */
   background: linear-gradient(var(--ui-avtc-fill), var(--ui-avtc-fill)), var(--ui-avtc-ring);
-  box-shadow: 0 0 0 2px var(--ui-avtc-ring);
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  box-shadow: var(--aui-shadow-cutout);
+  font-family: var(--aui-font);
   font-size: var(--fs);
   font-weight: 500;
   line-height: 1;
@@ -419,30 +398,10 @@ const css = /* css */ `
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
-.ui-avtc__more[data-shape="square"] { border-radius: calc(var(--s) / 4); }
+.ui-avtc__more[data-shape="square"] { border-radius: var(--aui-radius); }
 
 @media (prefers-reduced-motion: reduce) {
   .ui-avtc__img { transition: none; }
   .ui-avtc__mark i { transition: none; }
-  .ui-avtc[data-working] .ui-avtc__mark i { animation: none; }
-  .ui-avtc[data-working] .ui-avtc__mark i:not([data-on]) { opacity: 0; }
-}
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) :is(.ui-avtc, .ui-avtc__group) {
-  --ui-avtc-ink: var(--aui-ink, rgba(255, 255, 255, 0.9));
-  --ui-avtc-text: rgba(255, 255, 255, 0.62);
-  --ui-avtc-fill: var(--aui-subtle, rgba(255, 255, 255, 0.08));
-  --ui-avtc-tile: var(--aui-surface, #1c1c1e);
-  --ui-avtc-edge: rgba(255, 255, 255, 0.1);
-  --ui-avtc-ring: var(--aui-surface, #1c1c1e);
-  --ui-avtc-mark: rgba(77, 141, 255, 0.85);
-  --ui-avtc-online: var(--aui-green, #7dcf9f);
-  --ui-avtc-away: var(--aui-amber, #e6c24d);
-  --ui-avtc-busy: var(--aui-red, #ff6b5f);
-  --ui-avtc-bg-l: 24%;
-  --ui-avtc-bg-s: 28%;
-  --ui-avtc-fg-l: 80%;
-  --ui-avtc-fg-s: 60%;
 }
 `;

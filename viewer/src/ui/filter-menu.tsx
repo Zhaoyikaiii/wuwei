@@ -343,34 +343,33 @@ function useSmoothHeight(inner: RefObject<HTMLElement | null>) {
 const css = /* css */ `
 /* Colors and motion as variables – override them on .ui-fmc */
 .ui-fmc {
-  --ui-fmc-card: #ffffff;
-  --ui-fmc-ink: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-fmc-strong: var(--aui-ink, #000000);
-  --ui-fmc-text: var(--aui-muted, rgba(0, 0, 0, 0.61));
-  --ui-fmc-muted: var(--aui-muted, rgba(0, 0, 0, 0.45));
-  --ui-fmc-faint: var(--aui-placeholder, rgba(0, 0, 0, 0.27));
-  --ui-fmc-icon: var(--aui-muted, rgba(0, 0, 0, 0.447));
-  --ui-fmc-line: var(--aui-border, rgba(0, 0, 0, 0.06));
-  --ui-fmc-fill: rgba(0, 0, 0, 0.06);
-  --ui-fmc-fill-strong: rgba(0, 0, 0, 0.1);
-  --ui-fmc-wash: var(--aui-subtle, rgba(0, 0, 0, 0.03));
-  --ui-fmc-box-ring: var(--aui-border-strong, rgba(0, 0, 0, 0.22));
-  --ui-fmc-accent: rgba(0, 96, 226, 0.765);
-  --ui-fmc-check: #ffffff;
-  --ui-fmc-focus: var(--aui-focus, rgba(0, 96, 226, 0.7));
+  --ui-fmc-card: var(--aui-surface);
+  --ui-fmc-ink: var(--aui-ink);
+  --ui-fmc-strong: var(--aui-ink);
+  --ui-fmc-text: var(--aui-muted);
+  --ui-fmc-muted: var(--aui-muted);
+  --ui-fmc-faint: var(--aui-placeholder);
+  --ui-fmc-icon: var(--aui-muted);
+  --ui-fmc-line: var(--aui-border);
+  --ui-fmc-fill: var(--aui-selected);
+  --ui-fmc-fill-strong: var(--aui-border-strong);
+  --ui-fmc-wash: var(--aui-subtle);
+  --ui-fmc-accent: var(--aui-accent);
+  --ui-fmc-check: var(--aui-on-accent);
+  --ui-fmc-focus: var(--aui-focus);
   /* Strokes are shadows: a 0.5px hairline plus a soft lift */
-  --ui-fmc-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 1px -1px rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  --ui-fmc-ease: var(--aui-ease, cubic-bezier(0.22, 1, 0.36, 1));
-  --ui-fmc-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ui-fmc-shadow: var(--aui-shadow-popover);
+  --ui-fmc-ease: var(--aui-ease);
+  --ui-fmc-spring: var(--aui-ease);
   box-sizing: border-box;
   width: 100%;
   max-width: 400px;
   container-type: inline-size;
   overflow: hidden;
-  border-radius: var(--aui-radius-lg, 10px);
-  background: var(--aui-surface, var(--ui-fmc-card));
-  box-shadow: var(--aui-shadow-card, var(--ui-fmc-shadow));
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  border-radius: var(--aui-radius-lg);
+  background: var(--aui-surface);
+  box-shadow: var(--aui-shadow-card);
+  font-family: var(--aui-font);
   font-size: 13px;
   line-height: 20px;
   font-weight: 400;
@@ -391,11 +390,11 @@ const css = /* css */ `
   flex: none;
   height: 28px;
   padding: 0 8px !important;
-  border-radius: calc(var(--aui-radius-sm, 5px) + 1px);
+  border-radius: var(--aui-radius-sm);
   font-size: 13px;
   font-weight: 500;
   color: var(--ui-fmc-text);
-  transition: color 160ms ease, background-color 160ms ease;
+  transition: color 160ms var(--aui-ease), background-color 160ms var(--aui-ease);
 }
 .ui-fmc__clear:hover:not(:disabled) { background: var(--ui-fmc-wash); color: var(--ui-fmc-ink); }
 .ui-fmc__clear:disabled { color: var(--ui-fmc-faint); cursor: default; }
@@ -414,8 +413,8 @@ const css = /* css */ `
   gap: 2px;
   height: 24px;
   padding: 0 3px 0 8px;
-  border-radius: calc(var(--aui-radius-sm, 5px) + 1px);
-  background: var(--aui-subtle, var(--ui-fmc-fill));
+  border-radius: var(--aui-radius-sm);
+  background: var(--aui-subtle);
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
@@ -430,9 +429,9 @@ const css = /* css */ `
   flex: none;
   width: 18px;
   height: 18px;
-  border-radius: calc(var(--aui-radius-sm, 5px) - 1px);
+  border-radius: var(--aui-radius-sm);
   color: var(--ui-fmc-icon);
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color 140ms var(--aui-ease), color 140ms var(--aui-ease);
 }
 .ui-fmc__chip-x:hover { background: var(--ui-fmc-fill); color: var(--ui-fmc-ink); }
 .ui-fmc__chip-x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
@@ -449,9 +448,9 @@ const css = /* css */ `
   width: 100%;
   height: 32px;
   padding: 0 8px !important;
-  border-radius: calc(var(--aui-radius-sm, 5px) + 1px);
+  border-radius: var(--aui-radius-sm);
   /* Hover comes in crisp and fades out when the pointer moves on */
-  transition: background-color 140ms ease;
+  transition: background-color 140ms var(--aui-ease);
 }
 .ui-fmc__group-head:hover { background: var(--ui-fmc-wash); transition-duration: 90ms; }
 .ui-fmc__group-head:focus-visible, .ui-fmc__option:focus-visible { outline-offset: -2px; }
@@ -484,7 +483,7 @@ const css = /* css */ `
   overflow: hidden;
   padding: 0;
   opacity: 0;
-  transition: opacity 220ms ease, padding 320ms var(--ui-fmc-ease);
+  transition: opacity 220ms var(--aui-ease), padding 320ms var(--ui-fmc-ease);
 }
 .ui-fmc__group[data-open] .ui-fmc__panel-inner { opacity: 1; padding: 0 0 4px; }
 /* A long list scrolls inside the open group, so the card keeps a sane height */
@@ -498,13 +497,13 @@ const css = /* css */ `
   width: 100%;
   height: 32px;
   padding: 0 8px 0 32px !important;
-  border-radius: calc(var(--aui-radius-sm, 5px) + 1px);
+  border-radius: var(--aui-radius-sm);
   color: var(--ui-fmc-ink);
-  transition: background-color 140ms ease;
+  transition: background-color 140ms var(--aui-ease);
 }
 .ui-fmc__option:hover { background: var(--ui-fmc-wash); transition-duration: 90ms; }
 .ui-fmc__option-label { min-width: 0; text-align: start; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ui-fmc__option-dot { flex: none; width: 8px; height: 8px; border-radius: 3px; }
+.ui-fmc__option-dot { flex: none; width: 8px; height: 8px; border-radius: var(--aui-radius-sm); }
 /* Checkbox: 14px with a hairline, blue when picked; the check draws itself in */
 .ui-fmc__box {
   display: grid;
@@ -512,10 +511,10 @@ const css = /* css */ `
   flex: none;
   width: 14px;
   height: 14px;
-  border-radius: 4px;
+  border-radius: var(--aui-radius-sm);
   background: var(--ui-fmc-card);
-  box-shadow: inset 0 0 0 0.5px var(--ui-fmc-box-ring), 0 1px 1px 0 rgba(0, 0, 0, 0.04);
-  transition: background-color 160ms ease, box-shadow 160ms ease;
+  box-shadow: var(--aui-shadow-inset);
+  transition: background-color 160ms var(--aui-ease), box-shadow 160ms var(--aui-ease);
 }
 .ui-fmc__box svg {
   width: 12px;
@@ -554,7 +553,7 @@ const css = /* css */ `
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  border-radius: calc(var(--aui-radius-sm, 5px) - 1px);
+  border-radius: var(--aui-radius-sm);
   background: var(--ui-fmc-card);
   box-shadow: var(--ui-fmc-shadow);
   font-family: inherit;
@@ -580,31 +579,11 @@ const css = /* css */ `
   .ui-fmc__chip-x { width: 26px; height: 26px; }
   .ui-fmc__group-head { height: 44px; }
   .ui-fmc__option { height: 44px; }
-  .ui-fmc__box { width: 18px; height: 18px; border-radius: 5px; }
+  .ui-fmc__box { width: 18px; height: 18px; border-radius: var(--aui-radius-sm); }
   .ui-fmc__box svg { width: 14px; height: 14px; }
   .ui-fmc__hints { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ui-fmc *, .ui-fmc *::before, .ui-fmc *::after { animation: none !important; transition: none !important; }
-}
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-fmc {
-  --ui-fmc-card: #1c1c1e;
-  --ui-fmc-ink: var(--aui-ink, rgba(255, 255, 255, 0.9));
-  --ui-fmc-strong: var(--aui-ink, #ffffff);
-  --ui-fmc-text: var(--aui-muted, rgba(255, 255, 255, 0.62));
-  --ui-fmc-muted: var(--aui-muted, rgba(255, 255, 255, 0.46));
-  --ui-fmc-faint: var(--aui-placeholder, rgba(255, 255, 255, 0.3));
-  --ui-fmc-icon: var(--aui-muted, rgba(255, 255, 255, 0.5));
-  --ui-fmc-line: var(--aui-border, rgba(255, 255, 255, 0.08));
-  --ui-fmc-fill: rgba(255, 255, 255, 0.08);
-  --ui-fmc-fill-strong: rgba(255, 255, 255, 0.13);
-  --ui-fmc-wash: var(--aui-subtle, rgba(255, 255, 255, 0.04));
-  --ui-fmc-box-ring: var(--aui-border-strong, rgba(255, 255, 255, 0.28));
-  --ui-fmc-accent: var(--aui-blue, #4fb0fe);
-  --ui-fmc-check: #ffffff;
-  --ui-fmc-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
-  --ui-fmc-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.4);
 }
 `;

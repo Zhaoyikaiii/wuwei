@@ -5,7 +5,7 @@ export interface GlobalData { nodes: GlobalNode[]; edges: GlobalEdge[] }
 
 export const nodeTypeLabel = (type: string) => (type === 'note' ? tr('笔记') : type)
 // Color slots are stable across theme changes so cached layouts can be reused.
-export const nodeColors = Array.from({length: 10}, (_, i) => `--node-${i}`)
+export const nodeColors = Array.from({length: 10}, (_, i) => `--aui-node-${i}`)
 
 function typeIndex(key: string) {
   if (key === 'note' || !key) return nodeColors.length - 1

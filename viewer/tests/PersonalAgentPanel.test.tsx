@@ -1567,7 +1567,7 @@ test('desktop clears stale events on errors, recovers and discards mismatched re
   expect(view().querySelector('.execution-line')).toBeNull()
 })
 
-test('assistant-ui pairs simultaneous calls by ID and keeps real statuses with no terminal output', async () => {
+test('the activity log pairs simultaneous calls by ID and keeps real statuses with no terminal output', async () => {
   await renderExecution(id => preview(id, {events: [
     {kind: 'status', at: 500, state: 'working'},
     {kind: 'tool', call_id: 'a', at: 1000, state: 'started', title: 'Build'},

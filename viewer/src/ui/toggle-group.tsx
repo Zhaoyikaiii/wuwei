@@ -186,17 +186,16 @@ function toList<T extends string>(v: T | T[] | null | undefined): T[] {
 const css = /* css */ `
 /* Colors as variables – override them on .ui-tglc (see Theming in the docs) */
 .ui-tglc {
-  --ui-tglc-ink: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-tglc-text: var(--aui-muted, rgba(0, 0, 0, 0.61));
-  --ui-tglc-icon: var(--aui-muted, rgba(0, 0, 0, 0.447));
-  --ui-tglc-line: var(--aui-border, rgba(0, 0, 0, 0.06));
-  --ui-tglc-wash: var(--aui-subtle, rgba(0, 0, 0, 0.03));
-  --ui-tglc-fill: rgba(0, 0, 0, 0.06);
-  --ui-tglc-track: var(--aui-subtle, rgba(0, 0, 0, 0.04));
-  --ui-tglc-card: var(--aui-surface, #ffffff);
-  --ui-tglc-card-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 1px -1px rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  --ui-tglc-focus: var(--aui-focus, rgba(0, 96, 226, 0.7));
-  --ui-tglc-ease: cubic-bezier(0.25, 0.9, 0.3, 1);
+  --ui-tglc-ink: var(--aui-ink);
+  --ui-tglc-text: var(--aui-muted);
+  --ui-tglc-icon: var(--aui-muted);
+  --ui-tglc-wash: var(--aui-subtle);
+  --ui-tglc-fill: var(--aui-selected);
+  --ui-tglc-track: var(--aui-subtle);
+  --ui-tglc-card: var(--aui-surface);
+  --ui-tglc-card-shadow: var(--aui-shadow-popover);
+  --ui-tglc-focus: var(--aui-focus);
+  --ui-tglc-ease: var(--aui-ease);
   /* Size: md – 28px chips, 4px 10px */
   --ui-tglc-h: 28px;
   --ui-tglc-px: 10px;
@@ -205,7 +204,7 @@ const css = /* css */ `
   --ui-tglc-icon-size: 16px;
   --ui-tglc-gap: 8px;
   --ui-tglc-pad: 2px;
-  --ui-tglc-r: var(--aui-radius, 6px);
+  --ui-tglc-r: var(--aui-radius);
 
   box-sizing: border-box;
   display: inline-flex;
@@ -215,7 +214,7 @@ const css = /* css */ `
   max-width: 100%;
   min-width: 0;
   vertical-align: middle;
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   font-size: var(--ui-tglc-fs);
   font-weight: 500;
   line-height: var(--ui-tglc-lh);
@@ -252,7 +251,7 @@ const css = /* css */ `
   -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  transition: color 90ms ease, background-color 90ms ease, transform 160ms var(--ui-tglc-ease);
+  transition: color 90ms var(--aui-ease), background-color 90ms var(--aui-ease), transform 160ms var(--ui-tglc-ease);
 }
 .ui-tglc__item::before {
   content: "";
@@ -263,7 +262,7 @@ const css = /* css */ `
   opacity: 0;
   transform: scale(0.88);
   pointer-events: none;
-  transition: opacity 120ms ease, transform 200ms var(--ui-tglc-ease);
+  transition: opacity 120ms var(--aui-ease), transform 200ms var(--ui-tglc-ease);
 }
 .ui-tglc__item[aria-pressed="true"] { color: var(--ui-tglc-ink); }
 .ui-tglc__item[aria-pressed="true"]::before { opacity: 1; transform: none; }
@@ -277,7 +276,7 @@ const css = /* css */ `
 }
 
 .ui-tglc__icon, .ui-tglc__label { position: relative; z-index: 1; }
-.ui-tglc__icon { display: grid; flex: none; place-items: center; width: var(--ui-tglc-icon-size); height: var(--ui-tglc-icon-size); overflow: hidden; color: var(--ui-tglc-icon); transition: color 90ms ease; }
+.ui-tglc__icon { display: grid; flex: none; place-items: center; width: var(--ui-tglc-icon-size); height: var(--ui-tglc-icon-size); overflow: hidden; color: var(--ui-tglc-icon); transition: color 90ms var(--aui-ease); }
 .ui-tglc__icon svg, .ui-tglc__icon img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .ui-tglc__item[aria-pressed="true"] .ui-tglc__icon { color: var(--ui-tglc-ink); }
 @media (hover: hover) {
@@ -287,7 +286,7 @@ const css = /* css */ `
 .ui-tglc__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* Buttons (default): separate chips with a hairline; many of them wrap onto the next line */
-.ui-tglc[data-variant="buttons"] .ui-tglc__item { box-shadow: inset 0 0 0 0.5px var(--ui-tglc-line); }
+.ui-tglc[data-variant="buttons"] .ui-tglc__item { box-shadow: var(--aui-shadow-inset); }
 
 /* Tray: a compact light-gray track; pressed items are raised in white */
 .ui-tglc[data-variant="tray"] {
@@ -295,7 +294,7 @@ const css = /* css */ `
   gap: 0;
   padding: var(--ui-tglc-pad);
   overflow-x: auto;
-  border-radius: calc(var(--ui-tglc-r) + var(--ui-tglc-pad));
+  border-radius: var(--aui-radius);
   background: var(--ui-tglc-track);
   scrollbar-width: none;
 }
@@ -317,19 +316,5 @@ const css = /* css */ `
 @media (prefers-reduced-motion: reduce) {
   .ui-tglc__item, .ui-tglc__item::before, .ui-tglc__icon { transition: none; }
   .ui-tglc__item:active:not(:disabled) { transform: none; }
-}
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-tglc {
-  --ui-tglc-ink: var(--aui-ink, rgba(255, 255, 255, 0.9));
-  --ui-tglc-text: var(--aui-muted, rgba(255, 255, 255, 0.62));
-  --ui-tglc-icon: var(--aui-muted, rgba(255, 255, 255, 0.46));
-  --ui-tglc-line: var(--aui-border, rgba(255, 255, 255, 0.08));
-  --ui-tglc-wash: var(--aui-subtle, rgba(255, 255, 255, 0.04));
-  --ui-tglc-fill: rgba(255, 255, 255, 0.08);
-  --ui-tglc-track: var(--aui-subtle, rgba(255, 255, 255, 0.05));
-  --ui-tglc-card: var(--aui-surface, #2c2c2f);
-  --ui-tglc-card-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 1px 2px rgba(0, 0, 0, 0.4);
-  --ui-tglc-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
 }
 `;

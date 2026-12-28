@@ -134,7 +134,6 @@ const css = /* css */ `
    around it, so it reads on white, in dark mode and on a dark button alike */
 .ui-kbdc {
   --ui-kbdc-bg: color-mix(in srgb, currentColor 7%, transparent);
-  --ui-kbdc-edge: color-mix(in srgb, currentColor 6%, transparent);
   --h: 16px;
   --pad: 4px;
 
@@ -147,10 +146,10 @@ const css = /* css */ `
   height: var(--h);
   margin: 0;
   padding: 0 var(--pad);
-  border-radius: calc(var(--aui-radius-sm, 5px) - 1px);
+  border-radius: var(--aui-radius-sm);
   background: var(--ui-kbdc-bg);
-  box-shadow: inset 0 0 0 0.5px var(--ui-kbdc-edge);
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  box-shadow: var(--aui-shadow-inset);
+  font-family: var(--aui-font);
   font-size: 10.5px;
   font-weight: 500;
   font-style: normal;
@@ -165,7 +164,7 @@ const css = /* css */ `
 .ui-kbdc[data-size="md"] {
   --h: 20px;
   --pad: 5px;
-  border-radius: var(--aui-radius-sm, 5px);
+  border-radius: var(--aui-radius-sm);
   font-size: 12px;
 }
 
@@ -204,6 +203,5 @@ const css = /* css */ `
 /* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> – the tint follows the light text */
 :where(.dark, [data-theme="dark"]) .ui-kbdc {
   --ui-kbdc-bg: color-mix(in srgb, currentColor 10%, transparent);
-  --ui-kbdc-edge: color-mix(in srgb, currentColor 8%, transparent);
 }
 `;

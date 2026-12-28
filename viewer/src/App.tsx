@@ -1449,7 +1449,8 @@ function Workspace() {
                     {vaultLabel && <span className="stage-subtitle">{vaultLabel}</span>}
                   </div>
                   <div className="stage-actions">
-                    <Button size="sm" variant="ghost" icon={<Icon name="help" />} onClick={() => setDialog('help')}>
+                    <Button appearance="quiet" onClick={() => setDialog('help')}>
+                      <Icon name="help" />
                       {tr('快捷键说明')}
                     </Button>
                   </div>
@@ -1578,14 +1579,13 @@ function Workspace() {
                       icon={<Icon name="network" />}
                     />
                     <Button
-                      size="sm"
-                      variant={canvasDrawer ? 'primary' : 'secondary'}
-                      icon={<Icon name="message" />}
+                      appearance={canvasDrawer ? 'solid' : 'outline'}
                       onClick={() => {
                         captureSelection()
                         setCanvasDrawer(!canvasDrawer)
                       }}
                     >
+                      <Icon name="message" />
                       {tr('助手')}
                     </Button>
                   </div>
@@ -1646,7 +1646,7 @@ function Workspace() {
                       <div className="plot-message" role="alert">
                         <Icon name="network" />
                         <p>{loadError}</p>
-                        <Button size="sm" variant="secondary" onClick={() => setGraphRetry(v => v + 1)}>{tr('重新读取')}</Button>
+                        <Button onClick={() => setGraphRetry(v => v + 1)}>{tr('重新读取')}</Button>
                       </div>
                     ) : pulling ? (
                       <div className="plot-message" role="status">{tr('正在拉取…')}</div>
@@ -1685,7 +1685,7 @@ function Workspace() {
                           <div className="plot-message">
                             <Icon name="network" />
                             <h2>{data.nodes.length ? tr('没有匹配的笔记') : tr('还没有已索引的笔记')}</h2>
-                            {!!data.nodes.length && <Button size="sm" variant="secondary" onClick={() => (hasFilter ? clear() : chooseFolder(''))}>{tr('清除筛选')}</Button>}
+                            {!!data.nodes.length && <Button onClick={() => (hasFilter ? clear() : chooseFolder(''))}>{tr('清除筛选')}</Button>}
                           </div>
                         )}
                       </>

@@ -371,11 +371,11 @@ if (process.env.WUWEI_ANGLE_DIR) test('ANGLE / SwiftShader 编译三组着色器
   const renderer = graphRenderer(surface, overlay, g, () => {}, new AbortController().signal)
   p.width = 300; p.height = 200
   p.x.fill(500); p.x.set([-100, 100]); p.y.fill(-50); p.r.fill(10)
-  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../src/styles/tokens.css', import.meta.url), 'utf8')
   for (const id of ['wuwei', 'silver35']) for (const mode of ['light', 'dark']) {
-    const block = css.split('[data-palette=' + id + ']{')[1].split('}')[0]
-    const theme = Object.fromEntries([...block.matchAll(/--([\w-]+):light-dark\((#\w+),(#\w+)\)/g)].map(m => [m[1], m[mode === 'light' ? 2 : 3]]))
-    const nodes = palette.nodes.map((_, i) => theme['node-' + i] ?? css.split('@property --node-' + i + '{')[1].split('initial-value:')[1].split('}')[0])
+    const block = css.match(new RegExp('\\[data-palette=' + id + '\\]\\s*\\{([^}]+)\\}'))[1]
+    const theme = Object.fromEntries([...block.matchAll(/--aui-([\w-]+):\s*light-dark\((#\w+),\s*(#\w+)\)/g)].map(m => [m[1], m[mode === 'light' ? 2 : 3]]))
+    const nodes = palette.nodes.map((_, i) => theme['node-' + i] ?? css.match(new RegExp('--aui-node-' + i + ':\\s*(#\\w+);'))[1])
     const silver = id === 'silver35'
     const colors = {nodes, wire: theme.text + (silver ? '61' : '54'), grid: theme.ink + (silver ? '17' : '1f'),
       bg: theme.graph, ink: theme.text, accent: theme.accent, accentOnFocus: silver}

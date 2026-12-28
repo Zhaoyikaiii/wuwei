@@ -91,16 +91,16 @@ export function CardFooter({ className, ...rest }: CardFooterProps) {
 const css = /* css */ `
 /* Colors as variables – override them on .ui-crdc (see Theming in the docs) */
 .ui-crdc {
-  --ui-crdc-surface: var(--aui-surface, #ffffff);
-  --ui-crdc-strong: var(--aui-ink, #000000);
-  --ui-crdc-ink: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-crdc-muted: var(--aui-muted, rgba(0, 0, 0, 0.61));
-  --ui-crdc-shadow: var(--aui-shadow-card, 0 0 0 0.5px var(--aui-border, rgba(0, 0, 0, 0.06)), 0 1px 1px -1px rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.05));
-  --ui-crdc-shadow-hover: 0 0 0 0.5px var(--aui-border-strong, rgba(0, 0, 0, 0.1)), 0 2px 6px -1px rgba(0, 0, 0, 0.08), 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+  --ui-crdc-surface: var(--aui-surface);
+  --ui-crdc-strong: var(--aui-ink);
+  --ui-crdc-ink: var(--aui-ink);
+  --ui-crdc-muted: var(--aui-muted);
+  --ui-crdc-shadow: var(--aui-shadow-card);
+  --ui-crdc-shadow-hover: var(--aui-shadow-hover);
   --ui-crdc-selected: color-mix(in srgb, var(--ui-crdc-ink) 3.5%, var(--ui-crdc-surface));
-  --ui-crdc-shadow-selected: 0 0 0 0.5px var(--aui-border-strong, rgba(0, 0, 0, 0.14)), 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  --ui-crdc-focus: var(--aui-focus, rgba(0, 96, 226, 0.7));
-  --ui-crdc-radius: var(--aui-radius-lg, 10px);
+  --ui-crdc-shadow-selected: var(--aui-shadow-hover);
+  --ui-crdc-focus: var(--aui-focus);
+  --ui-crdc-radius: var(--aui-radius-lg);
   --ui-crdc-pad: 16px;
 
   position: relative;
@@ -115,13 +115,13 @@ const css = /* css */ `
   background: var(--ui-crdc-surface);
   box-shadow: var(--ui-crdc-shadow);
   color: var(--ui-crdc-ink);
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   font-size: 13px;
   line-height: 20px;
   text-align: start;
   list-style: none;
   -webkit-font-smoothing: antialiased;
-  transition: box-shadow 160ms ease, background-color 160ms ease;
+  transition: box-shadow 160ms var(--aui-ease), background-color 160ms var(--aui-ease);
 }
 .ui-crdc *, .ui-crdc *::before, .ui-crdc *::after { box-sizing: border-box; }
 
@@ -194,14 +194,6 @@ const css = /* css */ `
 
 /* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
 :where(.dark, [data-theme="dark"]) .ui-crdc {
-  --ui-crdc-surface: var(--aui-surface, #1b1b1e);
-  --ui-crdc-strong: var(--aui-ink, #ffffff);
-  --ui-crdc-ink: var(--aui-ink, rgba(255, 255, 255, 0.9));
-  --ui-crdc-muted: var(--aui-muted, rgba(255, 255, 255, 0.62));
-  --ui-crdc-shadow: var(--aui-shadow-card, 0 0 0 0.5px var(--aui-border, rgba(255, 255, 255, 0.1)), 0 1px 2px rgba(0, 0, 0, 0.4));
-  --ui-crdc-shadow-hover: 0 0 0 0.5px var(--aui-border-strong, rgba(255, 255, 255, 0.16)), 0 2px 6px rgba(0, 0, 0, 0.4);
   --ui-crdc-selected: color-mix(in srgb, var(--ui-crdc-ink) 6%, var(--ui-crdc-surface));
-  --ui-crdc-shadow-selected: 0 0 0 0.5px var(--aui-border-strong, rgba(255, 255, 255, 0.2)), 0 1px 2px rgba(0, 0, 0, 0.4);
-  --ui-crdc-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
 }
 `;

@@ -1,6 +1,6 @@
 import {useBotMachine} from './machineBot'
 import {MachineModelDialog, hostLabel, Glyph} from './shell/MachineBar'
-import {AssistantRuntimeProvider, MessagePrimitive, ThreadPrimitive, useExternalStoreRuntime} from '@assistant-ui/react'
+import {useFollowOutput} from './useFollowOutput'
 import {memo, useMemo, useEffect, useLayoutEffect, useContext, useRef, useState, useSyncExternalStore} from 'react'
 import {useIsMutating, useMutation, useQuery, useQueryClient, type UseQueryResult} from '@tanstack/react-query'
 import {
@@ -239,14 +239,6 @@ export function PersonalAgentPanel({close, followTask, openNote, openGroup, vaul
     }})
   }
 
-  // The host owns the queue, streaming events and durable history. Keep
-  // assistant-ui's thread projection in sync without a second persistence layer.
-  const runtime = useExternalStoreRuntime<PersonalChatMessage>({
-    messages: chat.messages, convertMessage, isRunning: working,
-    onNew: async message => submit(message.content.filter(c => c.type === 'text').map(c => c.text).join('\n')),
-    onCancel: async () => stopActive(),
-  })
-
   return <>
     <aside className="personal-panel" id="personal-panel" data-desktop={desktop || undefined}
       aria-label={tr('个人助手')} onKeyDown={e => {
@@ -258,9 +250,8 @@ export function PersonalAgentPanel({close, followTask, openNote, openGroup, vaul
       <OpenNote value={openNote}><OpenGroup value={openGroup}>
         <PersonalSessions value={{target: draft.target, choose: chooseSession}}>
         <PersonalSkills value={{catalog, selected: draft.skill, choose: chooseSkill}}>
-        <AssistantRuntimeProvider runtime={runtime}>
         <ExecutionProvider request={latestSession?.status === 'stopped' || latestSession?.status === 'error' ? undefined : latestSession}>
-        <ThreadPrimitive.Root className="personal-chat" data-empty={empty}>
+        <div className="personal-chat" data-empty={empty}>
           <div className="bot-tools">
             <span role="status" data-connection={connection} data-working={working}>
               {!host.online || connection === 'offline' ? tr('连接恢复后可发送草稿') :
@@ -337,9 +328,8 @@ export function PersonalAgentPanel({close, followTask, openNote, openGroup, vaul
               </span>}
             </PersonalComposer>
           </div>
-        </ThreadPrimitive.Root>
+        </div>
         </ExecutionProvider>
-        </AssistantRuntimeProvider>
         </PersonalSkills>
         </PersonalSessions>
       </OpenGroup></OpenNote>
@@ -354,10 +344,6 @@ export function PersonalAgentPanel({close, followTask, openNote, openGroup, vaul
 
 function dayKey(date: Date) {
   return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-')
-}
-
-function convertMessage(row: PersonalChatMessage) {
-  return {id: row.id, role: row.role, content: row.content, createdAt: new Date(row.time)}
 }
 
 // Keep the server's chronological order. When prompts overlap, cite the
@@ -398,15 +384,11 @@ const Transcript = memo(function Transcript({messages, withdraw}: QueueProps & {
   const latest = messages.slice().reverse().find(m => m.agents?.length || m.status === 'topic' || m.agent_id)
   const request = latest?.turn_id ? byId.get(latest.turn_id) : undefined
   const liveReport = request != null && messages[request].agent_id ? undefined : latest
-  return <ThreadPrimitive.Messages>{({message: row}) => {
-    const i = byId.get(row.id)
-    // The external runtime can add a running placeholder. The live SSE
-    // text and its phases are rendered below the persisted messages.
-    if (i == null) return null
-    const message = messages[i], day = days[i]
+  return messages.map((message, i) => {
+    const day = days[i]
     const original = message.turn_id && message.turn_id !== messages[i - 1]?.id ? byId.get(message.turn_id) : undefined
-    if (message.status === 'topic') return <div className="personal-date">{tr('新话题')}</div>
-    return <MessagePrimitive.Root className="personal-turn">
+    if (message.status === 'topic') return <div key={message.id} className="personal-date">{tr('新话题')}</div>
+    return <div key={message.id} className="personal-turn">
       {days[i - 1] !== day && <time className="personal-date" dateTime={day}>
         {day === today ? tr('今天') : day === yesterday ? tr('昨天') : day}
       </time>}
@@ -416,14 +398,15 @@ const Transcript = memo(function Transcript({messages, withdraw}: QueueProps & {
         {!replies.has(message.id) && message.status === 'queued' && <QueuedTurn message={message} withdraw={withdraw} />}
         {!replies.has(message.id) && message.status === 'stopped' && <span className="personal-user-state">{tr('已停止')}</span>}
       </div>}
-    </MessagePrimitive.Root>
-  }}</ThreadPrimitive.Messages>
+    </div>
+  })
 })
 
 function Conversation({chat, loading, pending, withdraw}: QueueProps & {chat: PersonalChatHistory; loading: boolean; pending?: string}) {
   const last = chat.messages.at(-1)
   const live = chat.state === 'working' && !(last?.role === 'assistant' && last.turn_id === chat.active_turn_id)
-  return <ThreadPrimitive.Viewport className="personal-thread" role="log" aria-label={tr('对话')}>
+  const {setViewport, pinned, jump} = useFollowOutput()
+  return <div ref={setViewport} className="personal-thread" role="log" aria-label={tr('对话')}>
     <div className="personal-transcript">
       {loading && <p role="status">{tr('正在加载对话…')}</p>}
       <Transcript messages={chat.messages} withdraw={withdraw} />
@@ -442,10 +425,10 @@ function Conversation({chat, loading, pending, withdraw}: QueueProps & {chat: Pe
         {chat.streaming_text && <article className="personal-assistant personal-live" aria-label={tr('助手')}><Markdown text={chat.streaming_text} /></article>}
       </div>}
     </div>
-    <ThreadPrimitive.ScrollToBottom className="personal-jump" aria-label={tr('回到最新消息')} title={tr('回到最新消息')}>
+    <button type="button" disabled={pinned} onClick={jump} className="personal-jump" aria-label={tr('回到最新消息')} title={tr('回到最新消息')}>
       <Icon name="arrowUp" />
-    </ThreadPrimitive.ScrollToBottom>
-  </ThreadPrimitive.Viewport>
+    </button>
+  </div>
 }
 
 function UserTurn({text, agentId, skillId, skillName}: {text: string; agentId?: string; skillId?: string; skillName?: string}) {

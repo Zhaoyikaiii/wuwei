@@ -87,7 +87,7 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
       onFocusCapture={() => { if (!active) onActivate() }}>
       <div className="card-handle terminal-handle" onPointerDown={(e) => frame.down(e)} {...frame.bind}
         onDoubleClick={(e) => { if (!(e.target as Element).closest('button')) onToggleFullscreen() }}>
-        <span className="herdr-machine-tag" style={{'--machine-color': color} as React.CSSProperties}>
+        <span className="herdr-machine-tag" style={{'--ui-machine-color': color} as React.CSSProperties}>
           {card.machine || tr('本机')}
         </span>
         <i className="herdr-status-dot" data-status={status} title={status} />
@@ -114,7 +114,7 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
 
       {overview ? (
         <div className="terminal-overview" onClick={onActivate}>
-          <span className="herdr-machine-tag" style={{'--machine-color': color} as React.CSSProperties}>
+          <span className="herdr-machine-tag" style={{'--ui-machine-color': color} as React.CSSProperties}>
             {card.machine || tr('本机')}
           </span>
           <strong>{title}</strong>

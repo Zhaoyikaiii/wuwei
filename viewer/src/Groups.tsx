@@ -38,7 +38,7 @@ function GroupNotes({walk, cards, close}: GroupProps & {close: () => void}) {
               <button className="group-note" autoFocus={active || (!walk.active && i === 0)} aria-current={active || undefined}
                 title={title === path ? path : title + '\n' + path}
                 onClick={(e) => (!e.detail ? locate(path) : e.currentTarget.focus({preventScroll: true}))} onDoubleClick={() => locate(path)}>
-                <i className="note-dot" style={{background: note ? nodeColor(note) : 'var(--muted)'}} />
+                <i className="note-dot" style={{background: note ? nodeColor(note) : 'var(--aui-secondary)'}} />
                 <span>{title}</span>
                 {active ? <small>{tr('当前')}</small> : minimized && <small>Dock</small>}
               </button>

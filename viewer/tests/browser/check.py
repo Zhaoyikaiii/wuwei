@@ -1013,12 +1013,12 @@ def check_personal(page):
           const swatch = document.createElement('span')
           document.querySelector('.workspace').append(swatch)
           const matches = (element, token) => {
-            swatch.style.backgroundColor = 'var(--' + token + ')'
+            swatch.style.backgroundColor = 'var(--aui-' + token + ')'
             return getComputedStyle(element).backgroundColor === getComputedStyle(swatch).backgroundColor
           }
           const reply = getComputedStyle(panel.querySelector('.personal-assistant .personal-markdown'))
-          swatch.style.color = 'var(--ink)'
-          const ok = matches(panel, 'paper') && matches(panel.querySelector('.personal-composer'), 'raised')
+          swatch.style.color = 'var(--aui-ink)'
+          const ok = matches(panel, 'surface') && matches(panel.querySelector('.personal-composer'), 'overlay')
             && reply.color === getComputedStyle(swatch).color && reply.backgroundColor === 'rgba(0, 0, 0, 0)'
             && matches(panel.querySelector('.personal-user'), 'active') && matches(panel.querySelector('.personal-send'), 'accent')
           swatch.remove()
@@ -1436,7 +1436,7 @@ def check(page, url):
     page.wait_for_function("walk.visible[0].w === 350 && terms.visible[0].w > 400")
     def layout(label):
         click("自动平铺")
-        click(label)
+        page.get_by_role("menuitemradio", name=label, exact=True).click()
     layout("左右分栏")
     page.wait_for_function("walk.visible[0].h === terms.visible[0].h && walk.visible[0].w === 350")
     # 手动全屏期间先暂停自动平铺，还原后恢复分栏。

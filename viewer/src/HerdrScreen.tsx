@@ -37,7 +37,7 @@ function terminalHost(grid: HTMLElement) {
     *,*::before,*::after{box-sizing:border-box}
     textarea{font:inherit;color:inherit}
     .xterm-scrollable-element>.scrollbar{display:none!important}
-    .xterm .xterm-viewport{background:var(--terminal-viewport-bg,${darkTerminal.background})}
+    .xterm .xterm-viewport{background:var(--ui-terminal-viewport-bg,${darkTerminal.background})}
   `
   root.replaceChildren(style, host)
   return host

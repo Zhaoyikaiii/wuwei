@@ -1,7 +1,3 @@
-import {
-  groupPartByType, makeAssistantDataUI, MessagePrimitive, MessageProvider,
-  type ThreadAssistantMessage, type ThreadAssistantMessagePart,
-} from '@assistant-ui/react'
 import {useEffect, useId, useMemo, useState, type ReactNode} from 'react'
 import {copyText, type PersonalExecution, type PersonalExecutionEvent, type PersonalToolCall} from './api'
 import {ConsoleCode, ConsoleMarkdown} from './ConsoleMarkdown'
@@ -72,29 +68,21 @@ function ActivityRow({at, label, tone, elapsed}: {at: number; label: string; ton
   </li>
 }
 
-const statusPart = 'herdr-activity'
 function eventLabel(row: PersonalExecutionEvent) {
   const state = sessionState(row.state)
   return row.state === 'created' ? tr('已启动') : row.state === 'restarted' ? tr('已重启')
     : row.state === 'lost' ? tr('连接丢失') : tr(state.label)
 }
 
-export const HerdrActivityUI = makeAssistantDataUI<PersonalExecutionEvent>({
-  name: statusPart,
-  render: ({data: row}) => {
-    const state = sessionState(row.state)
-    const label = [eventLabel(row), row.title, row.percent ? row.percent + '%' : ''].filter(Boolean).join(' · ')
-    return <ActivityRow at={row.at} label={label} tone={state.tone} />
-  },
-})
-
 type Activity = PersonalExecutionEvent | PersonalToolCall
-type ToolPart = Extract<ThreadAssistantMessagePart, {type: 'tool-call'}>
+type Call = {kind: 'call'; id: string; tool: PersonalToolCall}
+type ActivityPart = Call | {kind: 'event' | 'turn'; id: string; event: PersonalExecutionEvent}
+
 function at(row: Activity) {
   return 'started_ms' in row ? row.started_ms : row.at
 }
 
-function toolArgs(text: string) {
+function toolArgs(text: string): Record<string, unknown> {
   try {
     const value = JSON.parse(text)
     if (value && typeof value === 'object' && !Array.isArray(value)) return value
@@ -104,53 +92,33 @@ function toolArgs(text: string) {
   return {preview: text}
 }
 
-function displayArgs(part: Pick<ToolPart, 'args' | 'argsText'>) {
-  return part.argsText.trim() === '{}' ? undefined : part.args.preview ? part.argsText : JSON.stringify(part.args, null, 2)
-}
-
-// Prefer a detailed transcript record over hooks for the same exact call.
-// Other concurrent host calls still pair by ID, even if they finish out of order.
+// A transcript supersedes hooks only for that exact call. Pair other calls in
+// their original time slots, even when several finish out of order.
 export function herdrParts(events: Activity[]) {
   const detailed = new Set(events.flatMap(row => 'started_ms' in row && row.call_id ? [row.call_id] : []))
-  const pending = new Map<string, number>()
-  const content: ThreadAssistantMessagePart[] = []
+  const pending = new Map<string, Call>()
+  const parts: ActivityPart[] = []
   for (const [index, row] of events.entries()) {
-    const id = at(row) + '-' + index
+    const id = row.call_id || at(row) + '-' + index
     if ('started_ms' in row) {
-      const argsText = row.args || '{}'
-      const detail = row.summary || row.args || row.output
-      content.push({
-        type: 'tool-call', toolCallId: row.call_id || id, toolName: row.name, args: toolArgs(argsText), argsText,
-        result: row.state === 'started' ? undefined : row.output ?? (detail ? '' : row.state), isError: row.state === 'failed',
-        artifact: detail ? {summary: row.summary, state: row.state} : row.started_ms, providerExecuted: true,
-        timing: {startedAt: row.started_ms, completedAt: row.completed_ms},
-      })
-      continue
+      parts.push({kind: 'call', id, tool: row})
+    } else if (row.kind !== 'tool') {
+      parts.push({kind: 'event', id: row.at + '-' + index, event: row})
+    } else if (!detailed.has(id)) {
+      const state = row.state === 'started' || row.state === 'failed' || row.state === 'stopped' ? row.state : 'completed'
+      const first = pending.get(id)
+      if (first && state !== 'started') {
+        first.tool = {...first.tool, state, completed_ms: row.at}
+        pending.delete(id)
+      } else {
+        const part: Call = {kind: 'call', id, tool: {name: row.title ?? '', state, started_ms: row.at}}
+        parts.push(part)
+        if (row.call_id && state === 'started') pending.set(id, part)
+      }
     }
-    if (row.kind !== 'tool') {
-      content.push({type: 'data', name: statusPart, id, data: row})
-      continue
-    }
-    const call = row.call_id
-    if (call && detailed.has(call)) continue
-    const started = row.state === 'started'
-    const previous = !started && call ? pending.get(call) : undefined
-    const first = previous != null ? content[previous] : undefined
-    const from = first?.type === 'tool-call' ? first.timing?.startedAt : undefined
-    if (call && started) pending.set(call, content.length)
-    else if (call) pending.delete(call)
-    const part: ThreadAssistantMessagePart = {
-      type: 'tool-call', toolCallId: call || id, toolName: row.title ?? '', providerExecuted: true, args: {}, argsText: '{}',
-      result: started ? undefined : row.state, isError: row.state === 'failed', artifact: row.at,
-      timing: started ? {startedAt: row.at} : from != null ? {startedAt: from, completedAt: row.at} : undefined,
-    }
-    if (previous != null) content[previous] = part
-    else content.push(part)
   }
-  return content
+  return parts
 }
-
-const group = groupPartByType({data: ['group-activity'], 'tool-call': ['group-activity']})
 
 export function HerdrActivity({data, since}: {data: PersonalExecution; since?: number}) {
   const compact = since != null
@@ -164,7 +132,7 @@ export function HerdrActivity({data, since}: {data: PersonalExecution; since?: n
   if (!events.length && notice) return <p className="execution-empty">{notice}</p>
   if (!events.length) return compact ? <span className="execution-current">{tr('会话状态')}<SessionState agent={agent} /></span> : null
   return <>
-    <ActivityGroup events={events} observed={data.observed_ms} compact={compact} tone={sessionState(agent.state).tone}>
+    <ActivityGroup events={events} observed={data.observed_ms} compact={compact}>
       {compact && <><SessionState agent={agent} />{!!turn && <code>{tr('第 {0} 轮', turn)}</code>}</>}
       {summary && <span className="tool-latest">{summary}</span>}
     </ActivityGroup>
@@ -178,31 +146,44 @@ export function PersonalToolTrace({tools, live}: {tools: PersonalToolCall[]; liv
   const detail = running ? tr('正在调用 {0}', running.name) : issue ? toolLabel(issue.name, issue.state) : ''
   if (!tools.length) return null
   return <div className="execution-receipt personal-tool-trace">
-    <ActivityGroup events={tools} compact toolsOnly tone={running ? 'active' : issue ? 'error' : 'done'}>
+    <ActivityGroup events={tools} compact toolsOnly>
       {detail && <span>{detail}</span>}
     </ActivityGroup>
   </div>
 }
 
-// Scope read-only activity to a message in the existing assistant-ui runtime.
-function ActivityGroup({events, tone, compact, toolsOnly, observed, children: summary}: {
-  events: Activity[]; tone: ReturnType<typeof sessionState>['tone']; compact: boolean; toolsOnly?: boolean; observed?: number; children: ReactNode
+function ActivityGroup({events, compact, toolsOnly, observed, children}: {
+  events: Activity[]; compact: boolean; toolsOnly?: boolean; observed?: number; children: ReactNode
 }) {
-  const id = useId()
-  const message = useMemo<ThreadAssistantMessage>(() => ({
-    id, role: 'assistant', createdAt: new Date(at(events[0])),
-    content: herdrParts(events),
-    status: tone === 'active' ? {type: 'running'} : tone === 'blocked' ? {type: 'requires-action', reason: 'interrupt'}
-      : tone === 'error' ? {type: 'incomplete', reason: 'error'} : {type: 'complete', reason: 'unknown'},
-    metadata: {unstable_state: null, unstable_annotations: [], unstable_data: [], steps: [], custom: {}},
-  }), [id, events, tone])
-  return <MessageProvider message={message} index={0}>
-    <HerdrActivityParts compact={compact} toolsOnly={toolsOnly} observed={observed}>{summary}</HerdrActivityParts>
-  </MessageProvider>
+  const [open, setOpen] = useState(!compact)
+  const parts = useMemo(() => herdrParts(events), [events])
+  return <div className="herdr-activity" data-compact={compact}>
+    <button type="button" className="herdr-activity-toggle" aria-expanded={open} onClick={() => setOpen(v => !v)}>
+      {children}
+      <span>{tr(toolsOnly ? '工具调用 {0} 次' : '{0} 条执行记录', parts.length)}</span>
+      <Icon name={open ? 'down' : 'right'} />
+    </button>
+    {open && <ol className="execution-events" aria-label={tr('执行记录')}>
+      {parts.map(part => {
+        if (part.kind !== 'call') {
+          const row = part.event
+          const label = [eventLabel(row), row.title, row.percent ? row.percent + '%' : ''].filter(Boolean).join(' · ')
+          return <ActivityRow key={part.id} at={row.at} label={label} tone={sessionState(row.state).tone} />
+        }
+        const {tool} = part
+        const end = tool.completed_ms ?? (tool.state === 'started' && (tool.summary || tool.args) ? observed : undefined)
+        const elapsed = end != null && end >= tool.started_ms ? end - tool.started_ms : undefined
+        if (tool.summary || tool.args || tool.output) return <ToolRow key={part.id} tool={tool} elapsed={elapsed} />
+        return <ActivityRow key={part.id} at={tool.started_ms} label={toolLabel(tool.name, tool.state)}
+          tone={tool.state === 'failed' ? 'error' : tool.state === 'started' ? 'active' : 'done'} elapsed={elapsed} />
+      })}
+    </ol>}
+  </div>
 }
 
 function ToolRow({tool, elapsed}: {tool: PersonalToolCall; elapsed?: number}) {
   const {name, state, summary, args, output, started_ms: started} = tool
+  const fields = args && args.trim() !== '{}' ? toolArgs(args) : undefined
   const status = state === 'failed' ? 'error' : state === 'started' ? 'running' : 'success'
   const command = /^(Bash|exec|exec_command|run_command|shell)$/i.test(name)
   return (
@@ -212,7 +193,7 @@ function ToolRow({tool, elapsed}: {tool: PersonalToolCall; elapsed?: number}) {
         summary={summary}
         icon={<Icon name={command ? 'terminal' : 'bolt'} />}
         status={status}
-        args={args || undefined}
+        args={fields?.preview ? args : JSON.stringify(fields, null, 2)}
         result={state === 'failed' ? undefined : output}
         error={state === 'failed' ? (output || tr('{0} 调用失败', name)) : undefined}
         startedAt={started || undefined}
@@ -222,46 +203,6 @@ function ToolRow({tool, elapsed}: {tool: PersonalToolCall; elapsed?: number}) {
   )
 }
 
-export function HerdrActivityParts({compact = false, toolsOnly, children: summary, observed}: {
-  compact?: boolean; toolsOnly?: boolean; children?: ReactNode; observed?: number
-}) {
-  const [open, setOpen] = useState(!compact)
-  return <MessagePrimitive.GroupedParts groupBy={group} indicator="never">
-      {({part, children}) => {
-        switch (part.type) {
-          case 'group-activity':
-            return <div className="herdr-activity" data-compact={compact}>
-              <button type="button" className="herdr-activity-toggle" aria-expanded={open} onClick={() => setOpen(v => !v)}>
-                {summary}
-                <span>{tr(toolsOnly ? '工具调用 {0} 次' : '{0} 条执行记录', part.indices.length)}</span>
-                <Icon name={open ? 'down' : 'right'} />
-              </button>
-              {open && <ol className="execution-events" aria-label={tr('执行记录')}>{children}</ol>}
-            </div>
-          case 'data': return part.dataRendererUI
-          case 'tool-call': {
-            const timing = part.timing
-            const ms = timing?.completedAt != null && timing.completedAt >= timing.startedAt ? timing.completedAt - timing.startedAt : undefined
-            if (timing && part.artifact && typeof part.artifact === 'object') {
-              const {summary, state} = part.artifact as Pick<PersonalToolCall, 'summary' | 'state'>
-              const running = state === 'started' && observed && observed >= timing.startedAt ? observed - timing.startedAt : undefined
-              return <ToolRow key={part.toolCallId} elapsed={ms ?? running} tool={{
-                name: part.toolName, state, started_ms: timing.startedAt, summary, args: displayArgs(part),
-                output: typeof part.result === 'string' ? part.result : undefined,
-              }} />
-            }
-            const phase = part.isError ? 'failed' : part.result == null ? 'started' : part.result === 'stopped' ? 'stopped' : 'completed'
-            return part.toolUI ?? <ActivityRow at={timing?.startedAt ?? Number(part.artifact)} label={toolLabel(part.toolName, phase)}
-              tone={part.isError ? 'error' : phase === 'started' ? 'active' : 'done'} elapsed={ms} />
-          }
-          default: return null
-        }
-      }}
-  </MessagePrimitive.GroupedParts>
-}
-
-// The phone uses the same paired assistant-ui calls, but a flat, command-first
-// list. Keep status filtering and folding out of desktop receipts and reviews.
 export function bareStatus(text?: string) {
   return !text || /^(idle|working|running|工作中|运行中|空闲)[. …]*$/i.test(text.trim())
 }
@@ -295,8 +236,8 @@ function unquote(text: string) {
 const commandKeys = ['CommandLine', 'cmd', 'command']
 const pathKeys = ['Path', 'path', 'file_path', 'filePath', 'AbsolutePath', 'TargetFile']
 
-function consoleInput(part: ToolPart, args: string | undefined) {
-  let fields: Record<string, unknown> = {...part.args}
+function consoleInput(name: string, args: string | undefined, parsed: Record<string, unknown>) {
+  let fields = {...parsed}
   let raw = ''
   if (args && fields.preview === args) {
     const text = unquote(args)
@@ -331,44 +272,42 @@ function consoleInput(part: ToolPart, args: string | undefined) {
     if (text) sections.push({label:key, text, language:extension})
   }
   if (raw) {
-    const shell = consoleToken(part.toolName) === '$'
-    const language = part.toolName === 'exec' ? 'javascript' : shell ? 'bash' : part.toolName === 'apply_patch' ? 'diff' : undefined
+    const shell = consoleToken(name) === '$'
+    const language = name === 'exec' ? 'javascript' : shell ? 'bash' : name === 'apply_patch' ? 'diff' : undefined
     sections.push({label:tr(shell ? '命令' : '参数'), text:raw, language})
   }
   if (Object.keys(fields).length) sections.push({label:tr('参数'), text:JSON.stringify(fields, null, 2), language:'json'})
   return {command, path, description, sections}
 }
 
-function consoleTool(part: ToolPart) {
-  const detail = typeof part.artifact === 'object' ? part.artifact as Pick<PersonalToolCall, 'summary' | 'state'> : undefined
-  const name = part.toolName || 'tool'
-  const args = part.argsText.trim() === '{}' ? undefined : part.argsText
-  // Bare hook results carry the phase ("completed", etc.), not output.
-  const output = detail && typeof part.result === 'string' ? unquote(part.result) : undefined
+function consoleTool(tool: PersonalToolCall) {
+  const name = tool.name || 'tool'
+  const args = tool.args?.trim() === '{}' ? undefined : tool.args
+  const parsed = args ? toolArgs(args) : {}
+  const output = tool.output && unquote(tool.output)
   const token = consoleToken(name)
-  const {command, path, description, sections} = consoleInput(part, args)
-  let summary = command || unquote(detail?.summary?.trim() || '') || path || description
+  const {command, path, description, sections} = consoleInput(name, args, parsed)
+  let summary = command || unquote(tool.summary?.trim() || '') || path || description
   if (!summary && args) {
-    const value = ['pattern', 'query', 'Query', 'url'].map(key => part.args[key]).find(v => typeof v === 'string' && v)
-    const {urls} = part.args
+    const value = ['pattern', 'query', 'Query', 'url'].map(key => parsed[key]).find(v => typeof v === 'string' && v)
+    const {urls} = parsed
     summary = typeof value === 'string' ? value : Array.isArray(urls) ? urls.length + ' refs' : args
   }
   summary = summary.trim().split(/\r?\n/, 1)[0]
   if (summary.length > 160) summary = summary.slice(0, 159) + '…'
   const short = summary && ['R','W','E'].includes(token) && /^(?:[A-Z]:)?[/\\]/i.test(summary)
     ? summary.split(/[/\\]/).at(-1) : summary
-  const started = part.timing?.startedAt ?? Number(part.artifact)
-  const end = part.timing?.completedAt
+  const {started_ms: started, completed_ms: end} = tool
   return {
     name, token, sections, output, summary: description || summary, short, started, end,
     copy: [command || args || summary, output].filter(Boolean).join('\n\n'),
-    failed: part.isError, stopped: detail ? detail.state === 'stopped' : part.result === 'stopped',
+    failed: tool.state === 'failed', stopped: tool.state === 'stopped',
     bare: !summary && !args && !output,
   }
 }
 
 export function consoleParts(events: PersonalExecutionEvent[], tools: PersonalToolCall[], active: boolean, provider?: string) {
-  const parts: ThreadAssistantMessagePart[] = []
+  const parts: ActivityPart[] = []
   let turn: number | undefined
   let running: {id: string; started: number; command: string} | undefined
   let recent = ''
@@ -382,30 +321,84 @@ export function consoleParts(events: PersonalExecutionEvent[], tools: PersonalTo
       next.at === row.at && next.turn === row.turn + 1 && next.percent === row.percent)
   })
   for (const part of herdrParts(distinct)) {
-    if (part.type === 'data') {
-      const row: PersonalExecutionEvent = part.data
+    if (part.kind !== 'call') {
+      const row = part.event
       if (row.kind === 'status') {
         if (row.turn && row.turn !== turn && row.state !== 'idle') {
           turn = row.turn
           running = undefined
           recent = ''
-          parts.push({...part, name: 'console-turn'})
+          parts.push({...part, kind: 'turn'})
         }
         if (['working', 'running', 'idle'].includes(row.state) && !row.percent && bareStatus(row.title)) continue
       }
-    }
-    if (part.type === 'tool-call') {
+    } else {
       // agy can leave old batches open indefinitely. Only highlight the
       // newest running call in the current batch.
-      const {token, short, started, name} = consoleTool(part)
+      const {token, short, started, name} = consoleTool(part.tool)
       const command = token + ' ' + (short || name)
       if (provider === 'agy' && running?.started !== started) running = undefined
-      if (active && part.result == null) running = {id: part.toolCallId, started, command}
+      if (active && part.tool.state === 'started') running = {id: part.id, started, command}
       recent = command
     }
     parts.push(part)
   }
   return {parts, activeId: running?.id, latest: running?.command || recent}
+}
+
+type TimelineItem =
+  | {kind: 'user'; id: string; at: number; text: string; pending: boolean}
+  | {kind: 'assistant'; id: string; at: number; text: string}
+  | {kind: 'activity'; id: string; parts: ActivityPart[]}
+
+export function buildTimeline(
+  sent: {id: string; at: number; text: string; pending: boolean}[],
+  parts: ActivityPart[],
+  replies?: PersonalExecution['replies'],
+): TimelineItem[] {
+  const messages: Extract<TimelineItem, {kind: 'user' | 'assistant'}>[] = sent.map(item => ({
+    kind: 'user',
+    id: item.id,
+    at: item.at,
+    text: item.text,
+    pending: item.pending,
+  }))
+  for (const [i, reply] of (replies ?? []).entries()) {
+    const previous = replies?.[i - 1]
+    if (previous?.at === reply.at && previous.text === reply.text) continue
+    messages.push({
+      kind: 'assistant',
+      id: `reply-${reply.at}-${i}`,
+      at: reply.at,
+      text: reply.text,
+    })
+  }
+  messages.sort((a, b) => a.at - b.at)
+
+  const result: TimelineItem[] = []
+  let start = 0
+  function activityBefore(end: number) {
+    let i = start
+    for (; i < parts.length; ++i) {
+      const part = parts[i]
+      const time = part.kind === 'call' ? part.tool.started_ms : part.event.at
+      if (time >= end) break
+    }
+    if (i > start) {
+      result.push({
+        kind: 'activity',
+        id: `activity-${result.at(-1)?.id ?? 'start'}`,
+        parts: parts.slice(start, i),
+      })
+      start = i
+    }
+  }
+  for (const message of messages) {
+    activityBefore(message.at)
+    result.push(message)
+  }
+  activityBefore(Infinity)
+  return result
 }
 
 function shortDuration(ms: number) {
@@ -499,44 +492,44 @@ function ConsoleToolRow({tool, active, terminal}: {
 }
 
 export function ConsoleActivity({parts, activeId, terminal}: {
-  parts: readonly ThreadAssistantMessagePart[]; activeId?: string; terminal: () => void
+  parts: readonly ActivityPart[]; activeId?: string; terminal: () => void
 }) {
   const rows: ReactNode[] = []
   for (let i = 0; i < parts.length; ++i) {
     const part = parts[i]
-    if (part.type === 'data') {
-      const row: PersonalExecutionEvent = part.data
-      if (part.name === 'console-turn') {
+    if (part.kind !== 'call') {
+      const row = part.event
+      if (part.kind === 'turn') {
         rows.push(<li key={'turn-' + row.turn} className="console-turn">turn {row.turn} · {activityTime(row.at).slice(0, 5)}</li>)
       } else {
         rows.push(<li key={part.id} className="console-event">
           {row.title ? <ConsoleMarkdown text={row.title} /> : eventLabel(row)}{!!row.percent && <code> {row.percent}%</code>}
         </li>)
       }
+      continue
     }
-    if (part.type !== 'tool-call') continue
-    const tool = consoleTool(part)
+    const tool = consoleTool(part.tool)
     // Fold only matching bare calls within this message. Never obscure
     // failures, the active call, a turn boundary, or an intervening reply.
-    if (tool.bare && !tool.failed && !tool.stopped && part.toolCallId !== activeId) {
+    if (tool.bare && !tool.failed && !tool.stopped && part.id !== activeId) {
       let end = tool.end ?? tool.started
       const start = i
       while (i + 1 < parts.length) {
         const next = parts[i + 1]
-        if (next.type !== 'tool-call' || next.toolName !== part.toolName || next.toolCallId === activeId) break
-        const call = consoleTool(next)
+        if (next.kind !== 'call' || next.tool.name !== part.tool.name || next.id === activeId) break
+        const call = consoleTool(next.tool)
         if (!call.bare || call.failed || call.stopped) break
         end = Math.max(end, call.end ?? call.started)
         ++i
       }
       if (i > start) {
-        rows.push(<li key={part.toolCallId}><button type="button" className="console-fold" onClick={terminal}>
+        rows.push(<li key={part.id}><button type="button" className="console-fold" onClick={terminal}>
           {i - start + 1} × {tool.name} · {spanDuration(end - tool.started)} · {tr('查看终端')} →
         </button></li>)
         continue
       }
     }
-    rows.push(<ConsoleToolRow key={part.toolCallId} tool={tool} active={part.toolCallId === activeId} terminal={terminal} />)
+    rows.push(<ConsoleToolRow key={part.id} tool={tool} active={part.id === activeId} terminal={terminal} />)
   }
   return <ol className="console-activity" aria-label={tr('执行记录')}>{rows}</ol>
 }

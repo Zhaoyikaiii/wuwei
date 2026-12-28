@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
-import {AssistantRuntimeProvider, useExternalStoreRuntime, type ThreadMessage} from '@assistant-ui/react'
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
 import {afterEach, beforeEach, expect, test, vi} from 'vitest'
 import App from '../src/App'
-import {activityTime, executionStep, HerdrActivity, HerdrActivityUI, herdrParts} from '../src/HerdrActivity'
+import {activityTime, executionStep, HerdrActivity, herdrParts} from '../src/HerdrActivity'
 import {setLanguage} from '../src/i18n'
 import {agentApi, type PersonalExecution} from '../src/api'
 import type {HerdrInboxItem, MCPStatusSnapshot} from '../src/mygo'
@@ -140,7 +139,7 @@ test('narrow vault starts with all sessions, filters counts by machine, and keep
   expect(el('.mobile-connection').textContent).toContain('3 台在线')
   expect(buttons('.mdeck-filters button').map(b => b.textContent)).toEqual(['全部5','待处理2','运行中1','已完成2'])
   expect(el('.mdeck-spotlight').textContent).toContain('需要你处理')
-  expect(el('.mobile-switch .ui-segc__count').textContent).toBe('1')
+  expect(el('.mobile-switch .ui-seg-count').textContent).toBe('1')
   await click('.mdeck-filters button','待处理')
   expect(buttons('.mobile-row')).toHaveLength(2)
   await selectMachine('ykmac-mini')
@@ -152,7 +151,7 @@ test('narrow vault starts with all sessions, filters counts by machine, and keep
   expect(el('.mobile-row').dataset.unread).toBe('true')
   expect(document.body.textContent).not.toContain('开启浏览器通知')
   await click('.mobile-switch button','全部标为已读')
-  expect(el('.mobile-switch .ui-segc__count')).toBeNull()
+  expect(el('.mobile-switch .ui-seg-count')).toBeNull()
   expect(JSON.parse(localStorage.getItem('wuwei.inbox.v1./work')!).events[0].read).toBe(true)
 })
 
@@ -542,7 +541,7 @@ test('offline status allows retry without dropping unread history', async () => 
   offline = false
   await click('.mobile-availability button')
   expect(el('.mobile-availability')).toBeNull()
-  expect(el('.mobile-switch .ui-segc__count').textContent).toBe('1')
+  expect(el('.mobile-switch .ui-seg-count').textContent).toBe('1')
 })
 
 test('insecure pages omit the browser opt-in and keep diagnostics in the status view', async () => {
@@ -1175,10 +1174,10 @@ test('cross-path session shows live activity, assistant replies and accepts foll
   expect(requests.some(path => /agent\/(start|prompt|herdr\/(bind|spawn|watch))/.test(path))).toBe(false)
 })
 
-test('failed delivery restores the assistant-ui draft and only retries on an explicit send', async () => {
+test('failed delivery restores the draft and only retries on an explicit send', async () => {
   await render()
   await click('.mobile-row','Review release')
-  expect(el('form[data-aui-composer-type]')).toBeTruthy()
+  expect(composer().form).toBe(el('form.mobile-compose'))
   inputRequest.mockResolvedValueOnce(Response.json({error:'Offline'}, {status:503}))
   await draft('Keep Mixed Case')
   await click('.mobile-compose [aria-label="发送"]')
@@ -1291,7 +1290,7 @@ test('offline history stays readable only for the verified process and does not 
   expect(el('.mobile-thread').textContent).not.toContain(text)
 })
 
-test('quick keys and assistant-ui cancel send only the requested keys and keep the draft', async () => {
+test('quick keys and cancel send only the requested keys and keep the draft', async () => {
   await render()
   await click('.mobile-row','Review release')
   await draft('draft')
@@ -1434,8 +1433,7 @@ test('tool rows fold when completed and can reopen with redacted input and resul
     {call_id:'d', name:'apply_patch', state:'completed', started_ms:4200, completed_ms:4646, summary:'MobileSession.tsx'},
   ]
   expect(herdrParts([...execution.events, ...execution.tools])[0]).toMatchObject({
-    type:'tool-call', toolCallId:'a', toolName:'exec_command', args:{cmd:'go test ./...',token:'•••'},
-    argsText:execution.tools[0].args, result:'ok\n42 tests', providerExecuted:true,
+    kind: 'call', id: 'a', tool: {name: 'exec_command', args: execution.tools[0].args, output: 'ok\n42 tests'},
   })
   expect(executionStep(execution)).toBe('Read · src/App.tsx')
   expect(executionStep({...execution, agent:{...execution.agent, provider:'agy'}})).toBe('apply_patch · MobileSession.tsx')
@@ -1699,16 +1697,11 @@ test('keyboard viewport tracks height and offset while the dialog is open and de
   expect(dialog.style.getPropertyValue('--vv-height')).toBe('')
 })
 
-function DesktopActivity() {
-  const runtime = useExternalStoreRuntime<ThreadMessage>({messages:[], onNew:async () => {}})
-  return <AssistantRuntimeProvider runtime={runtime}><HerdrActivityUI /><HerdrActivity data={execution} /></AssistantRuntimeProvider>
-}
-
 test('desktop HerdrActivity keeps its grouped timeline, original labels and duration formatting', async () => {
   execution.events = [{kind:'status', state:'working', at:1000, turn:3},
     {kind:'tool', title:'exec', state:'completed', at:1200}, {kind:'tool', title:'exec', state:'completed', at:1500}]
   execution.tools = [{name:'run_command', state:'completed', started_ms:2000, completed_ms:2446, summary:'git status'}]
-  await act(async () => root.render(<DesktopActivity />))
+  await act(async () => root.render(<HerdrActivity data={execution} />))
   expect(buttons('.execution-events li')).toHaveLength(4)
   expect(el('.execution-events').textContent).toContain('工作中')
   expect(el('.execution-events').textContent).toContain('exec 调用完成')

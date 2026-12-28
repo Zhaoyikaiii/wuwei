@@ -311,7 +311,7 @@ function TabStrip({walk, groupId, groupItems, sheetTabGroup, cards, search, card
                   document.getElementById(id + '-tab-' + next)?.focus({preventScroll: true})
                   onSelectNoteTab(tabs[next].path)
                 }}>
-                <i className="note-dot" style={{background: note ? nodeColor(note) : 'var(--muted)'}} /><span>{title}</span>
+                <i className="note-dot" style={{background: note ? nodeColor(note) : 'var(--aui-secondary)'}} /><span>{title}</span>
               </button>
               {tabs.length > 1 && <button className="icon-button" aria-label={detach} title={detach} tabIndex={selected ? 0 : -1}
                 onClick={() => { rebindRemainingIfSolo(path); walk.detachTab(path) }}><Icon name="detach" /></button>}
@@ -509,7 +509,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
         {activeTerm ? (
           <i className="tab-term-icon" style={{color: machineAccent(activeTerm.machine, !activeTerm.machine)}}><Icon name="terminal" /></i>
         ) : (
-          <i className="note-dot" style={{background: note ? nodeColor(note) : 'var(--muted)'}} />
+          <i className="note-dot" style={{background: note ? nodeColor(note) : 'var(--aui-secondary)'}} />
         )}
         <h2 title={activeTerm ? [headerTitle, activeTerm.terminal, activeTerm.cwd].filter(Boolean).join(' · ') : (note?.node_type ? nodeTypeLabel(note.node_type) + ' · ' : '') + pdfPath(path)}>{headerTitle}</h2>
         {!activeTerm && agents && note && <button className="icon-button card-secondary" title={tr('发送笔记或选文到终端')} aria-label={tr('发送笔记或选文到终端')}
@@ -633,8 +633,8 @@ export const WalkLayer = memo(function WalkLayer({board, plane, overview = false
     <div ref={plane} className="walk-plane">
       <svg className="walk-wires" aria-hidden="true">
         <defs>
-          <marker id="walk-arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path fill="var(--accent)" d="M0 0L10 5L0 10L2 5Z" /></marker>
-          <marker id="walk-pin" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse"><circle cx="5" cy="5" r="3.6" fill="var(--accent)" /></marker>
+          <marker id="walk-arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path fill="var(--aui-accent)" d="M0 0L10 5L0 10L2 5Z" /></marker>
+          <marker id="walk-pin" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse"><circle cx="5" cy="5" r="3.6" fill="var(--aui-accent)" /></marker>
         </defs>
         {wires.map(({key, from, to, both, bind}) => (
           <path key={key} ref={bind} className="walk-edge" data-active={active === to || active === from} markerStart={both ? 'url(#walk-arrow)' : 'url(#walk-pin)'} markerEnd="url(#walk-arrow)" />
@@ -759,7 +759,7 @@ export function WalkDock({board}: {board: Board}) {
           return (
             <div className="dock-item" key={path}>
               <button className="dock-note" data-dock-path={path} title={tr('{0}展开 · {1}', (pinned ? tr('已固定 · ') : ''), path)} aria-label={tr('展开 {0}', title)} onClick={() => walk.open(path)}>
-                <i style={{color: note ? nodeColor(note) : 'var(--muted)'}}><Icon name={pinned ? 'pin' : 'file'} /></i><span>{title}</span>
+                <i style={{color: note ? nodeColor(note) : 'var(--aui-secondary)'}}><Icon name={pinned ? 'pin' : 'file'} /></i><span>{title}</span>
               </button>
               <button className="dock-close" title={tr('关闭卡片')} aria-label={tr('关闭 {0}', title)} onClick={() => walk.close(path)}><Icon name="close" /></button>
             </div>

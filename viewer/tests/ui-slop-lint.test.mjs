@@ -6,10 +6,30 @@ import {join} from 'node:path'
 import test from 'node:test'
 import {fileURLToPath} from 'node:url'
 import {lint} from '../scripts/ui-slop-lint.mjs'
+import {dependency} from '../scripts/ui-slop/rules.mjs'
 
 const scan = (text, ext = 'tsx') => lint([['viewer/src/example.' + ext, text]]).diagnostics
 const findings = diagnostics => diagnostics.map(d => [d.kind, d.value])
 const clean = (text, ext) => assert.deepEqual(scan(text, ext), [])
+
+test('the locked dependency graph stays free of banned UI packages, including aliases', () => {
+  const {packages} = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'))
+  const banned = []
+  for (const [path, entry] of Object.entries(packages)) {
+    if (!path) continue
+    const name = entry.name ?? path.split('node_modules/').at(-1)
+    dependency(name, 0, () => banned.push(path))
+    if (name === 'tailwind-merge') banned.push(path)
+  }
+  assert.deepEqual(banned, [])
+})
+
+test('the shared UI components and global design tokens pass the strict audit', () => {
+  const cwd = fileURLToPath(new URL('../', import.meta.url))
+  const result = spawnSync(process.execPath, ['scripts/ui-slop-lint.mjs', 'src/ui', 'src/styles/tokens.css',
+    'src/styles/globals.css', 'src/styles/primitives.css', 'package.json'], {cwd, encoding: 'utf8'})
+  assert.equal(result.status, 0, result.stderr || result.stdout)
+})
 
 test('checks dependency names, overrides, aliases and bundles at their JSON locations', () => {
   const manifest = `{

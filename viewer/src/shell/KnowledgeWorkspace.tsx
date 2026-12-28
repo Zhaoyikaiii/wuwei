@@ -1,5 +1,5 @@
 import {useMemo, useState} from 'react'
-import {Badge, Button, EmptyState, IconButton, SegmentedControl, TextField, TreeView, type TreeNode} from '../ui'
+import {Badge, Button, EmptyState, IconButton, SegmentedControl, SplitPane, TextField, TreeView, type TreeNode} from '../ui'
 import {Icon} from '../Icon'
 import {tr} from '../i18n.ts'
 import {SchemaOverview} from '../SchemaOverview'
@@ -65,7 +65,7 @@ function buildFolderTree(data: GlobalData, folders: string[]): TreeNode[] {
       label: tr('全部笔记'),
       icon: <Icon name="layers" />,
       meta: data.nodes.length,
-      children: toNodes(root),
+      children: root.children.size ? toNodes(root) : undefined,
     },
   ]
 }
@@ -111,21 +111,22 @@ export function KnowledgeWorkspace({
         </div>
         <div className="stage-center">
           <SegmentedControl<KnowledgeTab>
-            size="sm"
-            variant="tray"
-            value={tab}
-            onChange={setTab}
-            options={[
-              {value: 'explorer', label: tr('目录与视图')},
-              {value: 'schema', label: tr('Schema 结构')},
+            aria-label={tr('知识库')}
+            selected={tab}
+            onSelect={setTab}
+            items={[
+              {id: 'explorer', label: tr('目录与视图')},
+              {id: 'schema', label: tr('Schema 结构')},
             ]}
           />
         </div>
         <div className="stage-actions">
-          <Button size="sm" variant="primary" icon={<Icon name="plus" />} onClick={onNewNote}>
+          <Button appearance="solid" onClick={onNewNote}>
+            <Icon name="plus" />
             {tr('新建笔记')}
           </Button>
-          <Button size="sm" variant="secondary" icon={<Icon name="network" />} onClick={onOpenCanvas}>
+          <Button onClick={onOpenCanvas}>
+            <Icon name="network" />
             {tr('在画布打开')}
           </Button>
         </div>
@@ -133,61 +134,55 @@ export function KnowledgeWorkspace({
 
       <div className="knowledge-workspace">
         {tab === 'explorer' ? (
-          <div className="agents-workspace">
-            <aside className="agents-sidebar" aria-label={tr('目录树')}>
-              <div className="ops-rail-body">
-                {views.length > 0 && (
-                  <>
-                    <div className="ops-section-head">
-                      <span>{tr('快捷视图')}</span>
-                      <span>{views.length}</span>
+          <SplitPane aria-label={tr('调整侧栏宽度')} initialPercent={26} maxPercent={55}>
+            <aside className="know-sidebar" aria-label={tr('目录树')}>
+              {views.length > 0 && (
+                <>
+                  <div className="know-section">
+                    <span>{tr('快捷视图')}</span>
+                    <span>{views.length}</span>
+                  </div>
+                  {views.map(v => (
+                    <div key={v.name} className="know-view">
+                      <button type="button" onClick={() => onEditView(v)}>
+                        <Icon name={v.layout === 'kanban' ? 'kanban' : 'funnel'} />
+                        <span>{v.name}</span>
+                      </button>
+                      {v.layout === 'kanban' && (
+                        <IconButton size="sm" variant="ghost" label={tr('打开看板')} onClick={() => onBoard(v)} icon={<Icon name="kanban" />} />
+                      )}
                     </div>
-                    <div className="ops-flat-list">
-                      {views.map(v => (
-                        <div key={v.name} className="ops-flat-row" style={{flexDirection: 'row', alignItems: 'center', gap: 6}}>
-                          <button type="button" className="ops-session-row-top" style={{flex: 1, textAlign: 'left'}} onClick={() => onEditView(v)}>
-                            <Icon name={v.layout === 'kanban' ? 'kanban' : 'funnel'} />
-                            <span className="ops-session-title">{v.name}</span>
-                          </button>
-                          {v.layout === 'kanban' && (
-                            <IconButton size="sm" variant="ghost" label={tr('打开看板')} onClick={() => onBoard(v)} icon={<Icon name="kanban" />} />
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-
-                <div className="ops-section-head">
-                  <span>{tr('文件夹')}</span>
-                  <span>{data.nodes.length}</span>
-                </div>
-                <TreeView
-                  items={treeItems}
-                  defaultExpanded={['']}
-                  selected={folder}
-                  onSelect={id => selectFolder(id)}
-                  aria-label={tr('知识库文件夹')}
-                />
+                  ))}
+                </>
+              )}
+              <div className="know-section">
+                <span>{tr('文件夹')}</span>
+                <span>{data.nodes.length}</span>
               </div>
+              <TreeView
+                items={treeItems}
+                defaultExpanded={['']}
+                selected={folder}
+                onSelect={id => selectFolder(id)}
+                aria-label={tr('知识库文件夹')}
+              />
             </aside>
 
-            <div className="agents-main">
+            <div className="know-documents">
               <div className="know-doc-bar">
                 <div style={{flex: 1, maxWidth: 380}}>
                   <TextField
-                    size="sm"
                     placeholder={tr('过滤笔记')}
                     value={query}
-                    onChange={e => setQuery(e.target.value)}
-                    prefix={<Icon name="search" />}
-                    clearable
+                    onEdit={setQuery}
+                    leading={<Icon name="search" />}
+                    clearLabel={tr('清除筛选')}
                   />
                 </div>
                 {kind && (
-                  <Badge tone="info">{nodeTypeLabel(kind)}</Badge>
+                  <Badge state="info">{nodeTypeLabel(kind)}</Badge>
                 )}
-                <Badge tone="neutral" count={filteredNotes.length} />
+                <Badge>{filteredNotes.length}</Badge>
               </div>
 
               <div className="know-doc-list">
@@ -197,7 +192,7 @@ export function KnowledgeWorkspace({
                       <i className="note-dot" style={{background: nodeColor(node)}} />
                       <span className="know-doc-title">{node.title || node.path}</span>
                       {node.node_type && node.node_type !== 'note' && (
-                        <Badge tone="neutral">{nodeTypeLabel(node.node_type)}</Badge>
+                        <Badge>{nodeTypeLabel(node.node_type)}</Badge>
                       )}
                       <span className="know-doc-path">{node.path}</span>
                     </button>
@@ -215,7 +210,7 @@ export function KnowledgeWorkspace({
                     icon={<Icon name="file" />}
                     title={tr('没有匹配的笔记')}
                     action={folder || kind || query ? (
-                      <Button size="sm" variant="secondary" onClick={() => { selectFolder(''); setKind(''); setQuery('') }}>
+                      <Button onClick={() => { selectFolder(''); setKind(''); setQuery('') }}>
                         {tr('清除筛选')}
                       </Button>
                     ) : undefined}
@@ -223,7 +218,7 @@ export function KnowledgeWorkspace({
                 )}
               </div>
             </div>
-          </div>
+          </SplitPane>
         ) : (
           <SchemaOverview
             explainPath={explainPath}

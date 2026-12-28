@@ -310,27 +310,25 @@ async function copyText(text: string) {
 const css = /* css */ `
 /* Colors as variables – override them on .ui-codec (see Theming in the docs) */
 .ui-codec {
-  --ui-codec-bg: #fafafa;
-  --ui-codec-line: var(--aui-border, rgba(0, 0, 0, 0.06));
-  --ui-codec-ink: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-codec-muted: var(--aui-muted, rgba(0, 0, 0, 0.45));
-  --ui-codec-faint: var(--aui-placeholder, rgba(0, 0, 0, 0.27));
-  --ui-codec-icon: var(--aui-muted, rgba(0, 0, 0, 0.447));
-  --ui-codec-wash: rgba(0, 0, 0, 0.04);
-  --ui-codec-mark: rgba(0, 96, 226, 0.06);
-  --ui-codec-mark-edge: rgba(0, 96, 226, 0.5);
-  --ui-codec-focus: var(--aui-focus, rgba(0, 96, 226, 0.7));
-  --ui-codec-ease: var(--aui-ease, cubic-bezier(0.22, 1, 0.36, 1));
-  --ui-codec-mono: var(--aui-font-mono, ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace);
+  --ui-codec-bg: var(--aui-recessed);
+  --ui-codec-ink: var(--aui-ink);
+  --ui-codec-muted: var(--aui-muted);
+  --ui-codec-faint: var(--aui-placeholder);
+  --ui-codec-icon: var(--aui-muted);
+  --ui-codec-wash: var(--aui-hover);
+  --ui-codec-mark: var(--aui-info-soft);
+  --ui-codec-focus: var(--aui-focus);
+  --ui-codec-ease: var(--aui-ease);
+  --ui-codec-mono: var(--aui-font-mono);
   /* Tokens */
-  --ui-codec-com: rgba(0, 0, 0, 0.42);
-  --ui-codec-str: #0b8576;
-  --ui-codec-kw: #8a35d6;
-  --ui-codec-num: #b25e00;
-  --ui-codec-lit: #b25e00;
-  --ui-codec-fn: #1f63c9;
-  --ui-codec-key: rgba(0, 0, 0, 0.88);
-  --ui-codec-var: #1f63c9;
+  --ui-codec-com: var(--aui-caption);
+  --ui-codec-str: var(--aui-string);
+  --ui-codec-kw: var(--aui-keyword);
+  --ui-codec-num: var(--aui-number);
+  --ui-codec-lit: var(--aui-number);
+  --ui-codec-fn: var(--aui-accent);
+  --ui-codec-key: var(--aui-ink);
+  --ui-codec-var: var(--aui-accent);
 
   box-sizing: border-box;
   position: relative;
@@ -339,11 +337,11 @@ const css = /* css */ `
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  border-radius: var(--aui-radius-lg, 10px);
+  border-radius: var(--aui-radius-lg);
   background: var(--ui-codec-bg);
-  box-shadow: 0 0 0 0.5px var(--ui-codec-line);
+  box-shadow: var(--aui-shadow-inset);
   color: var(--ui-codec-ink);
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   font-size: 13px;
   line-height: 20px;
   -webkit-font-smoothing: antialiased;
@@ -359,7 +357,7 @@ const css = /* css */ `
   gap: 8px;
   height: 36px;
   padding: 0 6px 0 14px;
-  box-shadow: inset 0 -0.5px 0 var(--ui-codec-line);
+  box-shadow: var(--aui-shadow-divider);
 }
 .ui-codec__label {
   flex: 1;
@@ -383,11 +381,11 @@ const css = /* css */ `
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: calc(var(--aui-radius-sm, 5px) + 1px);
+  border-radius: var(--aui-radius-sm);
   color: var(--ui-codec-icon);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color 140ms var(--aui-ease), color 140ms var(--aui-ease);
 }
 .ui-codec__copy svg {
   position: absolute;
@@ -398,7 +396,7 @@ const css = /* css */ `
   stroke-width: 1.4;
   stroke-linecap: round;
   stroke-linejoin: round;
-  transition: opacity 200ms ease, transform 320ms var(--ui-codec-ease), filter 200ms ease;
+  transition: opacity 200ms var(--aui-ease), transform 320ms var(--ui-codec-ease), filter 200ms var(--aui-ease);
 }
 .ui-codec__copy-icon rect { fill: currentColor; stroke: none; }
 .ui-codec__copy .ui-codec__copy-done { opacity: 0; transform: scale(0.6); filter: blur(2px); stroke-width: 1.7; }
@@ -419,7 +417,7 @@ const css = /* css */ `
   overflow: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
-  scrollbar-color: rgba(0, 0, 0, 0.16) transparent;
+  scrollbar-color: var(--aui-placeholder) transparent;
 }
 .ui-codec__scroll:focus-visible { outline: 2px solid var(--ui-codec-focus); outline-offset: -2px; }
 .ui-codec__pre {
@@ -438,7 +436,7 @@ const css = /* css */ `
 .ui-codec__line { display: flex; min-height: 20px; padding: 0 14px; }
 .ui-codec__text { flex: 1 0 auto; white-space: pre; }
 .ui-codec[data-wrap] .ui-codec__text { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ui-codec__line[data-marked] { background: var(--ui-codec-mark); box-shadow: inset 2px 0 0 var(--ui-codec-mark-edge); }
+.ui-codec__line[data-marked] { background: var(--ui-codec-mark); box-shadow: var(--aui-shadow-marker); }
 
 /* Line numbers stay in place while long lines scroll sideways */
 .ui-codec[data-numbers] .ui-codec__line { padding-left: 0; }
@@ -458,7 +456,7 @@ const css = /* css */ `
 }
 .ui-codec__line[data-marked] .ui-codec__ln {
   background: linear-gradient(var(--ui-codec-mark), var(--ui-codec-mark)), var(--ui-codec-bg);
-  box-shadow: inset 2px 0 0 var(--ui-codec-mark-edge);
+  box-shadow: var(--aui-shadow-marker);
   color: var(--ui-codec-muted);
 }
 
@@ -479,27 +477,4 @@ const css = /* css */ `
 @media (prefers-reduced-motion: reduce) {
   .ui-codec__copy, .ui-codec__copy svg { transition: none; }
 }
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-codec {
-  --ui-codec-bg: #1c1c1e;
-  --ui-codec-line: var(--aui-border, rgba(255, 255, 255, 0.08));
-  --ui-codec-ink: var(--aui-ink, rgba(255, 255, 255, 0.9));
-  --ui-codec-muted: var(--aui-muted, rgba(255, 255, 255, 0.46));
-  --ui-codec-faint: var(--aui-placeholder, rgba(255, 255, 255, 0.28));
-  --ui-codec-icon: var(--aui-muted, rgba(255, 255, 255, 0.5));
-  --ui-codec-wash: rgba(255, 255, 255, 0.06);
-  --ui-codec-mark: rgba(77, 141, 255, 0.1);
-  --ui-codec-mark-edge: rgba(77, 141, 255, 0.6);
-  --ui-codec-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
-  --ui-codec-com: rgba(255, 255, 255, 0.38);
-  --ui-codec-str: #4fc3b4;
-  --ui-codec-kw: #cfaef5;
-  --ui-codec-num: #f2a15c;
-  --ui-codec-lit: #f2a15c;
-  --ui-codec-fn: #7cb4ff;
-  --ui-codec-key: rgba(255, 255, 255, 0.9);
-  --ui-codec-var: #7cb4ff;
-}
-:where(.dark, [data-theme="dark"]) .ui-codec__scroll { scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
 `;

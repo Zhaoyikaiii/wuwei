@@ -360,14 +360,13 @@ function Layer({
     };
   }, [shown]);  
 
-  // A press that starts and ends on the backdrop closes it; when it can't, the card gives a small nudge instead
+  // Dismiss only if the whole click was on the backdrop.
   const downOnBackdrop = useRef(false);
   const onBackdrop = (e: ReactMouseEvent<HTMLDialogElement>) => {
     const hit = downOnBackdrop.current && e.target === e.currentTarget;
     downOnBackdrop.current = false;
     if (!hit || leaving) return;
     if (closeOnBackdrop && !busy) return dismiss.current();
-    if (!reduced()) panel.current?.animate([{ transform: "scale(1)" }, { transform: "scale(1.012)" }, { transform: "scale(1)" }], { duration: 240, easing: "ease-out" });
   };
 
   if (!shown) return null;
@@ -511,26 +510,26 @@ function unlockScroll() {
 const css = /* css */ `
 /* Colors and motion as variables – override them on .ui-dlgc (see Theming in the docs) */
 .ui-dlgc {
-  --ui-dlgc-scrim: rgba(0, 0, 0, 0.16);
-  --ui-dlgc-surface: var(--aui-overlay, var(--aui-surface, #ffffff));
-  --ui-dlgc-strong: var(--aui-ink, #000000);
-  --ui-dlgc-ink: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-dlgc-text: rgba(0, 0, 0, 0.61);
-  --ui-dlgc-icon: var(--aui-muted, rgba(0, 0, 0, 0.45));
-  --ui-dlgc-line: var(--aui-border, rgba(0, 0, 0, 0.07));
-  --ui-dlgc-wash: rgba(0, 0, 0, 0.04);
-  --ui-dlgc-shadow: var(--aui-shadow-popover, 0 0 0 0.5px var(--aui-border-strong, rgba(0, 0, 0, 0.1)), 0 24px 48px -12px rgba(0, 0, 0, 0.22), 0 4px 12px -4px rgba(0, 0, 0, 0.06));
-  --ui-dlgc-btn: var(--aui-surface, #ffffff);
-  --ui-dlgc-btn-shadow: 0 0 0 0.5px var(--aui-border, rgba(0, 0, 0, 0.06)), 0 1px 1px -1px rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  --ui-dlgc-btn-shadow-hover: 0 0 0 0.5px var(--aui-border-strong, rgba(0, 0, 0, 0.1)), 0 1px 1px -1px rgba(0, 0, 0, 0.12), 0 1px 3px 0 rgba(0, 0, 0, 0.07);
-  --ui-dlgc-solid: var(--aui-primary, rgba(0, 0, 0, 0.88));
-  --ui-dlgc-solid-hover: rgba(0, 0, 0, 0.8);
-  --ui-dlgc-on-solid: var(--aui-on-primary, #fcfcfc);
-  --ui-dlgc-danger: var(--aui-danger, #c4320a);
-  --ui-dlgc-danger-bg: rgba(240, 68, 56, 0.08);
-  --ui-dlgc-danger-bg-hover: rgba(240, 68, 56, 0.13);
-  --ui-dlgc-focus: var(--aui-focus, rgba(0, 96, 226, 0.7));
-  --ui-dlgc-ease: var(--aui-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  --ui-dlgc-scrim: var(--aui-scrim);
+  --ui-dlgc-surface: var(--aui-overlay);
+  --ui-dlgc-strong: var(--aui-ink);
+  --ui-dlgc-ink: var(--aui-ink);
+  --ui-dlgc-text: var(--aui-secondary);
+  --ui-dlgc-icon: var(--aui-muted);
+  --ui-dlgc-line: var(--aui-border);
+  --ui-dlgc-wash: var(--aui-hover);
+  --ui-dlgc-shadow: var(--aui-shadow-popover);
+  --ui-dlgc-btn: var(--aui-surface);
+  --ui-dlgc-btn-shadow: var(--aui-shadow-popover);
+  --ui-dlgc-btn-shadow-hover: var(--aui-shadow-hover);
+  --ui-dlgc-solid: var(--aui-primary);
+  --ui-dlgc-solid-hover: var(--aui-ink);
+  --ui-dlgc-on-solid: var(--aui-on-primary);
+  --ui-dlgc-danger: var(--aui-danger);
+  --ui-dlgc-danger-bg: var(--aui-danger-soft);
+  --ui-dlgc-danger-bg-hover: color-mix(in srgb, var(--aui-danger) 16%, transparent);
+  --ui-dlgc-focus: var(--aui-focus);
+  --ui-dlgc-ease: var(--aui-ease);
 
   /* The layer: the whole window (or its frame when contained), dimmed, the card in the middle */
   position: fixed;
@@ -552,13 +551,13 @@ const css = /* css */ `
   overflow: hidden;
   overscroll-behavior: contain;
   container: ui-dlgc / size;
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   font-size: 13px;
   line-height: 20px;
   font-weight: 400;
   text-align: start;
   -webkit-font-smoothing: antialiased;
-  animation: ui-dlgc-scrim 180ms ease both;
+  animation: ui-dlgc-scrim 180ms var(--aui-ease) both;
 }
 .ui-dlgc:not([open]) { display: none; }
 .ui-dlgc::backdrop { background: transparent; }
@@ -575,7 +574,7 @@ const css = /* css */ `
   max-width: 100%;
   max-height: 100%;
   min-height: 0;
-  border-radius: calc(var(--aui-radius-lg, 10px) + 4px);
+  border-radius: var(--aui-radius-lg);
   background: var(--ui-dlgc-surface);
   box-shadow: var(--ui-dlgc-shadow);
   /* Normally only the content scrolls; when even the title and the actions don't fit (a short frame, a phone on its
@@ -613,12 +612,12 @@ const css = /* css */ `
   margin: -3px 0 0;
   padding: 0;
   border: 0;
-  border-radius: var(--aui-radius, 6px);
+  border-radius: var(--aui-radius);
   background: transparent;
   color: var(--ui-dlgc-icon);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 140ms ease, color 140ms ease, transform 160ms var(--ui-dlgc-ease);
+  transition: background-color 140ms var(--aui-ease), color 140ms var(--aui-ease), transform 160ms var(--ui-dlgc-ease);
 }
 .ui-dlgc__close svg { display: block; width: 15px; height: 15px; }
 .ui-dlgc__close:hover { background: var(--ui-dlgc-wash); color: var(--ui-dlgc-ink); }
@@ -668,7 +667,7 @@ const css = /* css */ `
   margin: 0;
   padding: 0 10px;
   border: 0;
-  border-radius: var(--aui-radius, 6px);
+  border-radius: var(--aui-radius);
   background: var(--ui-dlgc-btn);
   box-shadow: var(--ui-dlgc-btn-shadow);
   color: var(--ui-dlgc-strong);
@@ -677,7 +676,7 @@ const css = /* css */ `
   white-space: nowrap;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 140ms ease, box-shadow 140ms ease, color 140ms ease, transform 160ms var(--ui-dlgc-ease), opacity 140ms ease;
+  transition: background-color 140ms var(--aui-ease), box-shadow 140ms var(--aui-ease), color 140ms var(--aui-ease), transform 160ms var(--ui-dlgc-ease), opacity 140ms var(--aui-ease);
 }
 .ui-dlgc__btn:hover:not(:disabled) { box-shadow: var(--ui-dlgc-btn-shadow-hover); }
 .ui-dlgc__btn[data-tone="primary"] { background: var(--ui-dlgc-solid); box-shadow: none; color: var(--ui-dlgc-on-solid); }
@@ -698,8 +697,8 @@ const css = /* css */ `
   margin: auto;
   border: 1.5px solid currentColor;
   border-inline-end-color: transparent;
-  border-radius: 50%;
-  animation: ui-dlgc-turn 700ms linear infinite;
+  border-radius: var(--aui-radius-round);
+  animation: ui-dlgc-turn 700ms var(--aui-ease-linear) infinite;
 }
 
 .ui-dlgc :is(.ui-dlgc__close, .ui-dlgc__btn):focus-visible {
@@ -708,8 +707,8 @@ const css = /* css */ `
 }
 
 /* The way out: the backdrop fades, the card shrinks a little as it goes */
-.ui-dlgc[data-leaving] { pointer-events: none; animation: ui-dlgc-scrim-out ${EXIT_MS}ms ease both; }
-.ui-dlgc[data-leaving] .ui-dlgc__panel { animation: ui-dlgc-out 150ms ease-in both; }
+.ui-dlgc[data-leaving] { pointer-events: none; animation: ui-dlgc-scrim-out ${EXIT_MS}ms var(--aui-ease) both; }
+.ui-dlgc[data-leaving] .ui-dlgc__panel { animation: ui-dlgc-out 150ms var(--aui-ease) both; }
 
 @keyframes ui-dlgc-scrim { from { background-color: transparent; } }
 @keyframes ui-dlgc-scrim-out { to { background-color: transparent; } }
@@ -736,7 +735,7 @@ const css = /* css */ `
   }
   .ui-dlgc__foot, .ui-dlgc__head:last-child { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   .ui-dlgc__panel[data-alert] .ui-dlgc__btn { flex: 1 1 0; }
-  .ui-dlgc[data-leaving] .ui-dlgc__panel { animation: ui-dlgc-sheet-out ${EXIT_MS}ms cubic-bezier(0.4, 0, 1, 1) both; }
+  .ui-dlgc[data-leaving] .ui-dlgc__panel { animation: ui-dlgc-sheet-out ${EXIT_MS}ms var(--aui-ease) both; }
 }
 
 /* Touch screens: bigger targets – the look stays */
@@ -748,34 +747,5 @@ const css = /* css */ `
 @media (prefers-reduced-motion: reduce) {
   .ui-dlgc, .ui-dlgc__panel, .ui-dlgc[data-leaving], .ui-dlgc[data-leaving] .ui-dlgc__panel { animation-duration: 1ms; }
   .ui-dlgc__spin { animation-duration: 1.6s; }
-}
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-dlgc {
-  --ui-dlgc-scrim: rgba(0, 0, 0, 0.5);
-  --ui-dlgc-surface: var(--aui-overlay, var(--aui-surface, #1b1b1e));
-  --ui-dlgc-strong: var(--aui-ink, #ffffff);
-  --ui-dlgc-ink: var(--aui-ink, rgba(255, 255, 255, 0.9));
-  --ui-dlgc-text: rgba(255, 255, 255, 0.62);
-  --ui-dlgc-icon: var(--aui-muted, rgba(255, 255, 255, 0.46));
-  --ui-dlgc-line: var(--aui-border, rgba(255, 255, 255, 0.08));
-  --ui-dlgc-wash: rgba(255, 255, 255, 0.06);
-  --ui-dlgc-shadow: var(--aui-shadow-popover, 0 0 0 0.5px var(--aui-border-strong, rgba(255, 255, 255, 0.14)), 0 24px 48px -12px rgba(0, 0, 0, 0.6));
-  --ui-dlgc-btn: #232326;
-  --ui-dlgc-btn-shadow: 0 0 0 0.5px var(--aui-border, rgba(255, 255, 255, 0.12)), 0 1px 2px rgba(0, 0, 0, 0.4);
-  --ui-dlgc-btn-shadow-hover: 0 0 0 0.5px var(--aui-border-strong, rgba(255, 255, 255, 0.18)), 0 1px 3px rgba(0, 0, 0, 0.45);
-  --ui-dlgc-solid: var(--aui-primary, rgba(255, 255, 255, 0.9));
-  --ui-dlgc-solid-hover: rgba(255, 255, 255, 0.82);
-  --ui-dlgc-on-solid: var(--aui-on-primary, #161618);
-  --ui-dlgc-danger: var(--aui-danger, #ff8a7a);
-  --ui-dlgc-danger-bg: rgba(255, 107, 95, 0.14);
-  --ui-dlgc-danger-bg-hover: rgba(255, 107, 95, 0.2);
-  --ui-dlgc-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
-  color-scheme: dark;
-}
-
-/* Hover of the dark chip follows its fill – also a brand color from --aui-primary */
-@supports (color: color-mix(in srgb, red 50%, transparent)) {
-  .ui-dlgc { --ui-dlgc-solid-hover: color-mix(in srgb, var(--ui-dlgc-solid) 91%, transparent); }
 }
 `;

@@ -191,13 +191,12 @@ function Overview({inline,tab,show,rows,byPath,projects,loading,error,refresh,re
       </header>
       <nav aria-label={title}>
         <SegmentedControl<ProjectTab>
-          size="sm"
-          variant="tray"
-          value={tab}
+          aria-label={title}
+          selected={tab}
           disabled={move.isPending}
-          onChange={switchTab}
-          options={tabs.map(t => ({
-            value: t,
+          onSelect={switchTab}
+          items={tabs.map(t => ({
+            id: t,
             label: tr(t),
             count: t === '任务提醒' && count > 0 ? count : undefined,
           }))}
@@ -267,9 +266,7 @@ function ProjectRow({row,project,byPath,busy,inspect,handover,move}:{
     <div className="project-inline">
       <button type="button" className="project-name" title={path} disabled={busy} onClick={()=>inspect(row)}>{title || path}</button>
       <Badge
-        tone={['异常退出', '需要处理', '等待授权'].includes(phase) ? 'warning' : phase === '已完成' ? 'success' : phase === '进行中' ? 'info' : 'neutral'}
-        dot={['异常退出', '需要处理', '等待授权'].includes(phase)}
-        live={phase === '进行中'}
+        state={['异常退出', '需要处理', '等待授权'].includes(phase) ? 'warning' : phase === '已完成' ? 'success' : phase === '进行中' ? 'running' : 'neutral'}
       >
         {tr(phase)}
       </Badge>

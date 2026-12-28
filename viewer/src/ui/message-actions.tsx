@@ -583,33 +583,32 @@ export function MessageActions({
 const css = /* css */ `
 /* Colors and motion as variables – override them on .ui-mac */
 .ui-mac {
-  --ui-mac-card: var(--aui-surface, #ffffff);
-  --ui-mac-strong: var(--aui-ink, #000000);
-  --ui-mac-ink: var(--aui-ink, rgba(0, 0, 0, 0.88));
-  --ui-mac-text: var(--aui-muted, rgba(0, 0, 0, 0.61));
-  --ui-mac-muted: var(--aui-muted, rgba(0, 0, 0, 0.45));
-  --ui-mac-faint: rgba(0, 0, 0, 0.27);
-  --ui-mac-icon: var(--aui-muted, rgba(0, 0, 0, 0.447));
-  --ui-mac-line: var(--aui-border, rgba(0, 0, 0, 0.06));
-  --ui-mac-fill: rgba(0, 0, 0, 0.06);
-  --ui-mac-wash: var(--aui-subtle, rgba(0, 0, 0, 0.03));
-  --ui-mac-solid: var(--aui-primary, rgba(0, 0, 0, 0.88));
-  --ui-mac-solid-hover: rgba(0, 0, 0, 0.8);
-  --ui-mac-on-solid: var(--aui-on-primary, #fcfcfc);
-  --ui-mac-accent: rgba(0, 96, 226, 0.765);
-  --ui-mac-ok: var(--aui-success, #1e8a4f);
-  --ui-mac-ok-bg: color-mix(in srgb, var(--aui-green, #5fc88a) 8%, transparent);
+  --ui-mac-card: var(--aui-surface);
+  --ui-mac-strong: var(--aui-ink);
+  --ui-mac-ink: var(--aui-ink);
+  --ui-mac-text: var(--aui-muted);
+  --ui-mac-muted: var(--aui-muted);
+  --ui-mac-faint: var(--aui-placeholder);
+  --ui-mac-icon: var(--aui-muted);
+  --ui-mac-fill: var(--aui-selected);
+  --ui-mac-wash: var(--aui-subtle);
+  --ui-mac-solid: var(--aui-primary);
+  --ui-mac-solid-hover: var(--aui-ink);
+  --ui-mac-on-solid: var(--aui-on-primary);
+  --ui-mac-accent: var(--aui-accent);
+  --ui-mac-ok: var(--aui-success);
+  --ui-mac-ok-bg: var(--aui-success-soft);
   /* Strokes are shadows: a 0.5px hairline plus a soft lift */
-  --ui-mac-shadow: var(--aui-shadow-card, 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 1px -1px rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.05));
-  --ui-mac-shadow-pop: var(--aui-shadow-popover, 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 12px 28px -10px rgba(0, 0, 0, 0.16), 0 1px 2px 0 rgba(0, 0, 0, 0.05));
-  --ui-mac-focus: var(--aui-focus, rgba(0, 96, 226, 0.7));
-  --ui-mac-ease: var(--aui-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  --ui-mac-shadow: var(--aui-shadow-card);
+  --ui-mac-shadow-pop: var(--aui-shadow-popover);
+  --ui-mac-focus: var(--aui-focus);
+  --ui-mac-ease: var(--aui-ease);
   box-sizing: border-box;
   display: block;
   width: 100%;
   min-width: 0;
   container-type: inline-size;
-  font-family: var(--aui-font, "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--aui-font);
   font-size: 13px;
   font-weight: 400;
   line-height: 20px;
@@ -621,13 +620,13 @@ const css = /* css */ `
 :where(.ui-mac) button { margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .ui-mac button:focus-visible { outline: 2px solid var(--ui-mac-focus); outline-offset: 2px; }
 /* Typing in a field: no ring – the caret shows where you are, the edge only firms up a little */
-.ui-mac .ui-mac__input:is(:focus, :focus-visible) { outline: none; box-shadow: var(--ui-mac-shadow), inset 0 0 0 0.5px var(--aui-border-strong, var(--ui-mac-faint)); }
+.ui-mac .ui-mac__input:is(:focus, :focus-visible) { outline: none; box-shadow: var(--aui-shadow-focus); }
 .ui-mac svg { display: block; flex: none; }
 .ui-mac__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ----- The bar: quiet until the message is hovered, something inside is focused or busy ----- */
 /* Wraps to a second row in a very narrow message instead of running out of it */
-.ui-mac__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 28px; transition: opacity 240ms ease; }
+.ui-mac__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 28px; transition: opacity 240ms var(--aui-ease); }
 .ui-mac[data-quiet] .ui-mac__bar { opacity: 0.6; }
 .ui-mac[data-quiet]:hover .ui-mac__bar,
 .ui-mac[data-quiet]:focus-within .ui-mac__bar,
@@ -636,11 +635,11 @@ const css = /* css */ `
 
 /* Ghost icon buttons; pressed takes the selected-tab look */
 .ui-mac__item { position: relative; display: inline-flex; flex: none; }
-.ui-mac__btn { display: grid; place-items: center; width: 28px; height: 28px; border-radius: calc(var(--aui-radius-sm, 5px) + 1px); color: var(--ui-mac-icon); transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease; }
+.ui-mac__btn { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--aui-radius-sm); color: var(--ui-mac-icon); transition: background-color 160ms var(--aui-ease), color 160ms var(--aui-ease), box-shadow 160ms var(--aui-ease); }
 .ui-mac__btn:hover { background: var(--ui-mac-wash); color: var(--ui-mac-ink); }
 .ui-mac__btn:active .ui-mac__icon { transform: scale(0.9); }
 .ui-mac__btn[aria-pressed="true"],
-.ui-mac__btn[aria-pressed="true"]:hover { background: var(--ui-mac-fill); box-shadow: inset 0 0 0 0.5px var(--ui-mac-line); color: var(--ui-mac-ink); }
+.ui-mac__btn[aria-pressed="true"]:hover { background: var(--ui-mac-fill); box-shadow: var(--aui-shadow-inset); color: var(--ui-mac-ink); }
 .ui-mac__btn--copy[data-done] { color: var(--ui-mac-ok); }
 
 .ui-mac__icon { position: relative; display: grid; place-items: center; width: 16px; height: 16px; transition: transform 160ms var(--ui-mac-ease); }
@@ -650,14 +649,14 @@ const css = /* css */ `
 
 /* Two icons on top of each other – one blurs away while the other comes in */
 .ui-mac__morph { display: grid; }
-.ui-mac__layer { grid-area: 1 / 1; display: grid; place-items: center; opacity: 0; transform: scale(0.6); filter: blur(2px); transition: opacity 200ms ease, transform 300ms var(--ui-mac-ease), filter 200ms ease; }
+.ui-mac__layer { grid-area: 1 / 1; display: grid; place-items: center; opacity: 0; transform: scale(0.6); filter: blur(2px); transition: opacity 200ms var(--aui-ease), transform 300ms var(--ui-mac-ease), filter 200ms var(--aui-ease); }
 .ui-mac__layer[data-on] { opacity: 1; transform: none; filter: none; }
 
 /* Regenerate spins once per press, and keeps going while busy */
 .ui-mac__spin { display: grid; place-items: center; }
 .ui-mac__spin[data-spin] { animation: ui-mac-spin 640ms var(--ui-mac-ease); }
 .ui-mac__btn[data-busy] { color: var(--ui-mac-ink); }
-.ui-mac__btn[data-busy] .ui-mac__spin { animation: ui-mac-spin 900ms linear infinite; }
+.ui-mac__btn[data-busy] .ui-mac__spin { animation: ui-mac-spin 900ms var(--aui-ease-linear) infinite; }
 
 /* Thumbs: down is the same glyph turned upside down; a vote gives it a little pop */
 .ui-mac__btn--down .ui-mac__glyph { transform: scaleY(-1); }
@@ -665,14 +664,14 @@ const css = /* css */ `
 
 /* Read aloud: four bars in the accent blue that bounce while it plays */
 .ui-mac__eq { display: flex; align-items: center; justify-content: center; gap: 2px; width: 16px; height: 16px; color: var(--ui-mac-accent); }
-.ui-mac__eq i { display: block; width: 2px; height: 11px; border-radius: 1px; background: currentColor; transform: scaleY(0.3); }
-.ui-mac__eq[data-on] i { animation: ui-mac-eq 900ms ease-in-out infinite; }
+.ui-mac__eq i { display: block; width: 2px; height: 11px; border-radius: var(--aui-radius-dot); background: currentColor; transform: scaleY(0.3); }
+.ui-mac__eq[data-on] i { animation: ui-mac-eq 900ms var(--aui-ease) infinite; }
 .ui-mac__eq[data-on] i:nth-child(2) { animation-delay: -300ms; animation-duration: 760ms; }
 .ui-mac__eq[data-on] i:nth-child(3) { animation-delay: -520ms; animation-duration: 1000ms; }
 .ui-mac__eq[data-on] i:nth-child(4) { animation-delay: -140ms; animation-duration: 820ms; }
 
 /* ----- Tooltips: a small white popover above the button – on hover after a beat, on keyboard focus, and briefly after Copy ----- */
-.ui-mac__tip { position: absolute; bottom: calc(100% + 6px); left: 50%; z-index: 3; display: block; width: max-content; padding: 2px 8px; border-radius: 6px; background: var(--aui-overlay, var(--ui-mac-card)); box-shadow: var(--ui-mac-shadow-pop); font-size: 12px; font-weight: 500; line-height: 20px; color: var(--ui-mac-ink); white-space: nowrap; pointer-events: none; opacity: 0; transform: translate(-50%, 3px); transition: opacity 140ms ease, transform 200ms var(--ui-mac-ease); }
+.ui-mac__tip { position: absolute; bottom: calc(100% + 6px); left: 50%; z-index: 3; display: block; width: max-content; padding: 2px 8px; border-radius: var(--aui-radius); background: var(--aui-overlay); box-shadow: var(--ui-mac-shadow-pop); font-size: 12px; font-weight: 500; line-height: 20px; color: var(--ui-mac-ink); white-space: nowrap; pointer-events: none; opacity: 0; transform: translate(-50%, 3px); transition: opacity 140ms var(--aui-ease), transform 200ms var(--ui-mac-ease); }
 .ui-mac__btn:focus-visible + .ui-mac__tip,
 .ui-mac__item[data-flash] .ui-mac__tip { opacity: 1; transform: translate(-50%, 0); transition-delay: 0ms; }
 @media (hover: hover) {
@@ -681,53 +680,53 @@ const css = /* css */ `
 
 /* ----- Version switcher: unfolds next to Regenerate once there are two versions ----- */
 .ui-mac__regen { display: inline-flex; align-items: center; flex: none; }
-.ui-mac__versions { display: grid; grid-template-columns: 0fr; opacity: 0; transition: grid-template-columns 420ms var(--ui-mac-ease), opacity 220ms ease; }
-.ui-mac__versions[data-open] { grid-template-columns: 1fr; opacity: 1; transition: grid-template-columns 420ms var(--ui-mac-ease), opacity 320ms ease 100ms; }
+.ui-mac__versions { display: grid; grid-template-columns: 0fr; opacity: 0; transition: grid-template-columns 420ms var(--ui-mac-ease), opacity 220ms var(--aui-ease); }
+.ui-mac__versions[data-open] { grid-template-columns: 1fr; opacity: 1; transition: grid-template-columns 420ms var(--ui-mac-ease), opacity 320ms var(--aui-ease) 100ms; }
 .ui-mac__versions-clip { display: flex; align-items: center; min-width: 0; overflow: hidden; padding-right: 2px; }
-.ui-mac__step { display: grid; flex: none; place-items: center; width: 20px; height: 28px; border-radius: calc(var(--aui-radius-sm, 5px) + 1px); color: var(--ui-mac-icon); transition: background-color 160ms ease, color 160ms ease, opacity 160ms ease; }
+.ui-mac__step { display: grid; flex: none; place-items: center; width: 20px; height: 28px; border-radius: var(--aui-radius-sm); color: var(--ui-mac-icon); transition: background-color 160ms var(--aui-ease), color 160ms var(--aui-ease), opacity 160ms var(--aui-ease); }
 .ui-mac__step[data-dir="prev"] .ui-mac__glyph { transform: scaleX(-1); }
 .ui-mac__step:hover:not(:disabled) { background: var(--ui-mac-wash); color: var(--ui-mac-ink); }
 .ui-mac__step:disabled { cursor: default; opacity: 0.45; }
-.ui-mac__count { display: inline-flex; align-items: center; gap: 2px; padding: 0 2px; font-size: 12px; line-height: 16px; color: var(--aui-placeholder, var(--ui-mac-faint)); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.ui-mac__count-now { color: var(--ui-mac-ink); font-weight: 500; }
+.ui-mac__count { display: inline-flex; align-items: center; gap: 2px; padding: 0 2px; font-size: 12px; line-height: 16px; color: var(--aui-placeholder); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ui-mac__count-now { font-variant-numeric: tabular-nums; color: var(--ui-mac-ink); font-weight: 500; }
 .ui-mac__count > .ui-mac__swap:last-child { color: var(--ui-mac-muted); }
 
 /* ----- Swapping text ----- */
 .ui-mac__swap { display: inline-grid; min-width: 0; }
-.ui-mac__swap-item { grid-area: 1 / 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; animation: ui-mac-in 300ms ease backwards; }
-.ui-mac__swap-item[data-out] { animation: ui-mac-out 220ms ease both; }
+.ui-mac__swap-item { grid-area: 1 / 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; animation: ui-mac-in 300ms var(--aui-ease) backwards; }
+.ui-mac__swap-item[data-out] { animation: ui-mac-out 220ms var(--aui-ease) both; }
 
 /* ----- Feedback row: unfolds below the bar, no card of its own – it sits in the card the bar sits in ----- */
-.ui-mac__fold { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 420ms var(--ui-mac-ease), opacity 220ms ease; }
-.ui-mac__fold[data-open] { grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows 420ms var(--ui-mac-ease), opacity 320ms ease 80ms; }
+.ui-mac__fold { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 420ms var(--ui-mac-ease), opacity 220ms var(--aui-ease); }
+.ui-mac__fold[data-open] { grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows 420ms var(--ui-mac-ease), opacity 320ms var(--aui-ease) 80ms; }
 .ui-mac__clip { min-height: 0; overflow: hidden; margin: -3px; padding: 3px; }  /* the 3px keep hairlines and focus rings from being clipped */
 .ui-mac__panel { padding: 10px 8px 8px; }
 .ui-mac__panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
 .ui-mac__ask { font-size: 13px; font-weight: 500; line-height: 20px; color: var(--ui-mac-strong); }
-.ui-mac__close { display: grid; flex: none; place-items: center; width: 24px; height: 24px; margin-right: -4px; border-radius: calc(var(--aui-radius-sm, 5px) + 1px); color: var(--ui-mac-icon); transition: background-color 160ms ease, color 160ms ease; }
+.ui-mac__close { display: grid; flex: none; place-items: center; width: 24px; height: 24px; margin-right: -4px; border-radius: var(--aui-radius-sm); color: var(--ui-mac-icon); transition: background-color 160ms var(--aui-ease), color 160ms var(--aui-ease); }
 .ui-mac__close:hover { background: var(--ui-mac-wash); color: var(--ui-mac-ink); }
 .ui-mac__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 /* Reasons: the tab-button look – a hairline, gray text; the picked one gets the gray fill */
-.ui-mac__chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; height: 28px; padding: 4px 10px; border-radius: calc(var(--aui-radius-sm, 5px) + 1px); box-shadow: inset 0 0 0 0.5px var(--ui-mac-line); font-size: 13px; font-weight: 500; line-height: 20px; color: var(--ui-mac-text); white-space: nowrap; transition: background-color 140ms ease, color 140ms ease, opacity 200ms ease; }
+.ui-mac__chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; height: 28px; padding: 4px 10px; border-radius: var(--aui-radius-sm); box-shadow: var(--aui-shadow-inset); font-size: 13px; font-weight: 500; line-height: 20px; color: var(--ui-mac-text); white-space: nowrap; transition: background-color 140ms var(--aui-ease), color 140ms var(--aui-ease), opacity 200ms var(--aui-ease); }
 .ui-mac__chip:hover:not(:disabled) { background: var(--ui-mac-wash); color: var(--ui-mac-ink); }
 .ui-mac__chip[aria-pressed="true"], .ui-mac__chip[aria-pressed="true"]:hover:not(:disabled) { background: var(--ui-mac-fill); color: var(--ui-mac-ink); }
 .ui-mac__chip:disabled { cursor: default; }
 .ui-mac__chip:disabled:not([aria-pressed="true"]) { opacity: 0.45; }
 /* Send: the dark chip; once sent a soft green fill */
-.ui-mac__send { display: inline-flex; align-items: center; justify-content: center; min-width: 60px; height: 28px; margin-left: auto; padding: 0 10px; border-radius: calc(var(--aui-radius-sm, 5px) + 1px); background: var(--ui-mac-solid); font-size: 13px; font-weight: 500; line-height: 20px; color: var(--ui-mac-on-solid); white-space: nowrap; transition: background-color 220ms ease, color 220ms ease, opacity 200ms ease; }
+.ui-mac__send { display: inline-flex; align-items: center; justify-content: center; min-width: 60px; height: 28px; margin-left: auto; padding: 0 10px; border-radius: var(--aui-radius-sm); background: var(--ui-mac-solid); font-size: 13px; font-weight: 500; line-height: 20px; color: var(--ui-mac-on-solid); white-space: nowrap; transition: background-color 220ms var(--aui-ease), color 220ms var(--aui-ease), opacity 200ms var(--aui-ease); }
 .ui-mac__send:hover:not(:disabled):not([data-sent]) { background: var(--ui-mac-solid-hover); }
 .ui-mac__send:disabled { cursor: default; opacity: 0.3; }
 .ui-mac__send[data-sent] { cursor: default; background: var(--ui-mac-ok-bg); color: var(--ui-mac-ok); }
 .ui-mac__send .ui-mac__glyph { width: 14px; height: 14px; stroke-width: 1.5; }
-.ui-mac__input { display: block; width: 100%; height: 32px; margin-top: 8px; padding: 0 10px; border: 0; border-radius: calc(var(--aui-radius, 7px) - 1px); background: var(--ui-mac-card); box-shadow: var(--ui-mac-shadow); font: inherit; font-size: 13px; line-height: 20px; color: var(--ui-mac-ink); outline: none; }
-.ui-mac__input::placeholder { color: var(--aui-placeholder, var(--ui-mac-faint)); }
+.ui-mac__input { display: block; width: 100%; height: 32px; margin-top: 8px; padding: 0 10px; border: 0; border-radius: var(--aui-radius); background: var(--ui-mac-card); box-shadow: var(--ui-mac-shadow); font: inherit; font-size: 13px; line-height: 20px; color: var(--ui-mac-ink); outline: none; }
+.ui-mac__input::placeholder { color: var(--aui-placeholder); }
 
 /* ----- Message text that crossfades between versions (MessageText) ----- */
-.ui-mac-text { overflow: hidden; transition: height 360ms var(--ui-mac-ease, var(--aui-ease, cubic-bezier(0.22, 1, 0.36, 1))); }
+.ui-mac-text { overflow: hidden; transition: height 360ms var(--ui-mac-ease, var(--aui-ease)); }
 .ui-mac-text__swap { display: grid; }
 .ui-mac-text__inner { min-width: 0; overflow-wrap: anywhere; }
-.ui-mac-text__swap > .ui-mac__swap-item { display: block; animation: ui-mac-text-in 420ms ease backwards; }
-.ui-mac-text__swap > .ui-mac__swap-item[data-out] { animation: ui-mac-out 260ms ease both; }
+.ui-mac-text__swap > .ui-mac__swap-item { display: block; animation: ui-mac-text-in 420ms var(--aui-ease) backwards; }
+.ui-mac-text__swap > .ui-mac__swap-item[data-out] { animation: ui-mac-out 260ms var(--aui-ease) both; }
 
 @keyframes ui-mac-in { from { opacity: 0; filter: blur(2px); } }
 @keyframes ui-mac-text-in { from { opacity: 0; filter: blur(3px); } }
@@ -754,28 +753,5 @@ const css = /* css */ `
   .ui-mac *, .ui-mac *::before, .ui-mac *::after, .ui-mac-text, .ui-mac-text * { animation: none !important; transition: none !important; }
   .ui-mac__eq[data-on] i:nth-child(odd) { transform: scaleY(0.8); }
   .ui-mac__eq[data-on] i:nth-child(even) { transform: scaleY(0.5); }
-}
-
-/* Dark mode: follows a .dark class or data-theme="dark" on any ancestor, e.g. <html> */
-:where(.dark, [data-theme="dark"]) .ui-mac {
-  --ui-mac-card: var(--aui-surface, #1c1c1e);
-  --ui-mac-strong: var(--aui-ink, #ffffff);
-  --ui-mac-ink: var(--aui-ink, rgba(255, 255, 255, 0.9));
-  --ui-mac-text: var(--aui-muted, rgba(255, 255, 255, 0.62));
-  --ui-mac-muted: var(--aui-muted, rgba(255, 255, 255, 0.46));
-  --ui-mac-faint: rgba(255, 255, 255, 0.3);
-  --ui-mac-icon: var(--aui-muted, rgba(255, 255, 255, 0.5));
-  --ui-mac-line: var(--aui-border, rgba(255, 255, 255, 0.08));
-  --ui-mac-fill: rgba(255, 255, 255, 0.08);
-  --ui-mac-wash: var(--aui-subtle, rgba(255, 255, 255, 0.04));
-  --ui-mac-solid: var(--aui-primary, rgba(255, 255, 255, 0.9));
-  --ui-mac-solid-hover: rgba(255, 255, 255, 0.8);
-  --ui-mac-on-solid: var(--aui-on-primary, #1c1c1e);
-  --ui-mac-accent: var(--aui-blue, #4fb0fe);
-  --ui-mac-ok: var(--aui-green, #5fc88a);
-  --ui-mac-ok-bg: color-mix(in srgb, var(--aui-green, #7dcf9f) 14%, transparent);
-  --ui-mac-shadow: var(--aui-shadow-card, 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.4));
-  --ui-mac-shadow-pop: var(--aui-shadow-popover, 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 12px 28px -10px rgba(0, 0, 0, 0.6));
-  --ui-mac-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
 }
 `;
