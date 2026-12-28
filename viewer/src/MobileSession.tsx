@@ -20,6 +20,7 @@ import {Modal} from './Search'
 import {useSessionDraft} from './WorkspaceDrafts'
 
 type Props = {
+  startInTerminal?: boolean
   session: string; selected: InboxRow; current?: InboxRow; target?: PersonalChatAgent; connected: boolean
   title: string; machine: string; group?: string; inbox: ReturnType<typeof useHerdrInbox>
   refresh: () => void; close: () => void
@@ -95,8 +96,8 @@ function SessionMessages({activeId, terminal}: {activeId?: string; terminal: () 
   }}</ThreadPrimitive.Messages>
 }
 
-function useKeyboardViewport() {
-  const input = useRef<HTMLTextAreaElement>(null)
+export function useKeyboardViewport<T extends HTMLElement = HTMLTextAreaElement>() {
+  const input = useRef<T>(null)
   useEffect(() => {
     const viewport = window.visualViewport
     const dialog = input.current?.closest('dialog')
@@ -120,10 +121,10 @@ function useKeyboardViewport() {
   return input
 }
 
-export function MobileSession({session, selected, current, title, target, machine, group, inbox, connected, refresh, close}: Props) {
+export function MobileSession({session, selected, current, title, target, machine, group, inbox, connected, refresh, close, startInTerminal}: Props) {
   const {root} = useDesk()
   const [details, setDetails] = useState(false)
-  const [terminal, setTerminal] = useState(false)
+  const [terminal, setTerminal] = useState(!!startInTerminal)
   const [ended, setEnded] = useState(false)
   const end = useCallback(() => setEnded(true), [])
   const {terminal: t, status, current_vault, message, exit_code, kind} = current ?? selected
@@ -304,8 +305,8 @@ export function MobileSession({session, selected, current, title, target, machin
           </div>
           <ComposerPrimitive.Root className="mobile-compose">
             <ComposerPrimitive.Input ref={input} minRows={1} maxRows={4} submitMode="none" cancelOnEscape={false}
-              readOnly={delivery?.state === 'sending'} aria-label={tr('发给会话 {0}', t.address)}
-              placeholder={available && !ended ? tr('发给会话 {0}', t.address) : tr('会话已断开')}
+              readOnly={delivery?.state === 'sending'} autoCapitalize="off" autoCorrect="off" spellCheck={false} aria-label={tr('发给会话 {0}', t.address)}
+              placeholder={available && !ended ? terminal ? tr('输入命令或文本') : tr('发给会话 {0}', t.address) : tr('会话已断开')}
               onChange={e => { if (delivery?.state !== 'sending') update({text: e.target.value, delivery: undefined}) }} />
             <ComposerPrimitive.Send aria-label={tr(retry ? '重试' : '发送')} disabled={inputLocked}><Icon name="arrowUp" /></ComposerPrimitive.Send>
           </ComposerPrimitive.Root>

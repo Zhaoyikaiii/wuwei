@@ -58,6 +58,7 @@ const METHODS: &[&str] = &[
     "host.tools",
     "host.reports",
     "host.files",
+    "host.directories",
     "host.catalog",
     "host.event",
     "mcp.http",
@@ -790,6 +791,7 @@ async fn handle(
             return Ok(json!({"version":result?}));
         }
         "host.tools" => return tools(params).await,
+        "host.directories" => return crate::directories::suggest(params).await,
         "host.files" => return helper(FILES, params, 30).await,
         "host.reports" => return helper(REPORTS, params, 8).await,
         "host.catalog" => {

@@ -17,11 +17,12 @@ type Props = {
   mcp: MCPStatusController
   inbox: MachineInbox
   sessions: (machine: string) => void
+  startSession?: (machine: string) => void
   configure?: (machine: string) => void
   skills?: (machine: string) => void
 }
 
-export function MachineList({herdr, mcp, inbox, sessions, configure, skills}: Props) {
+export function MachineList({herdr, mcp, inbox, sessions, startSession, configure, skills}: Props) {
   const {snapshot, connected, error} = mcp
   const [manage, setManage] = useState(false)
   const [service, setService] = useState<ServiceSelection>()
@@ -56,6 +57,8 @@ export function MachineList({herdr, mcp, inbox, sessions, configure, skills}: Pr
         <span>{available ? tr('{0} 个活动终端', counts.machines.get(id) || 0) : status}</span>
         {available && <Icon name="right" />}
       </button>
+      {active && startSession && <button type="button" className="machine-new" aria-label={tr('在 {0} 新建会话', name)}
+        aria-haspopup="dialog" onClick={() => startSession(id)}><Icon name="plus" />{tr('新建会话')}</button>}
       <div className="machine-meta">
         <span>{info || (isServer ? 'Wuwei' : m?.host || 'WebSocket')}</span>
         {missing && !busy && m?.last_seen_ms && <ForgetDevice key={m.last_seen_ms} name={name} lastSeen={m.last_seen_ms} />}

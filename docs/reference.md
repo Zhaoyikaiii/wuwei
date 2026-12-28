@@ -363,7 +363,11 @@ Open [the local viewer](http://127.0.0.1:5173/). The start command launches the 
 
 Open a vault in a web viewer your phone can already reach. The phone layout opens automatically at widths up to 640 px. Use `/?view=herdr` or `/?view=mobile` to open it at any width, or `/?view=inbox` for alerts. `just web` listens on loopback by default. These links do not enable remote access.
 
-Select a session to follow replies and expand live tool calls in **Activity**. **Terminal** streams read-only output. The composer and shortcuts send real input to the selected session. If delivery is uncertain, check the terminal before retrying. Tool details for Codex, Claude Code and agy require Python 3 and readable CLI logs on the session host.
+In **Sessions**, select a machine and tap **New session**, or start one from the list of online machines. Enter an absolute working directory on the target machine or choose one from its sessions. For example, enter `cd ~/work` as the first command and tap **Start and run** to continue in that directory. Leave the command blank and tap **Open terminal** for an interactive shell. The session stays open when you return to the list.
+
+Tap **Working directory** to browse folders on the selected machine. Type a prefix to narrow the list, tap a folder to descend, use the up arrow to move to its parent, or tap `~` to return home. Tap the path to fill in the current absolute directory. Suggestions list up to 32 folders at one level. Type `.` to include dot folders. Remote suggestions require hostd 0.1.4 or later. You can still type a full path when suggestions are unavailable.
+
+Select a session to follow replies and expand live tool calls in **Activity**. **Terminal** streams live output. The composer and shortcuts send real input to the selected session. If delivery is uncertain, check the terminal before retrying. Tool details for Codex, Claude Code and agy require Python 3 and readable CLI logs on the session host.
 
 ## Getting started
 

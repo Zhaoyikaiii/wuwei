@@ -1,0 +1,139 @@
+import {useRef, useState} from 'react'
+import {agentApi, errorText, inboxSnapshot, type HerdrTerminal} from './api'
+import {isLiveTerminal} from './agentLabels'
+import {useDesk} from './desk'
+import {DirectoryHints} from './DirectoryHints'
+import {Icon} from './Icon'
+import {tr} from './i18n'
+import type {useHerdrInbox} from './Inbox'
+import {inboxRows, mobileSessionKey, type InboxRow} from './inboxModel'
+import {machineOption} from './machineModel'
+import {useKeyboardViewport} from './MobileSession'
+import {Modal} from './Search'
+import type {AgentController} from './useAgentCards'
+import type {MCPStatusController} from './useMCPStatus'
+import {useSessionDrafts} from './WorkspaceDrafts'
+
+type Props = {
+  initial: string; group: string; agents: AgentController; mcp: MCPStatusController
+  inbox: ReturnType<typeof useHerdrInbox>; close: () => void; open: (row: InboxRow) => void
+}
+
+export function MobileNewSession({initial, group, agents, mcp, inbox, close, open}: Props) {
+  const {root, groupId} = useDesk()
+  const [machine, setMachine] = useState(initial)
+  const [directory, setDirectory] = useState('')
+  const [suggest, setSuggest] = useState(false)
+  const [command, setCommand] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [created, setCreated] = useState<HerdrTerminal>()
+  const submitting = useRef(false)
+  const input = useKeyboardViewport<HTMLInputElement>()
+  const drafts = useSessionDrafts()
+  const server = agents.herdr?.machines?.find(m => m.local)
+  const clients = mcp.snapshot?.clients.filter(m => m.state === 'connected') || []
+  const target = machine ? clients.find(m => m.name === machine) : server
+  const cwd = directory.trim()
+  const windows = target?.os === 'windows'
+  const invalid = cwd && target && !(windows ? /^(?:[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/i : /^\//).test(cwd)
+  const ready = !!target && !!groupId && !invalid && !busy && !mcp.error && agents.herdr?.available && (created || inbox.query.isSuccess)
+  const paths = [...new Set(inbox.rows.flatMap(({terminal: t}) =>
+    (t.machine || '') === machine && t.cwd ? [t.cwd] : []))].slice(0, 5)
+
+  async function create() {
+    if (!ready || submitting.current) return
+    submitting.current = true
+    setBusy(true)
+    setError('')
+    let term = created
+    try {
+      // Start a normal interactive shell. Directory changes and shell functions
+      // must affect the same PTY the user will keep typing into.
+      if (!term) {
+        term = await agents.spawnTerminal({machine: machine || undefined, cwd: cwd || undefined})
+        setCreated(term)
+      }
+      const fresh = await inbox.query.refetch({throwOnError:true})
+      if (!input.current) return
+      const {address} = term
+      const item = fresh.data?.find(({terminal: t}) => t.address === address)
+      const t = item?.terminal
+      const snapshot = item && inboxSnapshot(item)
+      if (!item?.current_vault || !t || !snapshot || t.pid !== term.pid || (t.machine || '') !== machine ||
+          (term.machine || '') !== machine || (term.group_id && term.group_id !== groupId) ||
+          t.group_id !== groupId || (term.vault && term.vault !== t.vault) ||
+          !isLiveTerminal(t) || item.exit_code != null || (machine && item.machine_state !== 'connected')) {
+        setError(tr('已创建 {0}，暂时无法确认终端身份。未发送命令。', term.address))
+        return
+      }
+      const [row] = inboxRows([item], groupId, [])
+      if (command.trim()) {
+        const draft = drafts(mobileSessionKey(root, row))
+        // A delayed lookup or an unexpected prompt requires manual input.
+        // Never automatically retry a command, even if its reply was lost.
+        if (created || item.kind || t.turn || (t.status && t.status !== 'idle' && t.status !== 'live')) {
+          draft.update({text: command})
+        } else {
+          const at = Date.now()
+          const result = await agentApi.sendInboxInput(snapshot, {text:command}).catch(() => undefined)
+          draft.update(result?.ok
+            ? {sent:[{id:'mobile-0', text:command, at, pending:false}], delivery:{state:'sent', at:Date.now()}}
+            : {text:command, delivery:{state:'error'}})
+        }
+      }
+      if (input.current) open(row)
+    } catch (e) {
+      setError(term ? tr('已创建 {0}，暂时无法确认终端身份。未发送命令。', term.address) : errorText(e))
+    } finally {
+      submitting.current = false
+      setBusy(false)
+    }
+  }
+
+  return <Modal title={tr('新建会话')} className="mobile-detail mobile-launch" close={() => { if (!busy) close() }}>
+    <header className="mobile-header">
+      <button type="button" className="mobile-back" disabled={busy} onClick={close}><Icon name="left" />{tr('返回')}</button>
+      <strong>{tr('新建会话')}</strong>
+      <span>{group}</span>
+    </header>
+    <div className="mobile-scroll">
+      <fieldset disabled={busy || !!created}>
+        <label>{tr('目标机器')}
+          <select value={machine} onChange={event => {
+            setMachine(event.target.value); setDirectory(''); setSuggest(false); setCommand(''); setError('')
+          }}>
+            <option value="*" disabled>{tr('选择在线机器')}</option>
+            {server && <option value="">{tr('服务端 · {0}', server.name)}</option>}
+            {clients.map(m => <option key={m.name} value={m.name}>{machineOption(m)}</option>)}
+            {machine !== '*' && !target && <option value={machine} disabled>{machine || tr('服务端')} · {tr('已断开')}</option>}
+          </select>
+        </label>
+        <label>{tr('工作目录（可选）')}
+          <input ref={input} value={directory} disabled={!target} onFocus={() => setSuggest(true)}
+            onChange={event => { setDirectory(event.target.value); setSuggest(true) }}
+            aria-invalid={!!invalid && !suggest} spellCheck={false} autoComplete="off" autoCapitalize="off" autoCorrect="off"
+            placeholder={machine === '' ? root : tr('留空使用机器默认目录')} />
+        </label>
+        {suggest && target && !busy && !created && <DirectoryHints key={machine} machine={target} value={directory}
+          choose={setDirectory} close={() => setSuggest(false)} />}
+        {invalid && (suggest
+          ? <p>{tr('选择提示中的目录或填写绝对路径。')}</p>
+          : <p role="alert">{tr('请输入目标机器上的绝对路径，或在首条命令中使用 cd。')}</p>)}
+        {target && paths.length > 0 && <div className="mobile-paths" role="group" aria-label={tr('会话目录')}>
+          {paths.map(path => <button type="button" key={path} title={path} aria-pressed={path === cwd}
+            onClick={() => { setDirectory(path === cwd ? '' : path); setSuggest(false) }}><code><bdi dir="ltr">{path}</bdi></code></button>)}
+        </div>}
+        <label>{tr('首条命令（可选）')}
+          <input value={command} disabled={!target} onFocus={() => setSuggest(false)} onChange={event => setCommand(event.target.value)}
+            spellCheck={false} autoComplete="off" autoCapitalize="off" autoCorrect="off" placeholder={windows ? 'cd C:\\work' : 'cd ~/work'} />
+        </label>
+      </fieldset>
+      <p>{tr('新会话使用目标机器的 Shell。留空即可直接进入终端。')}</p>
+      {(error || mcp.error || inbox.query.isError) && <p role="alert">{error || mcp.error || tr('无法读取 Herdr 终端')}</p>}
+      <button type="button" className="primary-button" onClick={() => void create()} disabled={!ready}>
+        {busy ? tr('正在连接终端…') : created ? tr('重新查找会话') : command.trim() ? tr('创建并运行') : tr('打开终端')}
+      </button>
+    </div>
+  </Modal>
+}

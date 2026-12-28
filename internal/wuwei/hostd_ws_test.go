@@ -272,6 +272,17 @@ func TestHostdWSRust(t *testing.T) {
 		t.Fatalf("status %+v", status)
 	}
 	m := status.Clients[0]
+	if err := os.Mkdir(filepath.Join(home, "Session Directory"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	hints := directoryQuery{Machine: &m.Name, ConnectedMS: m.ConnectedMS, Dir: "~", Prefix: "sess"}
+	if got, err := h.suggestDirectories(ctx, hints); err != nil || filepath.Clean(got.Dir) != home || len(got.Names) != 1 || got.Names[0] != "Session Directory" {
+		t.Fatalf("remote directories %+v %v", got, err)
+	}
+	hints.ConnectedMS--
+	if _, err := h.suggestDirectories(ctx, hints); err == nil {
+		t.Fatal("stale connection could browse directories")
+	}
 	path := filepath.Join(home, ".config", "wuwei", "hostd-service.json")
 	if runtime.GOOS == "windows" {
 		path = filepath.Join(home, "Wuwei", "hostd-service.json")

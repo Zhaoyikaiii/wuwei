@@ -18,6 +18,7 @@ let media: EventTarget & {matches: boolean}
 let items: HerdrInboxItem[], offline: boolean
 let execution: PersonalExecution
 const inputRequest = vi.fn<(body: object) => Promise<Response>>()
+const directoryRequest = vi.fn<(body: object, signal?: AbortSignal | null) => Promise<Response>>()
 const requests: string[] = []
 const composer = () => document.querySelector<HTMLTextAreaElement>('.mobile-compose textarea')!
 async function loadMobileStyles() {
@@ -70,6 +71,7 @@ beforeEach(() => {
   requests.length = 0
   offline = false
   inputRequest.mockReset().mockImplementation(async () => Response.json({ok:true}))
+  directoryRequest.mockReset().mockImplementation(async () => Response.json({dir:'/home/test',names:[],more:false}))
   execution = {agent:{id:'ykmac-mini/t34',provider:'codex',machine:'ykmac-mini',state:'permission',herdr:true},
     pid:34,created_ms:1000,turn:3,detail:'Confirm package upload',events:[],observed_ms:Date.now()}
   items = [
@@ -85,6 +87,7 @@ beforeEach(() => {
     const path = url.split('?')[0]
     if (offline && path === '/api/agent/herdr/inbox') throw Error('offline')
     if (path === '/api/agent/herdr/keys') return inputRequest(JSON.parse(String(init.body)))
+    if (path === '/api/hostd/directories') return directoryRequest(JSON.parse(String(init.body)), init.signal)
     if (path === '/api/query') {
       const {q} = JSON.parse(String(init.body))
       return Response.json({items:q === '指南' ? [{title:'指南',path:'guide.md'}] : []})
@@ -144,6 +147,228 @@ test('narrow vault starts with all sessions, filters counts by machine, and keep
   await click('.mobile-switch button','全部标为已读')
   expect(el('.mobile-switch .mobile-badge')).toBeNull()
   expect(JSON.parse(localStorage.getItem('wuwei.inbox.v1./work')!).events[0].read).toBe(true)
+})
+
+async function launchField(selector: string, value: string) {
+  const field = document.querySelector<HTMLInputElement | HTMLSelectElement>('.mobile-launch ' + selector)!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, value)
+    field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input', {bubbles:true}))
+  })
+}
+
+function newShell(machine = 'ykmac-mini') {
+  const address = (machine ? machine + '/' : '') + 't42'
+  const terminal = {address, machine:machine || undefined, group_id:'default', pid:42, state:'live', vault:'/work', program:'shell'}
+  execution = {agent:{id:address,provider:'shell',machine,state:'live',herdr:true}, pid:42,created_ms:4000,events:[],observed_ms:Date.now()}
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  vi.stubGlobal('EventSource', class { close() {} })
+  return {terminal, current_vault:true, created_ms:4000, machine_state:'connected'}
+}
+
+test('directory hints wait for typing, descend on the selected host and never execute shell input', async () => {
+  await render()
+  await click('.mobile-machines button','ykmac-mini')
+  await click('.mobile-new')
+  directoryRequest.mockResolvedValueOnce(Response.json({dir:'/Users/user/', names:['Work Space','work 中文'], more:true}))
+    .mockResolvedValueOnce(Response.json({dir:'/Users/user/work 中文/', names:['src'], more:false}))
+  await launchField('label:nth-of-type(2) input','~/w')
+  await tick(130)
+  await launchField('label:nth-of-type(2) input','~/wo')
+  await tick(180)
+  expect(directoryRequest).not.toHaveBeenCalled()
+  await tick(50)
+  await tick()
+  expect(directoryRequest.mock.calls[0][0]).toEqual({machine:'ykmac-mini',connected_ms:1000,dir:'~/',prefix:'wo'})
+  expect(el('.mobile-hints').textContent).toContain('输入更多字符')
+  expect(el('.mobile-launch [role=alert]')).toBeNull()
+  expect(el('.mobile-launch .primary-button').disabled).toBe(true)
+  await click('.mobile-hint-list button','work 中文')
+  expect(el('.mobile-launch input').value).toBe('/Users/user/work 中文/')
+  expect(el('.mobile-hint-list')).toBeNull()
+  await tick(240)
+  await tick()
+  expect(directoryRequest.mock.calls[1][0]).toEqual({machine:'ykmac-mini',connected_ms:1000,dir:'/Users/user/work 中文/',prefix:''})
+  expect(el('.mobile-hint-list').textContent).toBe('src')
+  await click('.mobile-hints [aria-label="上一级目录"]')
+  expect(el('.mobile-launch input').value).toBe('/Users/user/')
+  await click('.mobile-hints [aria-label="用户主目录"]')
+  await tick(240)
+  await tick()
+  await click('.mobile-hint-base')
+  expect(el('.mobile-launch input').value).toBe('/home/test/')
+  expect(el('.mobile-hints')).toBeNull()
+  expect(requests).not.toContain('/api/agent/herdr/spawn')
+  expect(inputRequest).not.toHaveBeenCalled()
+})
+
+test('directory hints preserve Windows roots, block UNC lookups and cancel on destination changes', async () => {
+  vi.spyOn(agentApi,'mcpStatus').mockResolvedValue({available:true,clients:[
+    {name:'win',transport:'ws',os:'windows',state:'connected',connected_ms:2300},
+  ]})
+  await render()
+  await click('.mobile-machines button','win')
+  await click('.mobile-new')
+  directoryRequest.mockResolvedValueOnce(Response.json({dir:'D:\\',names:['Work'],more:false}))
+  await launchField('label:nth-of-type(2) input','\\\\server\\folder')
+  await tick(250)
+  await tick()
+  expect(directoryRequest).not.toHaveBeenCalled()
+  await launchField('label:nth-of-type(2) input','D:/wo')
+  await tick(250)
+  await tick()
+  expect(directoryRequest.mock.calls[0][0]).toEqual({machine:'win',connected_ms:2300,dir:'D:\\',prefix:'wo'})
+  expect(el('.mobile-hints [aria-label="上一级目录"]').disabled).toBe(true)
+  let reply!: (result: Response) => void
+  directoryRequest.mockImplementationOnce(() => new Promise(resolve => {reply = resolve}))
+  await click('.mobile-hint-list button','Work')
+  await tick(250)
+  await tick()
+  expect(el('.mobile-launch input').value).toBe('D:\\Work\\')
+  const signal = directoryRequest.mock.calls[1][1]
+  await launchField('select','')
+  expect(signal?.aborted).toBe(true)
+  reply(Response.json({dir:'D:\\Work',names:['other device'],more:false}))
+  await launchField('label:nth-of-type(2) input','/home/')
+  await tick(250)
+  await tick()
+  expect(directoryRequest.mock.calls[2][0]).toEqual({machine:'',connected_ms:0,dir:'/home/',prefix:''})
+  expect(el('.mobile-hints').textContent).not.toContain('other device')
+})
+
+test('directory errors allow retry, going up and manual absolute paths', async () => {
+  await render()
+  await click('.mobile-machines button','ykmac-mini')
+  await click('.mobile-new')
+  directoryRequest.mockRejectedValueOnce(Error('unavailable'))
+  await launchField('label:nth-of-type(2) input','/tmp/private/')
+  await tick(250)
+  await tick()
+  expect(el('.mobile-hints').textContent).toContain('目录提示不可用')
+  expect(el('.mobile-launch .primary-button').disabled).toBe(false)
+  directoryRequest.mockRejectedValueOnce(Error('unavailable'))
+  await click('.mobile-hint-bar button','重试')
+  await tick()
+  expect(directoryRequest.mock.calls[1][0]).toEqual(directoryRequest.mock.calls[0][0])
+  await click('.mobile-hints [aria-label="上一级目录"]')
+  expect(el('.mobile-launch input').value).toBe('/tmp/')
+  expect(requests).not.toContain('/api/agent/herdr/spawn')
+})
+
+test('mobile starts a shell on the filtered machine, submits one line to its exact instance and keeps the terminal interactive', async () => {
+  await render()
+  const item = newShell()
+  const spawn = vi.spyOn(agentApi, 'spawnHerdr').mockImplementation(async () => {
+    items.push(item)
+    return item.terminal
+  })
+  await click('.mobile-machines button','ykmac-mini')
+  await click('.mobile-new')
+  expect(el('.mobile-launch select').value).toBe('ykmac-mini')
+  await click('.mobile-paths button', '/work/project')
+  const command = 'cd "my project" && pwd'
+  await launchField('label:last-child input', command)
+  const start = el('.mobile-launch .primary-button')
+  expect(start.textContent).toBe('创建并运行')
+  await act(async () => { start.click(); start.click() })
+  await tick()
+  await act(async () => { await vi.dynamicImportSettled() })
+  expect(spawn).toHaveBeenCalledTimes(1)
+  expect(spawn).toHaveBeenCalledWith({machine:'ykmac-mini', cwd:'/work/project', group_id:'default', vault_root:'/work'})
+  expect(inputRequest).toHaveBeenCalledTimes(1)
+  expect(inputRequest).toHaveBeenCalledWith({terminal:'ykmac-mini/t42', text:command,
+    instance:{pid:42,created_ms:4000,group_id:'default',vault:'/work'}})
+  expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').textContent).toBe('终端')
+  await draft('pwd')
+  await click('.mobile-compose button')
+  expect(inputRequest).toHaveBeenLastCalledWith(expect.objectContaining({terminal:'ykmac-mini/t42', text:'pwd'}))
+  await click('.mobile-back')
+  expect(el('.mobile-machines [aria-pressed=true]').textContent).toBe('ykmac-mini')
+  expect(el('.mobile-counts [aria-pressed=true]').textContent).toContain('全部')
+})
+
+test('mobile requires a destination, clears machine-specific input, and can open a server shell without typing', async () => {
+  await render()
+  const item = newShell('')
+  const spawn = vi.spyOn(agentApi, 'spawnHerdr').mockImplementation(async () => {
+    items.push(item)
+    return item.terminal
+  })
+  await click('.mobile-new')
+  expect(el('.mobile-launch .primary-button').disabled).toBe(true)
+  await launchField('select','ykmac-mini')
+  await launchField('label:nth-of-type(2) input','~/temp')
+  expect(el('.mobile-launch .primary-button').disabled).toBe(true)
+  await click('.mobile-paths button')
+  await launchField('label:last-child input', 'cd work')
+  await launchField('select','')
+  expect(buttons('.mobile-launch input').map(x => x.value)).toEqual(['',''])
+  expect(el('.mobile-paths')).toBeNull()
+  await click('.mobile-launch .primary-button','打开终端')
+  expect(spawn).toHaveBeenCalledWith({machine:undefined,cwd:undefined,group_id:'default',vault_root:'/work'})
+  expect(inputRequest).not.toHaveBeenCalled()
+  expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').textContent).toBe('终端')
+  await act(async () => { await vi.dynamicImportSettled() })
+})
+
+test('mobile accepts Windows paths and never silently retargets a disconnected machine', async () => {
+  const mcp = vi.spyOn(agentApi,'mcpStatus').mockResolvedValue({available:true, clients:[
+    {name:'win', transport:'ws', os:'windows', state:'connected'},
+  ]})
+  await render()
+  await click('.mobile-machines button','win')
+  await click('.mobile-new')
+  await launchField('label:nth-of-type(2) input', 'D:\\My Projects')
+  await launchField('label:last-child input', 'dir')
+  expect(el('.mobile-launch .primary-button').disabled).toBe(false)
+  mcp.mockResolvedValue({available:true, clients:[]})
+  await tick(16000)
+  expect(el('.mobile-launch select').value).toBe('win')
+  expect(el('.mobile-launch .primary-button').disabled).toBe(true)
+  await click('.mobile-launch .primary-button')
+  expect(requests).not.toContain('/api/agent/herdr/spawn')
+  expect(inputRequest).not.toHaveBeenCalled()
+})
+
+test('mobile checks the new shell PID, does not spawn twice or replay a command after a failed lookup', async () => {
+  await render()
+  const item = newShell('yk-3')
+  const spawn = vi.spyOn(agentApi, 'spawnHerdr').mockImplementation(async () => {
+    items.push({...item,terminal:{...item.terminal,pid:93}})
+    return item.terminal
+  })
+  await click('.mobile-connection')
+  await click('.machine-new[aria-label="在 yk-3 新建会话"]')
+  expect(el('.mobile-launch select').value).toBe('yk-3')
+  await launchField('label:last-child input','cd work')
+  await click('.mobile-launch .primary-button')
+  expect(el('.mobile-launch [role=alert]').textContent).toContain('yk-3/t42')
+  expect(el('.mobile-session')).toBeNull()
+  items[items.length-1] = item
+  await click('.mobile-launch .primary-button','重新查找会话')
+  await act(async () => { await vi.dynamicImportSettled() })
+  expect(spawn).toHaveBeenCalledTimes(1)
+  expect(inputRequest).not.toHaveBeenCalled()
+  expect(composer().value).toBe('cd work')
+})
+
+test('mobile preserves an unacknowledged first command for manual retry on the same terminal', async () => {
+  await render()
+  const item = newShell()
+  vi.spyOn(agentApi, 'spawnHerdr').mockImplementation(async () => {
+    items.push(item)
+    return item.terminal
+  })
+  inputRequest.mockRejectedValueOnce(new Error('disconnected'))
+  await click('.mobile-machines button','ykmac-mini')
+  await click('.mobile-new')
+  await launchField('label:last-child input','cd work')
+  await click('.mobile-launch .primary-button')
+  await act(async () => { await vi.dynamicImportSettled() })
+  await tick(4100)
+  expect(composer().value).toBe('cd work')
+  expect(el('.console-receipt').textContent).toContain('未确认送达')
+  expect(inputRequest).toHaveBeenCalledTimes(1)
 })
 
 test('detail stops following a reused address and returns to the filtered list', async () => {

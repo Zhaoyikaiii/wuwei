@@ -40,4 +40,5 @@ export function WorkspaceDrafts({children}: {children: ReactNode}) {
   return <Projects value={{plans, assignments}}><SessionDrafts>{children}</SessionDrafts></Projects>
 }
 export const useProjectDrafts = () => useContext(Projects)!
-export const useSessionDraft = (key: string) => useContext(Sessions)!(key)
+export const useSessionDrafts = () => useContext(Sessions)!
+export const useSessionDraft = (key: string) => useSessionDrafts()(key)

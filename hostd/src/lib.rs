@@ -1,5 +1,6 @@
 pub mod adapters;
 pub mod capabilities;
+mod directories;
 pub mod discovery;
 pub mod events;
 pub mod herdr_bridge;

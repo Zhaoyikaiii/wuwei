@@ -947,6 +947,7 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 		writeJSON(w, http.StatusOK, h.installers())
 	})
 	mux.HandleFunc("GET /api/hostd/download/{platform}", h.downloadHostd)
+	mux.HandleFunc("POST /api/hostd/directories", h.directoryHints)
 	mux.HandleFunc("POST /api/hostd/pair", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		var req PairRequest

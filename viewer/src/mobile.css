@@ -68,6 +68,8 @@
 .mobile-switch{min-height:44px;gap:8px}
 .mobile-switch button{gap:8px;padding:0 8px;height:44px;position:relative}
 .mobile-switch button[aria-pressed]{flex:none}
+.mobile-switch .mobile-new,.mobile-machine-status .machine-new{gap:4px;font-weight:500}
+.mobile-new .icon,.machine-new .icon{width:16px;height:16px}
 .mobile-switch [aria-pressed=true]{color:var(--ink);font-weight:600}
 .mobile-switch [aria-pressed=true]::after{content:"";position:absolute;inset:auto 8px 0;height:2px;background:var(--accent)}
 .mobile-badge{
@@ -108,6 +110,9 @@
 .mobile-machine-status .device-manager p{margin:0}
 .mobile-machine-status .machine-group{padding-top:20px}
 .mobile-machine-status .machine-open{min-height:36px}
+.mobile-machine-status .machine-row:has(.machine-new){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px}
+.mobile-machine-status .machine-row>:not(.machine-open,.machine-new){grid-column:1/-1}
+.mobile-machine-status .machine-new{display:flex;align-items:center;font-size:12px;color:var(--accent)}
 .mobile-machine-status .machine-totals{padding-top:0}
 .mobile-machine-status .machine-list{margin-bottom:16px}
 .mobile-machine-status :is(.device-actions button,.device-batch button,.device-review button,.upgrade-targets label,.machine-skill,.device-forget,.device-upgrade>.text-button,.device-details>summary,.device-versions button,.device-versions input){min-height:36px}
@@ -167,8 +172,40 @@
 }
 
 /* Mobile session console. Keep the dock inside the keyboard's visual viewport. */
+.modal:is(.mobile-session,.mobile-launch)[open]{
+  inset:var(--vv-top,0) 0 auto;height:var(--vv-height,100dvh);margin:0 auto;
+}
+.mobile-launch .mobile-header span{max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:13px}
+.mobile-launch .mobile-scroll{padding:16px}
+.mobile-launch fieldset{border:0;padding:0;margin:0;min-width:0}
+.mobile-launch label{display:grid;gap:8px;font-size:13px;color:var(--text)}
+.mobile-launch label~label{margin-top:16px}
+.mobile-launch :is(input,select){
+  width:100%;min-width:0;min-height:40px;border:1px solid var(--line);border-radius:var(--r-xs);
+  background:var(--paper);padding:8px;color:var(--ink);font:16px/1.4 var(--mono);
+}
+.mobile-launch .mobile-paths{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin-top:4px}
+.mobile-launch .mobile-paths button{flex:none;max-width:80%;padding:0 8px;background:var(--sidebar);font-size:12px;color:var(--text);border-radius:var(--r-xs)}
+.mobile-launch .mobile-paths [aria-pressed=true]{background:var(--selected);color:var(--ink)}
+.mobile-launch .mobile-paths code{display:block;direction:rtl;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mobile-hints{margin-top:4px;border-bottom:1px solid var(--line)}
+.mobile-hint-bar,.mobile-hints button{display:flex;align-items:center;gap:4px;min-width:0}
+.mobile-hint-bar{border-bottom:1px solid var(--hairline)}
+.mobile-hint-bar button{flex:none;min-width:36px;justify-content:center;font-size:12px;color:var(--muted)}
+.mobile-hint-bar button:last-child{margin-left:auto;color:var(--accent)}
+.mobile-shell .mobile-hint-base{flex:1;min-width:0;justify-content:start}
+.mobile-hint-base code{direction:rtl;text-align:left}
+.mobile-hints code{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mobile-hints .icon{width:16px;height:16px;flex:none;color:var(--muted)}
+.mobile-hint-list{max-height:148px;overflow-y:auto;overscroll-behavior:contain}
+.mobile-hint-list button{width:100%;gap:8px;padding:0 8px;font-size:13px}
+.mobile-hints button:enabled:is(:active,:hover){background:var(--selected)}
+.mobile-launch .mobile-scroll .mobile-hints p{padding:8px;margin:0}
+.mobile-launch .mobile-scroll p{margin:8px 0 0;padding:0;color:var(--muted);font-size:13px}
+.mobile-launch .mobile-scroll [role=alert]{color:var(--danger)}
+.mobile-launch .primary-button{width:100%;margin-top:20px;font-size:14px}
 .modal.mobile-session[open]{
-  inset:var(--vv-top,0) 0 auto;height:var(--vv-height,100dvh);margin:0 auto;padding-bottom:0;
+  padding-bottom:0;
   --console-error:color-mix(in srgb,var(--danger) 84%,var(--text));
 }
 .mobile-session :is(button,textarea){min-width:40px;min-height:40px}

@@ -64,6 +64,7 @@ type WSHub struct {
 
 type wsPeer struct {
 	machine           HerdrMachine
+	canSuggestDirs    bool
 	ctx               context.Context
 	stop              context.CancelFunc
 	queue             chan []byte
@@ -175,7 +176,7 @@ func (h *WSHub) ServeWS(parent context.Context, w http.ResponseWriter, r *http.R
 		HostdVersion: hello.HostdVersion, ConnectedMS: time.Now().UnixMilli(),
 		Version: hello.HCVersion, State: "connected", Transport: "ws", MCPPort: hello.MCPPort,
 	}
-	p := &wsPeer{machine: machine,
+	p := &wsPeer{machine: machine, canSuggestDirs: slices.Contains(hello.Capabilities, "host.directories"),
 		ctx: ctx, stop: stop, queue: make(chan []byte, 32), pong: make(chan time.Time, 1), pending: make(map[uint64]*wsRequest), inbound: make(map[uint64]context.CancelFunc)}
 	p.lastSeen.Store(machine.ConnectedMS)
 	h.mu.Lock()
@@ -566,6 +567,18 @@ func (h *WSHub) Files(name string) (HerdrMachine, func(context.Context, any) (js
 		return HerdrMachine{}, nil, errWSOffline
 	}
 	return p.machine, func(ctx context.Context, op any) (json.RawMessage, error) { return p.call(ctx, "host.files", op) }, nil
+}
+
+// A path belongs to the connection selected in the session form.
+func (h *WSHub) Directories(ctx context.Context, name string, connected int64, dir, prefix string) (json.RawMessage, error) {
+	p := h.peer(name)
+	if p == nil || connected <= 0 || connected != p.machine.ConnectedMS {
+		return nil, ErrDeviceChanged
+	}
+	if !p.canSuggestDirs {
+		return nil, errors.New("请更新目标机器的 hostd 后使用目录提示")
+	}
+	return p.call(ctx, "host.directories", map[string]string{"dir": dir, "prefix": prefix})
 }
 
 // Upgrade checks the connection shown in the confirmation dialog and sends

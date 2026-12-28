@@ -8,8 +8,9 @@ import {machineLabel} from './HerdrHub'
 import {Icon} from './Icon'
 import {tr, type Message} from './i18n'
 import type {useHerdrInbox} from './Inbox'
-import {inboxKey, inboxMachine, markInboxRead, type InboxRow, type InboxStatus} from './inboxModel'
+import {inboxKey, inboxMachine, markInboxRead, mobileSessionKey, type InboxRow, type InboxStatus} from './inboxModel'
 import {MobileSession} from './MobileSession'
+import {MobileNewSession} from './MobileNewSession'
 import {MachineList} from './Machines'
 import {AgentFiles} from './AgentFiles'
 import {useMobileNotifications} from './mobileNotifications'
@@ -118,7 +119,8 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
   const [filter, setFilter] = useState<Filter>('all')
   const [machine, setMachine] = useState('*')
   const [unreadOnly, setUnreadOnly] = useState(false)
-  const [selected, select] = useState<{row: InboxRow; target?: PersonalChatAgent}>()
+  const [selected, select] = useState<{row: InboxRow; target?: PersonalChatAgent; terminal?: boolean}>()
+  const [launch, setLaunch] = useState<string>()
   const [statusOpen, setStatusOpen] = useState(false)
   const [skills, setSkills] = useState<string>()
   const [note, openNote] = useState('')
@@ -157,10 +159,15 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
     if (log.events.some(e => !e.read && e.key === key)) updateLog(markInboxRead(log, e => e.key === key))
     select({row})
   }
+  function startSession(id: string) {
+    setStatusOpen(false)
+    setLaunch(id)
+    void mcp.refresh()
+  }
   const match = selected && byKey.get(inboxKey(selected.row.terminal))
   const current = match && match.created_ms === selected?.row.created_ms && match.terminal.vault === selected?.row.terminal.vault
     ? match : undefined
-  const session = selected && JSON.stringify([desk.root, selected.row.terminal.vault, inboxKey(selected.row.terminal), selected.row.created_ms])
+  const session = selected && mobileSessionKey(desk.root, selected.row)
   return <main className="mobile-shell">
     <header className="mobile-header">
       <strong>{vault}</strong>
@@ -188,6 +195,9 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
       <div className="mobile-switch">
         <button type="button" aria-pressed={!history} onClick={() => setHistory(false)}>{tr('会话')}</button>
         <button type="button" aria-pressed={history} onClick={() => setHistory(true)}>{tr('通知')}<Badge count={unread} /></button>
+        {!history && <button type="button" className="mobile-new" aria-haspopup="dialog" onClick={() => startSession(machine)}>
+          <Icon name="plus" />{tr('新建会话')}
+        </button>}
         {history && <button type="button" disabled={!unreadHere.length} onClick={() => {
           updateLog(markInboxRead(log, e => unreadHere.includes(e))); setUnreadOnly(false)
         }}>{tr('全部标为已读')}</button>}
@@ -266,7 +276,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
     </Modal>}
     {statusOpen && skills === undefined && <Detail title={tr('连接状态')} back={() => setStatusOpen(false)} refresh={refresh} busy={query.isFetching}>
       <div className="mobile-info mobile-machine-status">
-        <MachineList herdr={herdr} mcp={mcp} inbox={inbox} skills={setSkills} sessions={id => {
+        <MachineList herdr={herdr} mcp={mcp} inbox={inbox} skills={setSkills} startSession={startSession} sessions={id => {
           setTab('会话'); setMachine(id); setHistory(false); setFilter('all'); setStatusOpen(false)
         }} />
         <p>{tr('上次刷新')} <time>{query.dataUpdatedAt ? localTime(query.dataUpdatedAt) : '—'}</time></p>
@@ -274,7 +284,16 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
         {retryPull && <button type="button" className="text-button" onClick={retryPull}>{tr('拉取失败 · 重试')}</button>}
       </div>
     </Detail>}
-    {selected && session && <MobileSession key={session} session={session} selected={selected.row} target={selected.target}
+    {launch !== undefined && <MobileNewSession key={desk.groupId} initial={launch} agents={agents} inbox={inbox} mcp={mcp}
+      group={names.get(desk.groupId) || desk.groupId} close={() => setLaunch(undefined)} open={row => {
+        setLaunch(undefined)
+        setTab('会话')
+        setHistory(false)
+        setFilter('all')
+        setMachine(row.terminal.machine || '')
+        select({row, terminal:true})
+      }} />}
+    {selected && session && <MobileSession key={session} session={session} selected={selected.row} target={selected.target} startInTerminal={selected.terminal}
       current={current} title={nameOf((current ?? selected.row).terminal)}
       connected={!!current && online(current.terminal.machine || '') && inboxMachine(current.terminal.machine, known, current.machine_state).online} refresh={refresh} inbox={inbox}
       machine={machineLabel(selected.row.terminal, local)} group={names.get(selected.row.terminal.group_id || '')} close={() => select(undefined)} />}

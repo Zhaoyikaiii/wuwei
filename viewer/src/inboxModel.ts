@@ -20,6 +20,8 @@ export type InboxEvent = Observed & {title: string; machine: string; group: stri
 export type InboxLog = {seen: Observed[]; events: InboxEvent[]; muted: string[]}
 export const emptyInbox = (): InboxLog => ({seen: [], events: [], muted: []})
 export const inboxKey = (t: HerdrTerminal) => JSON.stringify([t.group_id, t.address, t.pid, t.machine])
+export const mobileSessionKey = (root: string, row: HerdrInboxItem) =>
+  JSON.stringify([root, row.terminal.vault, inboxKey(row.terminal), row.created_ms])
 
 // 仅记录当前知识库的变化。首次看到已完成的会话时只建立基准。
 export function observeInbox(log: InboxLog, rows: InboxRow[], at: number): InboxLog {
