@@ -7,7 +7,7 @@ import {Icon} from './Icon'
 import {tr} from './i18n'
 import type {useHerdrInbox} from './Inbox'
 import {inboxRows, mobileSessionKey, type InboxRow} from './inboxModel'
-import {machineOption} from './machineModel'
+import {machineOption, terminalHost} from './machineModel'
 import {useKeyboardViewport} from './MobileSession'
 import {Modal} from './Search'
 import type {AgentController} from './useAgentCards'
@@ -32,7 +32,7 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
   const input = useKeyboardViewport<HTMLInputElement>()
   const drafts = useSessionDrafts()
   const server = agents.herdr?.machines?.find(m => m.local)
-  const clients = mcp.snapshot?.clients.filter(m => m.state === 'connected') || []
+  const clients = mcp.snapshot?.clients.filter(terminalHost) || []
   const target = machine ? clients.find(m => m.name === machine) : server
   const cwd = directory.trim()
   const windows = target?.os === 'windows'

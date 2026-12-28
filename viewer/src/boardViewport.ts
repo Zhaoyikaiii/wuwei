@@ -1,5 +1,5 @@
 import type {Camera} from './graphDrawing.ts'
-import {bounds, cardFitZoom, type Rect} from './boardGeometry.ts'
+import {bounds, cardFitZoom, type canvasViewport, type Rect} from './boardGeometry.ts'
 import type {Card, Walk} from './useWalk.ts'
 
 // Only explicit framing reserves space for the overlay. Toggling the
@@ -9,6 +9,14 @@ function libraryInset(plot: Element) {
   if (!library || plot.clientWidth < 800) return 0
   if (library.dataset?.open === 'false' || library.dataset?.peek === 'true') return 0
   return library.offsetLeft + library.offsetWidth
+}
+
+// Place new cards in the exposed part of the canvas without moving existing ones.
+export function placementViewport(plot: Element | null, view: ReturnType<typeof canvasViewport>) {
+  const inset = plot && libraryInset(plot)
+  if (!inset) return view
+  const reserved = inset * view.width / plot.clientWidth
+  return {...view, x: view.x + reserved / 2, width: view.width - reserved}
 }
 
 function headerHeight(plot: Element) {

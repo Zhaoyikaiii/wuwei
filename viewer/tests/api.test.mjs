@@ -82,6 +82,21 @@ test('desktop PDF reads stay on the native chunk API and report decoded byte cou
   assert.deepEqual(progress, [[2, 4], [4, 4]])
 })
 
+test('native directory hints use the same connection and cancellation signal as the web lookup', async t => {
+  const query = {machine:'workspace', connected_ms:120, dir:'/home/', prefix:'ub'}
+  const result = {dir:'/home', names:['ubuntu'], more:false}
+  const {signal} = new AbortController()
+  globalThis.mygo = {async callWith(method, args, options) {
+    assert.equal(method, 'Desktop.SuggestDirectories')
+    assert.deepEqual(args, [query])
+    assert.equal(options.signal, signal)
+    return result
+  }}
+  t.after(() => { delete globalThis.mygo })
+  const native = await import('../src/api.ts?directory-desktop')
+  assert.deepEqual(await native.agentApi.suggestDirectories(query, signal), result)
+})
+
 test('a board conflict identifies the affected file without copying the response body into the error', async t => {
   const note = {field: 'status', moves: [{entity: 'task', path: 'A.md', from: 'todo', to: 'done', expected_hash: 'old'}]}
   mockWeb(t, (path, body) => {
@@ -209,6 +224,20 @@ test('web agent commands discard JSON acknowledgements and errors retain their s
   await assert.rejects(agentApi.close('conflict'), {message:'changed',status:409})
 })
 
+test('device history requests bypass caches and preserve the immutable ID and abort signal', async t => {
+  const {signal} = new AbortController(), id = 'device + 1&2'
+  mockWeb(t, (path, body, init) => {
+    const url = new URL(path, 'https://viewer.test')
+    assert.equal(url.pathname, '/api/hostd/metrics')
+    assert.equal(url.searchParams.get('device_id'), id)
+    assert.equal(body, undefined)
+    assert.equal(init.cache, 'no-store')
+    assert.equal(init.signal, signal)
+    return Response.json({device_id:id, as_of_ms:1000, points:[]})
+  })
+  assert.equal((await agentApi.hostdMetrics(id, signal)).device_id, id)
+})
+
 test('MCP operations use connected client names and the server status route', async t => {
   const calls = []
   mockWeb(t, (path, body) => {
@@ -216,6 +245,8 @@ test('MCP operations use connected client names and the server status route', as
     return Response.json({available:true, clients:[{name:'devbox', transport:'ws'}]})
   })
   assert.equal((await agentApi.mcpStatus()).clients[0].name, 'devbox')
+  const rules = {cpu:90,memory:90,disk:5,pending:6144,offline_sec:60}
+  await agentApi.setMonitorRules(rules)
   await agentApi.updateDevice({action:'forget', name:'old', last_seen_ms:3456})
   await agentApi.updateDevice({action:'version', version:'0.1.1'})
   const upgrade = {name:'devbox', connected_ms:123, version:'0.1.1', sha256:'a'.repeat(64)}
@@ -226,6 +257,7 @@ test('MCP operations use connected client names and the server status route', as
   await agentApi.probeHTTPMCP('agy', '')
   assert.deepEqual(calls, [
     ['/api/mcp/status', undefined],
+    ['/api/hostd/monitor', rules],
     ['/api/hostd/devices', {action:'forget', name:'old', last_seen_ms:3456}],
     ['/api/hostd/devices', {action:'version', version:'0.1.1'}],
     ['/api/hostd/upgrade', {devices:[upgrade]}],

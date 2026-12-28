@@ -31,7 +31,7 @@ func (m *Manager) terminalClient(ctx context.Context, address string) (terminalC
 		return nil, errHerdrRetired
 	}
 	if name, local, remote := strings.Cut(address, "/"); remote {
-		p := m.opts.Hub.peer(name)
+		p := m.opts.Hub.executionPeer(name)
 		if p == nil || !wsLocalAddress.MatchString(local) {
 			return nil, errWSOffline
 		}
@@ -71,7 +71,7 @@ type wsRoster struct {
 
 // Query all connected clients concurrently with the local core.
 func (h *WSHub) collect(ctx context.Context) *wsRoster {
-	r := &wsRoster{peers: h.snapshot()}
+	r := &wsRoster{peers: h.executionPeers()}
 	r.lists = make([][]herdrTermSnap, len(r.peers))
 	for i, p := range r.peers {
 		r.wg.Go(func() {

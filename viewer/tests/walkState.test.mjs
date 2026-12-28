@@ -3,7 +3,7 @@ import test from 'node:test'
 import {createElement} from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {canvasViewport, connector, place} from '../src/boardGeometry.ts'
-import {besideAssistant, cardCamera, tilingArea, walkCamera} from '../src/boardViewport.ts'
+import {besideAssistant, cardCamera, placementViewport, tilingArea, walkCamera} from '../src/boardViewport.ts'
 import {useWalk} from '../src/useWalk.ts'
 import {pdfLink} from '../src/pdf.ts'
 import {createGroup, current, relocate, restoreGroups, saveGroups, transfer, updateWalk} from '../src/groupState.ts'
@@ -258,6 +258,17 @@ function runWalk(camera, commands) {
   renderToStaticMarkup(createElement(Board))
   return result
 }
+
+test('a pinned sidebar reserves space for new notes at the current zoom', () => {
+  const library = {offsetLeft:0, offsetWidth:320, dataset:{open:'true'}}
+  const plot = {clientWidth:1000, parentElement:{querySelector:() => library}}
+  const view = canvasViewport({x:-60, y:20, zoom:0.5}, 1000, 800)
+  assert.deepEqual(placementViewport(plot, view), {x:440, y:-40, width:1360, height:1600})
+  library.dataset.peek = 'true'
+  assert.equal(placementViewport(plot, view), view)
+  library.dataset = {open:'false'}
+  assert.equal(placementViewport(plot, view), view)
+})
 
 test('opening notes places new cards in the current view and clears camera requests', t => {
   globalThis.window = {innerWidth: 1400, innerHeight: 800}

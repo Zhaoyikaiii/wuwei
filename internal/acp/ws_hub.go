@@ -40,6 +40,7 @@ type WSFrame struct {
 	Error          string          `json:"error,omitempty"`
 	Params         json.RawMessage `json:"params,omitempty"`
 	Data           json.RawMessage `json:"data,omitempty"`
+	Stream         string          `json:"stream,omitempty"`
 	Seq            uint64          `json:"seq,omitempty"`
 	Name           string          `json:"name,omitempty"`
 	Host           string          `json:"host,omitempty"`
@@ -59,12 +60,15 @@ type WSHub struct {
 	mu       sync.RWMutex
 	peers    map[string]*wsPeer
 	events   wsEvents
+	history  wsMetricHistory
 	devices  wsDevices
 	registry deviceRegistry
 }
 
 type wsPeer struct {
 	machine           HerdrMachine
+	eventsV2          bool
+	metricsV2         bool
 	canSuggestDirs    bool
 	rolledBack        string
 	ctx               context.Context
@@ -97,6 +101,22 @@ func (h *WSHub) peer(name string) *wsPeer {
 }
 
 func (h *WSHub) Online(name string) bool { return h.peer(name) != nil }
+
+func (h *WSHub) executionPeer(name string) *wsPeer {
+	if p := h.peer(name); p != nil && !p.machine.CollectOnly {
+		return p
+	}
+	return nil
+}
+
+func (h *WSHub) executionPeers() []*wsPeer {
+	// The terminal roster must not offer a known unavailable Herdr backend.
+	// Files and diagnostics can still use the socket while Herdr recovers.
+	return slices.DeleteFunc(h.snapshot(), func(p *wsPeer) bool {
+		m := p.metrics.Load()
+		return p.machine.CollectOnly || m != nil && m.Collector != nil && !m.Collector.Herdr
+	})
+}
 
 func (h *WSHub) HasPeers() bool {
 	if h == nil {
@@ -164,22 +184,31 @@ func (h *WSHub) ServeWS(parent context.Context, w http.ResponseWriter, r *http.R
 	hello, err := readWS(opening, conn)
 	cancel()
 	if err == nil && hello.Type == "upgrade" {
-		release(ctx, conn, hello)
+		if release != nil {
+			release(ctx, conn, hello)
+		}
 		return
 	}
 	if err != nil || hello.Type != "hello" || hello.Name != device.Name ||
 		len(hello.Host) > 255 || len(hello.OS) > 64 || len(hello.Arch) > 64 || len(hello.HostdVersion) > 128 || len(hello.HCVersion) > 128 || len(hello.RolledBack) > 64 {
 		return
 	}
+	collectOnly := slices.Contains(hello.Capabilities, "host.collect_only")
 	machine := HerdrMachine{
 		DeviceID: device.DeviceID, Name: hello.Name, Host: hello.Host, OS: hello.OS, Arch: hello.Arch,
-		CanUpgrade:   slices.Contains(hello.Capabilities, "host.upgrade"),
-		CanManage:    slices.Contains(hello.Capabilities, "host.doctor") && slices.Contains(hello.Capabilities, "host.logs") && slices.Contains(hello.Capabilities, "host.restart"),
+		CollectOnly:  collectOnly,
+		CanUpgrade:   !collectOnly && slices.Contains(hello.Capabilities, "host.upgrade"),
+		CanManage:    slices.Contains(hello.Capabilities, "host.doctor") && slices.Contains(hello.Capabilities, "host.logs") && (collectOnly || slices.Contains(hello.Capabilities, "host.restart")),
 		HostdVersion: hello.HostdVersion, ConnectedMS: time.Now().UnixMilli(),
 		Version: hello.HCVersion, State: "connected", Transport: "ws", MCPPort: hello.MCPPort,
 	}
-	p := &wsPeer{machine: machine, rolledBack: hello.RolledBack, canSuggestDirs: slices.Contains(hello.Capabilities, "host.directories"),
-		ctx: ctx, stop: stop, queue: make(chan []byte, 32), pong: make(chan time.Time, 1), pending: make(map[uint64]*wsRequest), inbound: make(map[uint64]context.CancelFunc)}
+	if collectOnly {
+		machine.MCPPort = 0
+	}
+	p := &wsPeer{machine: machine, rolledBack: hello.RolledBack, eventsV2: slices.Contains(hello.Capabilities, wsEventV2),
+		metricsV2:      slices.Contains(hello.Capabilities, wsMetricsV2),
+		canSuggestDirs: !collectOnly && slices.Contains(hello.Capabilities, "host.directories"),
+		ctx:            ctx, stop: stop, queue: make(chan []byte, 32), pong: make(chan time.Time, 1), pending: make(map[uint64]*wsRequest), inbound: make(map[uint64]context.CancelFunc)}
 	p.lastSeen.Store(machine.ConnectedMS)
 	h.mu.Lock()
 	if device.lease.Err() != nil {
@@ -219,6 +248,11 @@ func (h *WSHub) ServeWS(parent context.Context, w http.ResponseWriter, r *http.R
 	}()
 	h.saveDevices()
 	go p.writeLoop(conn)
+	var deliveries chan json.RawMessage
+	if p.eventsV2 {
+		deliveries = make(chan json.RawMessage, 1)
+		go h.eventLoop(p, deliveries, changed)
+	}
 	if changed != nil {
 		changed()
 	}
@@ -244,7 +278,14 @@ func (h *WSHub) ServeWS(parent context.Context, w http.ResponseWriter, r *http.R
 			}
 			p.deliver(f)
 		case "req":
-			if f.ID == 0 || reverse == nil || f.Method != "mcp.http" {
+			if f.ID == 0 || f.Method != "mcp.http" {
+				return
+			}
+			if collectOnly {
+				_ = p.enqueue(WSFrame{Type: "res", ID: f.ID, OK: new(false), Error: "collect-only"})
+				continue
+			}
+			if reverse == nil {
 				return
 			}
 			p.reverse(f, reverse)
@@ -256,12 +297,27 @@ func (h *WSHub) ServeWS(parent context.Context, w http.ResponseWriter, r *http.R
 				cancel()
 			}
 		case "event":
-			if f.Method == "host.metrics" {
-				p.receiveMetrics(now, f.Data)
+			switch f.Method {
+			case "host.metrics":
+				if m := p.receiveMetrics(now, f.Data); m != nil {
+					h.recordMetric(p, m)
+				}
 				continue
-			}
-			if f.Method == "host.event" && h.peer(hello.Name) == p {
-				h.events.publish(p, f.Data)
+			case wsEventV2:
+				if deliveries == nil || len(f.Data) > 256<<10 {
+					return
+				}
+				select {
+				case deliveries <- f.Data:
+				default:
+					// Only one delivery may be outstanding. The sender retries
+					// it until acknowledged, even while the store is busy.
+				}
+				continue
+			case "host.event":
+				if published, _ := h.receiveEvent(p, f.Data, false); !published {
+					continue
+				}
 			}
 			if changed != nil {
 				changed()
@@ -319,6 +375,15 @@ func (p *wsPeer) reverse(f WSFrame, handler WSRelay) {
 func (p *wsPeer) status() HerdrMachine {
 	m := p.machine
 	m.Metrics = p.metrics.Load()
+	if m.Metrics != nil && m.Metrics.Collector != nil {
+		c := m.Metrics.Collector
+		if c.HCVersion != "" {
+			m.Version = c.HCVersion
+		}
+		if c.MCPPort != nil {
+			m.MCPPort = *c.MCPPort
+		}
+	}
 	m.LastSeenMS = p.lastSeen.Load()
 	m.LatencyMS = p.latency.Load()
 	return m
@@ -331,7 +396,14 @@ func (p *wsPeer) writeLoop(conn *websocket.Conn) {
 		defer cancel()
 		return conn.Write(ctx, websocket.MessageText, raw)
 	}
-	welcome, _ := json.Marshal(WSFrame{Version: wsVersion, Type: "welcome", ServerName: "wuwei", PingIntervalMS: wsPing.Milliseconds()})
+	var capabilities []string
+	if p.eventsV2 {
+		capabilities = []string{wsEventV2}
+	}
+	if p.metricsV2 {
+		capabilities = append(capabilities, wsMetricsV2)
+	}
+	welcome, _ := json.Marshal(WSFrame{Version: wsVersion, Type: "welcome", ServerName: "wuwei", PingIntervalMS: wsPing.Milliseconds(), Capabilities: capabilities})
 	ping, _ := json.Marshal(WSFrame{Version: wsVersion, Type: "ping"})
 	if write(welcome) != nil {
 		return
@@ -460,6 +532,9 @@ func (p *wsPeer) start(ctx context.Context, method string, params any, stream bo
 	if p == nil {
 		return 0, nil, errWSOffline
 	}
+	if p.machine.CollectOnly && (stream || !p.machine.CanManage || method != "host.doctor" && method != "host.logs") {
+		return 0, nil, errors.New("该设备处于仅采集模式")
+	}
 	raw, err := json.Marshal(params)
 	if err != nil {
 		return 0, nil, err
@@ -564,16 +639,16 @@ func (m HerdrMachine) MCPURL() string {
 
 // Pin a multi-step file operation to a single hostd instance.
 func (h *WSHub) Files(name string) (HerdrMachine, func(context.Context, any) (json.RawMessage, error), error) {
-	p := h.peer(name)
+	p := h.executionPeer(name)
 	if p == nil {
 		return HerdrMachine{}, nil, errWSOffline
 	}
-	return p.machine, func(ctx context.Context, op any) (json.RawMessage, error) { return p.call(ctx, "host.files", op) }, nil
+	return p.status(), func(ctx context.Context, op any) (json.RawMessage, error) { return p.call(ctx, "host.files", op) }, nil
 }
 
 // A path belongs to the connection selected in the session form.
 func (h *WSHub) Directories(ctx context.Context, name string, connected int64, dir, prefix string) (json.RawMessage, error) {
-	p := h.peer(name)
+	p := h.executionPeer(name)
 	if p == nil || connected <= 0 || connected != p.machine.ConnectedMS {
 		return nil, ErrDeviceChanged
 	}

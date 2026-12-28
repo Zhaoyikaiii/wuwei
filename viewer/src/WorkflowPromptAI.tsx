@@ -61,7 +61,7 @@ export function WorkflowPromptAI({chat, apply}: {
 
   return <section className="wf-prompt-ai" aria-label={tr('AI 修改提示词')}>
     <header>
-      <span className="wf-prompt-title"><Icon name="sparkles" />{tr('AI 修改')}</span>
+      <span className="wf-prompt-title">{tr('AI 修改')}</span>
       {!!providers?.length && <select className="agent-select" aria-label={tr('选择 AI Agent')} value={card.provider}
         disabled={busy} onChange={e => reset(e.target.value)}>
         {providers.map(p => <option key={p.id} value={p.id}>{providerName(p)}</option>)}

@@ -538,7 +538,7 @@ export function Search({
           })}
         </div>
       )}
-      {!commandOnly && !fileOnly && !workspaceOnly && (
+      {!commandOnly && !fileOnly && !workspaceOnly && (!unified || expanded || !!activeSchemaView) && (
         <QuickViewChips views={desk.info.views} activeView={activeSchemaView} className="search-quick-views"
           onSelect={(v) => { const h = stateFromSchemaView(v, activeNote); setActiveSchemaView(v.name); setName(v.name); setLayout(undefined); setState(h); if (h.kind === 'entity') setExpanded(true) }} />
       )}

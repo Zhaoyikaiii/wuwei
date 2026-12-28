@@ -1,6 +1,7 @@
 import {tr} from './i18n.ts'
 import {useEffect, useRef, useState} from 'react'
 import {AgentCard} from './AgentCard'
+import {ConversationAvatar} from './AgentAvatar'
 import {Icon} from './Icon'
 import type {Board} from './WalkLayer'
 import {useExternalTerminals, type AgentCardState, type AgentController} from './useAgentCards'
@@ -71,9 +72,10 @@ export function AgentPanel({board, controller}: {board: Board; controller: Agent
         <button type="button" className="terminal-back" onClick={backToList} aria-label={tr('返回终端列表')} title={tr('返回终端列表')}>
           <Icon name="left" />{address ? tr('返回') : tr('返回终端列表')}
         </button>
+        {panelOpen && current?.conversation && <ConversationAvatar card={current} />}
         {address && current && <TerminalHeading key={current.id} controller={controller} card={current} live={live} />}
         {current?.conversation && <button className="icon-button" title={tr('居中打开对话')} aria-label={tr('居中打开对话')}
-          onClick={() => controller.moveAssistant(current.id, 'center')}><Icon name="sparkles" /></button>}
+          onClick={() => controller.moveAssistant(current.id, 'center')}><Icon name="message" /></button>}
         {current?.conversation && <button className="icon-button" title={tr('停靠右侧')} aria-label={tr('停靠右侧')}
           onClick={() => controller.moveAssistant(current.id, 'right')}><Icon name="panelRight" /></button>}
         <button className="icon-button panel-expand" title={expanded ? tr('恢复侧栏') : tr('展开面板')} aria-label={expanded ? tr('恢复侧栏') : tr('展开面板')} onClick={() => setExpanded(!expanded)}><Icon name={expanded ? 'shrink' : 'expand'} /></button>

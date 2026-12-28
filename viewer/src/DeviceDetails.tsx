@@ -2,11 +2,11 @@ import {type ReactNode, useState} from 'react'
 import {useMutation, useQueryClient} from '@tanstack/react-query'
 import {agentApi, errorText, type HerdrMachine, type MCPStatusSnapshot} from './api'
 import {getLocale, tr} from './i18n'
-import type {DeviceUpgrade, DeviceRequest, UpgradeRequest, UpgradeTarget} from './mygo'
+import type {DeviceUpgrade, UpgradeTarget} from './mygo'
 import {versionCounts} from './machineModel'
 import {Modal} from './Search'
 
-export function useDeviceUpdate<T extends DeviceRequest | UpgradeRequest>(mutationFn: (req: T) => Promise<MCPStatusSnapshot>) {
+export function useDeviceUpdate<T>(mutationFn: (req: T) => Promise<MCPStatusSnapshot>) {
   const cache = useQueryClient()
   const filter = {queryKey: ['mcp-status']}
   return useMutation({
@@ -129,7 +129,7 @@ type Candidate = {request: UpgradeTarget; current?: string; size?: number}
 
 function candidate(machine: HerdrMachine, offer?: DeviceUpgrade): Candidate | undefined {
   const {name, connected_ms, hostd_version} = machine
-  if (!connected_ms || !offer?.sha256 || !['ready','failed','rolled_back'].includes(offer.status)) return
+  if (machine.collect_only || !connected_ms || !offer?.sha256 || !['ready','failed','rolled_back'].includes(offer.status)) return
   return {request:{name, connected_ms, version:offer.version, sha256:offer.sha256}, current:hostd_version, size:offer.size}
 }
 

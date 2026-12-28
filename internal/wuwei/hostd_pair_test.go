@@ -19,6 +19,22 @@ import (
 	"wuwei.local/app/internal/acp"
 )
 
+func TestHostdCollectionInstallerVersions(t *testing.T) {
+	h := testLibrary(t, nil, "", false)
+	for _, tc := range []struct {
+		version            string
+		collector, details bool
+	}{{"0.1.6", false, false}, {"0.1.7-rc.1", false, false}, {"0.1.7", true, false},
+		{"0.1.8-rc.1", true, false}, {"0.1.8", true, true}, {"0.2.0", true, true}} {
+		if _, err := h.updateDevice(DeviceRequest{Action: "version", Version: tc.version}); err != nil {
+			t.Fatal(err)
+		}
+		if info := h.installers(); info.Version != tc.version || info.SupportsCollectOnly != tc.collector || info.SupportsAgentDetails != tc.details {
+			t.Fatalf("unexpected installer capabilities for %s: %+v", tc.version, info)
+		}
+	}
+}
+
 func TestHostdWSRevokeOnline(t *testing.T) {
 	h := testLibrary(t, nil, "", false)
 	c := dialTestHost(t, h, "desk")
@@ -100,7 +116,7 @@ func TestHostdWSPairAndDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 	info := h.installers()
-	if info.DirectServer == "" || len(info.Platforms) != 1 || info.Platforms[0] != "linux-x64" {
+	if info.DirectServer == "" || !info.SupportsCollectOnly || len(info.Platforms) != 1 || info.Platforms[0] != "linux-x64" {
 		t.Fatal(info)
 	}
 	if call("download/unknown", "", false).Code != 404 {

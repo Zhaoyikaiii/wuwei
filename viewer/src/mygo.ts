@@ -4,6 +4,13 @@ import { bind, event } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface AgentActivity {
+  details: boolean;
+  processes: AgentProcess[];
+  omitted: number;
+  usage: AgentUsage[];
+}
+
 /** 旧备份没有记录所属客户端、Skill 根目录或 MCP 服务名，不能猜测还原目标。 */
 export interface AgentBackup {
   id: string;
@@ -42,10 +49,32 @@ export interface AgentFileResult {
   backup?: string;
 }
 
+export interface AgentProcess {
+  kind: string;
+  pid: number;
+  started_sec: number;
+  uptime_sec: number;
+  cpu: number;
+  memory: number;
+  terminal?: string;
+  project?: string;
+  repo?: string;
+  group_id?: string;
+}
+
 export interface AgentStats {
   installed: boolean;
   version?: string;
   running: number;
+}
+
+export interface AgentUsage {
+  terminal: string;
+  kind: string;
+  tokens?: number;
+  model?: string;
+  last_task_ms?: number;
+  breakdown?: TokenBreakdown;
 }
 
 /** AgentUsageSnapshot aggregates usage across all known Wuwei agent providers. */
@@ -217,6 +246,20 @@ export interface CapabilityRule {
   skill_names?: string[];
 }
 
+export interface CollectorStats {
+  herdr: boolean;
+  mcp: boolean;
+  hook: boolean;
+  outbox: boolean;
+  collect_only: boolean;
+  hc_version?: string;
+  mcp_port?: number;
+  last_success_ms: number;
+  failures: number;
+  pending: number;
+  dropped: number;
+}
+
 export interface Config {
   capabilities?: CapabilityRule[];
   default_provider?: string;
@@ -228,6 +271,13 @@ export interface Config {
 export interface CreateRequest {
   path: string;
   content: string | null;
+}
+
+export interface DeviceMetrics {
+  device_id: string;
+  as_of_ms: number;
+  points: MetricPoint[];
+  alerts?: MetricAlert[];
 }
 
 /**
@@ -262,6 +312,19 @@ export interface DeviceUpgrade {
   sha256?: string;
   size?: number;
   error?: string;
+}
+
+export interface DirectoryQuery {
+  machine: string | null;
+  connected_ms: number;
+  dir: string;
+  prefix: string;
+}
+
+export interface DirectoryResult {
+  dir: string;
+  names: string[];
+  more: boolean;
 }
 
 export type EdgeDirection = "in" | "out" | "both";
@@ -448,6 +511,7 @@ export interface HerdrMachine {
   hostd_version?: string;
   can_upgrade?: boolean;
   can_manage?: boolean;
+  collect_only?: boolean;
   connected_ms?: number;
   last_seen_ms?: number;
   latency_ms?: number;
@@ -507,8 +571,8 @@ export interface HerdrWatchRequest {
 }
 
 /**
- * Only the latest sample belongs to a socket. No process arguments, paths,
- * environment variables, terminal content or metrics history are persisted.
+ * Only the latest detailed sample belongs to a socket. MetricPoint is the
+ * separate allowlist of host-wide aggregates retained by the server.
  */
 export interface HostMetrics {
   sample_ms: number;
@@ -524,12 +588,16 @@ export interface HostMetrics {
   hostd_memory: number;
   disconnects: number;
   terminals?: TerminalStats;
+  collector?: CollectorStats;
   agents: Record<string, AgentStats>;
+  activity?: AgentActivity;
 }
 
 export interface HostdInstallers {
   version: string;
   platforms: string[];
+  supports_collect_only?: boolean;
+  supports_agent_details?: boolean;
   direct_server?: string;
   direct_ca?: boolean;
 }
@@ -639,6 +707,35 @@ export interface MCPStatusSnapshot {
   target_version?: string;
   upgrades?: Record<string, DeviceUpgrade>;
   device_warning?: boolean;
+  metric_history?: boolean;
+  metric_alerts?: Record<string, MetricAlert[]>;
+  monitor?: MonitorStatus;
+  as_of_ms?: number;
+}
+
+/** Value uses percentages for CPU, memory and free disk space, counts otherwise. */
+export interface MetricAlert {
+  kind: string;
+  time_ms: number;
+  value: number;
+}
+
+/**
+ * MetricPoint is one server-timestamped host summary. Keep it independent
+ * of HostMetrics so process details and usage never reach the database.
+ */
+export interface MetricPoint {
+  time_ms: number;
+  cpu: number;
+  memory_used: number;
+  memory_total: number;
+  disk_free: number;
+  disk_total: number;
+  agents: number;
+  outbox: boolean;
+  pending: number;
+  dropped: number;
+  uptime: number;
 }
 
 export interface ModelChoice {
@@ -652,6 +749,29 @@ export interface ModelSettings {
   configured: boolean;
   legacy?: boolean;
   locked?: boolean;
+}
+
+export interface MonitorEvent {
+  id: string;
+  device_id: string;
+  kind: string;
+  time_ms: number;
+  recovered: boolean;
+  value: number;
+}
+
+export interface MonitorRules {
+  cpu: number;
+  memory: number;
+  disk: number;
+  pending: number;
+  offline_sec: number;
+}
+
+export interface MonitorStatus {
+  rules: MonitorRules;
+  events: MonitorEvent[];
+  warning?: boolean;
 }
 
 export interface NoteSchemaExplanation {
@@ -1126,6 +1246,7 @@ export interface ServiceReport {
   ws: boolean;
   herdr: boolean;
   mcp: boolean;
+  collector?: CollectorStats;
   release_key: boolean;
   tools?: Record<string, boolean>;
   events?: ServiceEvent[];
@@ -1224,6 +1345,14 @@ export interface StartRequest {
 export interface TerminalStats {
   live: number;
   errors: number;
+}
+
+/** Mutually exclusive token counts. Only complete single-model samples qualify. */
+export interface TokenBreakdown {
+  input: number;
+  cached_input: number;
+  cache_write: number;
+  output: number;
 }
 
 export interface ToolEvent {
@@ -1613,6 +1742,7 @@ export const Desktop = {
   gitSync: bind<[GitSyncTarget], GitActionResult>("Desktop.GitSync", (target: GitSyncTarget) => [target]),
   /** A desktop close must wait for the renderer to save drafts and finish Git I/O. */
   guardClose: bind<[boolean], void>("Desktop.GuardClose", (ready: boolean) => [ready]),
+  hostdMetrics: bind<[string], DeviceMetrics>("Desktop.HostdMetrics", (deviceID: string) => [deviceID]),
   hostdService: bind<[ServiceRequest], ServiceReport>("Desktop.HostdService", (req: ServiceRequest) => [req]),
   installHTTPMCP: bind<[string, string], MCPInstallResult>("Desktop.InstallHTTPMCP", (clientID: string, machine: string) => [clientID, machine]),
   installMCP: bind<[string, string], MCPInstallResult>("Desktop.InstallMCP", (clientID: string, cli: string) => [clientID, cli]),
@@ -1632,8 +1762,10 @@ export const Desktop = {
   removeRecent: bind<[string], string>("Desktop.RemoveRecent", (root: string) => [root]),
   revealPath: bind<[string], void>("Desktop.RevealPath", (relPath: string) => [relPath]),
   setLanguage: bind<[string], void>("Desktop.SetLanguage", (preference: string) => [preference]),
+  setMonitorRules: bind<[MonitorRules], MCPStatusSnapshot>("Desktop.SetMonitorRules", (rules: MonitorRules) => [rules]),
   /** The viewer owns the saved preference. Match native controls and menus to it. */
   setTheme: bind<[string], void>("Desktop.SetTheme", (preference: string) => [preference]),
+  suggestDirectories: bind<[DirectoryQuery], DirectoryResult>("Desktop.SuggestDirectories", (req: DirectoryQuery) => [req]),
   syncAnnotations: bind<[string, string[]], boolean>("Desktop.SyncAnnotations", (root: string, paths: string[]) => [root, paths]),
   syncWorkspaceState: bind<[WorkspaceStateSnapshot], void>("Desktop.SyncWorkspaceState", (snap: WorkspaceStateSnapshot) => [snap]),
   tryDemo: bind<[], string>("Desktop.TryDemo", () => []),

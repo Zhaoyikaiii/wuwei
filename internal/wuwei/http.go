@@ -324,6 +324,7 @@ type libraryHost struct {
 	skillMu           sync.Mutex
 	executionTools    toolCache
 	hostdHub          acp.WSHub
+	monitor           hostdMonitor
 	upgrades          upgradeJobs
 	hostdPending      atomic.Bool
 	onHostdChange     func()
@@ -569,6 +570,13 @@ func (h *libraryHost) open(root string) (string, error) {
 }
 
 func (h *libraryHost) close() {
+	h.closeFolder()
+	h.stopMonitor()
+	h.hostdHub.CloseEvents()
+}
+
+// The hostd connection, journals and monitor are shared by all vaults.
+func (h *libraryHost) closeFolder() {
 	h.switchMu.Lock()
 	defer h.switchMu.Unlock()
 	h.personalRuntime.mu.Lock()
@@ -805,6 +813,8 @@ func (h *libraryHost) hostdChanged() {
 		if h.ctx != nil && h.ctx.Err() != nil {
 			return
 		}
+		// Remember short-lived connections even when no status page is open.
+		h.sampleMonitor(nil)
 		if a, err := h.activeApp(); err == nil {
 			a.workspace.signal()
 			a.broadcastSSE("herdr", map[string]bool{"changed": true})
@@ -941,7 +951,22 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	})
 	mux.HandleFunc("POST /api/agent/skills", h.skillHTTP)
 	mux.HandleFunc("GET /api/mcp/status", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, h.mcpStatus())
+	})
+	mux.HandleFunc("GET /api/hostd/metrics", h.metricHistory)
+	mux.HandleFunc("POST /api/hostd/monitor", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		var rules MonitorRules
+		if !(requestBody{4096, "无效的监控规则", true}).decode(w, r, &rules) {
+			return
+		}
+		s, err := h.setMonitorRules(rules)
+		if err != nil {
+			apiError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, s)
 	})
 	mux.HandleFunc("GET /api/hostd/installers", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, h.installers())
@@ -1825,7 +1850,7 @@ func NewLibrary(ctx context.Context, data, model string) *Library {
 func OpenFolder(l *Library, root string) (string, error) { return l.host.open(root) }
 
 // CloseFolder releases the active vault while keeping the library available for another OpenFolder.
-func CloseFolder(l *Library) { l.host.close() }
+func CloseFolder(l *Library) { l.host.closeFolder() }
 func CloseLibrary(l *Library) {
 	l.cancel()
 	l.host.close()

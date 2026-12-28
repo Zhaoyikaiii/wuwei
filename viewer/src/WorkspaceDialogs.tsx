@@ -55,14 +55,14 @@ function Dialog({title, children, submit, label, wide = false, disabled = false}
   )
 }
 
-const settingsTabs = (): {id: SettingsTab; label: string; icon?: string}[] => [
+const settingsTabs = (): {id: SettingsTab; label: string; icon: string}[] => [
   {id: 'vault', label: tr('知识库'), icon: 'database'},
   {id: 'writing', label: tr('写作与搜索'), icon: 'edit'},
   {id: 'appearance', label: tr('外观'), icon: 'sun'},
   {id: 'shortcuts', label: tr('快捷键'), icon: 'code'},
   {id: 'machines', label: tr('机器与终端'), icon: 'terminal'},
   ...(native ? [{id: 'auxiliary' as const, label: tr('辅助模型'), icon: 'languages'}] : []),
-  {id: 'agent', label: tr('Agent')},
+  {id: 'agent', label: tr('Agent'), icon: 'message'},
 ]
 
 type SettingsTarget = SettingsTab | 'git' | 'recovery'
@@ -363,6 +363,32 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpStatus, inbox, open
   return (
     <aside id="settings-panel" className="settings-sidebar" aria-label={tr('设置')}>
       <div className="settings-form" onKeyDown={e => { if (finding) e.stopPropagation() }}>
+        <header className="settings-header">
+          <div className="settings-header-top">
+            <h2>{tr('设置')}</h2>
+            <button type="button" className="icon-button" title={tr('搜索设置')} aria-label={tr('搜索设置')}
+              onClick={() => setFinding(true)}><Icon name="search" /></button>
+          </div>
+          <div className="settings-tabs" role="tablist" aria-label={tr('设置分组')}
+            onKeyDown={e => {
+              const index = tabs.findIndex(item => item.id === active)
+              const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1
+                : e.key === 'ArrowRight' ? (index + 1) % tabs.length
+                : e.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : -1
+              if (next < 0) return
+              e.preventDefault()
+              setTab(tabs[next].id)
+              e.currentTarget.querySelectorAll('button')[next].focus()
+            }}>
+            {tabs.map(item => (
+              <button key={item.id} type="button" role="tab" aria-selected={active === item.id}
+                className="settings-tab" data-tab={item.id} title={item.label} aria-label={item.label}
+                aria-controls="settings-content" tabIndex={active === item.id ? 0 : -1} onClick={() => setTab(item.id)}>
+                <Icon name={item.icon} /><span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+        </header>
         <div key={files ? 'agent-files' : tab} className="settings-body" data-files={files || undefined}>
           {tab === 'vault' && <VaultSettings {...vault} />}
           {tab === 'appearance' && appearance}
@@ -438,29 +464,6 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpStatus, inbox, open
             else body?.scrollTo(0, 0)
           })
         }} />}
-        <div className="settings-footer">
-          <button type="button" className="icon-button" title={tr('搜索设置')} aria-label={tr('搜索设置')}
-            onClick={() => setFinding(true)}><Icon name="search" /></button>
-          <div className="settings-tabs" role="tablist" aria-label={tr('设置分组')}
-            onKeyDown={e => {
-              const index = tabs.findIndex(item => item.id === active)
-              const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1
-                : e.key === 'ArrowRight' ? (index + 1) % tabs.length
-                : e.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : -1
-              if (next < 0) return
-              e.preventDefault()
-              setTab(tabs[next].id)
-              e.currentTarget.querySelectorAll('button')[next].focus()
-            }}>
-            {tabs.map(item => (
-              <button key={item.id} type="button" role="tab" aria-selected={active === item.id}
-                className="settings-tab" title={item.label} aria-label={item.label}
-                aria-controls="settings-content" tabIndex={active === item.id ? 0 : -1} onClick={() => setTab(item.id)}>
-                {item.icon ? <><Icon name={item.icon} /><span>{item.label}</span></> : item.label}
-              </button>
-            ))}
-          </div>
-        </div>
       </div>
     </aside>
   )

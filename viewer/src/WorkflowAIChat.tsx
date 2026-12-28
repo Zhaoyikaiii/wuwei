@@ -351,16 +351,16 @@ export function WorkflowAIChat({active, flow, error, dirty, followUp, pick, idea
     catch (e) { setCard(prev => ({...prev, error: errorText(e)})) }
   }
 
-  const starters: [string, string, string][] = flow ? [
-    ['sparkles', tr('按我的想法新建工作流'), tr('请先查看当前知识库 Schema 和现有工作流，再帮我设计一条新的工作流并保存、模拟验证：')],
-    ['help', tr('解释当前工作流'), tr('请读取当前选中的工作流，用通俗语言解释它的触发时机、检查条件和执行动作，并指出可以改进的地方。')],
-    ['play', tr('帮我模拟测试'), tr('请使用 simulate_workflow 对当前工作流跑一次干跑测试，并向我汇报命中的动作和结果。')],
+  const starters: [string, string][] = flow ? [
+    [tr('按我的想法新建工作流'), tr('请先查看当前知识库 Schema 和现有工作流，再帮我设计一条新的工作流并保存、模拟验证：')],
+    [tr('解释当前工作流'), tr('请读取当前选中的工作流，用通俗语言解释它的触发时机、检查条件和执行动作，并指出可以改进的地方。')],
+    [tr('帮我模拟测试'), tr('请使用 simulate_workflow 对当前工作流跑一次干跑测试，并向我汇报命中的动作和结果。')],
   ] : [
-    ['sparkles', tr('自动推荐工作流'), tr('请先调用 describe_schema 了解当前知识库的实体、属性和关系，为我设计 2 条最实用的自动化工作流，调用 save_workflows 保存并用 simulate_workflow 验证。')],
-    ['bolt', tr('新建笔记自动初始化'), tr('当新建主要实体笔记时，帮我设计一条自动创建关联任务或提醒的工作流并保存验证。')],
+    [tr('自动推荐工作流'), tr('请先调用 describe_schema 了解当前知识库的实体、属性和关系，为我设计 2 条最实用的自动化工作流，调用 save_workflows 保存并用 simulate_workflow 验证。')],
+    [tr('新建笔记自动初始化'), tr('当新建主要实体笔记时，帮我设计一条自动创建关联任务或提醒的工作流并保存验证。')],
   ]
   if (error) {
-    starters.unshift(['alert', tr('帮我修复校验报错'), tr('当前 .wuwei/workflows.yaml 存在校验报错，请先 inspect_workflows 排查原因，修正后保存并用 simulate_workflow 验证。')])
+    starters.unshift([tr('帮我修复校验报错'), tr('当前 .wuwei/workflows.yaml 存在校验报错，请先 inspect_workflows 排查原因，修正后保存并用 simulate_workflow 验证。')])
   }
 
   const statusLabel = isBlocked ? tr('等待终端确认') : card.permissions.length ? tr('等待确认') : {
@@ -421,9 +421,9 @@ export function WorkflowAIChat({active, flow, error, dirty, followUp, pick, idea
           <strong>{tr('用自然语言设计工作流')}</strong>
           <p>{tr('直接描述触发条件和动作，AI 会结合当前库 Schema 修改并校验工作流，左侧画布实时同步。')}</p>
           <div className="agent-starters">
-            {starters.map(([icon, label, text]) => (
+            {starters.map(([label, text]) => (
               <button key={label} type="button" className="agent-starter" onClick={() => { setInput(text); inputRef.current?.focus() }}>
-                <Icon name={icon} /><span>{label}</span>
+                {label}
               </button>
             ))}
           </div>

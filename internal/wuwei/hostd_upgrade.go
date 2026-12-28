@@ -125,6 +125,9 @@ func (h *libraryHost) upgradeStatus(s MCPStatusSnapshot) map[string]DeviceUpgrad
 	out := make(map[string]DeviceUpgrade)
 	target := cmp.Or(s.TargetVersion, s.BundledVersion)
 	for _, m := range s.Clients {
+		if m.CollectOnly {
+			continue
+		}
 		out[m.Name] = h.offer(m, target)
 	}
 	h.upgrades.Lock()

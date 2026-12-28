@@ -300,7 +300,6 @@ function PromptEditor({value = '', placeholder, set}: {value?: string; placehold
     <div className="wf-prompt-box">
       <div className="wf-prompt-head">
         <span className="wf-prompt-title">
-          <Icon name="sparkles" />
           <span>{tr('提示内容')}</span>
           {value.length > 0 && <small>{tr('{0} 字', value.length)}</small>}
         </span>
@@ -323,7 +322,6 @@ function PromptEditor({value = '', placeholder, set}: {value?: string; placehold
         <div className="wf-prompt-modal">
           <header className="wf-prompt-modal-head">
             <div className="wf-prompt-title">
-              <span className="wf-node-badge" data-kind="agent_prompt"><Icon name="sparkles" /></span>
               <div>
                 <strong>{tr('编辑提示内容')}</strong>
                 <small>{tr('{0} 字 · {1} 行', value.length, lineCount)}</small>

@@ -169,7 +169,7 @@ export function parseFollowUpIdeas(raw: string, report: string): FollowUpIdea[] 
     const targets = refs.filter((_, i) => indexes.includes(i + 1)).map(t => t.value)
     const id = ideaId(label, reason, targets, draft)
     if (ideas.some(i => i.id === id)) continue
-    ideas.push({id, label, reason, draft, targets, icon: 'sparkles'})
+    ideas.push({id, label, reason, draft, targets, icon: 'message'})
     if (ideas.length === 4) break
   }
   return ideas

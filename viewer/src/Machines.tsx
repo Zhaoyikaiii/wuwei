@@ -8,7 +8,7 @@ import {HostMonitorPanel} from './HostMonitorPanel'
 import {Icon} from './Icon'
 import type {useHerdrInbox} from './Inbox'
 import {tr} from './i18n'
-import {platformDetails, terminalCounts, upgrading} from './machineModel'
+import {platformDetails, terminalCounts, terminalHost, upgrading} from './machineModel'
 import type {MCPStatusController} from './useMCPStatus'
 
 export type MachineInbox = Pick<ReturnType<typeof useHerdrInbox>, 'rows' | 'query'>
@@ -25,6 +25,9 @@ type Props = {
 export function MachineList({herdr, mcp, inbox, sessions, startSession, configure, skills}: Props) {
   const {snapshot, connected, error} = mcp
   const [manage, setManage] = useState(false)
+  useEffect(() => {
+    if (mcp.notifications?.requested) setManage(true)
+  }, [mcp.notifications?.requested])
   const [service, setService] = useState<ServiceSelection>()
   const server = herdr?.machines?.find(m => m.local)
   const clients = snapshot?.clients || []
@@ -46,25 +49,27 @@ export function MachineList({herdr, mcp, inbox, sessions, startSession, configur
     const active = !!snapshot && online
     const address = active && port ? '127.0.0.1:' + port : ''
     const access = tr('配置 {0} 的 MCP', name)
-    const available = active && counts
-    const offer = isServer ? undefined : snapshot?.upgrades?.[id]
+    const canRun = active && (isServer || !!m && terminalHost(m))
+    const available = canRun && counts
+    const offer = isServer || m?.collect_only ? undefined : snapshot?.upgrades?.[id]
     const busy = upgrading(offer?.status)
     return <div key={id} className="machine-row" data-offline={!active || undefined}>
       <button type="button" className="machine-open" title={title} aria-label={tr('查看 {0} 的会话', name)}
         disabled={!available} onClick={() => sessions(id)}>
         <i className="mcp-dot" data-tone={active ? 'ok' : 'off'} />
         <code>{alias ? alias + ' · ' + name : name}</code>
-        <span>{available ? tr('{0} 个活动终端', counts.machines.get(id) || 0) : status}</span>
+        <span>{active && m?.collect_only ? tr('仅采集') : active && !canRun ? tr('Herdr 暂时无法连接') :
+          available ? tr('{0} 个活动终端', counts.machines.get(id) || 0) : status}</span>
         {available && <Icon name="right" />}
       </button>
-      {active && startSession && <button type="button" className="machine-new" aria-label={tr('在 {0} 新建会话', name)}
+      {canRun && startSession && <button type="button" className="machine-new" aria-label={tr('在 {0} 新建会话', name)}
         aria-haspopup="dialog" onClick={() => startSession(id)}><Icon name="plus" />{tr('新建会话')}</button>}
       <div className="machine-meta">
         <span>{info || (isServer ? 'Wuwei' : m?.host || 'WebSocket')}</span>
         {missing && !busy && m?.last_seen_ms && <ForgetDevice key={m.last_seen_ms} name={name} lastSeen={m.last_seen_ms} />}
-        {active && skills && <button type="button" className="machine-skill" aria-label={tr('管理 {0} 的 Skill',name)}
+        {active && !m?.collect_only && skills && <button type="button" className="machine-skill" aria-label={tr('管理 {0} 的 Skill',name)}
           onClick={() => skills(id)}>Skill<Icon name="right"/></button>}
-        {active && (configure ?
+        {active && !m?.collect_only && (configure ?
           <button type="button" title={[access, address].filter(Boolean).join(' · ')} aria-label={access} onClick={() => configure(id)}>
             <code>MCP {port || '—'}</code><Icon name="settings" />
           </button> : <code title={address}>MCP {port || '—'}</code>)}
@@ -72,7 +77,7 @@ export function MachineList({herdr, mcp, inbox, sessions, startSession, configur
       {!isServer && m && <DeviceDetails machine={m} target={target} online={active}>
         {active && m.can_manage && !!m.connected_ms && <div className="device-actions">
           <button type="button" className="text-button" onClick={() => setService({machine:m, restart:false})}>{tr('诊断与日志')}</button>
-          <button type="button" className="text-button" disabled={busy} onClick={() => setService({machine:m, restart:true})}>{tr('重启 hostd')}</button>
+          {!m.collect_only && <button type="button" className="text-button" disabled={busy} onClick={() => setService({machine:m, restart:true})}>{tr('重启 hostd')}</button>}
         </div>}
       </DeviceDetails>}
       {offer && m && <UpgradeDevice key={[m.connected_ms, offer.version, offer.sha256].join('/')} machine={m} offer={offer} />}
@@ -95,7 +100,7 @@ export function MachineList({herdr, mcp, inbox, sessions, startSession, configur
     {offline.map(m => row(m, false, true))}
     {!error && !clients.length && !offline.length &&
       <p role="status">{snapshot ? tr('还没有客户端连接') : tr('正在读取状态…')}</p>}
-    {snapshot?.device_warning && <p role="alert">{tr('设备记录读写失败，重启后可能丢失变更。')}</p>}
+    {snapshot?.device_warning && <p role="alert">{tr('服务端无法读写设备记录、监控历史或事件队列，请检查数据目录。')}</p>}
     {service && <ServiceDialog selection={service} snapshot={snapshot} close={() => setService(undefined)} />}
     {snapshot && target && <VersionSettings snapshot={snapshot} target={target} />}
     {snapshot && !snapshot.available && <p role="alert">{tr('服务端 HTTP MCP 未启动')}</p>}

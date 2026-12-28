@@ -253,6 +253,18 @@ func (d *Desktop) HostdService(req wuwei.ServiceRequest) (wuwei.ServiceReport, e
 	return wuwei.HostdService(d.library, req)
 }
 
+func (d *Desktop) HostdMetrics(ctx context.Context, deviceID string) (wuwei.DeviceMetrics, error) {
+	return wuwei.HostdMetrics(ctx, d.library, deviceID)
+}
+
+func (d *Desktop) SetMonitorRules(rules wuwei.MonitorRules) (wuwei.MCPStatusSnapshot, error) {
+	return wuwei.SetMonitorRules(d.library, rules)
+}
+
+func (d *Desktop) SuggestDirectories(ctx context.Context, req wuwei.DirectoryQuery) (wuwei.DirectoryResult, error) {
+	return wuwei.SuggestDirectories(ctx, d.library, req)
+}
+
 func (d *Desktop) Installers() wuwei.HostdInstallers {
 	return wuwei.Installers(d.library)
 }

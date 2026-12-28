@@ -287,7 +287,7 @@ Put the binary in a stable, user-writable directory such as `~/.local/bin` on ma
 
 Installation needs a fixed local MCP port. Settings and events live under `~/.config/wuwei/` on macOS and Linux or `%LOCALAPPDATA%\Wuwei` on Windows. Protect `hostd-service.json`, which holds the device credential. Use `pair` in place of `install` to pair separately, then run `wuwei-hostd install` to reuse the pairing. For foreground debugging use `connect-ws`. Avoid reusing the name or port of a running service.
 
-The server stores device profiles and credential digests in `hostd-identities.json`. Editing display names, groups or notes preserves terminal addresses. Disabling a device disconnects it and blocks upgrades. The client retries automatically after re-enabling. Revoked devices must pair again. Devices report CPU, memory, disk, disconnects, Herdr terminals and agent process counts about every ten seconds. The server holds the latest sample only while connected. When a version cannot be inferred from installation metadata, the UI shows installation status.
+The server stores device profiles and credential digests in `hostd-identities.json`. Editing display names, groups or notes preserves terminal addresses. Disabling a device disconnects it and blocks upgrades. The client retries automatically after re-enabling. Revoked devices must pair again. Devices report CPU, memory, disk, disconnects, Herdr terminals and agent process counts about every ten seconds. When a version cannot be inferred from installation metadata, the UI shows installation status.
 
 Open **Settings → Machines & terminals** to see the server and its WebSocket clients. The live total includes unbound terminals. The vault count only includes live terminals in the current vault. Select a machine to see its sessions or its MCP port to configure that machine. On mobile, tap the online count to see machines and filter sessions.
 
@@ -298,6 +298,63 @@ The server stores device metadata and the target version in `hostd-devices.json`
 **Target hostd version** defaults to the version bundled at server build time. Enter a full version such as `0.2.0` or switch back to the bundled version. Saving the target does not start an update. When a signed build is available, select **Update to** on the online client and check the machine, version and digest. The client downloads and verifies the build. WS and MCP disconnect briefly while Herdr terminals continue running. The server confirms the new version and a heartbeat after reconnection before reporting success.
 
 When at least two clients have signed updates available, select the devices in the batch dialog. The server processes its in-memory queue one device at a time, even after the page closes. A device that reconnects while queued needs fresh confirmation. Failed updates can be retried individually and do not stop the queue. The UI tracks queueing, download progress, verification and reconnection.
+
+#### Agent processes and metric trends
+
+With hostd 0.1.8 or later, peers that negotiate `host.metrics.v2` show recognized Codex, Claude Code, Antigravity and Gemini CLI processes under **Devices → Agent processes**, including independently started processes. Basic samples contain the kind, PID, start time, uptime, CPU and resident memory. CPU is a percentage of total machine capacity. Only the identified process contributes resource usage. A wrapper that directly launches the same native CLI counts once. Up to 64 processes appear in descending CPU and memory order. A terminal number appears when a live terminal matches the PID and start time of the process or an ancestor. Older peers continue to exchange machine summaries.
+
+**Optional details**　Each new pairing starts with details off. Choose **Include projects and session usage** under **Agent telemetry** when adding a device or run `wuwei-hostd install --agent-details` on a paired machine. Turn it off locally with `wuwei-hostd install --agent-details=false`. The option works with `install`, `pair` and `connect-ws`. Reusing a pairing retains the local choice. It is independent of `--collect-only`.
+
+When enabled, the process list can include the working directory name, nearest Git repository directory name and linked workgroup ID. Usage comes from local Codex and Claude JSONL logs explicitly linked to live terminals. The reader prefers an `alma.session` label. When the label is absent, a local Hook can supply a `session_id` and agent kind, for example through `wuwei-hostd hook PreToolUse --agent-kind codex`. This requires a unique matching process of the same kind. Hook associations expire after 15 minutes without a matching Hook. They live in memory and require a new Hook after a disconnect.
+
+Resuming a session in several terminals counts it once. Usage refreshes at most once every 30 seconds, for up to 64 sessions, 32 MiB per file and 64 MiB per pass. The UI shows the recorded model, cumulative tokens and latest task duration where available. Ambiguous, inaccessible, oversized or missing data is omitted. Metrics exclude full paths, command arguments, session IDs, prompts and conversation text. The server retains only the latest detailed sample while connected.
+
+**Metric trends**　Expand the chart and choose one or 24 hours. Tap the chart or use the arrow keys to inspect a sample. The server keeps the last machine summary per minute for the most recent 1,440 minutes in `hostd-metrics.sqlite`, keyed by device ID. Summaries include agent process and queue counts. Writes normally run every ten seconds. A sudden shutdown can lose an uncommitted batch. History remains available offline and gaps stay blank. Revoking the device clears its history.
+
+#### Usage and cost estimates across devices
+
+Open **Devices → Agent overview** to rank processes by CPU or memory. Searching by device, group or note filters the overview too. It includes only online devices with process samples from the past 35 seconds.
+
+With details enabled, project rankings sum cumulative tokens for active sessions. Matching Git repository directory names form one group across devices. When the repository is unknown, matching working directory names form a separate group. Each device deduplicates its own sessions. Usage appears under **Unassigned** if the process list was truncated, the terminal has no unique process of the right kind or the project name is missing. Sessions leave the ranking when they end. These totals cover only currently active sessions and cannot reconcile a billing period.
+
+Starting with hostd 0.1.9, a session can report ordinary input, cache reads, cache writes and output when all four counts add up to the total and belong to a single model. Ordinary input excludes cached tokens. Output counts reasoning tokens once. Choose **Set model rates** and enter USD per million tokens. Leave unknown rates blank and enter 0 for free usage. Rates stay in the current browser or desktop client. Estimates skip sessions with mixed models, incomplete counts or a missing rate for a category in use. The page shows how many sessions contributed to the estimate. History stores only machine summaries.
+
+#### Device alerts and recoveries
+
+Edit rules under **Devices → Alerts and recoveries**. All devices and vaults on this server share `hostd-monitor.json` in the server data directory. Defaults flag CPU or memory usage at 90% or higher, free disk space at 5% or lower, at least 6,144 unacknowledged events or 60 seconds offline. The server also reports increases in dropped events between valid samples from the same worker run.
+
+The server checks connection changes and repeats the check every ten seconds. It starts the offline timer when it first observes a disconnect on a device seen online since startup. A sustained breach generates one alert. A reconnect or a reading back within range generates a recovery. Live resource alerts disappear on disconnect or after 35 seconds without a sample. Missing readings cannot trigger recovery. Trends apply the current rules to show the latest alert of each kind in the selected period.
+
+The server keeps the latest 100 changes in memory until restart. Revoking access clears that device's changes. Browser notifications start off. In a secure browser context that supports notifications, enable device notifications and grant permission to receive new changes while the page is running. Notifications omit device and project names. Select one to open the alert history.
+
+#### 72-hour stability check
+
+Run this on the machine hosting the Wuwei HTTP server once all devices are online and reporting. Adjust the port and device count and use a new output path.
+
+```sh
+python3 scripts/hostd-soak.py --port 4317 --duration 72h --interval 30s --expect 3 --output ./hostd-soak.json
+```
+
+The script polls only the loopback interface. `--expect` requires the exact online count throughout the run. To track selected devices, replace it with repeated `--device NAME` options. Each device needs at least 99% fresh coverage with no offline polls, reconnects, worker resets or new drops. The queue must remain available, peak below 6,144 events and finish empty. The default limits are 5% mean CPU per hostd process and 64 MiB growth between the first and last windows of mean resident memory. Adjust them with `--max-cpu` and `--max-growth-mib`. These checks are independent of the alert rules. The report contains anonymous statistics and failure codes. Runs shorter than 72 hours are marked `trial`. Only a passing run of at least 72 hours sets `accepted_72h` to true.
+
+#### Collection only and offline delivery
+
+New pairings allow both collection and execution by default. With hostd 0.1.7 or later, select **Collection only** when adding a device or run the following commands on that machine. Omit `--server` and `--pair` to use an existing pairing.
+
+```sh
+./wuwei-hostd install --server wss://notes.example/api/hostd/ws --pair - --collect-only
+./wuwei-hostd doctor
+```
+
+`install`, `pair` and `connect-ws` accept this option and retain the local setting when omitted. Run `wuwei-hostd install --collect-only=false` on the client to restore remote execution. Collection only reports machine metrics, Herdr terminal status and Hook event summaries. Remote access is limited to diagnostics and service logs. Terminal operations, file and configuration management, MCP forwarding, remote restarts and remote upgrades are disabled. The MCP port serves only local health checks. Run `wuwei-hostd upgrade` locally to update.
+
+If Herdr is unavailable or a local port is busy, hostd retries while continuing to report machine metrics over WS. **Devices → Runtime details** shows the latest sample, pending events, failures and dropped events. The counters reset when the worker restarts. Pending events survive. Check the Hook listener and queue under **Diagnostics and logs**. If hostd cannot open the queue file, fix the file or permissions and restart hostd.
+
+**Hook setup**　Configure the agent to pipe JSON to a command such as `wuwei-hostd hook PreToolUse`. Terminals started through the new WS client inherit a local Hook URL and token that survive hostd restarts. In a locally started terminal or one created before the upgrade, use `wuwei-hostd hook PreToolUse --collector` to select the current user's paired collector. If `HC_TERMINAL_ID` is missing, supply the actual Herdr terminal ID with an option such as `--agent-id t9`. Protect `hostd-hook-<device-id>.json` in the settings directory.
+
+**Delivery guarantees**　A successful Hook response means the client committed the summary to `hostd-outbox-<device-id>.sqlite3`. The limit is 8,192 pending events per device and 1 KiB per summary. New Hooks receive HTTP 503 if the queue is full or a write fails. A server supporting `host.event.v2` confirms each write after commit and deduplicates retries by device, stream and sequence. The server keeps the most recent 512 summaries across all devices in `hostd-events.sqlite`. Delivery to older servers is best effort. The client removes each event after the WS write completes.
+
+Both event databases retain summaries such as timestamps, terminal IDs, status, recognized tool names and execution phases. They exclude commands, directories, conversation text and tool inputs and outputs. In normal mode a live connection can still carry full events. After a disconnect, hostd replays summaries and sends the latest machine sample. It never retries unfinished control commands automatically.
 
 #### Publish and upgrade hostd
 
@@ -317,7 +374,7 @@ Upgrades use the existing WS endpoint over WSS or loopback. The client rejects d
 
 Starting with hostd 0.1.5, a separate supervisor manages the WS worker. Web and CLI upgrades temporarily save the previous executable and an update record. The new worker has 35 seconds to bind MCP, verify Herdr and complete the WS heartbeat handshake. A successful start clears the backup. If startup fails, the worker exits early or the deadline expires, the supervisor stops only the trial worker, checks the backup digest, restores the previous executable and reconnects. The server matches the rollback to the release digest. See **Diagnostics and logs** for events. A network outage can trigger rollback and delay its report until connectivity returns.
 
-If the previous hostd predates 0.1.5, run `wuwei-hostd install` once from the installation directory after upgrading to register the independent supervisor for recovery across reboots. Foreground `connect-ws` supervises the worker for the lifetime of the command.
+Starting with 0.1.7, the trial also checks the Hook listener and local event queue. Collection only checks the local health port in place of MCP. If the previous hostd predates 0.1.5, run `wuwei-hostd install` once from the installation directory after upgrading to register the independent supervisor for recovery across reboots. Foreground `connect-ws` supervises the worker for the lifetime of the command.
 
 On Windows, hostd 0.1.6 registers a native background launcher for the current user's **Wuwei Hostd WS** login task. It starts without opening a PowerShell or console window. A confirmed service upgrade from 0.1.5 updates the existing task for its next launch. Check **Diagnostics and logs** for the result. To apply the change immediately or repair registration, run `.\wuwei-hostd.exe install` in the installation directory. This reuses your pairing. Manual commands such as `status` and `logs` still print to your terminal.
 

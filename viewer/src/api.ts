@@ -1,4 +1,4 @@
-import type {HostdInstallers, PairCode, PairRequest, DeviceRequest, HerdrInboxItem, SkillRequest, SkillResult, ServiceReport, ServiceRequest, UpgradeRequest} from './mygo'
+import type {HostdInstallers, PairCode, PairRequest, DeviceRequest, DirectoryQuery, DirectoryResult, HerdrInboxItem, SkillRequest, SkillResult, ServiceReport, ServiceRequest, UpgradeRequest} from './mygo'
 import {tr} from './i18n.ts'
 import {selectedModel} from './agentModels.ts'
 import {isMyGo} from 'mygo-runtime'
@@ -287,6 +287,12 @@ export const agentApi = {
   skills: (req: SkillRequest, signal?: AbortSignal) => native ? Desktop.manageSkills.with({signal})(req)
     : webPost<SkillResult>('agent/skills', req, signal),
   mcpStatus: () => native ? Desktop.mcpStatus() : request<MCPStatusSnapshot>('/api/mcp/status'),
+  setMonitorRules: (req: import('./mygo').MonitorRules) => native ? Desktop.setMonitorRules(req) : webPost<MCPStatusSnapshot>('hostd/monitor', req),
+  hostdMetrics: (id: string, signal?: AbortSignal) => native
+    ? Desktop.hostdMetrics.with({signal})(id)
+    : request<import('./mygo').DeviceMetrics>('/api/hostd/metrics?' + new URLSearchParams({device_id:id}), {signal, cache:'no-store'}),
+  suggestDirectories: (req: DirectoryQuery, signal: AbortSignal) => native ? Desktop.suggestDirectories.with({signal})(req)
+    : webPost<DirectoryResult>('hostd/directories', req, signal),
   hostdService: (req: ServiceRequest) => native ? Desktop.hostdService(req) : webPost<ServiceReport>('hostd/service', req),
   upgradeDevices: (req: UpgradeRequest) => native ? Desktop.upgradeDevices(req) : webPost<MCPStatusSnapshot>('hostd/upgrade', req),
   pairDevice: (req: PairRequest) => native ? Desktop.pairDevice(req) : webPost<PairCode>('hostd/pair', req),

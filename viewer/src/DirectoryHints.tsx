@@ -1,10 +1,9 @@
-import {useEffect, useState} from 'react'
-import {useQuery} from '@tanstack/react-query'
-import {webPost, type HerdrMachine} from './api'
+import {useEffect, useId, useRef, useState} from 'react'
+import {skipToken, useQuery} from '@tanstack/react-query'
+import {agentApi, type HerdrMachine} from './api'
 import {Icon} from './Icon'
 import {tr} from './i18n'
 
-type Suggestions = {dir: string; names: string[]; more: boolean}
 type Props = {
   machine: HerdrMachine
   value: string
@@ -14,8 +13,12 @@ type Props = {
 
 // Resolve the home directory on the destination. Keep drive roots intact
 // and never turn a partially typed UNC path into a network request.
-function split(path: string, windows: boolean) {
+function split(path: string, windows: boolean, fallback?: string) {
   const sep = windows ? '\\' : '/'
+  // Bare prefixes narrow the same directory shown when the field was empty.
+  if (fallback && !path.startsWith('~') && !/[\\/]/.test(path) && !(windows && /^[a-z]:/i.test(path))) {
+    path = fallback.replace(/[\\/]+$/, '') + sep + path
+  }
   if (windows) {
     path = path.replaceAll('/', sep)
     if (path.startsWith(sep)) return
@@ -27,49 +30,122 @@ function split(path: string, windows: boolean) {
   return {dir:path.slice(0,i) || '~', prefix:path.slice(i), sep}
 }
 
-export function DirectoryHints({machine, value, choose, close}: Props) {
+function useDirectoryHints(machine: HerdrMachine | undefined, value: string, fallback?: string) {
+  const parts = machine && split(value, machine.os === 'windows', fallback)
+  const connection = machine?.local ? 0 : machine?.connected_ms ?? 0
+  const connected = machine?.local || (connection > 0 && (!machine?.state || machine.state === 'connected'))
+  const request = machine && parts && connected ? {
+    machine:machine.local ? '' : machine.name, connected_ms:connection,
+    dir:parts.dir, prefix:parts.prefix,
+  } : null
   const [settled, setSettled] = useState<string>()
+  const enabled = !!request
   useEffect(() => {
+    if (!enabled) return
     const timer = setTimeout(() => setSettled(value), 200)
     return () => clearTimeout(timer)
-  }, [value])
-  const parts = split(value, machine.os === 'windows')
-  const local = !!machine.local
-  const request = {
-    machine:local ? '' : machine.name, connected_ms:local ? 0 : machine.connected_ms,
-    dir:parts?.dir, prefix:parts?.prefix,
-  }
-  const active = !!parts && (local || !!machine.connected_ms)
+  }, [enabled, value])
   const query = useQuery({
     queryKey:['directory-hints',request],
-    queryFn:({signal}) => webPost<Suggestions>('hostd/directories',request,signal),
-    enabled:active && value === settled,
+    queryFn:request ? ({signal}) => agentApi.suggestDirectories(request, signal) : skipToken,
+    enabled:enabled && value === settled,
     retry:false, gcTime:0, refetchOnWindowFocus:false,
   })
-  if (!parts || !active) return null
+  if (!parts || !request) return
   const {sep} = parts
   const data = settled === value && !query.isError ? query.data : undefined
-  const failed = settled === value && query.isError && !query.isFetching
+  const error = settled === value && !query.isFetching && query.error
   // An inaccessible child should never trap the user in that folder.
   const dir = (data?.dir ?? parts.dir).replace(/[\\/]+$/, '')
   const base = dir + sep
   const parent = dir.slice(0, dir.lastIndexOf(sep) + 1)
-  return <section className="mobile-hints" aria-label={tr('目录提示')}>
-    <div className="mobile-hint-bar">
-      <button type="button" aria-label={tr('用户主目录')} onClick={() => choose('~' + sep)}><code>~</code></button>
-      <button type="button" aria-label={tr('上一级目录')} disabled={!parent} onClick={() => choose(parent)}><Icon name="arrowUp" /></button>
-      {data && <button type="button" className="mobile-hint-base" onClick={() => { choose(base); close() }}>
+  return {data, error, base, parent, sep, retry:query.refetch}
+}
+
+function DirectoryMenu({hints, choose, close, listId, active}: Pick<Props, 'choose' | 'close'> & {
+  hints: NonNullable<ReturnType<typeof useDirectoryHints>>; listId?: string; active?: number
+}) {
+  const {data, error, base, parent, sep, retry} = hints
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (listId && data) list.current?.scrollIntoView({block:'nearest'})
+  }, [listId, data])
+  const status = !error ? tr('正在查询目录…') : error.message === '请更新目标机器的 hostd 后使用目录提示'
+    ? tr('请更新目标机器的 hostd 后使用目录提示') : tr('目录提示不可用，可直接填写绝对路径。')
+  return <section className="directory-hints" aria-label={tr('目录提示')} onMouseDown={e => { if (listId) e.preventDefault() }}>
+    <div className="directory-hint-bar">
+      <button type="button" aria-label={tr('用户主目录')} title={tr('用户主目录')} onClick={() => choose('~' + sep)}><code>~</code></button>
+      <button type="button" aria-label={tr('上一级目录')} title={tr('上一级目录')} disabled={!parent} onClick={() => choose(parent)}><Icon name="arrowUp" /></button>
+      {data && <button type="button" className="directory-hint-base" title={base} onClick={() => { choose(base); close() }}>
         <code><bdi dir="ltr">{base}</bdi></code>
       </button>}
-      {failed && <button type="button" onClick={() => void query.refetch()}>{tr('重试')}</button>}
-      <button type="button" onClick={close}>{tr('收起提示')}</button>
+      {error && <button type="button" onClick={() => void retry()}>{tr('重试')}</button>}
+      <button type="button" onClick={close} aria-label={tr('收起提示')} title={tr('收起提示')}>{listId ? <Icon name="close" /> : tr('收起提示')}</button>
     </div>
-    {!data ? <p role="status">{failed ? tr('目录提示不可用，可直接填写绝对路径。') : tr('正在查询目录…')}</p> :
-      <div className="mobile-hint-list" key={base + parts.prefix}>
-        {data.names.map(name => <button key={name} type="button" onClick={() => choose(base + name + sep)}>
-          <Icon name="folder" /><code>{name}</code>
-        </button>)}
+    {!data ? <p role="status">{status}</p> :
+      <div className="directory-hint-list" ref={list}>
+        <div id={listId} role={listId && 'listbox'} aria-label={listId && tr('目录提示')}>
+          {data.names.map((name, i) => <button key={name} type="button" title={name}
+            id={listId && listId + '-' + i} role={listId && 'option'} aria-selected={listId ? i === active : undefined}
+            tabIndex={listId ? -1 : undefined} onClick={() => choose(base + name + sep)}>
+            <Icon name="folder" /><code>{name}</code>
+          </button>)}
+        </div>
         {data.more ? <p>{tr('输入更多字符以缩小范围')}</p> : !data.names.length && <p role="status">{tr('没有匹配的子目录')}</p>}
       </div>}
   </section>
+}
+
+export function DirectoryHints({machine, value, choose, close}: Props) {
+  const hints = useDirectoryHints(machine, value)
+  return hints && <DirectoryMenu hints={hints} choose={choose} close={close} />
+}
+
+export function DirectoryInput({machine, label, value, placeholder, fallback, onChange}: {
+  machine?: HerdrMachine; label: string; value: string; placeholder: string; fallback?: string; onChange: (path: string) => void
+}) {
+  const id = useId()
+  const input = useRef<HTMLInputElement>(null)
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(-1)
+  const hints = useDirectoryHints(open ? machine : undefined, value, fallback)
+  const names = hints?.data?.names
+  const selected = names?.[active]
+  const option = selected ? id + '-' + active : undefined
+  useEffect(() => { if (option) document.getElementById(option)?.scrollIntoView({block:'nearest'}) }, [option])
+  function close() {
+    setOpen(false)
+    setActive(-1)
+  }
+  function choose(path: string) {
+    onChange(path)
+    setActive(-1)
+    input.current?.focus()
+  }
+  return <div className="launch-directory" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) close() }}
+    onKeyDown={e => {
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return
+      if (e.key === 'Escape' && hints) {
+        e.preventDefault(); e.stopPropagation()
+        input.current?.focus()
+        close()
+      } else if (e.target === input.current && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        setOpen(true)
+        if (!names?.length) return
+        e.preventDefault()
+        setActive(e.key === 'ArrowDown' ? (active + 1) % names.length : (active > 0 ? active : names.length) - 1)
+      } else if (e.target === input.current && e.key === 'Enter' && hints) {
+        if (!selected) { close(); return }
+        e.preventDefault()
+        choose(hints.base + selected + hints.sep)
+      }
+    }}>
+    <label>{label}
+      <input ref={input} value={value} placeholder={placeholder} spellCheck={false} autoComplete="off" autoCapitalize="off" autoCorrect="off"
+        role="combobox" aria-autocomplete="list" aria-expanded={!!names} aria-controls={names ? id : undefined} aria-activedescendant={option}
+        onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
+        onChange={e => { onChange(e.target.value); setOpen(true); setActive(-1) }} />
+    </label>
+    {hints && <DirectoryMenu hints={hints} choose={choose} close={close} listId={id} active={active} />}
+  </div>
 }

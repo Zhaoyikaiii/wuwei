@@ -1,0 +1,107 @@
+/*
+ * Wuwei Design Tokens
+ * Semantic token architecture inspired by Astryx & desktop-native craft tools.
+ * Color palettes live in ../style.css so theme contrast invariants stay verifiable.
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* Frame geometry */
+  --bar-height: max(40px, var(--mygo-titlebar-height, 0px));
+  --rail-width: 44px;
+  --canvas-toolbar-height: 36px;
+  --sidebar-width: clamp(296px, 23vw, 356px);
+
+  /* 4px spacing scale */
+  --sp-0-5: 2px;
+  --sp-1: 4px;
+  --sp-1-5: 6px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+
+  /* Desktop-native control heights */
+  --h-xs: 24px;
+  --h-sm: 28px;
+  --h-md: 32px;
+  --h-lg: 36px;
+
+  /* Concentric border radii (crisp, non-bubbly) */
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 10px;
+  --r-pill: 999px;
+
+  /* Borders & hairlines */
+  --hairline: light-dark(rgb(24 24 27 / 6%), rgb(250 250 250 / 7%));
+  --line: light-dark(rgb(24 24 27 / 10%), rgb(250 250 250 / 11%));
+  --line-strong: light-dark(rgb(24 24 27 / 18%), rgb(250 250 250 / 18%));
+  --line-control: light-dark(rgb(24 24 27 / 14%), rgb(250 250 250 / 14%));
+
+  /* Interactive neutral overlays */
+  --soft: light-dark(rgb(24 24 27 / 3.5%), rgb(255 255 255 / 4.5%));
+  --hover: light-dark(rgb(24 24 27 / 5%), rgb(255 255 255 / 6%));
+  --selected: light-dark(rgb(24 24 27 / 7.5%), rgb(255 255 255 / 9%));
+  --active: color-mix(in srgb, var(--accent) 11%, transparent);
+  --on-accent: light-dark(#fff, #141514);
+  --current-note: color-mix(in srgb, var(--accent) 16%, var(--paper));
+  --focus: var(--accent);
+
+  /* Canvas surface & graph tokens */
+  --bg: var(--paper);
+  --grid-dot: color-mix(in srgb, var(--ink) 11%, transparent);
+  --wire: color-mix(in srgb, var(--text) 28%, transparent);
+
+  /* Semantic status colors (reserved strictly for real status) */
+  --wf-running: var(--accent);
+  --danger: light-dark(#b42336, #f2838c);
+  --warn: light-dark(#9a5508, #e6b467);
+  --success: light-dark(#1d7348, #67c494);
+
+  /* Monochrome neutral navigation defaults (no rainbow chrome) */
+  --nav-blue: var(--muted);
+  --nav-green: var(--muted);
+  --nav-amber: var(--muted);
+  --nav-violet: var(--muted);
+  --nav-slate: var(--muted);
+
+  /* Graded 3-level elevation (Astryx low / med / high) */
+  --shadow-low: 0 1px 2px light-dark(rgb(18 20 24 / 5%), rgb(0 0 0 / 22%));
+  --shadow-med:
+    0 1px 2px light-dark(rgb(18 20 24 / 6%), rgb(0 0 0 / 26%)),
+    0 4px 14px light-dark(rgb(18 20 24 / 7%), rgb(0 0 0 / 28%));
+  --shadow-high:
+    0 2px 4px light-dark(rgb(18 20 24 / 7%), rgb(0 0 0 / 32%)),
+    0 12px 32px light-dark(rgb(18 20 24 / 12%), rgb(0 0 0 / 46%));
+  --shadow: var(--shadow-med);
+  --float: 0 0 0 1px var(--line), var(--shadow-low);
+  --elev: 0 0 0 1px var(--line), var(--shadow-high);
+  --ring-focus: 0 0 0 1px var(--focus), 0 0 0 3px color-mix(in srgb, var(--focus) 20%, transparent);
+
+  /* Typography */
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+
+  /* Quiet motion */
+  --dur-fast: 110ms;
+  --dur-normal: 150ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+
+  font: 400 calc(13px * var(--mygo-text-scale, 1)) / 1.5 var(--sans);
+  color: var(--ink);
+  background: var(--bg);
+  accent-color: var(--accent);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizelegibility;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) { color-scheme: dark; }
+}
+
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }

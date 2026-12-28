@@ -180,24 +180,24 @@ test('directory hints wait for typing, descend on the selected host and never ex
   await tick(50)
   await tick()
   expect(directoryRequest.mock.calls[0][0]).toEqual({machine:'ykmac-mini',connected_ms:1000,dir:'~/',prefix:'wo'})
-  expect(el('.mobile-hints').textContent).toContain('输入更多字符')
+  expect(el('.directory-hints').textContent).toContain('输入更多字符')
   expect(el('.mobile-launch [role=alert]')).toBeNull()
   expect(el('.mobile-launch .primary-button').disabled).toBe(true)
-  await click('.mobile-hint-list button','work 中文')
+  await click('.directory-hint-list button','work 中文')
   expect(el('.mobile-launch input').value).toBe('/Users/user/work 中文/')
-  expect(el('.mobile-hint-list')).toBeNull()
+  expect(el('.directory-hint-list')).toBeNull()
   await tick(240)
   await tick()
   expect(directoryRequest.mock.calls[1][0]).toEqual({machine:'ykmac-mini',connected_ms:1000,dir:'/Users/user/work 中文/',prefix:''})
-  expect(el('.mobile-hint-list').textContent).toBe('src')
-  await click('.mobile-hints [aria-label="上一级目录"]')
+  expect(el('.directory-hint-list').textContent).toBe('src')
+  await click('.directory-hints [aria-label="上一级目录"]')
   expect(el('.mobile-launch input').value).toBe('/Users/user/')
-  await click('.mobile-hints [aria-label="用户主目录"]')
+  await click('.directory-hints [aria-label="用户主目录"]')
   await tick(240)
   await tick()
-  await click('.mobile-hint-base')
+  await click('.directory-hint-base')
   expect(el('.mobile-launch input').value).toBe('/home/test/')
-  expect(el('.mobile-hints')).toBeNull()
+  expect(el('.directory-hints')).toBeNull()
   expect(requests).not.toContain('/api/agent/herdr/spawn')
   expect(inputRequest).not.toHaveBeenCalled()
 })
@@ -218,10 +218,10 @@ test('directory hints preserve Windows roots, block UNC lookups and cancel on de
   await tick(250)
   await tick()
   expect(directoryRequest.mock.calls[0][0]).toEqual({machine:'win',connected_ms:2300,dir:'D:\\',prefix:'wo'})
-  expect(el('.mobile-hints [aria-label="上一级目录"]').disabled).toBe(true)
+  expect(el('.directory-hints [aria-label="上一级目录"]').disabled).toBe(true)
   let reply!: (result: Response) => void
   directoryRequest.mockImplementationOnce(() => new Promise(resolve => {reply = resolve}))
-  await click('.mobile-hint-list button','Work')
+  await click('.directory-hint-list button','Work')
   await tick(250)
   await tick()
   expect(el('.mobile-launch input').value).toBe('D:\\Work\\')
@@ -233,7 +233,7 @@ test('directory hints preserve Windows roots, block UNC lookups and cancel on de
   await tick(250)
   await tick()
   expect(directoryRequest.mock.calls[2][0]).toEqual({machine:'',connected_ms:0,dir:'/home/',prefix:''})
-  expect(el('.mobile-hints').textContent).not.toContain('other device')
+  expect(el('.directory-hints').textContent).not.toContain('other device')
 })
 
 test('directory errors allow retry, going up and manual absolute paths', async () => {
@@ -244,13 +244,13 @@ test('directory errors allow retry, going up and manual absolute paths', async (
   await launchField('label:nth-of-type(2) input','/tmp/private/')
   await tick(250)
   await tick()
-  expect(el('.mobile-hints').textContent).toContain('目录提示不可用')
+  expect(el('.directory-hints').textContent).toContain('目录提示不可用')
   expect(el('.mobile-launch .primary-button').disabled).toBe(false)
   directoryRequest.mockRejectedValueOnce(Error('unavailable'))
-  await click('.mobile-hint-bar button','重试')
+  await click('.directory-hint-bar button','重试')
   await tick()
   expect(directoryRequest.mock.calls[1][0]).toEqual(directoryRequest.mock.calls[0][0])
-  await click('.mobile-hints [aria-label="上一级目录"]')
+  await click('.directory-hints [aria-label="上一级目录"]')
   expect(el('.mobile-launch input').value).toBe('/tmp/')
   expect(requests).not.toContain('/api/agent/herdr/spawn')
 })
@@ -600,6 +600,241 @@ test('direct pairing uses the ZIP trust root and hides consumed codes on mobile'
   await tick()
   expect(el('.device-manager').textContent).toContain('desk 已配对')
   expect(el('.device-manager').textContent).not.toContain(code)
+})
+
+test('a collector shows the queue and degraded services without offering execution controls', async () => {
+  const device = {name:'probe',device_id:'collector',disabled:false,paired_ms:1000}
+  const now = Date.now()
+  const collector = {herdr:false,mcp:false,hook:false,outbox:true,collect_only:true,pending:17,dropped:3,failures:2,last_success_ms:now}
+  const metrics = {sample_ms:now,cpu:5,cores:4,memory_used:512,memory_total:1024,disk_free:0,disk_total:0,
+    host_uptime:60,uptime:30,hostd_cpu:0.5,hostd_memory:1024,disconnects:1,agents:{},collector}
+  vi.spyOn(agentApi,'mcpStatus').mockResolvedValue({available:true,devices:[device],clients:[
+    {name:'probe',device_id:'collector',transport:'ws',state:'connected',connected_ms:1000,collect_only:true,can_manage:true,metrics},
+  ]})
+  await render('/?view=mobile')
+  expect(el('.mobile-connection').textContent).toContain('2 台在线')
+  await click('.mobile-new')
+  expect(el('.mobile-launch select').textContent).not.toContain('probe')
+  await click('.mobile-launch .mobile-back')
+  await click('.mobile-connection')
+  const row = buttons('.machine-row').find(r => r.textContent.includes('probe'))!
+  expect(row.textContent).toContain('仅采集')
+  expect(row.textContent).toContain('诊断与日志')
+  expect(row.textContent).not.toContain('重启 hostd')
+  expect(row.querySelector('.machine-new,.machine-skill,.machine-meta button')).toBeNull()
+  await click('.machine-totals button','设备管理')
+  const status = el('.managed-device').textContent
+  expect(status).toContain('Herdr 暂时无法连接')
+  expect(status).toContain('Hook 未监听')
+  expect(status).toContain('MCP已关闭')
+  expect(status).toContain('待确认事件17')
+  expect(status).toContain('采集失败 / 丢弃事件2 / 3')
+})
+
+test('agent activity and alerts load immediately, history only on demand, including offline', async () => {
+  const device = {name:'probe',device_id:'collector',disabled:false,paired_ms:1000}
+  const now = Date.now()
+  const proc = {kind:'codex',pid:17,started_sec:12,uptime_sec:75,cpu:2.5,memory:1024}
+  const activity = {details:true,omitted:2,processes:[
+    {...proc,terminal:'t7',project:'web',repo:'alpha',group_id:'g-linked'},
+    {...proc,kind:'gemini',pid:19},
+  ], usage:[{kind:'codex',terminal:'t7',model:'gpt-5.1',tokens:345,last_task_ms:3200}]}
+  const metrics = {sample_ms:now,cpu:96,cores:4,memory_used:512,memory_total:1024,disk_free:0,disk_total:0,
+    host_uptime:60,uptime:30,hostd_cpu:0.5,hostd_memory:1024,disconnects:1,agents:{},activity}
+  const status: MCPStatusSnapshot = {available:true,devices:[device],metric_history:true,
+    metric_alerts:{collector:[{kind:'cpu',time_ms:now,value:96}]},
+    clients:[{name:'probe',device_id:'collector',transport:'ws',state:'connected',connected_ms:1000,collect_only:true,metrics}]}
+  vi.spyOn(agentApi,'mcpStatus').mockImplementation(async () => ({...status}))
+  const point = {time_ms:now,cpu:96,memory_used:512,memory_total:1024,disk_free:0,disk_total:0,
+    agents:4,outbox:true,pending:0,dropped:0,uptime:30}
+  const load = vi.spyOn(agentApi,'hostdMetrics').mockResolvedValue({device_id:'collector',as_of_ms:now,
+    points:[{...point,time_ms:now-7200000,cpu:45},{...point,time_ms:now-60000,cpu:35},point],
+    alerts:[{kind:'dropped',value:2,time_ms:now-7200000}]})
+  await render('/?view=mobile')
+  await click('.mobile-connection')
+  await click('.machine-totals button','设备管理')
+  expect(el('.managed-device .device-warning').textContent).toContain('96.0%')
+  await click('.managed-device summary','Agent 进程')
+  const text = el('.device-activity').textContent
+  for (const s of ['PID 17','CPU 2.5%','目录 web','Git alpha','g-linked','未关联终端','还有 2 个','gpt-5.1','345 Token','3.2 s']) {
+    expect(text).toContain(s)
+  }
+  expect(load).not.toHaveBeenCalled()
+  await click('.managed-device summary','监控趋势')
+  await tick()
+  expect(load.mock.calls.map(args => args[0])).toEqual(['collector'])
+  const slider = el('.trend-chart')
+  expect(slider.getAttribute('aria-valuemax')).toBe('2')
+  expect(el('.trend-value').textContent).toContain('96.0%')
+  await act(async () => {slider.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}))})
+  expect(el('.trend-value').textContent).toContain('35.0%')
+  expect(el('.trend-notice')).toBeNull()
+  await click('.trend-controls button','24 小时')
+  expect(el('.trend-chart').getAttribute('aria-valuemax')).toBe('3')
+  expect(el('.trend-notice').textContent).toContain('新增丢弃事件 2 条')
+  const select = document.querySelector<HTMLSelectElement>('.trend-controls select')!
+  await act(async () => {
+    select.value = 'disk'
+    select.dispatchEvent(new Event('change',{bubbles:true}))
+  })
+  expect(el('.device-trends').textContent).toContain('此时段暂无采样')
+  status.clients = []
+  await act(async () => {await client.invalidateQueries({queryKey:['mcp-status']})})
+  await tick()
+  expect(el('.device-activity')).toBeNull()
+  expect(el('.managed-device .device-warning')).toBeNull()
+  expect(el('.device-trends')).not.toBeNull()
+})
+
+test('live fleet totals and per-model estimates follow device filtering and never post rates', async () => {
+  const now = Date.now() - 3600000 // Deliberate server clock skew.
+  const devices = ['east','west'].map(name => ({name,device_id:'pair-'+name,paired_ms:1000,disabled:false}))
+  const clients = devices.map((device,i) => ({
+    ...device, transport:'ws',state:'connected',metrics:{
+      sample_ms:now,cpu:40,cores:4,memory_used:500,memory_total:1000,disk_free:200,disk_total:500,
+      host_uptime:120,uptime:110,hostd_cpu:0.5,hostd_memory:1024,disconnects:0,agents:{},
+      activity:{details:true,omitted:0,
+        processes:[{kind:'codex',pid:12,started_sec:110,uptime_sec:12,cpu:i?3:10,memory:i?900:500,terminal:'t7',repo:'atlas'}],
+        usage:[{kind:'codex',terminal:'t7',model:'gpt-demo',tokens:100000,
+          breakdown:{input:40000,cached_input:50000,cache_write:0,output:10000}}]},
+    },
+  }))
+  vi.spyOn(agentApi,'mcpStatus').mockResolvedValue({clients,devices,as_of_ms:now,available:true})
+  const rules = vi.spyOn(agentApi,'setMonitorRules')
+  await render('/?view=mobile')
+  await click('.mobile-connection')
+  await click('.machine-totals button','设备管理')
+  await click('.fleet-panel summary','Agent 总览')
+  expect(el('.fleet-total').textContent).toContain('200,000 Token')
+  expect(el('.fleet-total').textContent).toContain('未估算')
+  expect(el('.fleet-sort + ol li').textContent).toContain('east')
+  await click('.fleet-sort button','内存')
+  expect(el('.fleet-sort + ol li').textContent).toContain('west')
+  await click('.fleet-content button','设置模型单价')
+  el('.monitor-fields input[name=input]').value = '2'
+  el('.monitor-fields input[name=cached_input]').value = '0'
+  el('.monitor-fields input[name=output]').value = '10'
+  await click('.fleet-content button','保存单价')
+  expect(el('.fleet-total').textContent).toContain('$0.36')
+  expect(rules).not.toHaveBeenCalled()
+  const saved = localStorage.getItem('wuwei.hostd.prices.v1')!
+  expect(JSON.parse(saved)).toEqual({'gpt-demo':{input:2,cached_input:0,output:10}})
+  const search = el('.device-manager input[type=search]')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(search,'west')
+    search.dispatchEvent(new Event('input',{bubbles:true}))
+  })
+  expect(el('.fleet-total').textContent).toContain('100,000 Token')
+  expect(el('.fleet-total').textContent).toContain('$0.18')
+  expect(el('.fleet-panel').textContent).not.toContain('east')
+})
+
+test('monitor rules save on the server, system notices require consent and deduplicate transitions', async () => {
+  const now = Date.now()
+  const requestPermission = vi.fn().mockResolvedValue('granted')
+  const notify = vi.fn()
+  vi.stubGlobal('isSecureContext',true)
+  vi.stubGlobal('Notification', class {
+    static requestPermission = requestPermission
+    static permission = 'default'
+    constructor(...args: unknown[]) {notify(...args)}
+  })
+  const device = {name:'private-machine',device_id:'probe',disabled:false,paired_ms:1000}
+  const rules = {cpu:90,memory:90,disk:5,pending:6144,offline_sec:60}
+  const first = {id:'1',device_id:'probe',kind:'offline',time_ms:now-5000,recovered:false,value:61}
+  const status = {available:true,devices:[device],clients:[],monitor:{rules,events:[first],warning:true}}
+  vi.spyOn(agentApi,'mcpStatus').mockImplementation(async () => structuredClone(status))
+  const save = vi.spyOn(agentApi,'setMonitorRules').mockImplementation(async next => {
+    status.monitor.rules = next
+    status.monitor.warning = false
+    return structuredClone(status)
+  })
+  const refresh = async () => {
+    await act(async () => {await client.invalidateQueries({queryKey:['mcp-status']})})
+    await tick()
+  }
+  await render('/?view=mobile')
+  await click('.mobile-connection')
+  await click('.machine-totals button','设备管理')
+  await click('.monitor-panel summary')
+  expect(el('.monitor-panel').textContent).toContain('设备离线')
+  expect(el('.monitor-panel [role=alert]').textContent).toContain('无法读取告警规则')
+  expect(requestPermission).not.toHaveBeenCalled()
+  await click('.monitor-panel button','编辑告警规则')
+  el('.monitor-fields input[name=cpu]').value = '75'
+  await click('.monitor-panel button','保存规则')
+  await tick()
+  expect(save).toHaveBeenCalledOnce()
+  expect(save.mock.calls[0][0]).toEqual({...rules,cpu:75})
+  expect(el('.monitor-panel').textContent).toContain('CPU ≥ 75%')
+  expect(document.querySelector('.monitor-panel [role=alert]')).toBeNull()
+  await click('.monitor-panel button','开启设备通知')
+  expect(requestPermission).toHaveBeenCalledOnce()
+  expect(notify).not.toHaveBeenCalled()
+  status.monitor.events.unshift({...first,id:'2',recovered:true,time_ms:now})
+  await refresh()
+  await refresh()
+  expect(notify).toHaveBeenCalledOnce()
+  expect(notify.mock.calls[0][1].body).toContain('设备重新上线')
+  expect(JSON.stringify(notify.mock.calls)).not.toContain(device.name)
+  status.monitor.events.shift()
+  await refresh()
+  expect(notify).toHaveBeenCalledOnce()
+  await click('.monitor-panel button','关闭设备通知')
+  status.monitor.events.unshift({...first,id:'3',time_ms:now+50})
+  await refresh()
+  expect(notify).toHaveBeenCalledOnce()
+  await click('.mobile-detail .mobile-back')
+  await act(async () => {window.dispatchEvent(new Event('wuwei:open-monitor'))})
+  await tick()
+  expect(el('.monitor-panel').hasAttribute('open')).toBe(true)
+})
+
+test('detailed project and usage sampling requires a separate choice at pairing', async () => {
+  vi.spyOn(agentApi,'installers').mockResolvedValue({version:'0.1.8',platforms:['linux-x64'],
+    supports_collect_only:true,supports_agent_details:true,direct_server:'wss://desk.test/api/hostd/ws'})
+  const code = 'ABC'.repeat(9)
+  vi.spyOn(agentApi,'pairDevice').mockResolvedValue({name:'probe',code,expires_ms:Date.now()+300000})
+  await render('/?view=mobile')
+  await click('.mobile-connection')
+  await click('.machine-totals button','设备管理')
+  await click('.device-manager button','添加设备')
+  const scope = document.querySelector<HTMLOptionElement>('.device-form option[value="details"]')!.closest('select')!
+  expect(scope.value).toBe('basic')
+  await act(async () => {
+    scope.value = 'details'
+    scope.dispatchEvent(new Event('change',{bubbles:true}))
+    const input = el('.device-inputs input')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'probe')
+    input.dispatchEvent(new Event('input',{bubbles:true}))
+  })
+  expect(el('.device-form').textContent).toContain('额外上报目录名')
+  await click('.device-form button','生成安装命令')
+  expect(el('.pair-command>code').textContent).toBe('./wuwei-hostd install --server wss://desk.test/api/hostd/ws --agent-details --pair ' + code)
+})
+
+test('pairing a compatible build defaults to execution and can opt in to collection only', async () => {
+  vi.spyOn(agentApi,'installers').mockResolvedValue({version:'0.1.7',platforms:['linux-x64'],
+    supports_collect_only:true,direct_server:'wss://desk.test/api/hostd/ws'})
+  const code = 'ABC'.repeat(9)
+  vi.spyOn(agentApi,'pairDevice').mockResolvedValue({name:'probe',code,expires_ms:Date.now()+300000})
+  await render('/?view=mobile')
+  await click('.mobile-connection')
+  await click('.machine-totals button','设备管理')
+  await click('.device-manager button','添加设备')
+  const mode = document.querySelector<HTMLOptionElement>('.device-form option[value="collect"]')!.closest('select')!
+  expect(mode.value).toBe('execute')
+  expect(el('.device-form option[value="details"]')).toBeNull()
+  await act(async () => {
+    mode.value = 'collect'
+    mode.dispatchEvent(new Event('change',{bubbles:true}))
+    const input = el('.device-inputs input')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'probe')
+    input.dispatchEvent(new Event('input',{bubbles:true}))
+  })
+  expect(el('.device-inputs').textContent).toContain('诊断端口')
+  await click('.device-form button','生成安装命令')
+  expect(el('.pair-command>code').textContent).toBe('./wuwei-hostd install --server wss://desk.test/api/hostd/ws --collect-only --pair ' + code)
 })
 
 test('device profile actions require confirmation and use the immutable ID', async () => {

@@ -28,10 +28,12 @@ func (m *Manager) AgentHost(ctx context.Context) (*AgentHost, error) {
 		return nil, errHerdrRetired
 	}
 	a := &AgentHost{manager: m, peers: map[string]*wsPeer{}, checked: map[string]*herdrTermSnap{}}
-	for _, p := range m.opts.Hub.snapshot() {
+	for _, p := range m.opts.Hub.executionPeers() {
 		a.peers[p.machine.Name] = p
 	}
-	if len(a.peers) == 0 {
+	// A collector or its retained history can serve the events API even when
+	// there is no local daemon or execution peer.
+	if len(a.peers) == 0 && !m.opts.Hub.HasPeers() && !m.opts.Hub.HasEvents() {
 		if _, err := m.HostClient(ctx); err != nil {
 			return nil, err
 		}
@@ -89,7 +91,7 @@ func (a *AgentHost) GetAgent(ctx context.Context, id string) (*hostv2.AgentInsta
 func (a *AgentHost) machines(local []*hostv2.MachineInfo) []*hostv2.MachineInfo {
 	local = slices.DeleteFunc(local, func(m *hostv2.MachineInfo) bool { return !m.GetLocal() })
 	for _, name := range slices.Sorted(maps.Keys(a.peers)) {
-		m := a.peers[name].machine
+		m := a.peers[name].status()
 		local = append(local, &hostv2.MachineInfo{Name: name, Host: m.Host, Version: m.Version, State: m.State})
 	}
 	return local
@@ -101,7 +103,7 @@ func (a *AgentHost) ListMachines(ctx context.Context) ([]*hostv2.MachineInfo, er
 	if err == nil {
 		machines, err = c.ListMachines(ctx)
 	}
-	if err != nil && len(a.peers) == 0 {
+	if err != nil && len(a.peers) == 0 && !a.manager.opts.Hub.HasPeers() {
 		return nil, err
 	}
 	return a.machines(machines), nil
@@ -139,7 +141,7 @@ func (a *AgentHost) ListAgents(ctx context.Context, r *hostv2.ListAgentsRequest)
 		}
 	}
 	wg.Wait()
-	if localErr != nil && (len(names) == 0 || r.Machine == "local") {
+	if localErr != nil && (len(names) == 0 && !a.manager.opts.Hub.HasPeers() || r.Machine == "local") {
 		return nil, localErr
 	}
 	result.Machines = a.machines(result.Machines)
@@ -162,10 +164,11 @@ func (a *AgentHost) ListAgents(ctx context.Context, r *hostv2.ListAgentsRequest)
 
 func (a *AgentHost) ListRecentEvents(ctx context.Context, r *hostv2.ListRecentEventsRequest) (*hostv2.ListRecentEventsResponse, error) {
 	var remote []*hostv2.HostEvent
-	if hub := a.manager.opts.Hub; hub != nil {
+	hub := a.manager.opts.Hub
+	if hub != nil {
 		remote = hub.events.list(r)
 	}
-	if a.peers[r.Machine] != nil || a.terminal(r.AgentId) != nil {
+	if hub.pairedMachine(r.Machine) || a.terminal(r.AgentId) != nil {
 		return &hostv2.ListRecentEventsResponse{Events: remote}, nil
 	}
 	c, err := a.manager.HostClient(ctx)
@@ -174,6 +177,9 @@ func (a *AgentHost) ListRecentEvents(ctx context.Context, r *hostv2.ListRecentEv
 		events, err = c.ListRecentEvents(ctx, r)
 	}
 	if len(remote) == 0 {
+		if err != nil && r.Machine == "" && (hub.HasPeers() || hub.HasEvents()) {
+			return &hostv2.ListRecentEventsResponse{}, nil
+		}
 		return events, err
 	}
 	if events == nil {
@@ -262,10 +268,11 @@ func (a *AgentHost) SpawnAgent(ctx context.Context, r *hostv2.SpawnAgentRequest)
 	params := map[string]any{"labels": labels}
 	env := map[string]string{}
 	if g := r.WorkspaceGrant; g != nil {
-		if p.machine.MCPPort == 0 {
+		base := p.status().MCPURL()
+		if base == "" {
 			return nil, errors.New("客户端未启动 MCP 代理")
 		}
-		env = workspaceGrantEnv(&WorkspaceGrant{Token: g.McpToken, URL: p.machine.MCPURL() + "/workspace"}, g.WorkspaceId, CapabilityRuleFromProto(r.CapabilityRules[r.Kind]).Workspace)
+		env = workspaceGrantEnv(&WorkspaceGrant{Token: g.McpToken, URL: base + "/workspace"}, g.WorkspaceId, CapabilityRuleFromProto(r.CapabilityRules[r.Kind]).Workspace)
 	}
 	if len(r.CapabilityRules) > 0 {
 		rules := map[string]CapabilityRule{}

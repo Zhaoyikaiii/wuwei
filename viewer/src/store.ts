@@ -88,7 +88,7 @@ function saveKeybindings(next: KeybindingOverrides) {
 export const useView = create<ViewState>(set => ({
   graph: canvasOption('graph'),
   labels: canvasOption('labels'),
-  grid: canvasOption('grid'),
+  grid: canvasOption('grid', false),
   minimap: canvasOption('minimap'),
   typewriter: canvasOption('typewriter', false),
   setCanvasOption: (key, enabled) => {

@@ -16,7 +16,7 @@ export function needsRepair(status?: string) {
 }
 
 export function managedClient(peer: HerdrMachine) {
-  return peer.transport === 'ws' && !!peer.mcp_port && peer.state === 'connected'
+  return peer.transport === 'ws' && !!peer.mcp_port && peer.state === 'connected' && !peer.collect_only
 }
 
 // 同一机器和客户端同时被启动检查与设置页发现时共用一次修复。

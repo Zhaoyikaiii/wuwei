@@ -1,16 +1,21 @@
 //! Outbound v1 host relay. One writer owns the socket. Each request owns
 //! its cancellable future and, for attach, an independent Herdr viewer.
+mod delivery;
+mod hooks;
+pub(crate) use hooks::Hook;
+pub use hooks::collector_hook;
+
 use crate::proto::pb::{TerminalAttachInit, attach_terminal_response::Frame as Output};
 use crate::{
-    events::{EventBus, start_hook_http_server},
+    events::EventBus,
     herdr_bridge::{self, Rpc, herdr_executable},
+    outbox::Outbox,
     proto::pb,
     service::{self, Event, Monitor},
     ws_mcp,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::{SinkExt, StreamExt};
-use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -19,13 +24,13 @@ use std::{
     net::IpAddr,
     path::{Path, PathBuf},
     process::Stdio,
-    sync::Arc,
+    sync::{Arc, atomic::Ordering},
     time::Duration,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     process::Command,
-    sync::{mpsc, oneshot},
+    sync::{mpsc, oneshot, watch},
     task::JoinSet,
     time::{Instant, sleep, timeout},
 };
@@ -42,6 +47,9 @@ use tokio_tungstenite::{
 const LIMIT: usize = 4 << 20;
 const DEADLINE: Duration = Duration::from_secs(5);
 const HEARTBEAT: Duration = Duration::from_secs(60);
+const EVENT_V2: &str = "host.event.v2";
+const METRICS_V2: &str = "host.metrics.v2";
+const DIAGNOSTICS: &[&str] = &["host.doctor", "host.logs"];
 const METHODS: &[&str] = &[
     "herdr.status",
     "herdr.send",
@@ -52,16 +60,12 @@ const METHODS: &[&str] = &[
     "herdr.interrupt",
     "herdr.label",
     "herdr.read",
-    "host.doctor",
-    "host.logs",
     "host.restart",
     "host.tools",
     "host.reports",
     "host.files",
     "host.directories",
     "host.catalog",
-    "host.event",
-    "mcp.http",
     "herdr.signal",
 ];
 
@@ -76,6 +80,10 @@ pub struct Options {
     pub(crate) credential: String,
     pub(crate) mcp_port: u16,
     pub(crate) hc: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) collect_only: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) agent_details: bool,
 }
 
 // A private root belongs to one pairing. It never changes system trust,
@@ -116,7 +124,7 @@ impl Options {
             return Err("missing device credential".into());
         };
         if id != self.device_id
-            || id.len() < 26
+            || !(26..=128).contains(&id.len())
             || secret.len() < 52
             || !id
                 .bytes()
@@ -197,6 +205,8 @@ pub(crate) async fn enroll(
         credential: reply.credential,
         mcp_port,
         hc,
+        collect_only: false,
+        agent_details: false,
     };
     opts.authorization()?;
     Ok(opts)
@@ -226,6 +236,12 @@ enum Body {
     Welcome {
         server_name: String,
         ping_interval_ms: u64,
+        #[serde(default)]
+        capabilities: Vec<String>,
+    },
+    EventAck {
+        stream: String,
+        seq: u64,
     },
     Ping,
     Pong,
@@ -315,7 +331,7 @@ fn valid_name(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
 }
-fn valid_terminal(s: &str) -> bool {
+pub(crate) fn valid_terminal(s: &str) -> bool {
     matches!(s.as_bytes(), [b't',b'1'..=b'9',tail @ ..] if tail.len()<=7 && tail.iter().all(|b|b"0123456789bcdfghjkmnpqrstvwxyz".contains(b)))
 }
 fn valid_keys(keys: &[String]) -> bool {
@@ -339,7 +355,7 @@ fn valid_keys(keys: &[String]) -> bool {
             )
         })
 }
-fn backoff(attempt: u32) -> Duration {
+pub(crate) fn backoff(attempt: u32) -> Duration {
     Duration::from_secs((1u64 << attempt.min(5)).min(30))
 }
 
@@ -357,10 +373,22 @@ fn client_os() -> &'static str {
 
 pub async fn run(opts: Options, managed: bool, rolled_back: Option<String>) -> Result<(), String> {
     let exe = env::current_exe().map_err(|e| e.to_string())?;
-    let monitor = Monitor::new(managed);
+    opts.authorization()?;
+    let dir = service::dir()?;
+    let outbox = Outbox::open(&dir, &opts.device_id);
+    let storage_failed = outbox.is_err();
+    let outbox = outbox.unwrap_or_else(|_| Outbox::unavailable());
+    if opts.collect_only {
+        outbox.set_metadata_only();
+    }
+    let monitor = Monitor::new(managed, opts.collect_only, outbox);
     monitor.journal.record(Event::Started);
+    if storage_failed {
+        monitor.journal.record(Event::OutboxUnavailable);
+        eprintln!("hostd event outbox unavailable, check the settings directory and restart hostd");
+    }
     let result = tokio::select! {
-        result=connect(opts,monitor.clone(),rolled_back)=>result,
+        result=connect(opts, &dir, monitor.clone(), rolled_back)=>result,
         ()=crate::upgrade::watch_install(&exe)=>{
             monitor.journal.record(Event::Installed);
             Ok(())
@@ -374,101 +402,170 @@ pub async fn run(opts: Options, managed: bool, rolled_back: Option<String>) -> R
     result
 }
 
+// This is the only owner of the current Herdr connection. A job takes a
+// snapshot of that connection when it starts. It can fail, but a replacement
+// connection will never retry its operation.
+async fn maintain_herdr(
+    hc: Option<&Path>,
+    monitor: &Monitor,
+    bus: &EventBus,
+    started: oneshot::Sender<()>,
+) {
+    let mut started = Some(started);
+    let mut attempt = 0;
+    loop {
+        let result = match hc {
+            Some(path) => Rpc::connect_at(path).await,
+            None => match herdr_executable() {
+                Ok(path) => Rpc::connect_at(&path).await,
+                Err(e) => Err(e),
+            },
+        };
+        monitor.set_rpc(result.as_ref().ok());
+        if let Some(notify) = started.take() {
+            let _ = notify.send(());
+        }
+        if let Ok(rpc) = result {
+            let since = Instant::now();
+            tokio::select! {
+                _ = rpc.closed() => {}
+                _ = herdr_bridge::watch(&rpc, bus) => {}
+            }
+            monitor.set_rpc(None);
+            rpc.retire();
+            if since.elapsed() >= HEARTBEAT {
+                attempt = 0;
+            }
+        }
+        if attempt == 0 {
+            monitor.journal.record(Event::HerdrUnavailable);
+            eprintln!("hostd Herdr unavailable, retrying");
+        }
+        monitor.failures.fetch_add(1, Ordering::Relaxed);
+        sleep(backoff(attempt)).await;
+        attempt = attempt.saturating_add(1);
+    }
+}
+
 async fn connect(
     opts: Options,
+    dir: &Path,
     monitor: Arc<Monitor>,
     rolled_back: Option<String>,
 ) -> Result<(), String> {
     let url = server_url(&opts.server)?;
     let auth = opts.authorization()?;
-    let host = sysinfo::System::host_name().unwrap_or_default();
     let tls = opts.connector()?;
-    let name = opts.name;
-    let updater = crate::upgrade::Updater::new(&url, auth.clone(), tls.clone())
-        .ok()
-        .map(Arc::new);
-    let hc = match opts.hc {
-        Some(p) => p,
-        None => herdr_executable()?,
+    let updater = if opts.collect_only {
+        None
+    } else {
+        crate::upgrade::Updater::new(&url, auth.clone(), tls.clone())
+            .ok()
+            .map(Arc::new)
     };
-    let (mcp_port, relay) = ws_mcp::listen(opts.mcp_port, monitor.clone()).await?;
-    monitor.journal.record(Event::Listening);
-    eprintln!("hostd {name} MCP listening on 127.0.0.1:{mcp_port}");
-    let bus = EventBus::new();
-    let (hook, _hook_task) =
-        start_hook_http_server(([127, 0, 0, 1], 0).into(), name.clone(), bus.clone()).await?;
-    let mut attempt = 0;
-    loop {
-        let start = Instant::now();
-        match Rpc::connect_at(&hc).await {
-            Ok(rpc) => {
-                *monitor.rpc.lock().unwrap() = Arc::downgrade(&rpc);
-                let hello = Body::Hello {
-                    name: name.clone(),
-                    host: host.clone(),
-                    os: client_os().into(),
-                    arch: env::consts::ARCH.into(),
-                    hostd_version: env!("CARGO_PKG_VERSION").into(),
-                    rolled_back: rolled_back.clone(),
-                    hc_version: rpc.version().into(),
-                    mcp_port,
-                    capabilities: METHODS
-                        .iter()
-                        .copied()
-                        .chain(
-                            updater
-                                .as_ref()
-                                .is_some_and(|u| u.ready())
-                                .then_some("host.upgrade"),
-                        )
-                        .map(String::from)
-                        .collect(),
-                };
-                let host = Arc::new(Host {
-                    monitor: monitor.clone(),
-                    mcp_port,
-                    rpc,
-                    hook: format!("http://{hook}/hook"),
-                    updater: updater.clone(),
-                });
-                let result =
-                    session(&url, auth.clone(), tls.clone(), hello, host, &bus, &relay).await;
-                let was_connected = relay.send_replace(None).is_some();
-                if result.is_ok()
-                    || updater
-                        .as_ref()
-                        .is_some_and(|u| u.installed.load(std::sync::atomic::Ordering::Acquire))
-                {
-                    return Ok(());
-                }
-                if was_connected {
-                    monitor
-                        .disconnects
-                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    monitor.journal.record(Event::Disconnected);
-                }
+    let bus = EventBus::collector(monitor.outbox.clone(), monitor.session_hooks.clone());
+    let hook_path = dir.join(format!("hostd-hook-{}.json", opts.device_id));
+    let (relay, calls) = watch::channel(None);
+    let (latest, samples) = watch::channel(None);
+    let (details, allowed) = watch::channel(false);
+    let (started, ready) = oneshot::channel();
+    let host = Arc::new(Host {
+        monitor: monitor.clone(),
+        updater,
+        relay,
+        samples,
+        agent_details: opts.agent_details,
+        details,
+    });
+    let host_name = sysinfo::System::host_name().unwrap_or_default();
+    let sessions = async {
+        // Give a warm core a chance to report its version in the first hello.
+        // A missing or hung core never gates enrollment or the reconnect loop.
+        let _ = timeout(Duration::from_secs(1), ready).await;
+        let mut attempt = 0;
+        loop {
+            let start = Instant::now();
+            let hello = Body::Hello {
+                name: opts.name.clone(),
+                host: host_name.clone(),
+                os: client_os().into(),
+                arch: env::consts::ARCH.into(),
+                hostd_version: env!("CARGO_PKG_VERSION").into(),
+                rolled_back: rolled_back.clone(),
+                hc_version: monitor.hc_version(),
+                mcp_port: monitor.mcp_port(),
+                capabilities: host.capabilities(),
+            };
+            let result = session(&url, auth.clone(), tls.clone(), hello, host.clone()).await;
+            host.enable_details(false);
+            monitor.outbox.set_online(false);
+            let was_connected = host.relay.send_replace(None).is_some();
+            if result.is_ok()
+                || host
+                    .updater
+                    .as_ref()
+                    .is_some_and(|u| u.installed.load(Ordering::Acquire))
+            {
+                return Ok(());
             }
-            Err(e) => {
-                monitor.journal.record(Event::HerdrUnavailable);
-                eprintln!("Herdr unavailable: {e}");
+            if was_connected {
+                monitor.disconnects.fetch_add(1, Ordering::Relaxed);
+                monitor.journal.record(Event::Disconnected);
             }
+            if start.elapsed() >= HEARTBEAT {
+                attempt = 0
+            }
+            let delay = backoff(attempt);
+            eprintln!("hostd relay disconnected, retrying in {}s", delay.as_secs());
+            sleep(delay).await;
+            attempt = attempt.saturating_add(1);
         }
-        if start.elapsed() >= HEARTBEAT {
-            attempt = 0
-        }
-        let delay = backoff(attempt);
-        eprintln!("hostd relay disconnected, retrying in {}s", delay.as_secs());
-        sleep(delay).await;
-        attempt = attempt.saturating_add(1);
+    };
+    // These loops belong to the worker, not the socket. Bind the stable
+    // endpoint before the ephemeral MCP listener can take its saved port.
+    tokio::select! {
+        biased;
+        () = hooks::serve(&hook_path, &opts.name, &bus, &monitor) => Err("Hook listener stopped".into()),
+        () = ws_mcp::serve(opts.mcp_port, monitor.clone(), calls) => Err("loopback listener stopped".into()),
+        () = maintain_herdr(opts.hc.as_deref(), &monitor, &bus, started) => Err("Herdr monitor stopped".into()),
+        () = crate::metrics::stream(&monitor, latest, allowed) => Err("metrics stopped".into()),
+        result = sessions => result,
     }
 }
 
 struct Host {
     monitor: Arc<Monitor>,
-    mcp_port: u16,
     updater: Option<Arc<crate::upgrade::Updater>>,
-    rpc: Arc<Rpc>,
-    hook: String,
+    relay: ws_mcp::Relay,
+    samples: watch::Receiver<Option<crate::metrics::Sample>>,
+    agent_details: bool,
+    details: watch::Sender<bool>,
+}
+
+impl Host {
+    fn enable_details(&self, negotiated: bool) {
+        let enabled = self.agent_details && negotiated;
+        self.monitor.session_hooks.enable(enabled);
+        self.details
+            .send_if_modified(|current| std::mem::replace(current, enabled) != enabled);
+    }
+
+    fn capabilities(&self) -> Vec<String> {
+        let mut methods = DIAGNOSTICS.to_vec();
+        methods.extend(["host.metrics", METRICS_V2, "host.event", EVENT_V2]);
+        if self.monitor.collect_only {
+            methods.push("host.collect_only");
+        } else {
+            methods.extend_from_slice(METHODS);
+            if self.monitor.mcp_port() != 0 {
+                methods.push("mcp.http");
+            }
+            if self.updater.as_ref().is_some_and(|u| u.ready()) {
+                methods.push("host.upgrade");
+            }
+        }
+        methods.into_iter().map(String::from).collect()
+    }
 }
 
 struct Job {
@@ -527,8 +624,6 @@ async fn session(
     tls: Option<Connector>,
     hello: Body,
     host: Arc<Host>,
-    bus: &EventBus,
-    relay: &ws_mcp::Relay,
 ) -> Result<(), ()> {
     let mut request = url.into_client_request().map_err(|_| ())?;
     request.headers_mut().insert(AUTHORIZATION, auth);
@@ -559,56 +654,55 @@ async fn session(
     else {
         return Err(());
     };
-    if !matches!(
-        decode(&raw)?,
-        Body::Welcome {
-            ping_interval_ms: 20000,
-            ..
-        }
-    ) {
+    let Body::Welcome {
+        ping_interval_ms: 20000,
+        capabilities,
+        ..
+    } = decode(&raw)?
+    else {
         return Err(());
-    }
+    };
     let (mut sink, mut source) = socket.split();
     let (tx, mut rx) = mpsc::channel::<Body>(32);
     let mut jobs = JoinSet::new();
     let mut pending = HashMap::<u64, Job>::new();
     let (mcp_tx, mut calls) = mpsc::channel::<ws_mcp::Call>(32);
-    relay.send_replace(Some(mcp_tx));
+    host.relay.send_replace(Some(mcp_tx));
     let mut replies = HashMap::<u64, (mpsc::Sender<Value>, u64)>::new();
     let mut sweep = tokio::time::interval(Duration::from_secs(1));
     let mut next = 0;
     let mut upgrading = None;
-    let mut events = bus.subscribe();
-    let watch = herdr_bridge::watch(&host.rpc, bus);
+    host.monitor.outbox.set_online(true);
+    let metrics_v2 = capabilities.iter().any(|c| c == METRICS_V2);
+    // Never give an earlier socket's sample a fresh timestamp on reconnect.
+    // Enabling details wakes the sampler via the consent channel.
+    let mut samples = host.samples.clone();
+    samples.mark_unchanged();
+    host.enable_details(metrics_v2);
+    if !metrics_v2 || !host.agent_details {
+        host.monitor.resample.notify_one();
+    }
+    let mut delivery = delivery::Delivery::new(&host.monitor.outbox, &capabilities);
     let heartbeat = sleep(HEARTBEAT);
-    let samples = crate::metrics::stream(&host.rpc, &host.monitor, |data| {
-        let _ = tx.try_send(Body::Event {
-            method: "host.metrics".into(),
-            data,
-        });
-    });
-    tokio::pin!(heartbeat, watch, samples);
+    tokio::pin!(heartbeat);
     host.monitor.journal.record(Event::Connected);
     eprintln!("hostd WS connected");
     loop {
         let reply = tokio::select! {
             _ = &mut heartbeat => return Err(()),
-            _ = host.rpc.closed() => return Err(()),
-            _ = &mut watch => return Err(()),
-            _ = &mut samples => return Err(()),
-            event = events.recv() => {
-                let Ok(event) = event else { continue };
-                if !valid_terminal(&event.agent_id) { continue }
-                let data = STANDARD.encode(event.encode_to_vec());
-                if data.len() + 2 > 256 << 10 { continue }
-                Body::Event { method: "host.event".into(), data: Value::String(data) }
+            event = delivery.message() => event,
+            ready = samples.changed() => {
+                ready.map_err(|_| ())?;
+                let Some(sample) = samples.borrow_and_update().clone() else { continue };
+                let data = crate::metrics::report(&host.monitor, sample, metrics_v2, host.agent_details);
+                Body::Event { method: "host.metrics".into(), data }
             }
             _ = sweep.tick(), if !replies.is_empty() => {
                 let Some((&id, _)) = replies.iter().find(|(_, (reply, _))| reply.is_closed()) else { continue };
                 replies.remove(&id);
                 Body::Cancel { id }
             }
-            call = calls.recv() => {
+            call = calls.recv(), if !host.monitor.collect_only => {
                 let call = call.ok_or(())?;
                 if replies.len() >= 32 || call.reply.is_closed() { continue }
                 next += 1;
@@ -628,6 +722,10 @@ async fn session(
                     _ => return Err(()),
                 };
                 match decode(&raw)? {
+                    Body::EventAck { stream, seq } => {
+                        delivery.acknowledge(&stream, seq);
+                        continue
+                    }
                     Body::Ping => {
                         crate::supervisor::confirm(&host.monitor).await?;
                         heartbeat.as_mut().reset(Instant::now() + HEARTBEAT);
@@ -667,7 +765,8 @@ async fn session(
                         continue
                     }
                     Body::Req { id, method, params } if id != 0 && !pending.contains_key(&id) => {
-                        let upgrade = matches!(method.as_str(), "host.upgrade" | "host.restart");
+                        let upgrade = !host.monitor.collect_only
+                            && matches!(method.as_str(), "host.upgrade" | "host.restart");
                         if jobs.len() < 64 && !(upgrade && upgrading.is_some()) {
                             if upgrade { upgrading=Some(id); }
                             let job = start_job(&mut jobs, host.clone(), tx.clone(), id, method, params);
@@ -690,6 +789,7 @@ async fn session(
             restart = *ok;
         }
         let is_mcp_call = matches!(reply, Body::Req { .. });
+        let legacy_event = matches!(&reply, Body::Event { method, .. } if method == "host.event");
         let frame = match message(reply) {
             Ok(frame) => frame,
             Err(()) if is_mcp_call => {
@@ -703,6 +803,9 @@ async fn session(
             .await
             .map_err(|_| ())?
             .map_err(|_| ())?;
+        if legacy_event {
+            delivery.written();
+        }
         if restart {
             return Ok(());
         }
@@ -731,15 +834,13 @@ async fn handle(
     tx: &mpsc::Sender<Body>,
     input: mpsc::Receiver<Value>,
 ) -> Reply {
-    let rpc = &host.rpc;
+    // Local authority takes precedence over both server capabilities and
+    // method names. New methods must be explicitly reviewed for read-only use.
+    if host.monitor.collect_only && !DIAGNOSTICS.contains(&method) {
+        return Err("hostd is in collect-only mode");
+    }
     const FAILED: &str = "Herdr RPC failed";
     match method {
-        "herdr.status" => {
-            let mut list = rpc.snapshot().await.map_err(|_| FAILED)?;
-            let terms = list["terminals"].as_array_mut().ok_or(FAILED)?;
-            terms.retain(|t| t["address"].as_str().is_some_and(valid_terminal));
-            return Ok(list);
-        }
         "host.doctor" | "host.logs" | "host.restart" => {
             if !params.as_object().is_some_and(|v| v.is_empty()) {
                 return Err("unexpected service parameters");
@@ -749,15 +850,21 @@ async fn handle(
                 "host.logs" => json!({"events":journal.tail(60)}),
                 "host.restart" => json!({"restarting":true}),
                 _ => {
-                    let health = service::probe(host.mcp_port)
-                        .await
-                        .filter(|s| s.pid == std::process::id());
-                    let mcp = health.as_ref().is_some_and(|s| s.ws);
+                    let port = host.monitor.bound_port();
+                    let health = if port != 0 {
+                        service::probe(port)
+                            .await
+                            .filter(|s| s.pid == std::process::id())
+                    } else {
+                        None
+                    };
+                    let mcp = !host.monitor.collect_only && health.as_ref().is_some_and(|s| s.ws);
                     let health = match health {
                         Some(h) => h,
                         None => host.monitor.health(true).await,
                     };
                     json!({"pid":health.pid,"uptime_sec":health.uptime_sec,"ws":true,"herdr":health.herdr,
+                        "collector":host.monitor.collector(health.herdr),
                         "mcp":mcp,"release_key":crate::upgrade::key_ready(),"tools":service::tools()})
                 }
             });
@@ -815,9 +922,29 @@ async fn handle(
                     .map_err(|_| FAILED)?;
             return serde_json::from_str(&data).map_err(|_| FAILED);
         }
+        _ => {}
+    }
+    let rpc = host.monitor.rpc().ok_or("Herdr unavailable")?;
+    match method {
+        "herdr.status" => {
+            let mut list = rpc.snapshot().await.map_err(|_| FAILED)?;
+            let terms = list["terminals"].as_array_mut().ok_or(FAILED)?;
+            terms.retain(|t| t["address"].as_str().is_some_and(valid_terminal));
+            return Ok(list);
+        }
         "herdr.spawn" => {
+            let hook = host
+                .monitor
+                .hook
+                .lock()
+                .unwrap()
+                .clone()
+                .ok_or("Hook unavailable")?;
+            if !host.monitor.outbox.available() {
+                return Err("event outbox unavailable");
+            }
             let mut args = spawn_params(params)?;
-            args["env"]["WUWEI_HOSTD_HOOK_URL"] = json!(host.hook);
+            hook.inject(&mut args["env"]);
             return rpc.call("terminal.run", args).await.map_err(|_| FAILED);
         }
         _ => {}
@@ -828,7 +955,7 @@ async fn handle(
         .ok_or("invalid terminal")?;
     let terminal = json!({"terminal":address});
     if method == "herdr.attach" {
-        return attach(rpc, address, &params, id, tx, input).await;
+        return attach(&rpc, address, &params, id, tx, input).await;
     }
     if params.get("pid").is_some() {
         let t = rpc
@@ -1259,6 +1386,106 @@ fn sanitize_tools(mut value: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn test_host(collect_only: bool) -> Host {
+        Host {
+            monitor: Monitor::new(false, collect_only, Outbox::unavailable()),
+            updater: None,
+            relay: watch::channel(None).0,
+            samples: watch::channel(None).1,
+            agent_details: false,
+            details: watch::channel(false).0,
+        }
+    }
+
+    async fn call(host: &Host, method: &str) -> Reply {
+        handle(
+            host,
+            method,
+            json!({}),
+            1,
+            &mpsc::channel(1).0,
+            mpsc::channel(1).1,
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn collect_only_is_enforced_even_if_the_server_ignores_capabilities() {
+        let host = test_host(true);
+        assert_eq!(
+            host.capabilities(),
+            [
+                "host.doctor",
+                "host.logs",
+                "host.metrics",
+                METRICS_V2,
+                "host.event",
+                EVENT_V2,
+                "host.collect_only"
+            ]
+        );
+        for method in METHODS
+            .iter()
+            .copied()
+            .chain(["host.upgrade", "mcp.http", "future.method"])
+        {
+            assert_eq!(
+                call(&host, method).await,
+                Err("hostd is in collect-only mode"),
+                "{method}"
+            );
+        }
+        let health = call(&host, "host.doctor").await.unwrap();
+        assert_eq!(health["herdr"], false);
+        assert_eq!(health["mcp"], false);
+        assert_eq!(health["collector"]["collect_only"], true);
+        assert!(call(&host, "host.logs").await.is_ok());
+    }
+
+    #[test]
+    fn optional_agent_reads_require_local_consent_and_v2_negotiation() {
+        let mut host = test_host(true);
+        host.enable_details(true);
+        assert!(!*host.details.borrow());
+        host.agent_details = true;
+        host.enable_details(false);
+        assert!(!*host.details.borrow());
+        host.enable_details(true);
+        assert!(*host.details.borrow());
+        assert!(!host.capabilities().iter().any(|c| c == "herdr.read"));
+        host.enable_details(false);
+        assert!(!*host.details.borrow());
+    }
+
+    #[tokio::test]
+    async fn degraded_backend_does_not_block_service_commands() {
+        let host = test_host(false);
+        let caps = host.capabilities();
+        assert!(caps.iter().any(|cap| cap == EVENT_V2));
+        assert!(!caps.iter().any(|cap| cap == "mcp.http"));
+        assert_eq!(call(&host, "herdr.status").await, Err("Herdr unavailable"));
+        assert_eq!(
+            call(&host, "host.restart").await.unwrap()["restarting"],
+            true
+        );
+        assert_eq!(call(&host, "host.doctor").await.unwrap()["herdr"], false);
+    }
+
+    #[test]
+    fn hello_and_ack_are_versioned_with_legacy_welcome_support() {
+        assert!(matches!(
+            decode(r#"{"version":1,"type":"welcome","server_name":"old","ping_interval_ms":20000}"#),
+            Ok(Body::Welcome { capabilities, .. }) if capabilities.is_empty()
+        ));
+        assert_eq!(
+            decode(r#"{"version":1,"type":"event_ack","stream":"stream-id","seq":42}"#),
+            Ok(Body::EventAck {
+                stream: "stream-id".into(),
+                seq: 42
+            })
+        );
+    }
+
     #[test]
     fn server_security() {
         for bad in [

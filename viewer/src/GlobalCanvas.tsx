@@ -101,7 +101,7 @@ export default function GlobalCanvas(props: Props) {
 }
 
 function CanvasViewport(props: Props) {
-  const {nodes, edges, center, showGraph = true, labels, minimap, grid = true} = props
+  const {nodes, edges, center, showGraph = true, labels, minimap, grid = false} = props
   const plane = useRef<HTMLDivElement>(null), zoomBtn = useRef<HTMLButtonElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null), surface = useRef<HTMLCanvasElement>(null)
   const mini = useRef<HTMLCanvasElement>(null)
@@ -285,8 +285,8 @@ function CanvasViewport(props: Props) {
       renderMini()
       if (drawing) renderer.draw(p, cam, palette, {
         showGraph, focus: hovered ? hover : pinned, labels: labels && !hasSheets(),
-        // 阅读时悬停只提亮图谱，抵消共用画布从 .42 到 .76 的透明度变化。
-        gridOpacity: !grid ? 0 : hasVisibleCards && hovered ? 0.42 / 0.76 : 1,
+        // Keep the optional dots quiet when hovering a graph behind a note.
+        gridOpacity: !grid ? 0 : hasVisibleCards && hovered ? 0.24 / 0.76 : 1,
         dragging: !!drag?.moved && drag.id >= 0, moving: moving(), resizing: resizeTimer !== undefined,
         panning: settlingPan || (!!drag?.moved && drag.id < 0 && points.size === 1),
       })
@@ -605,7 +605,7 @@ function CanvasViewport(props: Props) {
   )
   const hasDockedCards = !!(walk.docked.length || props.board.terminals?.docked.length || panel?.docked)
   return (
-    <div className="global-plot" {...pdfImport.drop} data-graph={showGraph} data-reading={hasVisibleCards} data-overview={overview} data-mode={mode} data-busy={busy} aria-busy={busy}
+    <div className="global-plot" ref={walk.plot} {...pdfImport.drop} data-graph={showGraph} data-reading={hasVisibleCards} data-overview={overview} data-mode={mode} data-busy={busy} aria-busy={busy}
       onPointerDownCapture={e => {
         // A hand drag pans the canvas without activating or editing the note.
         if ((mode !== 'hand' && !e.currentTarget.dataset.space) || e.button > 1 ||
@@ -625,32 +625,34 @@ function CanvasViewport(props: Props) {
       </OutlineHost>
       {(busy || error || pdfImport.progress) && <div className="global-progress" role={error ? 'alert' : 'status'}>{error || pdfImport.progress || tr('正在布局…')}</div>}
       <div className="canvas-toolbar" ref={observeToolbar}>
-        <div className="global-camera" role="toolbar" aria-label={tr('画布工具')}>
-          <span>
-            <button title={tr('选择与拖动节点 (V)')} aria-label={tr('选择节点')} aria-pressed={mode === 'cursor'} onClick={() => setMode('cursor')}><Icon name="cursor" /></button>
-            <button title={tr('平移画布 (H)')} aria-label={tr('平移画布')} aria-pressed={mode === 'hand'} onClick={() => setMode('hand')}><Icon name="hand" /></button>
-          </span>
-          <span className="canvas-mark-tools" ref={setMarkToolbar} />
-          <span>
-            <i />
-            {control('out', 'minus', tr('缩小画布'))}
-            <button ref={zoomBtn} className="zoom-value" title={hasSheets ? tr('恢复阅读比例') : tr('重置缩放和节点位置')} disabled={busy} onClick={() => controller.current?.action('reset')}>100%</button>
-            {control('in', 'plus', tr('放大画布'))}
-            <i />
-            {control('fit', 'fit', hasVisibleCards ? tr('查看所有卡片') : tr('适应全图'))}
-            {(showGraph ? (center || walk.active) : !!(walk.visible.length && walk.active)) && control('locate', 'focus', tr('定位选中笔记'))}
-          </span>
-        </div>
-        {props.personalLauncher}
-        <div className="canvas-tools">
-          {pdfImport.button}
-          {props.board.agents && props.board.terminals && (
-            <TerminalPicker walk={walk} notes={cards} move={props.board.moveTerminalToGroup} agents={props.board.agents} terminals={props.board.terminals} />
-          )}
-          {props.board.agents && <AssistantTrigger controller={props.board.agents} />}
-          {!!walk.items.length && <GroupAnnotations key={walk.root + '\0' + id} board={props.board} select={setMarkTarget} />}
-          {props.canvasControls}
-          <WalkBar board={props.board} />
+        <div className="canvas-controls">
+          <div className="global-camera" role="toolbar" aria-label={tr('画布工具')}>
+            <span>
+              <button title={tr('选择与拖动节点 (V)')} aria-label={tr('选择节点')} aria-pressed={mode === 'cursor'} onClick={() => setMode('cursor')}><Icon name="cursor" /></button>
+              <button title={tr('平移画布 (H)')} aria-label={tr('平移画布')} aria-pressed={mode === 'hand'} onClick={() => setMode('hand')}><Icon name="hand" /></button>
+            </span>
+            <span className="canvas-mark-tools" ref={setMarkToolbar} />
+            <span>
+              <i />
+              {control('out', 'minus', tr('缩小画布'))}
+              <button ref={zoomBtn} className="zoom-value" title={hasSheets ? tr('恢复阅读比例') : tr('重置缩放和节点位置')} disabled={busy} onClick={() => controller.current?.action('reset')}>100%</button>
+              {control('in', 'plus', tr('放大画布'))}
+              <i />
+              {control('fit', 'fit', hasVisibleCards ? tr('查看所有卡片') : tr('适应全图'))}
+              {(showGraph ? (center || walk.active) : !!(walk.visible.length && walk.active)) && control('locate', 'focus', tr('定位选中笔记'))}
+            </span>
+          </div>
+          <div className="canvas-tools">
+            {pdfImport.button}
+            {props.board.agents && props.board.terminals && (
+              <TerminalPicker walk={walk} notes={cards} move={props.board.moveTerminalToGroup} agents={props.board.agents} terminals={props.board.terminals} />
+            )}
+            {props.board.agents && <AssistantTrigger controller={props.board.agents} />}
+            {!!walk.items.length && <GroupAnnotations key={walk.root + '\0' + id} board={props.board} select={setMarkTarget} />}
+            {props.canvasControls}
+            <WalkBar board={props.board} />
+          </div>
+          {props.personalLauncher}
         </div>
         {hasDockedCards && <WalkDock board={props.board} />}
       </div>

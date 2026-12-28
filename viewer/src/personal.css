@@ -9,14 +9,14 @@
 .personal-launch span{display:none}
 .canvas-toolbar .personal-launch{
   pointer-events:auto;display:flex;justify-content:center;align-items:center;gap:6px;
-  width:36px;height:36px;background:var(--raised);box-shadow:var(--float);border-radius:var(--r-md);color:var(--text);
+  width:34px;height:34px;background:var(--raised);box-shadow:var(--float);border-radius:var(--r-md);color:var(--text);font-size:12.5px;
 }
-.canvas-toolbar .personal-launch:enabled:hover{background:color-mix(in srgb,var(--ink) 5%,var(--raised))}
+.canvas-toolbar .personal-launch:enabled:hover{background:var(--hover);color:var(--ink)}
 .canvas-toolbar button.personal-launch[aria-expanded=true]{
-  background:color-mix(in srgb,var(--accent) 12%,var(--raised));color:var(--accent);
+  background:var(--selected);color:var(--ink);
 }
-@container canvas (width >= 840px){
-  .canvas-toolbar .personal-launch{width:auto;padding-inline:12px;font-weight:500}
+@container canvas (width >= 880px){
+  .canvas-toolbar .personal-launch{width:auto;padding-inline:10px;font-weight:500}
   .canvas-toolbar .personal-launch span{display:block}
 }
 @container map (width < 800px){
@@ -37,7 +37,7 @@
   width:min(clamp(360px,var(--personal-width,608px),816px),100% - 16px);
   height:var(--personal-height,auto);min-height:min(264px,var(--available));
   max-height:min(var(--personal-height,clamp(336px,58%,544px)),var(--available));
-  flex-direction:column;border-radius:var(--r-lg);box-shadow:var(--elev);
+  flex-direction:column;border-radius:var(--r-lg);border:1px solid var(--line);box-shadow:var(--shadow-high);
 }
 .workspace:has(.workspace-statusbar)+.personal-panel{--clearance:calc(var(--canvas-toolbar-height) + 54px)}
 @media(width < 800px){
@@ -48,20 +48,6 @@
   .layout .personal-panel[data-mode=bubble]{--clearance:12px}
 }
 .layout .personal-panel[data-keyboard]{--clearance:8px}
-/* Point to the actual button even when the note tools move it along the row. */
-@supports (anchor-name:--personal-trigger){
-  @media(height >= 540px){
-    .canvas-toolbar .personal-launch{anchor-name:--personal-trigger}
-    .personal-panel[data-mode=bubble]{anchor-name:--personal-bubble}
-    .layout:has(.canvas-toolbar .personal-launch):has(>.personal-panel[data-mode=bubble]:not([data-keyboard]))::after{
-      content:"";position:absolute;z-index:6;pointer-events:none;
-      top:anchor(--personal-bubble bottom);
-      left:clamp(anchor(--personal-bubble left) + 16px,anchor(--personal-trigger center),anchor(--personal-bubble right) - 16px);
-      width:12px;height:12px;translate:-50% -50%;rotate:45deg;
-      background:var(--paper);border:solid var(--line);border-width:0 1px 1px 0;
-    }
-  }
-}
 @media(prefers-reduced-motion:no-preference){
   .personal-panel[data-mode=bubble]{animation:personal-open .14s ease-out}
   @keyframes personal-open{from{opacity:0;translate:0 4px}}
@@ -92,16 +78,16 @@
   border-bottom:1px solid var(--hairline);white-space:nowrap;color:var(--muted);
 }
 .personal-status{display:inline-flex;align-items:center;gap:4px;min-width:0;font-size:12px}
-.personal-status::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--faint)}
-.personal-status[data-online=true]::before{background:var(--accent)}
+.personal-heading:not(:has(.agent-avatar)) .personal-status::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--faint)}
+.personal-heading:not(:has(.agent-avatar)) .personal-status[data-online=true]::before{background:var(--success)}
 .personal-status span{overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .personal-panel .icon-button{width:32px;height:32px;border-radius:var(--r-sm)}
 .personal-panel .icon-button .icon{width:16px;height:16px}
 .personal-entry{
-  --entry-border:color-mix(in srgb,var(--muted) 30%,transparent);
+  --entry-border:var(--line-control);
   flex:none;width:100%;padding:8px 16px max(16px,env(safe-area-inset-bottom));
 }
-.personal-entry:focus-within{--entry-border:color-mix(in srgb,var(--accent) 45%,var(--paper))}
+.personal-entry:focus-within{--entry-border:var(--accent)}
 .personal-entry .personal-problem{max-height:16dvh;overflow:auto;padding:0 4px 8px}
 .personal-unsent{display:flex;align-items:center;gap:4px;margin:0 0 4px 4px;color:var(--muted);font-size:12px}
 .personal-unsent>span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -123,8 +109,9 @@
 /* The same composer stays at the bottom for suggestions and the live thread. */
 .personal-composer{
   position:relative;background:var(--raised);border:1px solid var(--entry-border);border-radius:var(--r-md);
-  transition:border-color .12s ease-out;
+  transition:border-color var(--dur-fast) var(--ease-out),box-shadow var(--dur-fast) var(--ease-out);
 }
+.personal-composer:focus-within{box-shadow:var(--ring-focus)}
 .personal-composer textarea{
   display:block;width:100%;min-height:52px;max-height:min(160px,20dvh);field-sizing:content;resize:none;scrollbar-width:thin;
   border:0;background:transparent;color:var(--ink);padding:12px 12px 8px;font-size:14px;line-height:1.55;
@@ -173,10 +160,12 @@
 .personal-dictation button:first-child{color:var(--muted)}
 .personal-dictation button:first-child:hover{background:var(--hover);color:var(--ink)}
 .personal-toolbar :is(.personal-send,.personal-stop){
-  display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border-radius:var(--r-sm);
+  display:grid;place-items:center;flex:none;width:30px;height:30px;padding:0;border-radius:var(--r-sm);
 }
-.personal-send .icon{width:19px;height:19px;stroke-width:2}
-.personal-send:disabled{color:var(--muted);background:var(--selected);opacity:1}
+.personal-send{background:var(--ink);color:var(--paper)}
+.personal-send:enabled:hover{opacity:.88;background:var(--ink)}
+.personal-send .icon{width:17px;height:17px;stroke-width:2}
+.personal-send:disabled{color:var(--faint);background:var(--soft);opacity:1}
 .personal-stop{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}
 .personal-stop:enabled:hover{background:color-mix(in srgb,var(--danger) 20%,transparent)}
 
@@ -189,8 +178,8 @@
 .personal-stopped{display:block;margin-top:4px;font-size:12px}
 .personal-user{
   width:fit-content;min-width:0;padding:8px 12px;border-radius:var(--r-md);
-  margin-left:auto;max-width:86%;background:var(--active);border-bottom-right-radius:3px;
-  font-size:14px;line-height:1.6;color:var(--ink);white-space:pre-wrap;
+  margin-left:auto;max-width:86%;background:var(--soft);border:1px solid var(--hairline);border-bottom-right-radius:3px;
+  font-size:13.5px;line-height:1.6;color:var(--ink);white-space:pre-wrap;
 }
 .personal-assistant{min-width:0}
 .personal-assistant>.personal-markdown{color:var(--ink)}
@@ -205,10 +194,6 @@
 .personal-reply-context{
   margin-bottom:8px;border-left:2px solid var(--line);padding-left:8px;color:var(--muted);font-size:12px;
   white-space:nowrap;text-overflow:ellipsis;overflow:hidden;
-}
-@media(prefers-reduced-motion:no-preference){
-  .personal-status[data-working=true]::before{animation:personal-pulse 1.8s ease-in-out infinite}
-  @keyframes personal-pulse{50%{opacity:.32}}
 }
 .personal-activity{font-size:12px;color:var(--muted)}
 .personal-activity summary{

@@ -5,7 +5,7 @@ import type {Walk} from './useWalk'
 import {useQuery} from '@tanstack/react-query'
 import {Modal} from './Search'
 import {Icon} from './Icon'
-import {tr} from './i18n.ts'
+import {getLocale, tr} from './i18n.ts'
 import {agentApi, errorText, type ProviderUsage, type UsageBucket} from './api'
 import {format} from './globalTypes'
 
@@ -51,7 +51,15 @@ function formatClock(iso?: string): string {
   if (!iso) return ''
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'})
+  return d.toLocaleString(getLocale(), {month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})
+}
+
+function formatCredits(value: string): string {
+  if (value === 'Unlimited') return tr('不限')
+  if (!/^-?\d+(\.\d+)?$/.test(value)) return value
+  const [whole, fraction] = value.split('.')
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return fraction ? `${grouped}.${fraction}` : grouped
 }
 
 function statusLabel(p: ProviderUsage): {text: string; tone: 'ok' | 'muted' | 'warn' | 'danger'} {
@@ -154,22 +162,36 @@ export function AgentUsageModal({walk, close, onOpenWorkspaceAgent}: {walk: Walk
             {ordered.map(p => {
               const st = statusLabel(p)
               const grouped = groupBuckets(p.buckets || [])
-              const hasMetrics = !!(p.tokens_today || p.tokens_total || p.credits)
+              const hasMetrics = p.credits || p.tokens_today != null || p.tokens_total != null || p.context_window != null
               return (
-                <section className="usage-provider" key={p.provider} data-installed={p.installed || undefined}>
+                <section className="usage-provider" key={p.provider}>
                   <div className="usage-provider-head">
                     <div className="usage-provider-name">
                       <strong>{p.name}</strong>
-                      {p.plan && <span className="usage-pill">{p.plan}</span>}
-                      <span className="usage-status" data-tone={st.tone}>{st.text}</span>
+                      {p.plan && <span className="usage-plan">{p.plan}</span>}
                     </div>
+                    <span className="usage-status" data-tone={st.tone}>{st.text}</span>
                     <div className="usage-provider-meta">
-                      {p.updated_at && <span>{formatClock(p.updated_at)}</span>}
-                      {p.source && <code>{p.source}</code>}
+                      {p.source && <code title={p.source}>{p.source}</code>}
+                      {p.updated_at && <time dateTime={p.updated_at}>{formatClock(p.updated_at)}</time>}
                     </div>
                   </div>
 
                   {p.error && <p className="usage-note usage-note-err" role="alert">{p.error}</p>}
+
+                  {hasMetrics && (
+                    <div className="usage-metrics">
+                      {p.credits && <span className="usage-balance">{tr('余额')}<strong>{formatCredits(p.credits)}</strong></span>}
+                      {p.tokens_today != null && <span>{tr('今日 Token')}<strong>{formatCompactTokens(p.tokens_today)}</strong></span>}
+                      {p.tokens_total != null && (
+                        <span>
+                          {p.provider === 'codex' ? tr('最近会话') : tr('近 7 天')}
+                          <strong>{formatCompactTokens(p.tokens_total)}</strong>
+                        </span>
+                      )}
+                      {p.context_window != null && <span>{tr('上下文窗口')}<strong>{formatCompactTokens(p.context_window)}</strong></span>}
+                    </div>
+                  )}
 
                   {grouped.length > 0 && (
                     <div className="usage-groups">
@@ -182,45 +204,30 @@ export function AgentUsageModal({walk, close, onOpenWorkspaceAgent}: {walk: Walk
                           )}
                           <div className="usage-buckets">
                             {g.items.map(b => {
-                              const rem = b.remaining_percent
-                              const pct = rem !== undefined ? Math.max(0, Math.min(100, rem)) : 0
-                              const tone = quotaTone(rem)
+                              const pct = b.remaining_percent == null ? undefined : Math.max(0, Math.min(100, b.remaining_percent))
+                              const tone = quotaTone(pct)
+                              const label = formatWindowLabel(b)
                               const resetText = formatResetCountdown(b.reset_time)
                               return (
                                 <div className="usage-bucket" key={b.id} title={b.detail || undefined}>
                                   <div className="usage-bucket-top">
-                                    <span className="usage-bucket-label">{formatWindowLabel(b)}</span>
+                                    <span className="usage-bucket-label">{label}</span>
                                     <span className="usage-bucket-right">
                                       {resetText && <small>{resetText}</small>}
                                       <strong data-tone={tone}>
-                                        {rem !== undefined ? tr('{0}% 剩余', Math.round(rem)) : '—'}
+                                        {pct !== undefined ? tr('{0}% 剩余', Math.round(pct)) : '—'}
                                       </strong>
                                     </span>
                                   </div>
-                                  <div className="usage-bar" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+                                  {pct !== undefined && <div className="usage-bar" role="progressbar" aria-label={label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
                                     <div className="usage-bar-fill" data-tone={tone} style={{width: `${pct}%`}} />
-                                  </div>
+                                  </div>}
                                 </div>
                               )
                             })}
                           </div>
                         </div>
                       ))}
-                    </div>
-                  )}
-
-                  {hasMetrics && (
-                    <div className="usage-metrics">
-                      {p.credits && <span>{tr('余额')} <strong>{p.credits}</strong></span>}
-                      {!!p.tokens_today && <span>{tr('今日 Token')} <strong>{formatCompactTokens(p.tokens_today)}</strong></span>}
-                      {!!p.tokens_total && (
-                        <span>
-                          {p.provider === 'codex' ? tr('最近会话') : tr('近 7 天')}
-                          {' '}
-                          <strong>{formatCompactTokens(p.tokens_total)}</strong>
-                        </span>
-                      )}
-                      {!!p.context_window && <span>{tr('上下文窗口')} <strong>{formatCompactTokens(p.context_window)}</strong></span>}
                     </div>
                   )}
 

@@ -355,6 +355,9 @@ function Workspace() {
     if (tab) setSettingsTab(tab)
     setSidebar('settings')
   }, [workflowsOpen, workflowsMinimized, minimizeWorkflows, setSidebar])
+  useEffect(() => {
+    if (mcpStatus.notifications.requested && !mobile) openSettings('machines')
+  }, [mcpStatus.notifications.requested, mobile, openSettings])
   const refresh = useCallback((path?: string) => {
     const paths = path ? new Set([path]) : undefined
     setUpdate(prev => ({revision: prev.revision + 1, paths}))
@@ -1722,6 +1725,10 @@ function Workspace() {
               if (e.defaultPrevented) hidePersonal()
             }}>
             <header className="workspace-heading">
+              {!!walk.root && <div className="workspace-brand">
+                <img src="./assets/wuwei.svg" width="24" height="24" alt="Wuwei" draggable={false} />
+                <strong title={vaultLabel}>{vaultLabel}</strong>
+              </div>}
               {!!walk.root && <GroupBar live={agents.herdr} background={inbox.background} walk={walk} cards={cards} show={showGroup}
                 history={openHistory} saveSnapshot={target => {
                   try {
@@ -1730,33 +1737,43 @@ function Workspace() {
                   } catch (e) { desk.setIssue(tr('快照保存失败 · {0}', errorText(e))) }
                 }}
                 expanded={menu === 'notes'} setExpanded={(o) => setMenu(o ? 'notes' : null)} onDropTerminal={moveTerminalToGroup} />}
+              {!!walk.root && (
+                <div className="workspace-heading-actions">
+                  <button type="button" className="topbar-search-trigger"
+                    aria-keyshortcuts={toAriaKeyShortcuts(paletteCombo, leaderKey)}
+                    title={withShortcutHint(tr('搜索笔记或执行命令'), paletteCombo, leaderKey)}
+                    onClick={() => search()}>
+                    <Icon name="search" />
+                    <span>{tr('搜索与命令')}</span>
+                    {paletteCombo && <kbd>{formatCombo(paletteCombo, leaderKey)}</kbd>}
+                  </button>
+                </div>
+              )}
               {(loadError || pulling || loadingGraph) && personalLauncher}
             </header>
             <div className="workspace-body">
-              <nav className="canvas-actions" aria-label={desk.root ? tr('画布导航') : tr('设置')} onPointerEnter={keepPeek}>
+              <nav className="canvas-actions" aria-label={desk.root ? tr('画布导航') : tr('设置')} onPointerEnter={keepPeek} onPointerLeave={leavePeek}>
                 {!!desk.root && <>
                   <button className="icon-button quick-routes" aria-label={tr('快捷视图')} aria-pressed={sidebar === 'views'}
                     aria-keyshortcuts={toAriaKeyShortcuts(viewsCombo, leaderKey)}
-                    title={withShortcutHint(tr('快捷视图'), viewsCombo, leaderKey)} onClick={() => selectSidebar('views')}><Icon name="groups" /></button>
+                    title={withShortcutHint(tr('快捷视图'), viewsCombo, leaderKey)} onClick={() => selectSidebar('views')}><Icon name="views" /></button>
                   <button className="icon-button schema-launch" aria-label={tr('知识库结构')} aria-pressed={!!schemaModal}
                     aria-keyshortcuts={toAriaKeyShortcuts(schemaCombo, leaderKey)}
                     title={withShortcutHint(tr('知识库结构（Schema）'), schemaCombo, leaderKey)} onClick={() => { setMenu(null); setSchemaModal(cur => (cur ? null : {})) }}><Icon name="layers" /></button>
                   <WorkflowStatusMenu key={desk.root} root={desk.root} revision={revision}
                     panel={workflowPanel} toggle={() => selectSidebar('workflows')} onOpenDesigner={openWorkflowDesigner}
                     shortcutCombo={wfCombo} leaderKey={leaderKey} onSnapshot={setWorkflowSnap} />
-                </>}
-                <button className="icon-button settings-launch" aria-pressed={sidebar === 'settings'}
-                  aria-controls={sidebar === 'settings' ? 'settings-panel' : undefined} data-index={indexIssue ? 'error' : indexBusy ? 'busy' : 'ok'}
-                  aria-keyshortcuts={toAriaKeyShortcuts(settingsCombo, leaderKey)}
-                  title={withShortcutHint(indexIssue || tr('应用设置'), settingsCombo, leaderKey)} aria-label={tr('设置')} onClick={() => selectSidebar('settings')}><Icon name="settings" /></button>
-                {!!desk.root && <>
-                  <i className="divider" aria-hidden="true" />
                   <button type="button" className="icon-button graph-toggle" aria-pressed={graph}
                     aria-label={graph ? tr('关闭脑图') : tr('开启脑图')}
                     aria-keyshortcuts={toAriaKeyShortcuts(graphCombo, leaderKey)}
                     title={withShortcutHint(graph ? tr('关闭脑图') : tr('开启脑图'), graphCombo, leaderKey)}
                     onClick={() => setCanvasOption('graph', !graph)}><Icon name="network" /></button>
+                  <i className="divider" aria-hidden="true" />
                 </>}
+                <button className="icon-button settings-launch" aria-pressed={sidebar === 'settings'}
+                  aria-controls={sidebar === 'settings' ? 'settings-panel' : undefined} data-index={indexIssue ? 'error' : indexBusy ? 'busy' : 'ok'}
+                  aria-keyshortcuts={toAriaKeyShortcuts(settingsCombo, leaderKey)}
+                  title={withShortcutHint(indexIssue || tr('应用设置'), settingsCombo, leaderKey)} aria-label={tr('设置')} onClick={() => selectSidebar('settings')}><Icon name="settings" /></button>
               </nav>
               <MapArea aria-label={tr('无限画布')} data-grid={grid}
                 onPointerDownCapture={(e) => {
@@ -1807,7 +1824,7 @@ function Workspace() {
                   <div className="vault-welcome">
                     <section aria-labelledby="welcome-title">
                       <header>
-                        <h2 id="welcome-title">{tr('欢迎使用 Wuwei')}</h2>
+                        <h2 id="welcome-title"><img src="./assets/wuwei.svg" width="28" height="28" alt="" />{tr('欢迎使用 Wuwei')}</h2>
                         <LanguageSelect />
                       </header>
                       <p>{tr('笔记 100% 保存在本地，采用标准 Markdown 格式，可直接用 Obsidian 打开。')}</p>

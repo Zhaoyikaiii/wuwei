@@ -15,14 +15,14 @@ import (
 	"unicode/utf8"
 )
 
-type directoryQuery struct {
+type DirectoryQuery struct {
 	Machine     *string `json:"machine"`
 	ConnectedMS int64   `json:"connected_ms"`
 	Dir         string  `json:"dir"`
 	Prefix      string  `json:"prefix"`
 }
 
-type directoryResult struct {
+type DirectoryResult struct {
 	Dir   string   `json:"dir"`
 	Names []string `json:"names"`
 	More  bool     `json:"more"`
@@ -31,13 +31,11 @@ type directoryResult struct {
 const directoryLimit = 32
 
 func (h *libraryHost) directoryHints(w http.ResponseWriter, r *http.Request) {
-	var req directoryQuery
+	var req DirectoryQuery
 	if !agentBody.decode(w, r, &req) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
-	defer cancel()
-	result, err := h.suggestDirectories(ctx, req)
+	result, err := h.suggestDirectories(r.Context(), req)
 	if err != nil {
 		apiError(w, http.StatusBadRequest, err)
 		return
@@ -45,8 +43,14 @@ func (h *libraryHost) directoryHints(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-func (h *libraryHost) suggestDirectories(ctx context.Context, q directoryQuery) (directoryResult, error) {
-	var result directoryResult
+func SuggestDirectories(ctx context.Context, l *Library, q DirectoryQuery) (DirectoryResult, error) {
+	return l.host.suggestDirectories(ctx, q)
+}
+
+func (h *libraryHost) suggestDirectories(ctx context.Context, q DirectoryQuery) (DirectoryResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	var result DirectoryResult
 	if q.Machine == nil || strings.TrimSpace(*q.Machine) != *q.Machine || q.Dir == "" || len(q.Dir) > 4096 ||
 		len(q.Prefix) > 1024 || strings.ContainsAny(q.Prefix, "/\\") || strings.IndexFunc(q.Dir+q.Prefix, unicode.IsControl) != -1 {
 		return result, errors.New("无效的目录查询")
@@ -60,12 +64,12 @@ func (h *libraryHost) suggestDirectories(ctx context.Context, q directoryQuery) 
 	}
 	if len(raw) > 128<<10 || json.Unmarshal(raw, &result) != nil || result.Dir == "" || len(result.Dir) > 8192 ||
 		strings.IndexFunc(result.Dir, unicode.IsControl) != -1 || result.Names == nil || len(result.Names) > directoryLimit {
-		return directoryResult{}, errors.New("无效的目录提示")
+		return DirectoryResult{}, errors.New("无效的目录提示")
 	}
 	for _, name := range result.Names {
 		if name == "" || name == "." || name == ".." || len(name) > 1024 || strings.ContainsAny(name, "/\\") ||
 			strings.IndexFunc(name, unicode.IsControl) != -1 {
-			return directoryResult{}, errors.New("无效的目录名")
+			return DirectoryResult{}, errors.New("无效的目录名")
 		}
 	}
 	return result, nil
@@ -73,15 +77,15 @@ func (h *libraryHost) suggestDirectories(ctx context.Context, q directoryQuery) 
 
 // Resolve only explicit server requests here. A disconnected device must never
 // expose a different machine's directories.
-func localDirectoryHints(ctx context.Context, dir, prefix string) (directoryResult, error) {
-	result := directoryResult{Names: []string{}}
+func localDirectoryHints(ctx context.Context, dir, prefix string) (DirectoryResult, error) {
+	result := DirectoryResult{Names: []string{}}
 	unavailable := errors.New("无法读取该目录")
-	if dir == "~" || strings.HasPrefix(dir, "~/") {
+	if slash := filepath.ToSlash(dir); slash == "~" || strings.HasPrefix(slash, "~/") {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return result, unavailable
 		}
-		dir = filepath.Join(home, strings.TrimPrefix(dir[1:], "/"))
+		dir = filepath.Join(home, strings.TrimPrefix(slash[1:], "/"))
 	}
 	if !filepath.IsAbs(dir) || strings.HasPrefix(dir, `\\`) {
 		return result, unavailable

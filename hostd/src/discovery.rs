@@ -57,7 +57,13 @@ fn program(path: &str) -> String {
 
 fn agent_name(name: &str) -> Option<&'static str> {
     match name {
-        "codex" => Some("codex"),
+        "codex"
+        | "codex-aarch64-apple-darwin"
+        | "codex-x86_64-apple-darwin"
+        | "codex-aarch64-unknown-linux-musl"
+        | "codex-x86_64-unknown-linux-musl"
+        | "codex-aarch64-pc-windows-msvc"
+        | "codex-x86_64-pc-windows-msvc" => Some("codex"),
         "claude" | "claude-code" => Some("claude"),
         "agy" | "antigravity" | "antigravity-cli" => Some("agy"),
         "gemini" | "gemini-cli" => Some("gemini"),
@@ -83,6 +89,9 @@ fn node_script(args: &[String]) -> Option<&'static str> {
             .trim_matches(['"', '\''])
             .replace('\\', "/")
             .to_ascii_lowercase();
+        if matches!(program(arg).as_str(), "npx" | "npx-cli" | "bunx") {
+            continue;
+        }
         let mut parent = "";
         for part in path.split('/') {
             match (parent, part) {
@@ -100,21 +109,50 @@ fn node_script(args: &[String]) -> Option<&'static str> {
 }
 
 pub fn classify_agent_process(proc_name: &str, argv: &[String]) -> Option<String> {
+    classify_process(proc_name, argv).map(|agent| agent.kind.to_owned())
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Agent {
+    pub kind: &'static str,
+    pub wrapper: bool,
+}
+
+pub(crate) fn classify_process(proc_name: &str, argv: &[String]) -> Option<Agent> {
     let name = program(proc_name);
     let first = argv.first().map(|s| program(s));
     if name == "wuwei-hostd" || first.as_deref() == Some("wuwei-hostd") {
         return None;
     }
     if let Some(agent) = agent_name(&name) {
-        return Some(agent.into());
+        return Some(Agent {
+            kind: agent,
+            wrapper: matches!(
+                first.as_deref(),
+                Some(
+                    "node"
+                        | "nodejs"
+                        | "bun"
+                        | "npx"
+                        | "bunx"
+                        | "sh"
+                        | "bash"
+                        | "zsh"
+                        | "fish"
+                        | "cmd"
+                        | "pwsh"
+                        | "powershell"
+                )
+            ),
+        });
     }
     let args = match (name.as_str(), first.as_deref()) {
         ("nodejs" | "node", Some("node" | "nodejs")) => &argv[1..],
         (exe, Some(arg)) if exe == arg => &argv[1..],
         _ => argv,
     };
-    match name.as_str() {
-        "node" | "nodejs" | "bun" | "npx" => node_script(args).map(String::from),
+    let kind = match name.as_str() {
+        "node" | "nodejs" | "bun" | "npx" | "bunx" => node_script(args),
         "sh" | "bash" | "zsh" | "fish" | "cmd" | "pwsh" | "powershell" => {
             let command = args
                 .iter()
@@ -126,10 +164,14 @@ pub fn classify_agent_process(proc_name: &str, argv: &[String]) -> Option<String
             } else {
                 first
             };
-            agent_name(&program(exec)).map(String::from)
+            agent_name(&program(exec))
         }
         _ => None,
-    }
+    }?;
+    Some(Agent {
+        kind,
+        wrapper: true,
+    })
 }
 
 pub fn scan_unmanaged_agents(
@@ -215,6 +257,7 @@ mod tests {
     fn native_names_and_script_paths() {
         for (proc_name, argv, expected) in [
             (r"C:\Program Files\Codex.EXE", vec![], "codex"),
+            ("codex-aarch64-apple-darwin", vec![], "codex"),
             ("claude", vec!["claude", "--resume"], "claude"),
             ("agy.exe", vec![], "agy"),
             ("antigravity", vec![], "agy"),
@@ -247,6 +290,12 @@ mod tests {
             ("sh", vec!["sh", "-c", "exec agy acp"], "agy"),
             ("nodejs", vec!["node", "gemini-cli/dist/index.js"], "gemini"),
             ("node", vec!["antigravity-cli/bin/cli.js"], "agy"),
+            (
+                "node",
+                vec!["node", "/bin/npx-cli.js", "--yes", "@openai/codex"],
+                "codex",
+            ),
+            ("bunx", vec!["bunx", "@google/gemini-cli"], "gemini"),
         ] {
             assert_eq!(
                 classify_agent_process(

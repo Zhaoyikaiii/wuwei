@@ -512,7 +512,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
           <i className="note-dot" style={{background: note ? nodeColor(note) : 'var(--muted)'}} />
         )}
         <h2 title={activeTerm ? [headerTitle, activeTerm.terminal, activeTerm.cwd].filter(Boolean).join(' · ') : (note?.node_type ? nodeTypeLabel(note.node_type) + ' · ' : '') + pdfPath(path)}>{headerTitle}</h2>
-        {!activeTerm && agents && note && <button className="icon-button" title={tr('发送笔记或选文到终端')} aria-label={tr('发送笔记或选文到终端')}
+        {!activeTerm && agents && note && <button className="icon-button card-secondary" title={tr('发送笔记或选文到终端')} aria-label={tr('发送笔记或选文到终端')}
           onMouseDown={e => e.preventDefault()} onClick={() => {
             const sel = window.getSelection()
             const inside = sel && sheetRef.current?.contains(sel.anchorNode) && sheetRef.current?.contains(sel.focusNode)
@@ -523,8 +523,8 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
         <button className="icon-button tab-host" aria-label={hostLabel} title={hostLabel} aria-pressed={!!card.tabHost}
           onClick={() => walk.toggleTabHost(path)}><Icon name="tabs" /></button>
         <CardPin walk={walk} card={card} title={note?.title || pdfTitle(path)} />
-        <button className="icon-button" aria-label={tr('移到工作组')} title={tr('移动或复制到工作组')} onClick={() => organize(path)}><Icon name="groups" /></button>
-        <button className="icon-button" disabled={!note} aria-label={tr('查看局部关系')} title={tr('收起卡片，查看这篇笔记的局部关系')} onClick={() => local(path)}><Icon name="network" /></button>
+        <button className="icon-button card-secondary" aria-label={tr('移到工作组')} title={tr('移动或复制到工作组')} onClick={() => organize(path)}><Icon name="groups" /></button>
+        <button className="icon-button card-secondary" disabled={!note} aria-label={tr('查看局部关系')} title={tr('收起卡片，查看这篇笔记的局部关系')} onClick={() => local(path)}><Icon name="network" /></button>
         <button className="icon-button" aria-label={tr('最小化到 Dock')} title={tr('最小化到 Dock')} onClick={() => walk.minimize(path)}><Icon name="minus" /></button>
         <button className="icon-button" aria-label={sizeLabel} title={tr('{0} · 双击标题栏', sizeLabel)} onClick={(e) => toggleSize(e.currentTarget)}><Icon name={card.originalSize ? 'shrink' : 'expand'} /></button>
         <button className="icon-button close-card" aria-label={tr('关闭卡片')} title={tr('关闭卡片')} onClick={() => walk.close(path)}><Icon name="close" /></button>

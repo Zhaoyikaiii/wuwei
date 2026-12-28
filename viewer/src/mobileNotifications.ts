@@ -1,3 +1,4 @@
+import {showBrowserAlert} from './browserAlert'
 import {useEffect, useRef, useState} from 'react'
 import {readStorage} from './api'
 import {tr} from './i18n'
@@ -22,29 +23,12 @@ export function useInboxNavigation() {
   return request
 }
 
-// Android requires persistent notifications. The worker only handles taps,
-// and has no fetch handler, cache, or background polling.
 async function showAlert(event: InboxEvent, count: number, vault: string) {
   const title = tr('Herdr · {0}', vault)
   const body = count > 1 ? tr('{0} 条新通知', count)
     : [event.machine || tr('本机'), ['done','finished'].includes(event.status) ? tr('已完成') : tr('待处理'), event.title].join(' · ')
   const options = {body, tag: 'wuwei-herdr-' + vault}
-  if (navigator.serviceWorker) {
-    try {
-      const registration = await navigator.serviceWorker.register('./assets/notificationWorker.js')
-      if (!registration.active && registration.installing) {
-        const worker = registration.installing
-        await new Promise<void>((resolve, reject) => worker.addEventListener('statechange', () => {
-          if (worker.state === 'activated') resolve()
-          if (worker.state === 'redundant') reject()
-        }))
-      }
-      await registration.showNotification(title, options)
-      return
-    } catch { /* Some browsers support only page notifications. */ }
-  }
-  const alert = new Notification(title, options)
-  alert.onclick = () => { window.focus(); alert.close(); window.dispatchEvent(new Event(openInbox)) }
+  await showBrowserAlert(title, options, openInbox)
 }
 
 export function useMobileNotifications(root: string, vault: string, events: InboxEvent[]) {

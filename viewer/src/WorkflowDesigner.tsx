@@ -118,7 +118,7 @@ function YamlEditor({value, disabled, onChange}: {value: string; disabled: boole
 }
 
 const traceNodeIcon: Record<AgentTraceNode['kind'], string> = {
-  thought: 'sparkles',
+  thought: 'message',
   command: 'terminal',
   file: 'file',
   mcp: 'network',
@@ -1006,8 +1006,8 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
         </div>
         <div className="wf-head-actions">
           <button className="plain-button wf-ai-btn" aria-pressed={viewMode === 'canvas' && rightOpen && panel === 'ai'}
-            title={tr('打开设计器内置 AI 对话')} onClick={toggleAIChat}>
-            <Icon name="sparkles" /><span>{tr('AI 设计')}</span>
+            aria-label={tr('AI 设计')} title={tr('打开设计器内置 AI 对话')} onClick={toggleAIChat}>
+            <Icon name="message" /><span>{tr('AI 设计')}</span>
           </button>
           <button className="icon-button" title={copiedPrompt ? tr('已复制 AI 设计提示词') : tr('复制 AI 设计提示词')} aria-label={tr('复制 AI 设计提示词')}
             onClick={() => void copyAIPrompt()}><Icon name={copiedPrompt ? 'check' : 'copy'} /></button>
@@ -1118,7 +1118,7 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
                 <p>{tr('选择一个实体变化，连接要自动执行的动作。')}</p>
                 <div className="wf-empty-actions">
                   <button className="primary-button" onClick={create}><Icon name="plus" />{tr('新建工作流')}</button>
-                  <button className="plain-button wf-ai-btn" onClick={() => { setRightOpen(true); setPanel('ai') }}><Icon name="sparkles" />{tr('用 AI 对话生成')}</button>
+                  <button className="plain-button wf-ai-btn" onClick={() => { setRightOpen(true); setPanel('ai') }}>{tr('用 AI 对话生成')}</button>
                 </div>
               </div>
             )}

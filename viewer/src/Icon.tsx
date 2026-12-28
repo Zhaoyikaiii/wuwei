@@ -1,6 +1,12 @@
 import type {ReactNode} from 'react'
 
 const shapes: Record<string, ReactNode> = {
+  views: <g fill="currentColor" stroke="none"><rect x="2" y="3" width="8" height="18" rx="2" /><rect x="12" y="3" width="10" height="8" rx="2" opacity=".72" /><rect x="12" y="13" width="10" height="8" rx="2" /></g>,
+  notebook: <><path d="M5 3h13a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5z" fill="currentColor" fillOpacity=".14" /><path d="M9 3v18M3 8h3m-3 8h3m7-8h4" /></>,
+  progress: <><circle cx="12" cy="12" r="9" /><path d="M12 6a6 6 0 1 1 0 12z" fill="currentColor" stroke="none" /></>,
+  pending: <circle cx="12" cy="12" r="8.75" strokeWidth="2" strokeDasharray="3.5 3.37" />,
+  complete: <><circle cx="12" cy="12" r="9" fill="currentColor" fillOpacity=".12" /><path d="m8 12 2.75 2.75L16.5 9" strokeWidth="2" /></>,
+  reading: <><path d="M12 6c-3-2-6-2-10-2v14c4 0 7 0 10 2 3-2 6-2 10-2V4c-4 0-7 0-10 2Zm0 0v14" /><path d="M5.5 8.5 8.5 9m7 0 3-.5" /></>,
   importPdf: <path d="M5 10V3h10l4 4v14H5v-4M14 3v5h5M2 13h11m-3-3 3 3-3 3" />,
   inbox: <path d="M3 13 6.5 5h11L21 13v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM3 13h5l2 3h4l2-3h5" />,
   marks: <path d="M6 3h12v18l-6-4-6 4zM9 8h6m-6 4h4" />,
@@ -78,7 +84,6 @@ const shapes: Record<string, ReactNode> = {
   send: <path d="M21 3 10 14M21 3l-7 18-4-7-7-4 18-7Z" />,
   list: <path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1" />,
   selectArea: <path d="M8 4H5a1 1 0 0 0-1 1v3m7-4h2m3 0h3a1 1 0 0 1 1 1v3M4 11v2m16-2v2M4 16v3a1 1 0 0 0 1 1h3m3 0h2m1-6 8 3-3.5 1.5L17 22Z" />,
-  sparkles: <><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z" /><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9Z" /></>,
   stop: <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />,
   layoutGrid: <><rect x="3" y="3" width="7.5" height="7.5" rx="1.5" /><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" /><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" /><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" /></>,
 }

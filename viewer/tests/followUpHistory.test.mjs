@@ -6,7 +6,7 @@ import {parseFollowUpIdeas} from '../src/workflowFollowUp.ts'
 import {saveFollowUps} from '../src/useFollowUpHistory.ts'
 import {workflowApi} from '../src/api.ts'
 
-const pick = {id:'idea-1', label:'核实进度', reason:'待评审', draft:'核实评审进度', targets:['team/repo#17'], icon:'sparkles'}
+const pick = {id:'idea-1', label:'核实进度', reason:'待评审', draft:'核实评审进度', targets:['team/repo#17'], icon:'message'}
 const suggestions = {provider:'gemini', ideas:[pick], report:'not stored'}
 const first = {id:'t1', request:'核实进度', reply:'**方案 A：推进**\n**方案 B：暂缓**', started:5, finished:9,
   status:'ok', tools:['查任务'], thought:'not stored', terminal:'not stored', activity:'not stored'}

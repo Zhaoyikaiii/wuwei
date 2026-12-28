@@ -1,6 +1,6 @@
 .mark-tools{
   position:fixed;z-index:500;background:var(--raised);color:var(--ink);border:1px solid var(--line);
-  box-shadow:0 2px 8px var(--hairline);border-radius:var(--r-sm);font-size:13px;
+  box-shadow:var(--shadow-med);border-radius:var(--r-sm);font-size:13px;
   padding:3px;display:flex;gap:2px
 }
 .mark-tools button{width:30px;height:28px;border-radius:var(--r-xs);display:grid;place-items:center}
@@ -89,7 +89,7 @@ dialog.modal.focus-reader.focus-writer[open]{
 .focus-writer [data-dim=true] .reading:has(>.inline-source)>.inline-block:hover{opacity:1}
 .cm-tooltip.cm-tooltip-autocomplete.writing-completion{
   z-index:550;max-width:calc(100vw - 16px);overflow:hidden;border:1px solid var(--line);
-  background:var(--paper);color:var(--text);box-shadow:0 2px 8px var(--hairline);border-radius:var(--r-sm);font-size:13px
+  background:var(--paper);color:var(--text);box-shadow:var(--shadow-med);border-radius:var(--r-sm);font-size:13px
 }
 .cm-tooltip.cm-tooltip-autocomplete.writing-completion>ul[role=listbox]{
   min-width:min(250px,calc(100vw - 20px));max-width:min(520px,calc(100vw - 20px));
@@ -99,7 +99,7 @@ dialog.modal.focus-reader.focus-writer[open]{
 .cm-tooltip.writing-completion .cm-completionDetail{font-style:normal;color:var(--muted);font-size:11px}
 .cm-tooltip.writing-completion ul[role=listbox] li[aria-selected=true]{background:var(--selected);color:var(--ink)}
 .cm-tooltip.writing-completion.slash-menu{
-  background:var(--raised);border-color:var(--line);border-radius:9px;box-shadow:var(--elev)
+  background:var(--raised);border-color:var(--line);border-radius:var(--r-md);box-shadow:var(--elev)
 }
 .cm-tooltip.writing-completion.slash-menu>ul[role=listbox]{
   width:min(282px,calc(100vw - 20px));max-height:min(440px,60dvh);padding:5px;
@@ -112,8 +112,8 @@ dialog.modal.focus-reader.focus-writer[open]{
   border-top:1px solid var(--hairline);margin-top:5px;padding-top:9px
 }
 .cm-tooltip.slash-menu ul[role=listbox]>li{
-  display:flex;align-items:center;gap:10px;min-height:32px;padding:4px 10px;
-  border-radius:5px;line-height:20px;color:var(--ink)
+  display:flex;align-items:center;gap:10px;min-height:30px;padding:4px 10px;
+  border-radius:var(--r-xs);line-height:20px;color:var(--ink)
 }
 @media(max-height:760px){
   .cm-tooltip.slash-menu ul[role=listbox]>li{min-height:29px}

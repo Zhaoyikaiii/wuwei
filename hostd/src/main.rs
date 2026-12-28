@@ -72,6 +72,9 @@ enum Action {
         hook_name: String,
         #[arg(long)]
         endpoint: Option<String>,
+        /// Use this user's paired collector without an injected terminal environment.
+        #[arg(long, conflicts_with = "endpoint")]
+        collector: bool,
         #[arg(long)]
         agent_id: Option<String>,
         #[arg(long)]
@@ -167,6 +170,42 @@ fn hook_body() -> Result<Value, String> {
     Ok(body)
 }
 
+fn hook_request(
+    endpoint: Option<String>,
+    injected_url: Option<String>,
+    injected_token: Option<String>,
+) -> Result<reqwest::RequestBuilder, String> {
+    // A user-supplied --endpoint never inherits the collector credential.
+    let token = injected_token.filter(|_| endpoint.is_none());
+    let endpoint = endpoint
+        .or(injected_url)
+        .ok_or("provide --endpoint or WUWEI_HOSTD_HOOK_URL")?;
+    let mut url = reqwest::Url::parse(&endpoint).map_err(|e| format!("hook endpoint: {e}"))?;
+    if url.path() == "/" {
+        url.set_path("/hook");
+    }
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(5))
+        .build()
+        .map_err(|e| e.to_string())?;
+    if let Some(token) = token {
+        if url.scheme() != "http"
+            || !matches!(url.host_str(), Some("127.0.0.1" | "[::1]"))
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.path() != "/hook"
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return Err("invalid local collector endpoint".into());
+        }
+        return Ok(client.post(url).bearer_auth(token));
+    }
+    Ok(client.post(url))
+}
+
 async fn run_async(cmd: Action) -> Result<(), String> {
     match cmd {
         Action::Service(action) => wuwei_hostd::service::manage(action).await,
@@ -180,19 +219,22 @@ async fn run_async(cmd: Action) -> Result<(), String> {
         Action::Hook {
             hook_name,
             endpoint,
+            collector,
             agent_id,
             agent_kind,
             tool_name,
             message,
         } => {
-            let endpoint = endpoint
-                .or_else(|| env::var("WUWEI_HOSTD_HOOK_URL").ok())
-                .ok_or("provide --endpoint or WUWEI_HOSTD_HOOK_URL")?;
-            let mut url =
-                reqwest::Url::parse(&endpoint).map_err(|e| format!("hook endpoint: {e}"))?;
-            if url.path() == "/" {
-                url.set_path("/hook");
-            }
+            let request = if collector {
+                let (url, token) = wuwei_hostd::ws_client::collector_hook()?;
+                hook_request(None, Some(url), Some(token))?
+            } else {
+                hook_request(
+                    endpoint,
+                    env::var("WUWEI_HOSTD_HOOK_URL").ok(),
+                    env::var("WUWEI_HOSTD_HOOK_TOKEN").ok(),
+                )?
+            };
             let mut body = hook_body()?;
             let fields = body.as_object_mut().ok_or("expected a JSON object")?;
             fields.remove("hook_event_name");
@@ -213,17 +255,14 @@ async fn run_async(cmd: Action) -> Result<(), String> {
             if let Ok(id) = env::var("HC_TERMINAL_ID") {
                 fields.entry("agent_id").or_insert(id.into());
             }
-            reqwest::Client::builder()
-                .no_proxy()
-                .timeout(Duration::from_secs(5))
-                .build()
-                .map_err(|e| e.to_string())?
-                .post(url)
+            let response = request
                 .json(&body)
                 .send()
                 .await
-                .and_then(|r| r.error_for_status())
-                .map_err(|e| format!("post hook: {e}"))?;
+                .map_err(|e| format!("post hook: {}", e.without_url()))?;
+            if !response.status().is_success() {
+                return Err(format!("post hook: {}", response.status()));
+            }
             Ok(())
         }
         _ => unreachable!(),
@@ -291,6 +330,53 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn collector_cannot_be_redirected() {
+        assert!(
+            Cli::try_parse_from([
+                "wuwei-hostd",
+                "hook",
+                "PreToolUse",
+                "--collector",
+                "--endpoint",
+                "http://127.0.0.1:1234"
+            ])
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn only_the_injected_loopback_url_receives_the_hook_token() {
+        use reqwest::header::AUTHORIZATION;
+        let local = Some("http://127.0.0.1:12345/".to_owned());
+        let token = Some("injected".to_owned());
+        let request = hook_request(None, local.clone(), token.clone())
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(request.url().path(), "/hook");
+        assert_eq!(request.headers()[AUTHORIZATION], "Bearer injected");
+        for endpoint in [
+            "http://127.0.0.1:12345/hook",
+            "https://example.invalid/hook",
+        ] {
+            let request = hook_request(Some(endpoint.into()), local.clone(), token.clone())
+                .unwrap()
+                .build()
+                .unwrap();
+            assert!(!request.headers().contains_key(AUTHORIZATION));
+        }
+        for url in [
+            "http://127.0.0.1@external.invalid/hook",
+            "https://example.invalid/hook",
+            "http://127.0.0.1:12345/other",
+            "http://localhost/hook",
+        ] {
+            assert!(hook_request(None, Some(url.into()), token.clone()).is_err());
+        }
+    }
+
     #[test]
     fn forwards_nested_flags() {
         let cmd = Cli::try_parse_from(["wuwei-hostd", "hc", "--help"])

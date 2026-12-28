@@ -188,19 +188,8 @@
 .mobile-launch .mobile-paths button{flex:none;max-width:80%;padding:0 8px;background:var(--sidebar);font-size:12px;color:var(--text);border-radius:var(--r-xs)}
 .mobile-launch .mobile-paths [aria-pressed=true]{background:var(--selected);color:var(--ink)}
 .mobile-launch .mobile-paths code{display:block;direction:rtl;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.mobile-hints{margin-top:4px;border-bottom:1px solid var(--line)}
-.mobile-hint-bar,.mobile-hints button{display:flex;align-items:center;gap:4px;min-width:0}
-.mobile-hint-bar{border-bottom:1px solid var(--hairline)}
-.mobile-hint-bar button{flex:none;min-width:36px;justify-content:center;font-size:12px;color:var(--muted)}
-.mobile-hint-bar button:last-child{margin-left:auto;color:var(--accent)}
-.mobile-shell .mobile-hint-base{flex:1;min-width:0;justify-content:start}
-.mobile-hint-base code{direction:rtl;text-align:left}
-.mobile-hints code{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.mobile-hints .icon{width:16px;height:16px;flex:none;color:var(--muted)}
-.mobile-hint-list{max-height:148px;overflow-y:auto;overscroll-behavior:contain}
-.mobile-hint-list button{width:100%;gap:8px;padding:0 8px;font-size:13px}
-.mobile-hints button:enabled:is(:active,:hover){background:var(--selected)}
-.mobile-launch .mobile-scroll .mobile-hints p{padding:8px;margin:0}
+.mobile-launch .directory-hints{margin-top:4px;border-bottom:1px solid var(--line)}
+.mobile-launch .mobile-scroll .directory-hints p{padding:8px;margin:0}
 .mobile-launch .mobile-scroll p{margin:8px 0 0;padding:0;color:var(--muted);font-size:13px}
 .mobile-launch .mobile-scroll [role=alert]{color:var(--danger)}
 .mobile-launch .primary-button{width:100%;margin-top:20px;font-size:14px}

@@ -317,7 +317,7 @@ def check_kanban_assistant(page):
     body = chat["body"]
     assert len(body.pop("request_id")) == 32
     identity = {"root": "fixture-kanban", "path": "demo.md", "machine": "devbox", "created_ms": 1700000000000}
-    assert body == {"message": "请验证修复", "agent_id": "devbox/t8", "exclude_context": True,
+    assert body == {"message": "请验证修复", "agent_id": "devbox/t8", "exclude_context": True, "root": "fixture-kanban",
                     "board_follow": {**identity, "sync_status": "todo"}}
     page.evaluate("kanban.finish()")
     progress = board.locator(".kb-progress")
@@ -482,7 +482,8 @@ def check_kanban_review(page):
     assert page.evaluate("kanban.inspections.slice(-2)") == [confirmation, confirmation]
     expect(board.locator('[data-value="done"] .kb-open[data-path="docs.md"]')).to_be_visible()
     expect(board.locator('[data-value="in_progress"] .kb-open[data-path="build.md"]')).to_be_visible()
-    assert page.evaluate("kanban.batches") == [{"root": "fixture-kanban", "note": {"field": "status", "review": True, "moves": [
+    assert page.evaluate("kanban.batches") == [{"root": "fixture-kanban", "note": {"field": "status", "review": True,
+        "review_sessions": [{**confirmation["review"][0], "turn": 3}], "moves": [
         {"path": "docs.md", "entity": "task", "from": "in_progress", "to": "done", "expected_hash": "docs.md-v1"},
     ]}}]
     assert page.evaluate("personalWrites.length + kanban.edits.length") == 0
@@ -833,7 +834,7 @@ def check_briefing_permissions(page):
     summary.click()
     briefing = page.get_by_role("dialog", name="今日简报")
     review = page.get_by_role("dialog", name="任务跟进")
-    jump = briefing.get_by_role("button", name="处理授权 · @devbox/t8")
+    jump = briefing.get_by_role("button", name="处理授权 · @t8")
     expect(jump).to_be_visible()
     assert briefing.locator(".briefing-list").evaluate("e => e.scrollWidth <= e.clientWidth")
     page.evaluate("kanban.pauseRead = true")
@@ -847,13 +848,13 @@ def check_briefing_permissions(page):
     assert page.evaluate("kanban.focus") == []
     # Verify the current session again. A reused address or a resolved
     # permission must not focus a different terminal or answer anything.
-    page.evaluate("kanban.executions['devbox/t8'].agent.created_ms++")
+    page.evaluate("kanban.executions['t8'].agent.created_ms++")
     jump.click()
     expect(briefing.get_by_role("alert")).to_contain_text("授权请求已变化")
-    page.evaluate("kanban.executions['devbox/t8'].agent.created_ms--; kanban.executions['devbox/t8'].agent.state = 'working'")
+    page.evaluate("kanban.executions['t8'].agent.created_ms--; kanban.executions['t8'].agent.state = 'working'")
     jump.click()
     expect(briefing.get_by_role("alert")).to_contain_text("授权请求已变化")
-    page.evaluate("kanban.executions['devbox/t8'].agent.state = 'permission'; kanban.inspectionConflict = true")
+    page.evaluate("kanban.executions['t8'].agent.state = 'permission'; kanban.inspectionConflict = true")
     jump.click()
     expect(briefing.get_by_role("alert")).to_contain_text("无法核实授权请求")
     assert page.evaluate("kanban.focus") == []
@@ -864,15 +865,15 @@ def check_briefing_permissions(page):
     jump.click()
     expect(jump).to_be_enabled()
     expect(briefing.get_by_role("alert")).not_to_be_attached()
-    assert page.evaluate("kanban.focus") == [{"terminal":"devbox/t8", "mode":"focus"}] * 2
+    assert page.evaluate("kanban.focus") == [{"terminal":"t8", "mode":"focus"}] * 2
     expect(briefing).to_be_visible()
     briefing.get_by_role("button", name="验证签名构建").click()
-    action = review.get_by_role("button", name="处理授权 · @devbox/t8")
+    action = review.get_by_role("button", name="处理授权 · @t8")
     action.click()
     expect(action).to_be_enabled()
     assert page.evaluate("kanban.focus.length") == 3
     page.evaluate("""() => {
-      kanban.executions['devbox/t8'].agent.state = kanban.links[0].state = 'working'
+      kanban.executions['t8'].agent.state = kanban.links[0].state = 'working'
       window.dispatchEvent(new Event('focus'))
     }""")
     expect(action).not_to_be_attached()
@@ -931,7 +932,7 @@ def check_kanban_assignment(page):
     assert chat["path"] == "/api/personal/chat"
     body = chat["body"]
     assert len(body.pop("request_id")) == 32
-    assert body == {"message": "请核对这次构建", "agent_id": "devbox/t9", "exclude_context": True,
+    assert body == {"message": "请核对这次构建", "agent_id": "devbox/t9", "exclude_context": True, "root": "fixture-kanban",
                     "board_recipient": {"root": "fixture-kanban", "machine": "devbox", "created_ms": 1700000000001}}
 
 
@@ -979,6 +980,20 @@ def check_personal(page):
     expect(scopes.locator("[aria-pressed=true]")).to_contain_text("通知")
     scopes.get_by_text("跨组会话").click()
     expect(page.locator(".inbox-filters")).to_be_visible()
+    page.locator(".herdr-inbox").get_by_text("用量", exact=True).click()
+    usage = page.locator(".agent-usage-modal")
+    balance = usage.locator(".usage-balance strong")
+    expect(balance).to_have_text("47,778.35")
+    expect(usage.locator(".usage-metrics strong").nth(1)).to_have_text("0")
+    expect(usage.get_by_role("progressbar")).to_have_count(2)
+    expect(usage.get_by_role("progressbar", name="5 小时额度")).to_have_attribute("aria-valuenow", "80")
+    expect(usage.get_by_role("progressbar", name="每周额度")).to_have_attribute("aria-valuenow", "0")
+    expect(usage.locator(".usage-bucket-right strong").last).to_have_text("—")
+    assert balance.evaluate("""el => parseFloat(getComputedStyle(el).fontSize) >
+        parseFloat(getComputedStyle(el.closest('.usage-metrics').querySelector('span:nth-child(2) strong')).fontSize)""")
+    page.keyboard.press("Escape")
+    expect(usage).not_to_be_visible()
+    page.locator(".inbox-trigger").click()
     page.keyboard.press("Escape")
     expect(page.locator(".herdr-inbox")).not_to_be_visible()
     before = canvas.bounding_box()
@@ -1011,6 +1026,11 @@ def check_personal(page):
         }""", {"palette": palette, "theme": theme})
     for width, height in [(1280, 800), (375, 812)]:
         page.set_viewport_size({"width": width, "height": height})
+        # A wrapped toolbar reports its new height through ResizeObserver.
+        page.wait_for_function("""() => {
+            const bar = document.querySelector('.canvas-toolbar')
+            return parseFloat(getComputedStyle(bar).getPropertyValue('--canvas-toolbar-height')) === bar.offsetHeight
+        }""")
         box = panel.bounding_box()
         assert abs(box["x"] + box["width"] / 2 - width / 2) < 1
         assert box["y"] + box["height"] / 2 > height / 2
@@ -2017,6 +2037,8 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
                      '<div id="app"></div><script src="app.js"></script>', encoding="utf8")
     browser = playwright.chromium.launch()
     page = browser.new_page(locale="zh-CN")
+    page.route("http://reader.test/assets/wuwei.svg",
+               lambda route: route.fulfill(path=Path(__file__).resolve().parents[2] / "wuwei.svg", content_type="image/svg+xml"))
     # The card fetches the runtime before the simulated iframe opens the document.
     page.route("http://reader.test/assets/darkline/reader_bg.wasm",
                lambda route: route.fulfill(body=b"\x00asm\x01\x00\x00\x00", content_type="application/wasm"))

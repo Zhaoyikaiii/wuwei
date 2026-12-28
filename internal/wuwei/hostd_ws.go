@@ -24,6 +24,10 @@ type MCPStatusSnapshot struct {
 	TargetVersion  string                   `json:"target_version,omitempty"`
 	Upgrades       map[string]DeviceUpgrade `json:"upgrades,omitempty"`
 	DeviceWarning  bool                     `json:"device_warning,omitempty"`
+	MetricHistory  bool                     `json:"metric_history,omitempty"`
+	MetricAlerts   map[string][]MetricAlert `json:"metric_alerts,omitempty"`
+	Monitor        *MonitorStatus           `json:"monitor,omitempty"`
+	AsOfMS         int64                    `json:"as_of_ms,omitempty"`
 }
 
 type PairRequest struct {
@@ -77,9 +81,10 @@ func UpdateDevice(l *Library, req DeviceRequest) (MCPStatusSnapshot, error) {
 }
 
 func (h *libraryHost) mcpStatus() MCPStatusSnapshot {
-	h.hostdHub.TrackDevices(h.data)
-	devices := h.hostdHub.DeviceSnapshot()
-	s := MCPStatusSnapshot{Devices: devices.Devices, Clients: devices.Clients, Offline: devices.Offline, BundledVersion: hostd.Version, TargetVersion: devices.Target, DeviceWarning: devices.Warning}
+	s := MCPStatusSnapshot{BundledVersion: hostd.Version, MetricHistory: h.data != ""}
+	if h.sampleMonitor(&s) && h.ctx != nil {
+		h.hostdChanged()
+	}
 	s.Upgrades = h.upgradeStatus(s)
 	if info := h.mcpInfo(); info != nil {
 		s.Available, s.Port, s.URL = true, info.Port, info.URL
@@ -89,6 +94,8 @@ func (h *libraryHost) mcpStatus() MCPStatusSnapshot {
 
 func MCPStatus(l *Library) MCPStatusSnapshot { return l.host.mcpStatus() }
 func HostdHub(l *Library, notify func()) *acp.WSHub {
+	l.host.hostdHub.TrackDevices(l.host.data)
+	l.host.startMonitor()
 	l.host.agentMu.Lock()
 	defer l.host.agentMu.Unlock()
 	l.host.onHostdChange = notify
@@ -97,6 +104,7 @@ func HostdHub(l *Library, notify func()) *acp.WSHub {
 
 func (h *libraryHost) hostdWS() http.Handler {
 	h.hostdHub.TrackDevices(h.data)
+	h.startMonitor()
 	// The HTTP server sets its MCP port and credential while building routes.
 	mcp := sync.OnceValue(func() http.Handler {
 		mux := http.NewServeMux()

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"wuwei.local/app/internal/acp"
 )
 
 type ServiceRequest struct {
@@ -20,16 +22,17 @@ type ServiceEvent struct {
 }
 
 type ServiceReport struct {
-	PID        int             `json:"pid,omitempty"`
-	UptimeSec  int64           `json:"uptime_sec"`
-	WS         bool            `json:"ws"`
-	Herdr      bool            `json:"herdr"`
-	MCP        bool            `json:"mcp"`
-	ReleaseKey bool            `json:"release_key"`
-	Tools      map[string]bool `json:"tools,omitempty"`
-	Events     []ServiceEvent  `json:"events,omitempty"`
-	Restarting bool            `json:"restarting,omitempty"`
-	Restarted  bool            `json:"restarted,omitempty"`
+	PID        int                 `json:"pid,omitempty"`
+	UptimeSec  int64               `json:"uptime_sec"`
+	WS         bool                `json:"ws"`
+	Herdr      bool                `json:"herdr"`
+	MCP        bool                `json:"mcp"`
+	Collector  *acp.CollectorStats `json:"collector,omitempty"`
+	ReleaseKey bool                `json:"release_key"`
+	Tools      map[string]bool     `json:"tools,omitempty"`
+	Events     []ServiceEvent      `json:"events,omitempty"`
+	Restarting bool                `json:"restarting,omitempty"`
+	Restarted  bool                `json:"restarted,omitempty"`
 }
 
 func HostdService(l *Library, req ServiceRequest) (ServiceReport, error) {

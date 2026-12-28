@@ -9,6 +9,7 @@ import {
 } from './api'
 import {tr} from './i18n'
 import {Icon} from './Icon'
+import {AgentAvatar} from './AgentAvatar'
 import {Modal} from './Search'
 import {idle, usePersonalTimeline} from './usePersonalTimeline'
 import {PersonalComposer} from './PersonalComposer'
@@ -99,6 +100,10 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
   const chat = timeline ?? idle
   const latestSession = chat.messages.slice().reverse().find(m => m.role === 'user' && (!!m.agent_id || m.status === 'topic'))
   const working = chat.state === 'working'
+  const avatarState = voice.preview?.phase === 'listening' ? 'listen'
+    : connection === 'offline' ? 'sleep'
+    : working && chat.streaming_text ? 'speak'
+    : working || pending ? 'think' : 'idle'
   const accessible = info && !config.error && (activeNote ? !isIgnored(activeNote, info.config.ignored_paths) : !!vaultRoot)
   const excluded = accessible && draft.excludeContext
   const attached = accessible && !excluded && !!activeNote
@@ -260,6 +265,7 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
         <ThreadPrimitive.Root className="personal-chat" data-empty={empty}>
           <header className="personal-top">
             <div className="personal-heading">
+              {info && info.config.companion?.avatar !== 'none' && <AgentAvatar state={avatarState} />}
               <strong>{focused ? 'Wuwei' : tr('个人助手')}</strong>
               {desktop && focused && vaultName && <span className="personal-location">{vaultName}</span>}
               <span className="personal-status" role="status" data-working={working} data-online={connection === 'online'}>

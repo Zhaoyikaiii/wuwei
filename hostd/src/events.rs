@@ -1,7 +1,14 @@
-use crate::proto::pb::{self, host_event::Payload};
+use crate::{
+    metrics::activity::SessionHooks,
+    outbox::Outbox,
+    proto::pb::{self, host_event::Payload},
+    ws_client::valid_terminal,
+};
 use axum::{
     Json, Router,
-    http::StatusCode,
+    extract::Request,
+    http::{StatusCode, header::AUTHORIZATION},
+    middleware::{self, Next},
     routing::{get, post},
 };
 use serde::Deserialize;
@@ -30,6 +37,7 @@ pub(crate) fn now_ms() -> u64 {
 pub struct EventBus(Arc<Inner>);
 
 struct Inner {
+    outbox: Option<(Outbox, SessionHooks)>,
     seq: AtomicU64,
     ring: Mutex<VecDeque<pb::HostEvent>>,
     tx: broadcast::Sender<pb::HostEvent>,
@@ -43,7 +51,21 @@ impl Default for EventBus {
 
 impl EventBus {
     pub fn new() -> Self {
+        Self::build(None)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_outbox(outbox: Outbox) -> Self {
+        Self::collector(outbox, SessionHooks::default())
+    }
+
+    pub(crate) fn collector(outbox: Outbox, hooks: SessionHooks) -> Self {
+        Self::build(Some((outbox, hooks)))
+    }
+
+    fn build(outbox: Option<(Outbox, SessionHooks)>) -> Self {
         Self(Arc::new(Inner {
+            outbox,
             seq: AtomicU64::new(1),
             ring: Mutex::new(VecDeque::with_capacity(CAPACITY)),
             tx: broadcast::channel(512).0,
@@ -51,6 +73,15 @@ impl EventBus {
     }
 
     pub fn publish(&self, mut ev: pb::HostEvent) -> pb::HostEvent {
+        // The remote collector uses the durable queue instead of retaining raw
+        // events in the local gRPC replay ring.
+        if let Some((outbox, _)) = &self.0.outbox {
+            if ev.timestamp_ms == 0 {
+                ev.timestamp_ms = now_ms();
+            }
+            outbox.publish(&ev);
+            return ev;
+        }
         // Keep allocation, insertion and broadcast in the same order across producers.
         let mut ring = self.0.ring.lock().unwrap();
         ev.seq = ev.seq.max(self.0.seq.load(Ordering::Relaxed));
@@ -117,6 +148,10 @@ impl EventBus {
     }
 
     pub fn publish_hook(&self, machine: &str, req: pb::ReportHookEventRequest) -> pb::HostEvent {
+        self.publish(Self::hook_event(machine, req))
+    }
+
+    fn hook_event(machine: &str, req: pb::ReportHookEventRequest) -> pb::HostEvent {
         let payload = match req.hook_name.as_str() {
             "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => {
                 let failed = req.is_error || req.hook_name == "PostToolUseFailure";
@@ -167,14 +202,14 @@ impl EventBus {
                 ..Default::default()
             }),
         };
-        self.publish(pb::HostEvent {
+        pb::HostEvent {
             machine: machine.into(),
             agent_id: req.agent_id,
             agent_kind: req.agent_kind,
             layer: pb::EventSourceLayer::Hook as i32,
             payload: Some(payload),
             ..Default::default()
-        })
+        }
     }
 }
 
@@ -233,22 +268,74 @@ pub async fn start_hook_http_server(
     machine: String,
     bus: EventBus,
 ) -> Result<(SocketAddr, JoinHandle<()>), String> {
+    serve_hooks(addr, machine, bus, None).await
+}
+
+pub(crate) async fn start_collector_hook_server(
+    addr: SocketAddr,
+    machine: String,
+    bus: EventBus,
+    token: String,
+) -> Result<(SocketAddr, JoinHandle<()>), String> {
+    if !addr.ip().is_loopback() || token.trim().is_empty() {
+        return Err("collector hooks require loopback and a token".into());
+    }
+    serve_hooks(addr, machine, bus, Some(token)).await
+}
+
+async fn serve_hooks(
+    addr: SocketAddr,
+    machine: String,
+    bus: EventBus,
+    token: Option<String>,
+) -> Result<(SocketAddr, JoinHandle<()>), String> {
+    if bus.0.outbox.is_some() != token.is_some() {
+        return Err("collector hooks require an authenticated outbox".into());
+    }
     let listener = TcpListener::bind(addr)
         .await
         .map_err(|e| format!("hook bind: {e}"))?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
-    let app = Router::new()
-        .route("/health", get(|| async { Json(json!({"ok":true})) }))
-        .route(
-            "/hook",
-            post(move |Json(h): Json<Hook>| async move {
-                if h.hook_name.trim().is_empty() {
+    let mut app = Router::new().route(
+        "/hook",
+        post(move |Json(h): Json<Hook>| async move {
+            if h.hook_name.trim().is_empty() {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            let seq = if let Some((outbox, hooks)) = &bus.0.outbox {
+                if !valid_terminal(&h.agent_id) {
                     return Err(StatusCode::BAD_REQUEST);
                 }
-                let ev = bus.publish_hook(&machine, h.into());
-                Ok(Json(json!({"ok":true,"seq":ev.seq})))
-            }),
-        );
+                let received = now_ms();
+                hooks.record(&h.agent_id, &h.agent_kind, &h.session_id, received);
+                let mut event = EventBus::hook_event(&machine, h.into());
+                event.timestamp_ms = received;
+                outbox
+                    .commit_hook(&event)
+                    .await
+                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+            } else {
+                bus.publish_hook(&machine, h.into()).seq
+            };
+            Ok(Json(json!({"ok":true,"seq":seq})))
+        }),
+    );
+    if let Some(token) = token {
+        let expected = format!("Bearer {token}");
+        app = app.layer(middleware::from_fn(move |req: Request, next: Next| {
+            let authenticated = req
+                .headers()
+                .get(AUTHORIZATION)
+                .is_some_and(|v| v.as_bytes() == expected.as_bytes());
+            async move {
+                if !authenticated {
+                    return Err(StatusCode::UNAUTHORIZED);
+                }
+                Ok(next.run(req).await)
+            }
+        }));
+    }
+    let app = app.route("/health", get(|| async { Json(json!({"ok":true})) }));
     let task = tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, app).await {
             eprintln!("hook server: {e}");
@@ -348,6 +435,86 @@ mod tests {
         assert!(EventBus::matches_filter(&ev, &req));
         ev.layer = pb::EventSourceLayer::Process as i32;
         assert!(!EventBus::matches_filter(&ev, &req));
+    }
+
+    #[tokio::test]
+    async fn collector_requires_auth_and_only_confirms_sqlite_commits() {
+        let dir = tempfile::tempdir().unwrap();
+        let device = "x".repeat(26);
+        let queue = Outbox::open(dir.path(), &device).unwrap();
+        let bus = EventBus::with_outbox(queue.clone());
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        let addr = "127.0.0.1:0".parse().unwrap();
+        assert!(
+            start_hook_http_server(addr, "m".into(), bus.clone())
+                .await
+                .is_err()
+        );
+        let (addr, server) = start_collector_hook_server(addr, "m".into(), bus, token.clone())
+            .await
+            .unwrap();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let url = format!("http://{addr}/hook");
+        let request = |id: &str| {
+            client.post(&url).json(&json!({
+                "hook_event_name":"PreToolUse", "tool_name":"Read", "agent_id":id,
+                "tool_input":{"path":"private/path"}, "tool_use_id":"private-id",
+            }))
+        };
+        for unauthenticated in [request("t1"), request("t1").bearer_auth("bad")] {
+            assert_eq!(
+                unauthenticated.send().await.unwrap().status(),
+                StatusCode::UNAUTHORIZED
+            );
+        }
+        let post = |id: &str| request(id).bearer_auth(&token).send();
+        assert_eq!(
+            post("other/t1").await.unwrap().status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(queue.stats()["pending"], 0);
+        let db =
+            rusqlite::Connection::open(dir.path().join(format!("hostd-outbox-{device}.sqlite3")))
+                .unwrap();
+        // A separate writer holds the lock. The server must still run on this
+        // single-threaded Tokio runtime and wait for commit before responding.
+        db.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let response = post("t1");
+        tokio::pin!(response);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(30), &mut response)
+                .await
+                .is_err()
+        );
+        db.execute_batch("COMMIT").unwrap();
+        let receipt: Value = response
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(receipt, json!({"ok":true,"seq":1}));
+        let count = || {
+            db.query_row("SELECT count(*) FROM events", [], |row| {
+                row.get::<_, u32>(0)
+            })
+            .unwrap()
+        };
+        assert_eq!(count(), 1);
+        db.execute_batch(
+            "CREATE TRIGGER fail BEFORE INSERT ON events
+            BEGIN SELECT RAISE(ABORT, 'test failure'); END",
+        )
+        .unwrap();
+        assert_eq!(
+            post("t1").await.unwrap().status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(count(), 1);
+        assert_eq!(queue.stats(), json!({"pending":1,"dropped":1,"failures":1}));
+        server.abort();
     }
 
     #[tokio::test]

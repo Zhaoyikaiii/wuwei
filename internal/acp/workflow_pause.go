@@ -225,7 +225,7 @@ func finishPause(pause remotePause, uncertain bool, err error) (workflowPause, e
 
 func (m *Manager) pauseWSWorkflow(ctx context.Context, machine string, snap herdrTermSnap) (workflowPause, error) {
 	signal := func(ctx context.Context, name string) (bool, error) {
-		c := &wsTerminal{peer: m.opts.Hub.peer(machine)}
+		c := &wsTerminal{peer: m.opts.Hub.executionPeer(machine)}
 		current, err := c.getTerminal(ctx, snap.Address)
 		if err != nil {
 			return false, err

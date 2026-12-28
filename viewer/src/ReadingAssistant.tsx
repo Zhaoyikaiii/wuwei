@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react'
 import {createPortal} from 'react-dom'
 import {AgentCard} from './AgentCard'
+import {ConversationAvatar} from './AgentAvatar'
 import type {AgentController} from './useAgentCards'
 import type {Board} from './WalkLayer'
 import {tr} from './i18n'
@@ -15,7 +16,7 @@ export function AssistantTrigger({controller}: {controller: AgentController}) {
   return <button className="icon-button reading-assistant-trigger" title={title} aria-label={title}
     aria-expanded={!!bubbleId} aria-controls={bubbleId ? 'reading-assistant' : undefined}
     data-running={controller.cards.some(c => c.conversation && c.turnId)}
-    onClick={() => bubbleId ? collapseBubble() : showBubble()}><Icon name="sparkles" /></button>
+    onClick={() => bubbleId ? collapseBubble() : showBubble()}><Icon name="reading" /></button>
 }
 
 export function ReadingAssistant({board, controller}: {board: Board; controller: AgentController}) {
@@ -74,6 +75,7 @@ export function ReadingAssistant({board, controller}: {board: Board; controller:
           }
         }} />}
       <header>
+        <ConversationAvatar card={current} />
         <strong>{tr('阅读助手')}</strong>
         {conversations.length > 1 && <select aria-label={tr('切换对话')} value={current.id} onChange={e => showBubble(e.currentTarget.value)}>
           {conversations.map((c, index) => <option key={c.id} value={c.id}>
@@ -83,7 +85,7 @@ export function ReadingAssistant({board, controller}: {board: Board; controller:
         <span />
         <button className="icon-button" aria-label={tr('新对话')} title={tr('新对话')} onClick={newBubble}><Icon name="plus" /></button>
         <button className="icon-button" aria-label={tr('停靠左侧')} title={tr('停靠左侧')} onClick={() => moveAssistant(current.id, 'left')}><Icon name="panelLeft" /></button>
-        <button className="icon-button" aria-label={switchLabel} title={switchLabel} onClick={() => moveAssistant(current.id, docked ? 'center' : 'right')}><Icon name={docked ? 'sparkles' : 'panelRight'} /></button>
+        <button className="icon-button" aria-label={switchLabel} title={switchLabel} onClick={() => moveAssistant(current.id, docked ? 'center' : 'right')}><Icon name={docked ? 'message' : 'panelRight'} /></button>
         <button className="icon-button" aria-label={tr('收起对话')} title={tr('收起对话') + ' (Esc)'} onClick={collapseBubble}><Icon name={docked ? 'right' : 'down'} /></button>
       </header>
       <AgentCard key={current.tabId} card={current} active vaultRoot={board.walk.root}

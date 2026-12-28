@@ -17,7 +17,7 @@ import {
 } from './workflows'
 
 const traceNodeIcon: Record<AgentTraceNode['kind'], string> = {
-  thought: 'sparkles',
+  thought: 'message',
   command: 'terminal',
   file: 'file',
   mcp: 'network',
@@ -669,7 +669,7 @@ export function WorkflowRunsView({
                 <Icon name="workflow" />{tr('AI 建议方向')}
               </button>
               <button disabled={!history.ready} type="button" className="plain-button wf-ai-btn" onClick={() => openThread()}>
-                <Icon name="sparkles" />{tr('自定义跟进')}
+                {tr('自定义跟进')}
               </button>
               {(active.alert || resolved) && <button type="button" disabled={savingResolution}
                 className={resolved ? 'plain-button' : 'primary-button'} onClick={() => void setResolved(active, !resolved)}>

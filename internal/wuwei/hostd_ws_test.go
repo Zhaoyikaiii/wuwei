@@ -275,7 +275,7 @@ func TestHostdWSRust(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(home, "Session Directory"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	hints := directoryQuery{Machine: &m.Name, ConnectedMS: m.ConnectedMS, Dir: "~", Prefix: "sess"}
+	hints := DirectoryQuery{Machine: &m.Name, ConnectedMS: m.ConnectedMS, Dir: "~", Prefix: "sess"}
 	if got, err := h.suggestDirectories(ctx, hints); err != nil || filepath.Clean(got.Dir) != home || len(got.Names) != 1 || got.Names[0] != "Session Directory" {
 		t.Fatalf("remote directories %+v %v", got, err)
 	}

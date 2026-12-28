@@ -11,6 +11,26 @@ import (
 	"testing"
 )
 
+func TestDesktopSuggestDirectories(t *testing.T) {
+	l := desktopLibrary(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if err := os.Mkdir(filepath.Join(home, "Work"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	server := ""
+	q := DirectoryQuery{Machine: &server, Dir: filepath.FromSlash("~/"), Prefix: "wo"}
+	got, err := SuggestDirectories(t.Context(), l, q)
+	if err != nil || got.Dir != home || !slices.Equal(got.Names, []string{"Work"}) {
+		t.Fatalf("desktop directories %+v %v", got, err)
+	}
+	q.Machine = nil
+	if _, err := SuggestDirectories(t.Context(), l, q); err == nil {
+		t.Fatal("missing target defaulted to the server")
+	}
+}
+
 func TestHostdWSDirectoryHints(t *testing.T) {
 	h := testLibrary(t, nil, "", false)
 	base := t.TempDir()
@@ -35,7 +55,7 @@ func TestHostdWSDirectoryHints(t *testing.T) {
 			t.Fatalf("%s: %d %s", body, resp.Code, resp.Body.String())
 		}
 		if code == 200 {
-			var got directoryResult
+			var got DirectoryResult
 			if err := json.Unmarshal(resp.Body.Bytes(), &got); err != nil || got.Dir != base || !slices.Equal(got.Names, names) {
 				t.Fatalf("unexpected %s", resp.Body.String())
 			}

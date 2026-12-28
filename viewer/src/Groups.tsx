@@ -177,6 +177,10 @@ export function GroupBar({walk, live, background, cards, show, history, saveSnap
           )
         })}
       </div>
+      <button type="button" className="icon-button group-add-btn" aria-label={tr('新建工作组')} title={tr('新建工作组')}
+        onClick={() => { setExpanded(false); show({type: 'new'}) }}>
+        <Icon name="plus" />
+      </button>
       {expanded && <GroupNotes walk={walk} cards={cards} close={closeNotes} />}
       {menu && target && <ContextMenu point={menu} dismiss={setMenu} label={groupLabel(target)} actions={[
         {label: tr('工作组设置'), icon: 'settings', run: () => show({type: 'edit', groupId: target.id})},

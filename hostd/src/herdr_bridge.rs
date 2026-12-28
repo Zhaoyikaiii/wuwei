@@ -21,7 +21,7 @@ use std::{
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
     process::{Child, Command},
-    sync::{mpsc, oneshot},
+    sync::{Notify, mpsc, oneshot},
     task::JoinHandle,
     time::timeout,
 };
@@ -199,6 +199,7 @@ pub(crate) struct Rpc {
     tx: mpsc::Sender<Frame>,
     routes: Arc<Mutex<Routes>>,
     next: AtomicU64,
+    retire: Arc<Notify>,
 }
 
 struct Pending<'a>(&'a Rpc, u64);
@@ -233,6 +234,12 @@ impl Rpc {
 
     pub(crate) async fn closed(&self) {
         self.tx.closed().await
+    }
+
+    // An unresponsive connection can still have an open pipe. End only this
+    // transport and fail its pending calls, leaving the core and holders alone.
+    pub(crate) fn retire(&self) {
+        self.retire.notify_one();
     }
 
     pub(crate) async fn connect_at(path: &Path) -> Result<Arc<Self>, String> {
@@ -298,11 +305,13 @@ impl Rpc {
         let routes = Arc::new(Mutex::new(Routes::default()));
         let (tx, mut rx) = mpsc::channel::<Frame>(128);
         let writer = tx.downgrade();
+        let retire = Arc::new(Notify::new());
         let rpc = Arc::new(Rpc {
             local,
             tx,
             routes: routes.clone(),
             next: AtomicU64::new(2),
+            retire: retire.clone(),
         });
         tokio::spawn(async move {
             let read_loop = async {
@@ -326,7 +335,11 @@ impl Rpc {
                 }
                 Ok::<(), String>(())
             };
-            let end = tokio::select! {r=read_loop=>r,r=write_loop=>r};
+            let end = tokio::select! {
+                r = read_loop => r,
+                r = write_loop => r,
+                () = retire.notified() => Ok(()),
+            };
             rx.close();
             let reason = end.err().unwrap_or_else(|| DISCONNECTED.into());
             let old = std::mem::take(&mut *routes.lock().unwrap());
@@ -1532,6 +1545,19 @@ mod tests {
         .write(peer)
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn retiring_stalled_connection_fails_pending_jobs() {
+        let (rpc, mut peer) = pair().await;
+        let call = rpc.call("terminal.get", json!({"terminal":"t1"}));
+        let server = async {
+            request(&mut peer).await;
+            rpc.retire();
+            timeout(Duration::from_secs(1), rpc.closed()).await.unwrap();
+        };
+        let (result, ()) = tokio::join!(call, server);
+        assert!(result.is_err());
     }
 
     #[tokio::test]

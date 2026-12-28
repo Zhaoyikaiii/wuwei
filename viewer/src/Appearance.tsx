@@ -20,17 +20,17 @@ export function Appearance() {
       <LanguageSelect />
       <section className="canvas-options">
         <h3>{tr('画布')}</h3>
-        <label title={hint}><input type="checkbox" checked={graph} onChange={e => setCanvasOption('graph', e.target.checked)} />{tr('显示脑图')}</label>
-        <label title={hint}><input type="checkbox" checked={labels} onChange={e => setCanvasOption('labels', e.target.checked)} />{tr('显示标题')}</label>
-        <label title={hint}><input type="checkbox" checked={grid} onChange={e => setCanvasOption('grid', e.target.checked)} />{tr('背景点阵')}</label>
-        <label title={hint}><input type="checkbox" checked={minimap} onChange={e => setCanvasOption('minimap', e.target.checked)} />{tr('导航缩略图')}</label>
+        <label title={hint}><input type="checkbox" checked={graph} onChange={e => setCanvasOption('graph', e.target.checked)} /><span>{tr('显示脑图')}</span></label>
+        <label title={hint}><input type="checkbox" checked={labels} onChange={e => setCanvasOption('labels', e.target.checked)} /><span>{tr('显示标题')}</span></label>
+        <label title={hint}><input type="checkbox" checked={grid} onChange={e => setCanvasOption('grid', e.target.checked)} /><span>{tr('背景点阵')}</span></label>
+        <label title={hint}><input type="checkbox" checked={minimap} onChange={e => setCanvasOption('minimap', e.target.checked)} /><span>{tr('导航缩略图')}</span></label>
       </section>
       <section className="palette-list" role="radiogroup" aria-label={tr('配色方案')}>
         <h3>{tr('配色方案')}</h3>
         {Object.entries(palettes).map(([id, label]) => (
           <label key={id} title={hint}>
             <input type="radio" name="palette" checked={id === palette} onChange={() => setPalette(id as Palette)} />
-            {label}
+            <span>{label}</span>
             <span className="palette-sample" data-palette={id} aria-hidden="true">
               <i /><i /><i /><i /><i />
             </span>

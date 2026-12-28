@@ -12,15 +12,16 @@ test('MCP status shows the server and live WebSocket clients', () => {
   assert.equal(summarizeMCPStatus(null).tone, 'off')
   assert.equal(summarizeMCPStatus({available:false, clients:[peer]}).tone, 'error')
   assert.equal(summarizeMCPStatus({available:true, clients:[]}).label, 'MCP')
-  const connected = summarizeMCPStatus({available:true, clients:[peer]})
+  const connected = summarizeMCPStatus({available:true, clients:[peer, {...peer, name:'probe', collect_only:true}]})
   assert.equal(connected.tone, 'ok')
   assert.match(connected.label, /1/)
+  assert.doesNotMatch(connected.tooltip, /probe/)
   assert.match(connected.tooltip, /workspace .*WS .*127.0.0.1:53717/)
 })
 
 test('automatic MCP repair is scoped to the connected client, deduplicated and verified', async t => {
   assert.equal(managedClient(peer), true)
-  for (const override of [{transport:'local'}, {mcp_port:0}, {state:'connecting'}]) {
+  for (const override of [{transport:'local'}, {mcp_port:0}, {state:'connecting'}, {collect_only:true}]) {
     assert.equal(managedClient({...peer, ...override}), false)
   }
   const key = repairKey(peer, 'codex')

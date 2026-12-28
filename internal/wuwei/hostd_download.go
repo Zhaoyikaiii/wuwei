@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/mod/semver"
 	"wuwei.local/app/hostd"
 )
 
@@ -29,10 +30,12 @@ var installerPlatforms = map[string]struct{ system, arch string }{
 }
 
 type HostdInstallers struct {
-	Version      string   `json:"version"`
-	Platforms    []string `json:"platforms"`
-	DirectServer string   `json:"direct_server,omitempty"`
-	DirectCA     bool     `json:"direct_ca,omitempty"`
+	Version              string   `json:"version"`
+	Platforms            []string `json:"platforms"`
+	SupportsCollectOnly  bool     `json:"supports_collect_only,omitempty"`
+	SupportsAgentDetails bool     `json:"supports_agent_details,omitempty"`
+	DirectServer         string   `json:"direct_server,omitempty"`
+	DirectCA             bool     `json:"direct_ca,omitempty"`
 }
 
 // Only the administrator's endpoint serves bootstrap files. A separate proxy
@@ -79,6 +82,8 @@ func (h *libraryHost) installerVersion() string {
 func (h *libraryHost) installers() HostdInstallers {
 	addr, ca := h.directEndpoint()
 	info := HostdInstallers{Version: h.installerVersion(), Platforms: []string{}, DirectServer: addr, DirectCA: len(ca) > 0}
+	info.SupportsCollectOnly = semver.Compare("v"+info.Version, "v0.1.7") >= 0
+	info.SupportsAgentDetails = semver.Compare("v"+info.Version, "v0.1.8") >= 0
 	for id, platform := range installerPlatforms {
 		if _, err := hostd.ReadRelease(h.releaseRoot(), info.Version, platform.system, platform.arch); err == nil {
 			info.Platforms = append(info.Platforms, id)

@@ -15,8 +15,8 @@
 :is(.project-hub,.project-delay) h2{font-size:14px;letter-spacing:-.015em;font-weight:600;margin:0 auto 0 0;white-space:nowrap}
 :is(.project-hub,.project-delay) .icon-button{flex:none;width:28px;height:28px}
 :is(.project-hub,.project-delay) :is(select,input:not([type=checkbox]),textarea){
-  min-width:0;max-width:100%;height:30px;border:1px solid var(--hairline);border-radius:var(--r-sm);
-  color:var(--ink);background:transparent;padding:4px 8px;font:inherit;
+  min-width:0;max-width:100%;height:30px;border:1px solid var(--line-control);border-radius:var(--r-xs);
+  color:var(--ink);background:var(--paper);padding:4px 8px;font:inherit;
 }
 .project-hub header select{max-width:46%}
 .project-delay>div,.project-deps,.project-session{flex-wrap:wrap}

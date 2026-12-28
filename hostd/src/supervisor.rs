@@ -72,7 +72,13 @@ pub(crate) async fn confirm(monitor: &std::sync::Arc<Monitor>) -> Result<(), ()>
     if !TRIAL.load(Ordering::Acquire) {
         return Ok(());
     }
-    if !monitor.health(true).await.herdr {
+    // Collection can run degraded. A replacement must still pass the original
+    // healthy startup checks before the previous executable can be removed.
+    if !monitor.hook_ready()
+        || !monitor.outbox.available()
+        || monitor.bound_port() == 0
+        || !monitor.health(true).await.herdr
+    {
         return Err(());
     }
     writeln!(std::io::stdout().lock(), "{}", env!("CARGO_PKG_VERSION")).map_err(|_| ())?;

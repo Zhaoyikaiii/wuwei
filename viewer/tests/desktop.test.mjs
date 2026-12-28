@@ -277,7 +277,7 @@ test('views, workflows, terminal and settings share one sidebar width and close 
 })
 
 test('canvas preferences restore independently and still work without storage', async t => {
-  const storage = new Map([['wuwei.canvas.grid', 'false']])
+  const storage = new Map()
   globalThis.matchMedia = () => ({matches: false})
   globalThis.document = {documentElement: {dataset: {}}}
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
@@ -298,6 +298,10 @@ test('canvas preferences restore independently and still work without storage', 
     return [graph, labels, grid, minimap]
   }
   assert.deepEqual(options(), [true, true, false, true])
+  useView.getState().setCanvasOption('grid', true)
+  const withGrid = await import('../src/store.ts?with-grid')
+  assert.equal(withGrid.useView.getState().grid, true)
+  useView.getState().setCanvasOption('grid', false)
   // 普通编辑保持阅读位置，主动开启打字机滚动后才居中。
   assert.equal(useView.getState().typewriter, false)
   useView.getState().setCanvasOption('typewriter', true)
@@ -312,5 +316,6 @@ test('canvas preferences restore independently and still work without storage', 
   assert.deepEqual(options(), [false, false, true, true])
   local.getItem = () => { throw new Error('storage disabled') }
   const unavailable = await import('../src/store.ts?no-storage')
+  assert.equal(unavailable.useView.getState().grid, false)
   assert.equal(unavailable.useView.getState().typewriter, false)
 })

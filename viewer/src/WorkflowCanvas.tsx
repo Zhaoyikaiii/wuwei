@@ -7,7 +7,7 @@ import type {WorkflowEdge, WorkflowPlan} from './mygo'
 
 export const blocks: Block[] = ['trigger', 'guard', 'scaffold', 'set_property', 'agent_prompt']
 export const blockIcon: Record<Block, string> = {
-  trigger: 'bolt', guard: 'funnel', scaffold: 'file', set_property: 'edit', agent_prompt: 'sparkles', exec: 'terminal',
+  trigger: 'bolt', guard: 'funnel', scaffold: 'file', set_property: 'edit', agent_prompt: 'message', exec: 'terminal',
 }
 export const blockLabel = (kind: Block) => ({
   trigger: tr('触发器'), guard: tr('条件'), scaffold: tr('创建关联笔记'), set_property: tr('设置属性'), agent_prompt: tr('智能体提示'), exec: tr('命令钩子'),

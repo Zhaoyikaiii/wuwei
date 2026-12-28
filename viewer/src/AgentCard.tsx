@@ -14,15 +14,15 @@ import type {AgentCardState, AgentController, AgentMessage} from './useAgentCard
 import {HerdrScreen} from './HerdrScreen'
 
 const notePrompts = () => [
-  ['help', tr('通俗解释'), tr('用通俗的语言解释这篇笔记的背景、核心观点和关键结论，并说明其中的专业术语。')],
-  ['layers', tr('分步讲解'), tr('从直觉和类比开始，分步骤讲解这篇笔记的关键机制。最后出两道小题帮我检验理解。')],
-  ['network', tr('梳理关联'), tr('请用 inspect_graph 查看前置和关联笔记，梳理这篇笔记在知识库中的位置。')],
-  ['list', tr('提炼待办'), tr('请提炼这篇笔记的核心结论、关键决策和待跟进事项。')],
+  [tr('通俗解释'), tr('用通俗的语言解释这篇笔记的背景、核心观点和关键结论，并说明其中的专业术语。')],
+  [tr('分步讲解'), tr('从直觉和类比开始，分步骤讲解这篇笔记的关键机制。最后出两道小题帮我检验理解。')],
+  [tr('梳理关联'), tr('请用 inspect_graph 查看前置和关联笔记，梳理这篇笔记在知识库中的位置。')],
+  [tr('提炼待办'), tr('请提炼这篇笔记的核心结论、关键决策和待跟进事项。')],
 ]
 const vaultPrompts = () => [
-  ['search', tr('概览主题'), tr('先用 describe_schema 了解知识库结构，再帮我概览核心主题和孤立笔记。')],
-  ['link', tr('检查双链'), tr('请检查当前打开的笔记，列出可以补充的双链和属性。')],
-  ['list', tr('整理大纲'), tr('基于知识库里的现有笔记，整理一份导航大纲建议。')],
+  [tr('概览主题'), tr('先用 describe_schema 了解知识库结构，再帮我概览核心主题和孤立笔记。')],
+  [tr('检查双链'), tr('请检查当前打开的笔记，列出可以补充的双链和属性。')],
+  [tr('整理大纲'), tr('基于知识库里的现有笔记，整理一份导航大纲建议。')],
 ]
 
 function resolveVaultNote(rawHref: string, labelText: string, vaultRoot: string, cards: Map<string, GlobalNode>): string | null {
@@ -122,7 +122,7 @@ function MessageItem({msg, vaultRoot, cards, sourcePath, providerLabel, openNote
             </button>
           ) : (
             <button type="button" className="agent-msg-btn primary" title={sourcePath ? tr('保存为知识库笔记，可选与「{0}」建立关联', cards.get(sourcePath)?.title || sourcePath) : tr('保存为知识库笔记')} onClick={() => onSaveNote(msg)}>
-              <Icon name="sparkles" /><span>{sourcePath ? tr('存为关联笔记') : tr('存为知识库笔记')}</span>
+              <Icon name="file" /><span>{sourcePath ? tr('存为关联笔记') : tr('存为知识库笔记')}</span>
             </button>
           )}
           <button type="button" className="agent-msg-btn" title={tr('复制 {0} 回复原文', providerLabel)} onClick={() => { void copyText(msg.text); setCopied(true); setTimeout(() => setCopied(false), 1500) }}>
@@ -158,6 +158,10 @@ export function AgentCard({card, liveTerm, active, vaultRoot, controller, cards,
 
   const viewing = !!card.terminal && !!card.sessionId && !!card.generation
   const source = card.sendContext && contextPath ? (cards.get(contextPath)?.title || contextPath) : ''
+  const placeholder = viewing ? tr('发送到 {0}…', card.terminal)
+    : !card.sendContext ? tr('提问')
+    : card.selection ? tr('这段选文的依据是什么？')
+    : source ? tr('这篇笔记有哪些待办事项？') : tr('哪些笔记还没有建立关联？')
   const prompts = source ? notePrompts() : vaultPrompts()
   const locked = busy || card.policyPending || card.status === 'connecting'
   useEffect(() => {
@@ -206,7 +210,7 @@ export function AgentCard({card, liveTerm, active, vaultRoot, controller, cards,
               <p>{source || tr('搜索笔记、梳理关系，或直接提问。')}</p>
             </div>
             <div className="agent-starters">
-              {prompts.map(([icon, label, text]) => <button key={label} type="button" className="agent-starter" onClick={() => suggest(text)}><Icon name={icon} />{label}</button>)}
+              {prompts.map(([label, text]) => <button key={label} type="button" className="agent-starter" onClick={() => suggest(text)}>{label}</button>)}
             </div>
             {providerInfo && !providerInfo.available && (
               <div className="agent-provider-note" data-ok="false">
@@ -257,7 +261,7 @@ export function AgentCard({card, liveTerm, active, vaultRoot, controller, cards,
             {source && contextPath && <button type="button" className="agent-source" title={contextPath} onClick={() => openNote(contextPath)}><Icon name="file" /><span>{source}</span></button>}
             {card.sendContext && !card.sourcePath && openNotes.length > 1 && <span>{tr('{0} 篇', Math.min(openNotes.length, 12))}</span>}
           </div>
-          <textarea ref={inputRef} rows={2} aria-label={tr('提问')} placeholder={viewing ? tr('发送到 {0}…', card.terminal) : source ? tr('问问这篇笔记…') : tr('有什么想问的？')}
+          <textarea ref={inputRef} rows={2} aria-label={tr('提问')} placeholder={placeholder}
             value={input} onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); submitPrompt() } }} />
           <div className="agent-toolbar">

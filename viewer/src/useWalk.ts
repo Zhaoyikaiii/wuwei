@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {native, syncWorkspaceState, type HerdrMachine, type WorkspaceTerminalSnapshot} from './api.ts'
 import {place, placeInView, type Rect} from './boardGeometry.ts'
+import {placementViewport} from './boardViewport.ts'
 import {readVisits, recordVisits, snapshotsKey, visitChanges, visitsKey} from './workspaceHistory.ts'
 import {readingKey} from './portableWorkspace.ts'
 import type {Camera, Point} from './graphDrawing'
@@ -63,6 +64,7 @@ export function useWalk(root: string) {
   const restoreCamera = useRef<{id: string; cam: Camera} | undefined>(undefined)
   const pending = useRef<GroupState | null>(null), syncNow = useRef(false)
   const viewportCenter = useRef({x: 0, y: 0, width: window.innerWidth, height: window.innerHeight})
+  const plot = useRef<HTMLDivElement>(null)
   const runtimeMeta = useRef<{machines?: HerdrMachine[]; terminals?: WorkspaceTerminalSnapshot[]}>({})
 
   const flush = useCallback(() => {
@@ -108,7 +110,7 @@ export function useWalk(root: string) {
     const walk = (apply: (s: WalkState) => WalkState) => update((p) => groups.updateWalk(p, apply))
     const reveal = (path: string, {from, point, reverse}: Placement, anchor?: Point) => {
       const w = Math.max(282, Math.min(396, window.innerWidth - 32)), h = Math.max(270, Math.min(470, window.innerHeight - 190))
-      const view = viewportCenter.current
+      const view = placementViewport(plot.current, viewportCenter.current)
       walk((prev) => openCard(prev, path, from, (list, src) => {
         if (point) return {x: point.x - w / 2, y: point.y - h / 2, w, h}
         if (src) return place(list, src, w, h)
@@ -116,7 +118,7 @@ export function useWalk(root: string) {
       }, reverse, !!point))
     }
     return {
-      viewportCenter, camera, restoreCamera, importedViews, flush,
+      plot, viewportCenter, camera, restoreCamera, importedViews, flush,
       importGroups: (incoming: groups.Group[], active: string) => {
         // 从库中恢复时，未列出的本机组不参与下一次写回。保留本机记录和快照。
         const before = previousGroups.current

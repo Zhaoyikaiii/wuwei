@@ -419,7 +419,7 @@ func (m *Manager) Herdr(vaultRoot, groupID string) HerdrStatus {
 	st.Available = true
 	roster.wg.Wait()
 	for i, p := range roster.peers {
-		st.Machines = append(st.Machines, p.machine)
+		st.Machines = append(st.Machines, p.status())
 		for _, t := range roster.lists[i] {
 			if (t.State == "" || t.State == "live") && matchesWorkspace(t, vaultRoot, strings.TrimSpace(groupID)) {
 				st.Terminals = append(st.Terminals, toHerdrTerminal(t, ""))
@@ -670,7 +670,7 @@ func herdrPromptFlag(arg string) bool {
 
 func (m *Manager) spawnHerdr(ctx context.Context, req SpawnHerdrRequest) (HerdrTerminal, error) {
 	machine := strings.TrimSpace(req.Machine)
-	peer := m.opts.Hub.peer(machine)
+	peer := m.opts.Hub.executionPeer(machine)
 	var c *herdrRPC
 	var err error
 	if peer == nil && machine != "" && machine != "local" {
@@ -754,10 +754,11 @@ func (m *Manager) spawnHerdr(ctx context.Context, req SpawnHerdrRequest) (HerdrT
 			}
 		}()
 		if peer != nil {
-			if peer.machine.MCPPort == 0 {
+			base := peer.status().MCPURL()
+			if base == "" {
 				return HerdrTerminal{}, errors.New("客户端未启动 MCP 代理")
 			}
-			grant.URL = peer.machine.MCPURL() + "/workspace"
+			grant.URL = base + "/workspace"
 		}
 		labels["wuwei_binding"] = rand.Text()
 		env = workspaceGrantEnv(grant, req.GroupID, access)

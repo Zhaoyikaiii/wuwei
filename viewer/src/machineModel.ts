@@ -1,6 +1,10 @@
 import type {HerdrInboxItem, HerdrMachine} from './mygo'
 import {isLiveTerminal} from './agentLabels.ts'
 
+export const deviceBytes = (n: number) => n >= 2 ** 30 ? (n / 2 ** 30).toFixed(1) + ' GiB' : Math.round(n / 2 ** 20) + ' MiB'
+export const deviceUptime = (s: number) => s < 60 ? s + ' s' : s < 3600 ? Math.floor(s / 60) + ' min' :
+  Math.floor(s / 3600) + ' h ' + Math.floor(s / 60) % 60 + ' min'
+
 export function platform(m?: HerdrMachine) {
   const os = m?.os
   if (os === 'darwin' || os === 'macos') return 'macOS'
@@ -17,6 +21,10 @@ export function platformDetails(m?: HerdrMachine) {
 
 export function machineOption(m: HerdrMachine) {
   return [m.name, platform(m)].filter(Boolean).join(' · ')
+}
+
+export function terminalHost(m: HerdrMachine) {
+  return m.state === 'connected' && !m.collect_only && m.metrics?.collector?.herdr !== false
 }
 
 export function terminalCounts(rows: HerdrInboxItem[], connected: ReadonlySet<string>) {

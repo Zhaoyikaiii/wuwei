@@ -10,13 +10,14 @@ const platforms = [
   ['macos-x64', 'macOS · Intel'], ['linux-arm64', 'Linux · arm64'],
 ]
 
-function installCommand(platform: string, url: string, ca: boolean, port: string, code: string) {
+function installCommand(platform: string, url: string, ca: boolean, port: string, code: string, collectOnly: boolean, details: boolean) {
   // Only allow shell-safe endpoint characters, including for PowerShell.
   if (!/^wss:\/\/[a-zA-Z0-9.-]+(?::[0-9]{1,5})?\/api\/hostd\/ws$/.test(url) ||
     !/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535 || !/^[A-Za-z0-9]{26,128}$/.test(code)) return ''
   const exe = platform === 'windows-x64' ? '.\\wuwei-hostd.exe' : './wuwei-hostd'
   return exe + ' install --server ' + url + (ca ? ' --ca wuwei-hostd-ca.pem' : '') +
-    (port === '4318' ? '' : ' --mcp-port ' + port) + ' --pair ' + code
+    (port === '4318' ? '' : ' --mcp-port ' + port) + (collectOnly ? ' --collect-only' : '') +
+    (details ? ' --agent-details' : '') + ' --pair ' + code
 }
 
 function OneTimeCommand({pair, command, reset}: {pair: PairCode; command: string; reset: () => void}) {
@@ -49,6 +50,8 @@ export function DevicePairing({snapshot, done}: {snapshot: MCPStatusSnapshot; do
   const [name, setName] = useState('')
   const [platform, setPlatform] = useState('')
   const [port, setPort] = useState('4318')
+  const [collectOnly, setCollectOnly] = useState(false)
+  const [details, setDetails] = useState(false)
   const [mode, setMode] = useState('')
   const [custom, setCustom] = useState('')
   const [pair, setPair] = useState<PairCode>()
@@ -62,9 +65,12 @@ export function DevicePairing({snapshot, done}: {snapshot: MCPStatusSnapshot; do
   const target = platform || available[0]?.[0] || platforms[0][0]
   const paired = snapshot.devices?.some(d => d.name === name)
   const valid = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$/.test(name) && !['local', '__local__'].includes(name)
-  const ready = installCommand(target, server, ca, port, 'a'.repeat(26))
+  const command = (code: string) => installCommand(target, server, ca, port, code, collectOnly, details)
+  const ready = command('a'.repeat(26))
+  const unsupported = details && !data?.supports_agent_details ? tr('Agent 详情需要 hostd 0.1.8 或更高版本。') :
+    collectOnly && !data?.supports_collect_only ? tr('仅采集模式需要 hostd 0.1.7 或更高版本。') : ''
   async function issue() {
-    if (pending || !ready || !valid || paired) return
+    if (pending || !ready || !valid || paired || unsupported) return
     setFailure('')
     setPending(true)
     try { setPair(await agentApi.pairDevice({name})) }
@@ -97,10 +103,27 @@ export function DevicePairing({snapshot, done}: {snapshot: MCPStatusSnapshot; do
         ? <a download className="plain-button" href={agentApi.installerURL(target)}>{tr('下载安装包')} <code>{data.version}</code></a>
         : <p>{error ? errorText(error) : !data ? tr('正在读取状态…') : tr('请使用管理员提供的安装包。')}</p>}
       <p>{tr('解压到固定可写目录，保留程序和公钥。')}{ca && tr('直连所需的 CA 证书已包含在 ZIP 中。')}</p>
+      {(data?.supports_collect_only || collectOnly) && <label>{tr('设备模式')}
+        <select value={collectOnly ? 'collect' : 'execute'} onChange={e => setCollectOnly(e.target.value === 'collect')}>
+          <option value="execute">{tr('采集与执行')}</option>
+          <option value="collect">{tr('仅采集')}</option>
+        </select>
+      </label>}
+      {collectOnly && <p>{tr('上报机器指标和事件摘要，可查看诊断。关闭远程执行、配置修改、MCP 转发和远程更新。')}</p>}
+      {(data?.supports_agent_details || details) && <>
+        <label>{tr('Agent 采集范围')}
+          <select value={details ? 'details' : 'basic'} onChange={e => setDetails(e.target.value === 'details')}>
+            <option value="basic">{tr('进程与资源占用')}</option>
+            <option value="details">{tr('同时采集项目和会话用量')}</option>
+          </select>
+        </label>
+        {details && <p>{tr('额外上报目录名、Git 仓库名、工作组 ID，以及已关联会话的模型、Token 和最近任务耗时。')}</p>}
+      </>}
+      {unsupported && <p role="alert">{unsupported}</p>}
       <div className="device-inputs">
         <label>{tr('机器名')}<input value={name} required maxLength={64} placeholder="devbox" autoComplete="off"
           autoCapitalize="off" spellCheck={false} onChange={e => {setName(e.target.value.trim()); setFailure('')}} /></label>
-        <label>{tr('MCP 端口')}<input value={port} inputMode="numeric" maxLength={5} required onChange={e => setPort(e.target.value)} /></label>
+        <label>{collectOnly ? tr('诊断端口') : tr('MCP 端口')}<input value={port} inputMode="numeric" maxLength={5} required onChange={e => setPort(e.target.value)} /></label>
       </div>
       {name && !valid ? <p role="alert">{tr('请使用字母、数字或下划线开头的有效机器名')}</p> :
         paired ? <p role="alert">{tr('该机器名已配对，请使用其他名称。')}</p> :
@@ -109,10 +132,10 @@ export function DevicePairing({snapshot, done}: {snapshot: MCPStatusSnapshot; do
       {!ready && server && <p role="alert">{tr('请核对 WSS 地址和端口。')}</p>}
       {failure && <p role="alert">{failure}</p>}
       {!pair && <div className="device-bar">
-        <button className="primary-button" type="submit" disabled={!ready || !valid || paired || !data}>{tr('生成安装命令')}</button>
+        <button className="primary-button" type="submit" disabled={!ready || !valid || paired || !data || !!unsupported}>{tr('生成安装命令')}</button>
         <span>{tr('5 分钟内有效')}</span>
       </div>}
     </fieldset>
-    {pair && <OneTimeCommand pair={pair} command={installCommand(target,server,ca,port,pair.code)} reset={() => setPair(undefined)} />}
+    {pair && <OneTimeCommand pair={pair} command={command(pair.code)} reset={() => setPair(undefined)} />}
   </form>
 }

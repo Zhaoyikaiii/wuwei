@@ -122,6 +122,9 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
   const [selected, select] = useState<{row: InboxRow; target?: PersonalChatAgent; terminal?: boolean}>()
   const [launch, setLaunch] = useState<string>()
   const [statusOpen, setStatusOpen] = useState(false)
+  useEffect(() => {
+    if (mcp.notifications.requested) setStatusOpen(true)
+  }, [mcp.notifications.requested])
   const [skills, setSkills] = useState<string>()
   const [note, openNote] = useState('')
   const [search, setSearch] = useState('')
@@ -135,8 +138,8 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
   const offline = query.isError || herdr?.available === false
   const online = (name: string) => !offline && (name && mcp.connected
     ? mcp.connected.has(name) : inboxMachine(name, known, states.get(name)).online)
-  const connected = [...machines].filter(online).length
-  const connection = offline ? tr('已断开') : query.isPending ? tr('连接中') : tr('{0} 台在线', connected)
+  const connected = mcp.snapshot ? Number(online('')) + mcp.snapshot.clients.length : [...machines].filter(online).length
+  const connection = query.isError || offline && connected === 0 ? tr('已断开') : query.isPending ? tr('连接中') : tr('{0} 台在线', connected)
   const warning = issue || retryPull || mcp.error || mcp.summary.tone === 'error'
   const names = new Map(groups.map(g => [g.id, groupLabel(g)]))
   const times = new Map(log.seen.map(s => [s.key, s.since]))

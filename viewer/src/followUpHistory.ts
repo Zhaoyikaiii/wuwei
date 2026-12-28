@@ -34,7 +34,7 @@ export function decodeFollowUps(raw: string, runId: string, restore = true) {
     if (!idea || !strings([idea.id, idea.label, idea.reason, idea.draft]) || !idea.id ||
         !strings(idea.targets) || ideas.some(i => i.id === idea.id)) invalid()
     const {id, label, draft, reason, targets} = idea
-    ideas.push({id, label, draft, reason, targets, icon: 'sparkles'})
+    ideas.push({id, label, draft, reason, targets, icon: 'message'})
   }
   const threads: Thread[] = []
   for (const thread of data.threads) {

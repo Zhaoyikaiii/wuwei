@@ -217,7 +217,8 @@ function kanbanFixture(responses, history, agent) {
   if (review) {
     const now = Date.now()
     for (const [path, id, state, title, detail] of [
-      ['build.md','devbox/t8','permission','签名验证','签名验证需要访问本地钥匙串，等待授权后才能继续。'],
+      // Only a local address exercises the Herdr focus endpoint. Remote addresses open the inbox.
+      ['build.md',params.has('permission') ? 't8' : 'devbox/t8','permission','签名验证','签名验证需要访问本地钥匙串，等待授权后才能继续。'],
       ['build.md','devbox/t9','done','构建检查','已核对构建产物，三个平台的校验和均一致。'],
       ['docs.md','devbox/t10','done','文档检查','已补齐安装步骤并验证全部示例命令。'],
     ]) {
@@ -241,6 +242,7 @@ function kanbanFixture(responses, history, agent) {
       const inbox = responses['/api/agent/herdr/inbox'][0]
       execution.pid = 34
       responses['/api/agent/herdr'] = {available:true,terminals:[],machines:[{name:agent.machine,state:'connected'}]}
+      responses['/api/mcp/status'].clients = responses['/api/agent/herdr'].machines
       Object.assign(inbox,{created_ms:execution.created_ms,kind:'permission',message:execution.detail})
       Object.assign(inbox.terminal,{title:'签名授权',status:'blocked',pid:execution.pid,machine:agent.machine})
     }
@@ -318,7 +320,7 @@ function kanbanFixture(responses, history, agent) {
       })
       return respond()
     }
-    if (projects && path === '/api/personal/chat' && !init.method) {
+    if (projects && path.split('?')[0] === '/api/personal/chat' && !init.method) {
       return Response.json(history)
     }
     if (path === '/api/personal/chat' && init.method === 'POST') {
@@ -407,7 +409,7 @@ if (location.hash === '#personal') {
   window.EventSource = class extends EventTarget {
     constructor(url) {
       super()
-      if (url.endsWith('/personal/events')) {
+      if (url.split('?')[0].endsWith('/personal/events')) {
         window.emitPersonal = (type, data) => this.dispatchEvent(new MessageEvent(type, {data:JSON.stringify(data)}))
         queueMicrotask(() => window.emitPersonal('snapshot', history))
       }
@@ -419,6 +421,13 @@ if (location.hash === '#personal') {
     '/api/graph': {nodes:[{title:'Demo',path:'demo.md'}],edges:[]},
     '/api/canvas/workspace': {aliases:{},folders:[],tags:[],schema:'',views:[],relations:[]},
     '/api/workspace/actions': [], '/api/agent/herdr/inbox': [], '/api/agent/providers': [],
+    '/api/mcp/status': {available:true,clients:[]},
+    '/api/agent/usage': {checked_at:time,providers:[
+      {provider:'codex',name:'Codex',installed:true,status:'ok',plan:'Pro',updated_at:time,
+        credits:'47778.35',tokens_today:0,tokens_total:106075,context_window:258400,
+        buckets:[{id:'short',window:'5h',remaining_percent:80},{id:'week',window:'weekly',remaining_percent:0}]},
+      {provider:'gemini',name:'Gemini CLI',installed:true,status:'local_only',buckets:[{id:'day',window:'24h'}]},
+    ]},
     '/api/personal/config': {config:{ignored_paths:[],default_tier:'deep'}}, '/api/personal/skills': {skills:[]},
     '/api/personal/agents': {agents:[agent]},
     '/api/personal/execution': {agent,turn:2,observed_ms:Date.now(),detail:'正在验证移动布局',

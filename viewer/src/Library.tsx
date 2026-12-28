@@ -61,6 +61,25 @@ function useNames() {
   return useMemo(() => new Intl.Collator(locale, {numeric: true}), [locale])
 }
 const statusLabels = new Map<string, Message>([['todo', '待处理'], ['in_progress', '进行中'], ['blocked', '已阻塞'], ['done', '已完成']] as const)
+
+// A view can be renamed or translated. Only its query describes what it shows.
+function viewIcon(view: SchemaView) {
+  if (view.layout === 'kanban') return 'kanban'
+  if (view.relation || view.anchor) return 'network'
+  const filters = view.where ?? {}
+  const status = filters.status ?? Object.entries(filters).find(([key]) => key.endsWith('_status'))?.[1]
+  switch (typeof status === 'object' && status && 'eq' in status ? status.eq : status) {
+    case 'todo': case 'not_started': return 'pending'
+    case 'in_progress': return 'progress'
+    case 'blocked': return 'alert'
+    case 'verified': case 'completed': case 'done': return 'complete'
+  }
+  if (view.folder) return 'folder'
+  if (view.q) return 'search'
+  if (view.tags?.length || Object.values(filters).some(value => value === true)) return 'marks'
+  return Object.keys(filters).length ? 'filter' : 'list'
+}
+
 const orders = [
   {key: 'links', label: '关联数', direction: -1}, {key: 'links', label: '关联数', direction: 1},
   {key: 'title', label: '标题', direction: 1}, {key: 'title', label: '标题', direction: -1},
@@ -161,7 +180,7 @@ function NoteList({nodes, edges, groups, active, openNote, focus, context, view,
                 {group && !selected && (i === 0 || items[start + i - 1].group !== group) && <div className="sidebar-group-title" title={group.path}><span>{group.title}</span><b>{format(group.members.size)}</b></div>}
                 <button className="sidebar-note-open" title={tr('{0} · {1} · {2} 条关联', node.path, type, linkCount)} aria-current={current || undefined} aria-label={tr('{0}，{1}，{2} 条关联', title, type, linkCount)} tabIndex={tabIndex} onClick={() => openNote(node.path)}>
                   <i className="note-dot" style={{background: nodeColor(node)}} /><span>{title}</span>
-                  {group && node.status && <em>{statusLabels.has(node.status) ? tr(statusLabels.get(node.status)!) : node.status}</em>}<small>{linkCount}</small>
+                  {group && node.status && <em data-status={node.status}>{statusLabels.has(node.status) ? tr(statusLabels.get(node.status)!) : node.status}</em>}<small>{linkCount}</small>
                 </button>
                 <button className="sidebar-note-focus" title={tr('查看局部关系')} aria-label={tr('查看「{0}」的局部关系', title)} tabIndex={tabIndex} onClick={() => focus(node.path)}><Icon name="focus" /></button>
               </li>
@@ -322,16 +341,17 @@ export const Library = memo(function Library({
         {desk.info.views_error && <p className="inline-error" role="alert">{desk.info.views_error}</p>}
         {desk.info.views.map(v => {
           const enabled = boardFields(desk.schema, v.entity, v.folder).length > 0
+          const icon = viewIcon(v)
           const select = () => { setOptions(''); selectFolder(''); setKind(''); selectView(v.name) }
           const open = () => { select(); onBoard(v) }
           const toggle = () => setOptions(options === v.name ? '' : v.name)
           return <div key={v.name} onContextMenu={e => { e.preventDefault(); toggle() }}>
             <div className="view-layout-row">
-              <button type="button" className="type-choice" aria-pressed={view?.name === v.name}
+              <button type="button" className="type-choice" data-icon={icon} aria-pressed={view?.name === v.name}
                 onClick={enabled && v.layout === 'kanban' ? open : select} title={v.description || v.name}>
-                <span>{v.name}</span>{view?.name === v.name && <Icon name="check" />}
+                <Icon name={icon} /><span>{v.name}</span>
               </button>
-              {enabled && <button type="button" className="icon-button" data-default={v.layout === 'kanban'} onClick={open}
+              {enabled && <button type="button" className="icon-button" onClick={open}
                 title={tr('以看板打开')} aria-label={tr('以看板打开「{0}」', v.name)}><Icon name="kanban" /></button>}
               <button type="button" className="icon-button" aria-expanded={options === v.name} aria-label={tr('视图选项 · {0}', v.name)} onClick={toggle}><Icon name="more" /></button>
             </div>
@@ -343,9 +363,8 @@ export const Library = memo(function Library({
           </div>
         })}
         <button type="button" className="type-choice all-notes" aria-pressed={!view && !folder && !kind} onClick={() => { selectView(null); selectFolder(''); setKind('') }}>
-          <span>{tr('全部笔记')}</span>
+          <Icon name="notebook" /><span>{tr('全部笔记')}</span>
           <small>{format(nodes.length)}</small>
-          {!view && !folder && !kind && <Icon name="check" />}
         </button>
 
         {rootDir.children.size > 0 && (

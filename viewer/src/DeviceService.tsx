@@ -8,7 +8,8 @@ import {Modal} from './Search'
 export type ServiceSelection = {machine: HerdrMachine; restart: boolean}
 
 const events: Record<string, Message> = {
-  started:'连接进程启动', listening:'MCP 开始监听', herdr_unavailable:'无法连接 Herdr',
+  started:'连接进程启动', listening:'本地端口开始监听', herdr_unavailable:'无法连接 Herdr',
+  mcp_unavailable:'本地端口监听失败', hook_unavailable:'Hook 未监听', outbox_unavailable:'事件队列不可用',
   connected:'WS 已连接', disconnected:'WS 已断开', authentication_failed:'WS 认证失败',
   connect_failed:'WS 连接失败', restart:'重启连接进程', updating:'开始下载更新',
   update_confirmed:'新版启动检查通过', rolled_back:'已恢复上一版 hostd',
@@ -26,7 +27,7 @@ export function ServiceDialog({selection, snapshot, close}: {
   const {machine:{name, connected_ms, hostd_version}, restart} = selection
   const title = restart ? tr('重启 {0} 的 hostd？', name) : tr('{0} 的诊断与日志', name)
   const current = snapshot?.clients.find(m => m.name === name)
-  const valid = !!connected_ms && current?.connected_ms === connected_ms
+  const valid = !!connected_ms && current?.connected_ms === connected_ms && !(restart && current.collect_only)
   const request = (action: string) => agentApi.hostdService({name, connected_ms:connected_ms!, action})
   const cache = useQueryClient()
   const reboot = useMutation({
@@ -44,7 +45,9 @@ export function ServiceDialog({selection, snapshot, close}: {
   })
   const report = check.data?.report
   const details = report && [
-    ['WS', report.ws], ['Herdr', report.herdr], ['MCP', report.mcp], [tr('升级公钥'), report.release_key],
+    ['WS', report.ws], ['Herdr', report.herdr], ['MCP', current?.collect_only ? null : report.mcp],
+    ...(report.collector ? [['Hook', report.collector.hook], [tr('事件队列'), report.collector.outbox]] as const : []),
+    [tr('升级公钥'), report.release_key],
   ] as const
   const tools = Object.entries(report?.tools || {})
   const state = reboot.isPending ? tr('等待 hostd 重连…') : reboot.data?.restarted ? tr('已重启，心跳正常')
@@ -67,7 +70,7 @@ export function ServiceDialog({selection, snapshot, close}: {
       </div>
       <ul className="service-checks">
         {details?.map(([label, ok]) => <li key={label}><span>{label}</span>
-          <span data-failed={!ok || undefined}>{ok ? tr('正常') : tr('异常')}</span></li>)}
+          <span data-failed={ok === false || undefined}>{ok === null ? tr('已关闭') : ok ? tr('正常') : tr('异常')}</span></li>)}
       </ul>
       {!!tools.length && <section>
         <h3>{tr('可用工具')}</h3>

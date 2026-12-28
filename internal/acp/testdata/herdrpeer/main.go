@@ -168,6 +168,11 @@ func (p *peer) handleRPC(payload []byte) {
 		l5 := mapsClone(p.labels["t5"])
 		l13 := mapsClone(p.labels["t13"])
 		var spawned []map[string]any
+		if raw := os.Getenv("WUWEI_TEST_HERDR_ACTIVITY"); raw != "" {
+			if err := json.Unmarshal([]byte(raw), &spawned); err != nil {
+				panic(err)
+			}
+		}
 		for _, addr := range []string{"t9"} {
 			if labels := p.labels[addr]; labels["wuwei_binding"] != "" {
 				spawned = append(spawned, map[string]any{"address": addr, "state": "live", "labels": mapsClone(labels)})

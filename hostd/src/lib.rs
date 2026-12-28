@@ -6,6 +6,7 @@ pub mod events;
 pub mod herdr_bridge;
 pub mod mcp_bridge;
 mod metrics;
+mod outbox;
 pub mod proto;
 pub mod server;
 pub mod service;

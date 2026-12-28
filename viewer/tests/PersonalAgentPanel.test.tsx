@@ -357,6 +357,7 @@ test('streams safe Markdown from a mid-turn snapshot and queues another message 
     messages: [{id: 'first', role: 'user', time: new Date().toISOString(), content: 'First'}]}
   await act(async () => PersonalEvents.latest.emit('snapshot', history))
   expect(view().querySelector('.personal-live')?.textContent.trim()).toBe('A **live')
+  expect(view().querySelector('.agent-avatar')?.getAttribute('data-state')).toBe('speak')
   expect(view().querySelector('.personal-status')?.getAttribute('data-working')).toBe('true')
   expect(view().textContent).not.toContain('后台运行中')
   expect(input().readOnly).toBe(false)
@@ -1076,6 +1077,7 @@ test('uses workspace skill starters without executing skill-provided commands on
 
 test('shows neutral phases and hides legacy avatar cues, skill labels and provider details', async () => {
   await send('First')
+  expect(view().querySelector('.agent-avatar')?.getAttribute('data-state')).toBe('think')
   const phase = (activity: string) => act(async () =>
     PersonalEvents.latest.emit('activity', {turn_id: history.active_turn_id, activity}))
   await phase('private/meeting/SKILL.md')
@@ -1090,6 +1092,7 @@ test('shows neutral phases and hides legacy avatar cues, skill labels and provid
     PersonalEvents.latest.emit('state', {state: 'idle', active_turn_id: '', activity: '', queued_count: 0})
   })
   expect(view().querySelector('.aw-portrait, .personal-companion')).toBeNull()
+  expect(view().querySelector('.agent-avatar')?.getAttribute('data-state')).toBe('idle')
   expect(view().textContent).not.toMatch(/daily-briefing|secret reason|builtin/)
   expect(view().querySelector('.personal-activity')).toBeNull()
   await act(async () => PersonalEvents.latest.emit('message', {id: 'err', role: 'assistant',
@@ -1105,7 +1108,7 @@ test('text only keeps the wait message and hides implementation details in Engli
   config.companion = {avatar: 'none', tone: 'direct'}
   await act(async () => { await client.invalidateQueries({queryKey: ['personal', 'config']}) })
   await settle()
-  expect(view().querySelector('.aw-portrait')).toBeNull()
+  expect(view().querySelector('.aw-portrait, .agent-avatar')).toBeNull()
   await change('Enter a message', 'First')
   await click('Send')
   expect(view().querySelector('.personal-steps')?.textContent).toBe('Processing')
@@ -1157,6 +1160,7 @@ test('voice input previews revisions at the selection and sends only the edited 
   const mic = Dictation.latest
   expect(mic).toMatchObject({lang: 'zh-CN', continuous: true, interimResults: true})
   expect(view().textContent).toContain('正在听写…')
+  expect(view().querySelector('.agent-avatar')?.getAttribute('data-state')).toBe('listen')
   await act(async () => mic.say('跟尽'))
   expect(input().value).toBe('帮我跟尽一下')
   await act(async () => mic.say('跟进', '安卓'))

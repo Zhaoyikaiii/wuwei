@@ -1,5 +1,6 @@
 //! Streamable HTTP on loopback. Resource subscriptions and finite responses
 //! share the outbound socket. Never queue a write for a later connection.
+use crate::service::{Event, Monitor};
 use axum::{
     Router,
     extract::State,
@@ -7,10 +8,14 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde_json::{Value, json};
+use std::{
+    net::Ipv4Addr,
+    sync::{Arc, atomic::Ordering},
+};
 use tokio::{
     net::TcpListener,
     sync::{mpsc, watch},
-    time::{Duration, timeout},
+    time::{Duration, sleep, timeout},
 };
 
 pub(crate) struct Call {
@@ -20,28 +25,67 @@ pub(crate) struct Call {
 
 pub(crate) type Relay = watch::Sender<Option<mpsc::Sender<Call>>>;
 
-pub(crate) async fn listen(
-    port: u16,
-    monitor: std::sync::Arc<crate::service::Monitor>,
-) -> Result<(u16, Relay), String> {
-    let listener = TcpListener::bind(("127.0.0.1", port))
-        .await
-        .map_err(|e| format!("cannot bind MCP loopback port {port}: {e}"))?;
-    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let (tx, rx) = watch::channel(None);
-    let router = Router::new().route("/health/hostd", axum::routing::get(move |headers:HeaderMap, State(rx): State<watch::Receiver<Option<mpsc::Sender<Call>>>>| async move {
-        if headers.contains_key("origin") { return Err(StatusCode::FORBIDDEN); }
-        let connected=rx.borrow().is_some();
-        Ok(axum::Json(monitor.health(connected).await))
-    })).fallback(forward).with_state(rx);
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, router).await;
-    });
-    Ok((port, tx))
+type Connection = watch::Receiver<Option<mpsc::Sender<Call>>>;
+
+async fn health(
+    headers: HeaderMap,
+    monitor: Arc<Monitor>,
+    relay: Connection,
+) -> Result<axum::Json<crate::service::Health>, StatusCode> {
+    if headers.contains_key("origin") {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let connected = relay.borrow().is_some();
+    Ok(axum::Json(monitor.health(connected).await))
+}
+
+fn router(monitor: Arc<Monitor>, relay: Connection) -> Router {
+    let collect_only = monitor.collect_only;
+    let app = Router::new().route(
+        "/health/hostd",
+        axum::routing::get(move |headers: HeaderMap, State(rx): State<Connection>| {
+            health(headers, monitor, rx)
+        }),
+    );
+    if collect_only {
+        app.fallback(|| async { StatusCode::FORBIDDEN })
+            .with_state(relay)
+    } else {
+        app.fallback(forward).with_state(relay)
+    }
+}
+
+pub(crate) async fn serve(port: u16, monitor: Arc<Monitor>, relay: Connection) {
+    let app = router(monitor.clone(), relay);
+    let mut attempt = 0;
+    loop {
+        if let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await
+            && let Ok(addr) = listener.local_addr()
+        {
+            attempt = 0;
+            monitor.set_bound_port(addr.port());
+            monitor.journal.record(Event::Listening);
+            let kind = if monitor.collect_only {
+                "health"
+            } else {
+                "MCP"
+            };
+            eprintln!("hostd {kind} listening on {addr}");
+            let _ = axum::serve(listener, app.clone()).await;
+            monitor.set_bound_port(0);
+        }
+        if attempt == 0 {
+            monitor.journal.record(Event::McpUnavailable);
+            eprintln!("hostd loopback port {port} unavailable, retrying");
+        }
+        monitor.failures.fetch_add(1, Ordering::Relaxed);
+        sleep(crate::ws_client::backoff(attempt)).await;
+        attempt = attempt.saturating_add(1);
+    }
 }
 
 async fn forward(
-    State(relay): State<watch::Receiver<Option<mpsc::Sender<Call>>>>,
+    State(relay): State<Connection>,
     method: Method,
     uri: Uri,
     headers: HeaderMap,
@@ -106,4 +150,63 @@ async fn forward(
         }
     }
     Ok(res)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{outbox::Outbox, service::probe};
+
+    #[tokio::test]
+    async fn health_only_listener_cannot_forward_calls() {
+        let monitor = Monitor::new(false, true, Outbox::unavailable());
+        let (tx, mut calls) = mpsc::channel(1);
+        let (_sender, rx) = watch::channel(Some(tx));
+        let server = tokio::spawn(serve(0, monitor.clone(), rx));
+        timeout(Duration::from_secs(3), monitor.resample.notified())
+            .await
+            .unwrap();
+        let port = monitor.bound_port();
+        assert_ne!(port, 0);
+        assert_eq!(monitor.mcp_port(), 0);
+        let health = probe(port).await.unwrap();
+        assert!(health.ws && !health.herdr);
+        assert_eq!(health.collector["collect_only"], true);
+        let resp = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(2))
+            .build()
+            .unwrap()
+            .post(format!("http://127.0.0.1:{port}/mcp"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+        assert!(calls.try_recv().is_err());
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn busy_port_recovers_without_recreating_the_relay() {
+        let held = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let port = held.local_addr().unwrap().port();
+        let monitor = Monitor::new(false, false, Outbox::unavailable());
+        let (_sender, rx) = watch::channel(None);
+        let server = tokio::spawn(serve(port, monitor.clone(), rx));
+        timeout(Duration::from_secs(2), async {
+            while monitor.failures.load(Ordering::Relaxed) == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(monitor.mcp_port(), 0);
+        drop(held);
+        timeout(Duration::from_secs(3), monitor.resample.notified())
+            .await
+            .unwrap();
+        assert_eq!(monitor.mcp_port(), port);
+        assert!(probe(port).await.is_some());
+        server.abort();
+    }
 }

@@ -48,6 +48,8 @@ func (h *WSHub) TrackDevices(dir string) {
 		if dir == "" {
 			return
 		}
+		h.events.load(dir, h.registry.devices)
+		h.history.load(dir)
 		d.path = filepath.Join(dir, "hostd-devices.json")
 		fi, err := os.Lstat(d.path)
 		if errors.Is(err, os.ErrNotExist) {
@@ -89,7 +91,7 @@ func validTarget(v string) bool {
 
 // Keep a whitelist of metadata. No port, connection state, RTT or session data.
 func offlineMachine(m HerdrMachine) HerdrMachine {
-	return HerdrMachine{DeviceID: m.DeviceID, Name: m.Name, Host: m.Host, OS: m.OS, Arch: m.Arch,
+	return HerdrMachine{DeviceID: m.DeviceID, Name: m.Name, Host: m.Host, OS: m.OS, Arch: m.Arch, CollectOnly: m.CollectOnly,
 		HostdVersion: m.HostdVersion, Version: m.Version, LastSeenMS: m.LastSeenMS,
 		Transport: "ws", State: "disconnected"}
 }
@@ -105,7 +107,8 @@ func (h *WSHub) DeviceSnapshot() DeviceSnapshot {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	d := &h.devices
-	s := DeviceSnapshot{Devices: h.registry.list(), Clients: make([]HerdrMachine, 0, len(h.peers)), Target: d.target, Warning: h.registry.failed || d.loadFailed || d.saveFailed.Load()}
+	s := DeviceSnapshot{Devices: h.registry.list(), Clients: make([]HerdrMachine, 0, len(h.peers)), Target: d.target,
+		Warning: h.registry.failed || d.loadFailed || d.saveFailed.Load() || h.events.failed.Load() || h.history.failed.Load()}
 	for _, p := range h.peers {
 		s.Clients = append(s.Clients, p.status())
 	}

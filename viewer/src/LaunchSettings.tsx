@@ -5,6 +5,7 @@ import {providerName} from './agentLabels'
 import {AgentModelPicker} from './AgentModelPicker'
 import {chooseModel, modelKey} from './agentModels'
 import {agentApi, errorText} from './api'
+import {DirectoryInput} from './DirectoryHints'
 import {groupLabel} from './groupState'
 import {Icon} from './Icon'
 import {tr} from './i18n'
@@ -13,6 +14,15 @@ import type {Walk} from './useWalk'
 import {launchers, localShell, type Launcher, type LaunchProfile} from './workspaceTerminal'
 
 export const commands = Object.keys(launchers) as Launcher[]
+
+// Completion leaves a separator for the next segment. Terminal matching
+// compares the saved path to the reported cwd, including any trailing slash.
+function launchPath(value = '') {
+  const path = value.trim()
+  if (path.startsWith('/')) return path.replace(/([^/])\/+$/, '$1')
+  if (/^[a-z]:[\\/]/i.test(path)) return path.replace(/([^:\\/])[\\/]+$/, '$1')
+  return path
+}
 
 export function LaunchSettings({walk, agents, back}: {
   walk: Pick<Walk, 'group' | 'root' | 'setLaunch'>
@@ -38,7 +48,16 @@ export function LaunchSettings({walk, agents, back}: {
   const profile = draft ?? walk.group.launch ?? localShell
   const machines = agents.herdr?.machines || []
   const remotes = machines.filter(m => !m.local)
-  const missing = walk.root && profile.machine && !remotes.some(m => m.name === profile.machine)
+  // The server can list its directories even without a running Herdr core.
+  const server = machines.length ? machines.find(m => m.local) :
+    {local:true, transport:'local', name:'', os:/^[a-z]:[\\/]/i.test(walk.root) ? 'windows' : undefined}
+  const target = profile.machine ? remotes.find(m => m.name === profile.machine) : server
+  const missing = walk.root && profile.machine && !target
+  const fallback = profile.repository || (profile.machine ? '' : walk.root)
+  function changePath(field: 'repository' | 'cwd', value: string) {
+    setProfile({...profile, [field]: value})
+    setMessage('')
+  }
   return <>
     {back && <div className="terminal-picker-head">
       <button type="button" onClick={back}><Icon name="left" />{tr('返回')}</button>
@@ -51,7 +70,7 @@ export function LaunchSettings({walk, agents, back}: {
         try { await saveAgent.mutateAsync(agent) }
         catch (err) { setMessage(tr('设置保存失败 · {0}', errorText(err))); return }
       }
-      if (draft || back) walk.setLaunch({...profile, cwd: profile.cwd.trim(), repository: profile.repository?.trim() || undefined})
+      if (draft || back) walk.setLaunch({...profile, cwd: launchPath(profile.cwd), repository: launchPath(profile.repository) || undefined})
       if (back) { back(); return }
       const stored = model === undefined || chooseModel(modelKey(walk.root, provider), model)
       setProfile(undefined)
@@ -62,19 +81,17 @@ export function LaunchSettings({walk, agents, back}: {
       {walk.root && <>
         <label>{tr('目标机器')}
           <select autoFocus={!!back} value={profile.machine} onChange={e => setProfile({...profile, machine: e.target.value, cwd: '', repository: undefined, yolo: false})}>
-            <option value="" disabled={machines.length > 0 && !machines.some(m => m.local)}>{tr('服务端')}</option>
+            <option value="" disabled={!server}>{tr('服务端')}</option>
             {missing && <option disabled value={profile.machine}>{profile.machine} · {tr('不可用')}</option>}
             {remotes.map(m => <option key={m.name} value={m.name}>{machineOption(m)}</option>)}
           </select>
         </label>
-        <label>{tr('Git 仓库目录（仅本机配置）')}
-          <input value={profile.repository || ''} placeholder={tr('工作目录留空时在此启动，不参与知识库同步')}
-            onChange={e => setProfile({...profile, repository: e.target.value})} />
-        </label>
-        <label>{tr('工作目录')}
-          <input value={profile.cwd} placeholder={profile.repository || (profile.machine ? tr('留空使用远端默认目录') : walk.root)}
-            onChange={e => setProfile({...profile, cwd: e.target.value})} />
-        </label>
+        <DirectoryInput key={'repository:' + profile.machine} machine={target} label={tr('Git 仓库目录（仅本机配置）')}
+          value={profile.repository || ''} placeholder={tr('工作目录留空时在此启动，不参与知识库同步')}
+          onChange={value => changePath('repository', value)} />
+        <DirectoryInput key={'cwd:' + profile.machine} machine={target} label={tr('工作目录')}
+          value={profile.cwd} fallback={fallback} placeholder={fallback || tr('留空使用远端默认目录')}
+          onChange={value => changePath('cwd', value)} />
         <label>{tr('终端启动项')}
           <select value={profile.command} onChange={e => setProfile({...profile, command: e.target.value as Launcher})}>
             {commands.map(c => <option key={c} value={c}>{launchers[c]}</option>)}

@@ -227,9 +227,32 @@ func validProfileText(text string, limit int) bool {
 	return utf8.RuneCountInString(text) <= limit && strings.IndexFunc(text, unicode.IsControl) < 0
 }
 
+func (h *WSHub) pairedMachine(name string) bool {
+	if h == nil || name == "" {
+		return false
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, k := range h.registry.devices {
+		if k.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *WSHub) EditDevice(id, action, label, group, note string) error {
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	err := h.editDevice(id, action, label, group, note)
+	h.mu.Unlock()
+	if err == nil && action == "revoke" {
+		h.events.removeDevice(id)
+		h.history.removeDevice(id)
+	}
+	return err
+}
+
+func (h *WSHub) editDevice(id, action, label, group, note string) error {
 	d := &h.registry
 	k, ok := d.devices[id]
 	if !ok || id == "" {
@@ -276,6 +299,9 @@ func (h *WSHub) EditDevice(id, action, label, group, note string) error {
 			delete(h.peers, k.Name)
 			h.rememberOffline(p.status())
 			p.stop()
+		}
+		if action == "revoke" {
+			h.events.forget(k.Name)
 		}
 	}
 	return nil

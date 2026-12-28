@@ -243,7 +243,9 @@ func (h *libraryHost) hostEvents(w http.ResponseWriter, r *http.Request) {
 				}()
 			}
 		}
-		if err != nil && len(h.hostdHub.Machines()) == 0 {
+		// Remote history is available even when neither the device nor a
+		// local execution daemon is currently connected.
+		if err != nil && !h.hostdHub.HasPeers() && !h.hostdHub.HasEvents() {
 			hostError(w, err)
 			return
 		}
@@ -259,7 +261,7 @@ func (h *libraryHost) hostEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		case event = <-events:
 			if event == nil {
-				if !h.hostdHub.HasPeers() {
+				if !h.hostdHub.HasPeers() && !h.hostdHub.HasEvents() {
 					return
 				}
 				events = nil

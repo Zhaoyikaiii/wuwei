@@ -39,7 +39,7 @@ export function AgentFiles({kind, group, snapshot, root, openVault, machine, set
 }) {
   const [choice, setChoice] = useState<Client>('codex')
   const client = kind === 'skill' && (choice === 'agy' || choice === 'cursor') ? 'codex' : choice
-  const peers = snapshot?.clients || []
+  const peers = snapshot?.clients.filter(m => !m.collect_only) || []
   const peer = peers.find(t => t.name === machine)
   return <section className="agent-files">
     <div className="agent-file-target">
@@ -55,7 +55,8 @@ export function AgentFiles({kind, group, snapshot, root, openVault, machine, set
         </select>
       </label>
     </div>
-    {machine && !peer ? <p role="alert">{tr('客户端 {0} 已断开，等待重新连接', machine)}</p> :
+    {machine && !peer ? <p role="alert">{snapshot?.clients.some(m => m.name === machine && m.collect_only)
+      ? tr('客户端 {0} 仅采集数据，无法远程配置。', machine) : tr('客户端 {0} 已断开，等待重新连接', machine)}</p> :
       kind === 'skill' ? <SkillList key={JSON.stringify([machine,client,peer?.host])} client={client} machine={machine}
         peers={peers} root={root} group={group} /> :
       <FileList key={JSON.stringify([kind, machine, client, peer?.host, peer ? peer.mcp_port : snapshot?.port])} kind={kind} machine={machine} client={client}
