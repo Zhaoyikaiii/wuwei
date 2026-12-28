@@ -3,7 +3,6 @@ package wuwei
 import (
 	"bytes"
 	"encoding/json"
-
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,8 +11,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"wuwei.local/app/internal/acp"
 
 	"wuwei.local/app/internal/personal"
 )
@@ -228,11 +225,13 @@ func TestPersonalHTTPBotPreview(t *testing.T) {
 func TestPersonalHTTPDeepPreview(t *testing.T) {
 	bin := buildWuweiHerdrPeer(t)
 	t.Setenv("WUWEI_HERDR_BIN", bin)
-	h := testLibrary(t, nil, "", false)
-	call := personalTestAPI(t, h)
-	if _, err := h.setAgentConfig(acp.Config{DefaultProvider: "herdr:codex", Providers: map[string]acp.ProviderConfig{"herdr:codex": {Command: bin}}}); err != nil {
+	// Local bots discover their CLI on PATH independently of canvas overrides.
+	if err := os.Link(bin, filepath.Join(filepath.Dir(bin), "codex"+filepath.Ext(bin))); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("PATH", filepath.Dir(bin))
+	h := testLibrary(t, nil, "", false)
+	call := personalTestAPI(t, h)
 	memory := t.TempDir()
 	call("init", map[string]any{"dir": memory, "bind": true}, 200, nil)
 	call("config", map[string]any{"machines": map[string]personal.MachineModels{"local": {Bot: personal.Engine{Provider: "codex", Model: "sample-model"}, Agent: personal.Engine{Provider: "claude"}}}}, 200, nil)
