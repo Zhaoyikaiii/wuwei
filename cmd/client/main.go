@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -34,6 +35,16 @@ func origin(raw string) (string, error) {
 	return "https://" + u.Host + "/", nil
 }
 
+// WebView2 reports a failed navigation before it opens the sign-in prompt.
+// A modal retry dialog at that point would block the native prompt.
+func isAuthChallenge(goos string, code int) bool {
+	const (
+		webView2ServerAuth = 17 // HTTP 401
+		webView2ProxyAuth  = 18 // HTTP 407
+	)
+	return goos == "windows" && (code == webView2ServerAuth || code == webView2ProxyAuth)
+}
+
 func clientWindow(server string) *mygo.Window {
 	w := mygo.NewWindow(mygo.WindowOptions{
 		Title: "Wuwei", URL: server, StateKey: "client",
@@ -47,6 +58,9 @@ func clientWindow(server string) *mygo.Window {
 		return nil
 	})
 	w.Page().OnDidFailLoad(func(e *mygo.LoadError) {
+		if isAuthChallenge(runtime.GOOS, e.Code) {
+			return
+		}
 		go func() {
 			result, err := mygo.Dialog.Message(mygo.MessageOptions{
 				Parent: w, Title: "Wuwei", Message: "无法连接 Wuwei 服务器",
