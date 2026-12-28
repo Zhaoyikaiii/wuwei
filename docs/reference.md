@@ -275,7 +275,7 @@ For a publicly trusted TLS certificate, put `{"server":"wss://notes.example/api/
 
 #### Installation and management
 
-Put the binary in a stable, user-writable directory such as `~/.local/bin` on macOS or Linux. The install command registers the current executable by absolute path and starts it. Run it again to change settings. It uses launchd on macOS, a systemd user unit on Linux and systemd-enabled WSL, and a per-user logon task on Windows. Install only on clients. Wuwei manages the server's local daemon.
+Put the binary in a stable, user-writable directory such as `~/.local/bin` on macOS or Linux. The installer puts a supervisor copy in `.wuwei-hostd-supervisor/` next to the executable, registers it and starts the user service. Running install again refreshes the supervisor and reuses the pairing. It uses launchd on macOS, a systemd user unit on Linux and systemd-enabled WSL, and a per-user logon task on Windows. Install only on clients. Wuwei manages the server's local daemon.
 
 | Client command | Purpose |
 | --- | --- |
@@ -313,7 +313,13 @@ go run ./cmd/hostd-release -key ~/.config/wuwei/hostd-release.key -dir ./dist-ho
 
 After pairing, run `wuwei-hostd upgrade --check` to check the signed target or `wuwei-hostd upgrade` to install it. Both commands use the saved credential.
 
-Upgrades use the existing WS endpoint over WSS or loopback. The client rejects downgrades, platform mismatches, invalid signatures and SHA-256 mismatches. It runs the new binary with `--version` before replacement. The running connector verifies the signed installation receipt after a CLI upgrade and reconnects.
+Upgrades use the existing WS endpoint over WSS or loopback. The client rejects downgrades, platform mismatches, invalid signatures and SHA-256 mismatches. It runs the new binary with `--version` before replacement. The running connector verifies the signed installation receipt after a CLI upgrade and reconnects. A stopped service checks the new version on its next start.
+
+Starting with hostd 0.1.5, a separate supervisor manages the WS worker. Web and CLI upgrades temporarily save the previous executable and an update record. The new worker has 35 seconds to bind MCP, verify Herdr and complete the WS heartbeat handshake. A successful start clears the backup. If startup fails, the worker exits early or the deadline expires, the supervisor stops only the trial worker, checks the backup digest, restores the previous executable and reconnects. The server matches the rollback to the release digest. See **Diagnostics and logs** for events. A network outage can trigger rollback and delay its report until connectivity returns.
+
+If the previous hostd predates 0.1.5, run `wuwei-hostd install` once from the installation directory after upgrading to register the independent supervisor for recovery across reboots. Foreground `connect-ws` supervises the worker for the lifetime of the command.
+
+On Windows, hostd 0.1.6 registers a native background launcher for the current user's **Wuwei Hostd WS** login task. It starts without opening a PowerShell or console window. A confirmed service upgrade from 0.1.5 updates the existing task for its next launch. Check **Diagnostics and logs** for the result. To apply the change immediately or repair registration, run `.\wuwei-hostd.exe install` in the installation directory. This reuses your pairing. Manual commands such as `status` and `logs` still print to your terminal.
 
 Terminal addresses look like `devbox/t13`. After a disconnect, check the result of any pending command before retrying. The client MCP endpoint listens on `127.0.0.1:4318` by default. Choose another fixed port with `--mcp-port 4319`. In foreground mode, `--mcp-port 0` selects a free port. Tool history, session reports and configuration file management require Python 3 on the client.
 

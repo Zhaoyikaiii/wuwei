@@ -9,6 +9,7 @@ mod metrics;
 pub mod proto;
 pub mod server;
 pub mod service;
+pub mod supervisor;
 pub mod upgrade;
 pub mod ws_client;
 mod ws_mcp;

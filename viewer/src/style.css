@@ -2077,7 +2077,7 @@ mark.note-find-hit[data-current=true]{background:var(--accent);color:var(--paper
 .device-upgrade>span{padding:4px 0}
 .device-upgrade>.text-button{gap:4px;min-height:30px;padding-left:0;flex-wrap:wrap}
 .device-upgrade>.text-button:enabled:hover{color:var(--ink)}
-.device-upgrade[data-state=failed]{align-items:baseline;flex-wrap:wrap}
+.device-upgrade:is([data-state=failed],[data-state=rolled_back]){align-items:baseline;flex-wrap:wrap}
 .device-upgrade progress{accent-color:var(--accent);height:5px;flex:1;min-width:40px}
 .device-batch,.device-actions{display:flex;align-items:center;gap:12px}
 .device-batch{justify-content:flex-end;border-bottom:1px solid var(--line);padding:4px 0}

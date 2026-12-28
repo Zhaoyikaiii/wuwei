@@ -9,7 +9,6 @@ use serde_json::json;
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    process::Command,
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
@@ -196,6 +195,14 @@ impl Updater {
             .parent()
             .ok_or("cannot locate installation directory")?;
         let _lock = lock(&self.exe)?;
+        if self
+            .exe
+            .with_file_name(RECEIPT)
+            .try_exists()
+            .map_err(|_| "cannot check pending update")?
+        {
+            return Err("another update is awaiting startup confirmation");
+        }
         let temp = tempfile::Builder::new()
             .prefix(".hostd-update-")
             .suffix(env::consts::EXE_SUFFIX)
@@ -247,19 +254,16 @@ impl Updater {
         if !is_version(&self.exe, VERSION).await {
             return Err("installation changed; restart the connector");
         }
-        replace(path, &self.exe)?;
-        self.installed.store(true, Ordering::Release);
-        if expected.is_none() {
-            // A separate CLI invocation cannot signal a service by PID safely.
-            // Publish only the signed metadata so the connector can verify it.
-            if let Ok(mut tmp) = tempfile::NamedTempFile::new_in(dir)
-                && serde_json::to_writer(&mut tmp, &r).is_ok()
-                && tmp.persist(self.exe.with_file_name(RECEIPT)).is_ok()
-            {
-                return Ok(r.version);
+        prepare(&self.exe, &r)?;
+        if let Err(e) = replace(path, &self.exe) {
+            // A failed Windows rename may have left the active path empty.
+            // Keep the recovery record in that case.
+            if self.exe.is_file() {
+                finish(&self.exe)?;
             }
-            eprintln!("Restart connect-ws manually: could not notify the connector.");
+            return Err(e);
         }
+        self.installed.store(true, Ordering::Release);
         Ok(r.version)
     }
 }
@@ -268,7 +272,147 @@ fn digest_hex(hash: digest::Digest) -> String {
     hash.as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-const RECEIPT: &str = ".wuwei-hostd-installed.json";
+const RECEIPT: &str = ".wuwei-hostd-pending.json";
+const PREVIOUS: &str = ".wuwei-hostd-previous";
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Pending {
+    release: Release,
+    previous_sha256: String,
+}
+
+pub(crate) struct Trial {
+    pub version: String,
+    pub sha256: String,
+    previous: String,
+    _lock: fs::File,
+}
+
+pub(crate) fn pending(exe: &Path) -> bool {
+    exe.with_file_name(RECEIPT).is_file()
+}
+
+fn read_pending(exe: &Path) -> Result<Pending> {
+    let receipt = exe.with_file_name(RECEIPT);
+    let meta = fs::symlink_metadata(&receipt).map_err(|_| "missing update record")?;
+    if !meta.is_file() || meta.len() > 4096 {
+        return Err("invalid update record");
+    }
+    let data = fs::read(receipt).map_err(|_| "cannot read update record")?;
+    serde_json::from_slice(&data).map_err(|_| "invalid update record")
+}
+
+// The backup and recovery record are durable before replacing the live path.
+// No path from a manifest or receipt is used as a filesystem destination.
+fn prepare(exe: &Path, release: &Release) -> Result<()> {
+    let dir = exe.parent().ok_or("missing installation directory")?;
+    let previous = exe.with_file_name(PREVIOUS);
+    let backup = snapshot(exe)?;
+    let previous_sha256 = checksum(&backup)?;
+    backup
+        .persist(previous)
+        .map_err(|_| "cannot store previous hostd")?;
+    let record = serde_json::json!({"release":release,"previous_sha256":previous_sha256});
+    let mut tmp =
+        tempfile::NamedTempFile::new_in(dir).map_err(|_| "cannot create update record")?;
+    serde_json::to_writer(&mut tmp, &record).map_err(|_| "cannot write update record")?;
+    tmp.as_file()
+        .sync_all()
+        .map_err(|_| "cannot sync update record")?;
+    tmp.persist_noclobber(exe.with_file_name(RECEIPT))
+        .map_err(|_| "cannot save update record")?;
+    Ok(())
+}
+
+pub(crate) fn snapshot(path: &Path) -> Result<tempfile::TempPath> {
+    let mut file = fs::File::open(path).map_err(|_| "cannot open hostd image")?;
+    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or("invalid installation")?)
+        .map_err(|_| "cannot create hostd snapshot")?;
+    std::io::copy(&mut file, &mut tmp).map_err(|_| "cannot copy hostd image")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        tmp.as_file()
+            .set_permissions(fs::Permissions::from_mode(0o700))
+            .map_err(|_| "cannot set image permissions")?;
+    }
+    tmp.as_file()
+        .sync_all()
+        .map_err(|_| "cannot sync hostd image")?;
+    Ok(tmp.into_temp_path())
+}
+
+fn checksum(path: &Path) -> Result<String> {
+    let meta = fs::symlink_metadata(path).map_err(|_| "missing hostd image")?;
+    if !meta.is_file() || !(1..=MAX).contains(&meta.len()) {
+        return Err("invalid hostd image");
+    }
+    let mut f = fs::File::open(path).map_err(|_| "cannot read hostd image")?;
+    let mut hash = digest::Context::new(&digest::SHA256);
+    let mut buf = [0u8; 65536];
+    loop {
+        let n = std::io::Read::read(&mut f, &mut buf).map_err(|_| "cannot hash hostd image")?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buf[..n]);
+    }
+    Ok(digest_hex(hash.finish()))
+}
+
+fn finish(exe: &Path) -> Result<()> {
+    fs::remove_file(exe.with_file_name(RECEIPT)).map_err(|_| "cannot clear update record")?;
+    let _ = fs::remove_file(exe.with_file_name(PREVIOUS));
+    Ok(())
+}
+
+impl Trial {
+    pub fn open(exe: &Path) -> Result<Option<Self>> {
+        if !exe
+            .with_file_name(RECEIPT)
+            .try_exists()
+            .map_err(|_| "cannot check update record")?
+        {
+            return Ok(None);
+        }
+        let guard = lock(exe)?;
+        let p = read_pending(exe)?;
+        p.release.verify(
+            &public_key(exe)?,
+            platform(env::consts::OS, env::consts::ARCH)?,
+        )?;
+        if checksum(&exe.with_file_name(PREVIOUS))? != p.previous_sha256 {
+            return Err("previous hostd checksum mismatch");
+        }
+        Ok(Some(Self {
+            version: p.release.version,
+            sha256: p.release.sha256,
+            previous: p.previous_sha256,
+            _lock: guard,
+        }))
+    }
+    pub fn matches(&self, exe: &Path) -> bool {
+        checksum(exe).is_ok_and(|d| d == self.sha256)
+    }
+    pub fn commit(self, exe: &Path) -> Result<()> {
+        finish(exe)
+    }
+    pub fn rollback(self, exe: &Path) -> Result<String> {
+        let tmp = snapshot(&exe.with_file_name(PREVIOUS))?;
+        if checksum(&tmp)? != self.previous {
+            return Err("previous hostd changed");
+        }
+        if exe.exists() {
+            replace(tmp, exe)?;
+        } else {
+            tmp.persist_noclobber(exe)
+                .map_err(|_| "cannot restore missing hostd")?;
+        }
+        finish(exe)?;
+        Ok(self.sha256)
+    }
+}
 
 pub(crate) async fn watch_install(exe: &Path) {
     let receipt = exe.with_file_name(RECEIPT);
@@ -288,16 +432,12 @@ pub(crate) async fn watch_install(exe: &Path) {
         if restart {
             return;
         }
-        let _ = fs::remove_file(&receipt);
+        // Only the supervisor may commit or roll back an update.
     }
 }
 
 fn verified_install(exe: &Path) -> Option<bool> {
-    let path = exe.with_file_name(RECEIPT);
-    if fs::symlink_metadata(&path).ok()?.len() > 4096 {
-        return None;
-    }
-    let r: Release = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    let r = read_pending(exe).ok()?.release;
     let order = r
         .verify(
             &public_key(exe).ok()?,
@@ -307,20 +447,7 @@ fn verified_install(exe: &Path) -> Option<bool> {
     if !order.is_gt() {
         return Some(false);
     }
-    let mut file = fs::File::open(exe).ok()?;
-    if file.metadata().ok()?.len() != r.size {
-        return None;
-    }
-    let mut hash = digest::Context::new(&digest::SHA256);
-    let mut buf = [0u8; 65536];
-    loop {
-        let n = std::io::Read::read(&mut file, &mut buf).ok()?;
-        if n == 0 {
-            break;
-        }
-        hash.update(&buf[..n]);
-    }
-    (digest_hex(hash.finish()) == r.sha256).then_some(true)
+    (checksum(exe).ok()? == r.sha256).then_some(true)
 }
 
 fn lock(exe: &Path) -> Result<fs::File> {
@@ -347,12 +474,17 @@ async fn is_version(path: &Path, version: &str) -> bool {
 }
 
 #[cfg(not(windows))]
-fn replace(path: tempfile::TempPath, exe: &Path) -> Result<()> {
+pub(crate) fn replace(path: tempfile::TempPath, exe: &Path) -> Result<()> {
     path.persist(exe).map_err(|_| "cannot replace hostd")
 }
 
 #[cfg(windows)]
-fn replace(path: tempfile::TempPath, exe: &Path) -> Result<()> {
+pub(crate) fn replace(path: tempfile::TempPath, exe: &Path) -> Result<()> {
+    if !exe.exists() {
+        return path
+            .persist_noclobber(exe)
+            .map_err(|_| "cannot install hostd");
+    }
     // Windows permits renaming a running image, but not overwriting it.
     let old = exe.with_file_name(format!(".hostd-retired-{}.exe", uuid::Uuid::new_v4()));
     fs::rename(exe, &old).map_err(|_| "cannot move running hostd")?;
@@ -383,26 +515,10 @@ pub async fn run(opts: Options) -> std::result::Result<(), String> {
         );
     } else {
         println!(
-            "Installed hostd {version}. Running connect-ws services check for signed updates every 3s."
+            "Installed hostd {version}. Awaiting a healthy connection on the next supervised start."
         );
     }
     Ok(())
-}
-
-// Called only after the old Tokio runtime has dropped its listeners and child pipes.
-pub fn restart(path: &Path) -> std::result::Result<i32, String> {
-    let mut cmd = Command::new(path);
-    cmd.arg("connect-ws");
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        Err(format!("restart hostd: {}", cmd.exec()))
-    }
-    #[cfg(windows)]
-    {
-        cmd.spawn().map_err(|e| format!("restart hostd: {e}"))?;
-        Ok(0)
-    }
 }
 
 #[cfg(test)]
@@ -434,13 +550,97 @@ mod tests {
             sha256: sha,
             signature: STANDARD.encode(key.sign(msg.as_bytes())),
         };
-        fs::write(&path, serde_json::to_vec(&r).unwrap()).unwrap();
+        fs::write(
+            &path,
+            serde_json::to_vec(&json!({"release":r,"previous_sha256":"unused"})).unwrap(),
+        )
+        .unwrap();
         assert_eq!(verified_install(&exe), Some(true));
         fs::write(&exe, vec![1; image.len()]).unwrap();
         assert_eq!(verified_install(&exe), None);
         fs::write(&exe, image).unwrap();
         r.version = "99.0.1".into();
-        fs::write(path, serde_json::to_vec(&r).unwrap()).unwrap();
+        fs::write(
+            path,
+            serde_json::to_vec(&json!({"release":r,"previous_sha256":"unused"})).unwrap(),
+        )
+        .unwrap();
         assert_eq!(verified_install(&exe), None);
+    }
+}
+
+#[cfg(test)]
+mod recovery {
+    use super::*;
+    use ring::signature::KeyPair;
+
+    // Simulate a signed trial without touching a real installation.
+    fn installation(previous: &[u8], candidate: &[u8]) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("wuwei-hostd");
+        let key = signature::Ed25519KeyPair::from_seed_unchecked(&[11; 32]).unwrap();
+        fs::write(
+            dir.path().join("wuwei-hostd.pub"),
+            STANDARD.encode(key.public_key()),
+        )
+        .unwrap();
+        let file = platform(env::consts::OS, env::consts::ARCH).unwrap();
+        let size = candidate.len() as u64;
+        let sha256 = digest_hex(digest::digest(&digest::SHA256, candidate));
+        let msg = format!("wuwei-hostd-v1\n99.0.0\n{file}\n{size}\n{sha256}\n");
+        let release = Release {
+            version: "99.0.0".into(),
+            file: file.into(),
+            size,
+            sha256,
+            signature: STANDARD.encode(key.sign(msg.as_bytes())),
+        };
+        fs::write(&exe, previous).unwrap();
+        prepare(&exe, &release).unwrap();
+        fs::write(&exe, candidate).unwrap();
+        (dir, exe)
+    }
+
+    #[test]
+    fn missing_or_damaged_candidate_can_be_recovered_after_reboot() {
+        for missing in [false, true] {
+            let (_dir, exe) = installation(b"good", b"candidate");
+            if missing {
+                fs::remove_file(&exe).unwrap();
+            } else {
+                fs::write(&exe, b"truncated").unwrap();
+            }
+            let trial = Trial::open(&exe).unwrap().unwrap();
+            assert!(!trial.matches(&exe));
+            assert!(lock(&exe).is_err());
+            trial.rollback(&exe).unwrap();
+            assert_eq!(fs::read(&exe).unwrap(), b"good");
+            assert!(Trial::open(&exe).unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn rollback_refuses_a_changed_backup() {
+        let (_dir, exe) = installation(b"good", b"candidate");
+        let trial = Trial::open(&exe).unwrap().unwrap();
+        fs::write(exe.with_file_name(PREVIOUS), b"tampered").unwrap();
+        assert!(trial.rollback(&exe).is_err());
+        assert_eq!(fs::read(&exe).unwrap(), b"candidate");
+        assert!(Trial::open(&exe).is_err());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn hung_worker_is_stopped_and_previous_image_restarted() {
+        use std::os::unix::fs::PermissionsExt;
+        let good = b"#!/bin/sh\nexit 17\n";
+        let (_dir, exe) = installation(good, b"#!/bin/sh\nexec /bin/sleep 30\n");
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).unwrap();
+        let mut worker = crate::supervisor::launch(&exe, false, Duration::from_millis(150))
+            .await
+            .unwrap();
+        assert_eq!(worker.wait().await.unwrap().code(), Some(17));
+        assert_eq!(fs::read(&exe).unwrap(), good);
+        assert!(!pending(&exe));
     }
 }

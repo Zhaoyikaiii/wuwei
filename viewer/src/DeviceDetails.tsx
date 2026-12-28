@@ -119,6 +119,7 @@ function upgradeLabel(status: string) {
     case 'verifying': return tr('正在校验安装包…')
     case 'restarting': return tr('等待新版 hostd 重连…')
     case 'updated': return tr('更新完成，已重连')
+    case 'rolled_back': return tr('新版启动检查失败，已自动回滚并重连')
     case 'failed': return tr('更新失败')
     default: return ''
   }
@@ -128,7 +129,7 @@ type Candidate = {request: UpgradeTarget; current?: string; size?: number}
 
 function candidate(machine: HerdrMachine, offer?: DeviceUpgrade): Candidate | undefined {
   const {name, connected_ms, hostd_version} = machine
-  if (!connected_ms || !offer?.sha256 || (offer.status !== 'ready' && offer.status !== 'failed')) return
+  if (!connected_ms || !offer?.sha256 || !['ready','failed','rolled_back'].includes(offer.status)) return
   return {request:{name, connected_ms, version:offer.version, sha256:offer.sha256}, current:hostd_version, size:offer.size}
 }
 
@@ -176,13 +177,14 @@ export function UpgradeDevice({machine, offer}: {machine: HerdrMachine; offer: D
   const {status, version, percent} = offer
   const item = candidate(machine, offer)
   const label = upgradeLabel(status)
+  const retry = status === 'failed' || status === 'rolled_back'
   if (!item && !label) return null
   return <div className="device-upgrade" data-state={status}>
-    {label && <span role={status === 'failed' ? 'alert' : 'status'}>{label}{offer.error && ' · ' + offer.error}</span>}
+    {label && <span role={retry ? 'alert' : 'status'}>{label}{offer.error && ' · ' + offer.error}</span>}
     {status === 'downloading' && <><progress aria-label={label} max={100} value={percent || undefined} />
       {!!percent && <code>{percent}%</code>}</>}
     {item && <button type="button" className="text-button" aria-label={tr('更新 {0} 的 hostd 到 {1}', machine.name, version)}
-      onClick={() => setConfirm(true)}>{status === 'failed' ? tr('重试') : tr('更新到')} <code>{version}</code></button>}
+      onClick={() => setConfirm(true)}>{retry ? tr('重试') : tr('更新到')} <code>{version}</code></button>}
     {confirm && item && <UpgradeReview items={[item]} close={() => setConfirm(false)} />}
   </div>
 }

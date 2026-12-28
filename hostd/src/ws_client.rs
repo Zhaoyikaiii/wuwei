@@ -217,6 +217,8 @@ enum Body {
         os: String,
         arch: String,
         hostd_version: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rolled_back: Option<String>,
         hc_version: String,
         mcp_port: u16,
         capabilities: Vec<String>,
@@ -353,12 +355,12 @@ fn client_os() -> &'static str {
     env::consts::OS
 }
 
-pub async fn run(opts: Options, managed: bool) -> Result<(), String> {
+pub async fn run(opts: Options, managed: bool, rolled_back: Option<String>) -> Result<(), String> {
     let exe = env::current_exe().map_err(|e| e.to_string())?;
     let monitor = Monitor::new(managed);
     monitor.journal.record(Event::Started);
     let result = tokio::select! {
-        result=connect(opts,monitor.clone())=>result,
+        result=connect(opts,monitor.clone(),rolled_back)=>result,
         ()=crate::upgrade::watch_install(&exe)=>{
             monitor.journal.record(Event::Installed);
             Ok(())
@@ -372,7 +374,11 @@ pub async fn run(opts: Options, managed: bool) -> Result<(), String> {
     result
 }
 
-async fn connect(opts: Options, monitor: Arc<Monitor>) -> Result<(), String> {
+async fn connect(
+    opts: Options,
+    monitor: Arc<Monitor>,
+    rolled_back: Option<String>,
+) -> Result<(), String> {
     let url = server_url(&opts.server)?;
     let auth = opts.authorization()?;
     let host = sysinfo::System::host_name().unwrap_or_default();
@@ -403,6 +409,7 @@ async fn connect(opts: Options, monitor: Arc<Monitor>) -> Result<(), String> {
                     os: client_os().into(),
                     arch: env::consts::ARCH.into(),
                     hostd_version: env!("CARGO_PKG_VERSION").into(),
+                    rolled_back: rolled_back.clone(),
                     hc_version: rpc.version().into(),
                     mcp_port,
                     capabilities: METHODS
@@ -622,6 +629,7 @@ async fn session(
                 };
                 match decode(&raw)? {
                     Body::Ping => {
+                        crate::supervisor::confirm(&host.monitor).await?;
                         heartbeat.as_mut().reset(Instant::now() + HEARTBEAT);
                         Body::Pong
                     }

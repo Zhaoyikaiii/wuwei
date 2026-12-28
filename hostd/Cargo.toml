@@ -1,6 +1,6 @@
 [package]
 name = "wuwei-hostd"
-version = "0.1.4"
+version = "0.1.6"
 edition = "2024"
 license = "MIT"
 description = "Unified Wuwei host agent daemon: embedded herdr-core, agent discovery, structured events, MCP/Skill management, and agy/codex communication"

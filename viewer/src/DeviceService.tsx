@@ -11,6 +11,8 @@ const events: Record<string, Message> = {
   started:'连接进程启动', listening:'MCP 开始监听', herdr_unavailable:'无法连接 Herdr',
   connected:'WS 已连接', disconnected:'WS 已断开', authentication_failed:'WS 认证失败',
   connect_failed:'WS 连接失败', restart:'重启连接进程', updating:'开始下载更新',
+  update_confirmed:'新版启动检查通过', rolled_back:'已恢复上一版 hostd',
+  background_ready:'已配置 Windows 无窗口启动', background_failed:'无窗口启动配置失败，请在安装目录重新运行 wuwei-hostd.exe install',
   update_failed:'更新失败', installed:'已安装更新', startup_failed:'连接进程启动失败',
 }
 

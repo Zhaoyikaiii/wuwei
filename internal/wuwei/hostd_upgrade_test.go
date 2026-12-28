@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"math/big"
@@ -301,7 +303,8 @@ func TestHostdWSRustUpgradeProgress(t *testing.T) {
 	} else if arch == "arm64" {
 		arch = "aarch64"
 	}
-	payload := []byte("#!/bin/sh\nprintf 'wuwei-hostd 99.3.0\\n'\n#" + strings.Repeat(" ", 2<<20) + "\n")
+	// This signed test release passes --version but crashes on actual startup.
+	payload := []byte("#!/bin/sh\n[ \"$1\" = --version ] || exit 31\nprintf 'wuwei-hostd 99.3.0\\n'\n#" + strings.Repeat(" ", 2<<20) + "\n")
 	release, pub := publishTestHostd(t, h, "99.3.0", osName, arch, payload)
 	if err = os.WriteFile(filepath.Join(home, "wuwei-hostd.pub"), []byte(pub), 0600); err != nil {
 		t.Fatal(err)
@@ -326,7 +329,121 @@ func TestHostdWSRustUpgradeProgress(t *testing.T) {
 			t.Fatal("non-increasing progress", seen)
 		}
 	}
-	if got, err := os.ReadFile(exe); err != nil || !bytes.Equal(got, payload) {
-		t.Fatal("installed image", err)
+	req := UpgradeTarget{m.Name, m.ConnectedMS, release.Version, release.SHA256}
+	if result := h.awaitReconnect(ctx, req); result != rolledBack {
+		t.Fatal("expected the old hostd to reconnect and report rollback", result)
+	}
+	if got, err := os.ReadFile(exe); err != nil || !bytes.Equal(got, original) {
+		t.Fatal("rollback did not restore the original image", err)
+	}
+	for _, f := range []string{".wuwei-hostd-pending.json", ".wuwei-hostd-previous"} {
+		if _, err := os.Stat(filepath.Join(home, f)); !os.IsNotExist(err) {
+			t.Fatalf("rollback left %s: %v", f, err)
+		}
+	}
+	current := waitForDevice(t, h, true)
+	if current.ConnectedMS == m.ConnectedMS || current.HostdVersion != m.HostdVersion || h.hostdHub.RolledBack(current, strings.Repeat("0", 64)) {
+		t.Fatal("wrong rollback identity or version")
+	}
+	// Direct hub upgrades have no in-memory job. A late reconnect
+	// must still surface the rollback with the matching release.
+	if v := h.mcpStatus().Upgrades[m.Name]; v.Status != "rolled_back" {
+		t.Fatal("late rollback", v)
+	}
+	// A subsequent confirmed request must also surface the rollback in the web API.
+	req.ConnectedMS = current.ConnectedMS
+	if _, err := h.startUpgrade(UpgradeRequest{Devices: []UpgradeTarget{req}}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		state := h.mcpStatus().Upgrades[m.Name]
+		if state.Status == "rolled_back" {
+			break
+		}
+		if !state.busy() || ctx.Err() != nil {
+			t.Fatal("rollback status", state)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// Recreate the state on disk after replacement, including a reboot between
+// replacement and first heartbeat. The real worker must confirm over its
+// private pipe before the hub sees the first pong.
+func TestHostdWSConfirmTrial(t *testing.T) {
+	bin := os.Getenv("WUWEI_WS_TEST_HOSTD")
+	if bin == "" || runtime.GOOS == "windows" {
+		t.Skip("requires a Unix test hostd")
+	}
+	home := t.TempDir()
+	h := testLibrary(t, nil, "", false)
+	endpoint, ca := testDirectWS(t, h)
+	t.Setenv("WUWEI_TEST_HERDR_STATE", home)
+	t.Setenv("WUWEI_TEST_HERDR_VAULT", home)
+	hc := buildWuweiHerdrPeer(t)
+	original, err := os.ReadFile(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arch := map[string]string{"arm64": "aarch64", "amd64": "x86_64"}[runtime.GOARCH]
+	system := runtime.GOOS
+	if system == "darwin" {
+		system = "macos"
+	}
+	release, pub := publishTestHostd(t, h, hostd.Version, system, arch, original)
+	exe := filepath.Join(home, "wuwei-hostd")
+	guard := filepath.Join(home, ".wuwei-hostd-supervisor", "wuwei-hostd")
+	if err := os.Mkdir(filepath.Dir(guard), 0700); err != nil {
+		t.Fatal(err)
+	}
+	previous := []byte("previous version")
+	digest := sha256.Sum256(previous)
+	receipt, err := json.Marshal(map[string]any{"release": release, "previous_sha256": hex.EncodeToString(digest[:])})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, data := range map[string][]byte{
+		exe: original, guard: original, filepath.Join(home, "wuwei-hostd.pub"): []byte(pub),
+		filepath.Join(home, ".wuwei-hostd-previous"):     previous,
+		filepath.Join(home, ".wuwei-hostd-pending.json"): receipt,
+	} {
+		if err := os.WriteFile(path, data, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	pair := exec.CommandContext(ctx, exe, "pair", "--server", endpoint, "--ca", ca, "--pair", "-", "--hc", hc, "--mcp-port", "0")
+	pair.Stdin = strings.NewReader(testPairCode(t, h, "trial") + "\n")
+	pair.Env = append(os.Environ(), "HOME="+home)
+	if out, err := pair.CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	cmd := exec.CommandContext(ctx, guard, "service-run")
+	cmd.Env = pair.Env
+	var log bytes.Buffer
+	cmd.Stderr = &log
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		cancel()
+		_ = cmd.Wait()
+		if t.Failed() {
+			t.Log(log.String())
+		}
+	}()
+	if h.awaitReconnect(ctx, UpgradeTarget{Name: "trial", Version: release.Version, SHA256: release.SHA256}) != reconnected {
+		t.Fatal("healthy release was not committed")
+	}
+	for _, file := range []string{".wuwei-hostd-pending.json", ".wuwei-hostd-previous"} {
+		if _, err := os.Stat(filepath.Join(home, file)); !os.IsNotExist(err) {
+			t.Fatalf("uncommitted %s: %v", file, err)
+		}
+	}
+	m := waitForDevice(t, h, true)
+	logs, err := h.service(ctx, ServiceRequest{Name: m.Name, ConnectedMS: m.ConnectedMS, Action: "logs"})
+	if err != nil || len(logs.Events) == 0 || logs.Events[len(logs.Events)-1].Event != "update_confirmed" {
+		t.Fatal("missing healthy update event", logs, err)
 	}
 }

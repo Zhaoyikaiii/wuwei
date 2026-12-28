@@ -304,9 +304,10 @@ func TestHostdWSRust(t *testing.T) {
 	}
 	doctor := ServiceRequest{Name: m.Name, ConnectedMS: m.ConnectedMS, Action: "doctor"}
 	report, err := h.service(ctx, doctor)
-	if err != nil || !m.CanManage || !report.WS || !report.MCP || !report.Herdr || report.PID != cmd.Process.Pid {
+	if err != nil || !m.CanManage || !report.WS || !report.MCP || !report.Herdr || report.PID <= 0 || report.PID == cmd.Process.Pid {
 		t.Fatal("doctor", report, err)
 	}
+	workerPID := report.PID
 	doctor.Action = "logs"
 	report, err = h.service(ctx, doctor)
 	if err != nil || len(report.Events) < 3 || report.Events[len(report.Events)-1].Event != "connected" {
@@ -325,6 +326,10 @@ func TestHostdWSRust(t *testing.T) {
 			t.Fatal("stale restart accepted")
 		}
 		status = h.mcpStatus()
+		next, err := h.service(ctx, ServiceRequest{Name: m.Name, ConnectedMS: status.Clients[0].ConnectedMS, Action: "doctor"})
+		if err != nil || next.PID == workerPID || next.PID == cmd.Process.Pid || !next.WS {
+			t.Fatal("expected a new worker under the supervisor", next, err)
+		}
 	}
 	base := status.Clients[0].MCPURL()
 	// A probe initiated by the server re-enters it via the same socket while

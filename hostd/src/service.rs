@@ -55,6 +55,18 @@ fn dir() -> Result<PathBuf, String> {
         .ok_or("cannot locate the user configuration directory".into())
 }
 
+pub(crate) fn supervisor_lock() -> Result<fs::File, String> {
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir()?.join("hostd-supervisor.lock"))
+        .map_err(|e| e.to_string())?;
+    file.try_lock()
+        .map_err(|_| "hostd supervisor already running")?;
+    Ok(file)
+}
+
 fn write(path: &Path, data: &[u8]) -> Result<(), String> {
     let dir = path.parent().ok_or("invalid destination")?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -167,7 +179,8 @@ pub async fn manage(action: Action) -> Result<(), String> {
         Action::Install(setup) => {
             let opts = setup.resolve(true).await?;
             let exe = env::current_exe().map_err(|e| e.to_string())?;
-            platform::install(&exe)?;
+            let guard = crate::supervisor::install(&exe)?;
+            platform::install(&guard)?;
             println!(
                 "Installed and started {} service for {}",
                 platform::NAME,
@@ -176,6 +189,7 @@ pub async fn manage(action: Action) -> Result<(), String> {
         }
         Action::Uninstall => {
             platform::uninstall()?;
+            crate::supervisor::uninstall(&env::current_exe().map_err(|e| e.to_string())?)?;
             if config.exists() {
                 fs::remove_file(config).map_err(|e| e.to_string())?;
             }
@@ -254,6 +268,10 @@ pub(crate) enum Event {
     UpdateFailed,
     Installed,
     StartupFailed,
+    UpdateConfirmed,
+    RolledBack,
+    BackgroundReady,
+    BackgroundFailed,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -334,6 +352,24 @@ pub(crate) struct Monitor {
     pub started: Instant,
     pub disconnects: std::sync::atomic::AtomicU32,
 }
+
+// Only managed, confirmed upgrades may refresh their existing login task.
+// Keep Task Scheduler off the WS heartbeat path.
+#[cfg(windows)]
+pub(crate) fn refresh_task(monitor: &Arc<Monitor>) {
+    if monitor.journal.path.is_none() {
+        return;
+    }
+    let monitor = Arc::clone(monitor);
+    tokio::task::spawn_blocking(move || {
+        monitor.journal.record(if platform::refresh().is_ok() {
+            Event::BackgroundReady
+        } else {
+            Event::BackgroundFailed
+        });
+    });
+}
+
 impl Monitor {
     pub fn new(managed: bool) -> Arc<Self> {
         Arc::new(Self {

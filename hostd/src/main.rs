@@ -24,6 +24,15 @@ enum Action {
     Service(wuwei_hostd::service::Action),
     #[command(hide = true)]
     ServiceRun,
+    #[command(hide = true)]
+    ServiceWorker {
+        #[arg(long)]
+        foreground: bool,
+        #[arg(long)]
+        trial: bool,
+        #[arg(long)]
+        rolled_back: Option<String>,
+    },
     /// Connect outbound to the central Wuwei server.
     ConnectWs(wuwei_hostd::service::Setup),
     /// Verify and install the signed hostd release from the Wuwei server.
@@ -223,24 +232,25 @@ async fn run_async(cmd: Action) -> Result<(), String> {
 
 fn run() -> Result<i32, String> {
     match Cli::parse().command {
-        cmd @ (Action::ConnectWs(_) | Action::ServiceRun) => {
-            let managed = matches!(cmd, Action::ServiceRun);
-            let exe = env::current_exe().map_err(|e| e.to_string())?;
+        Action::ServiceRun => wuwei_hostd::supervisor::run(true),
+        Action::ConnectWs(setup) => {
+            // Resolve the pairing once. Credentials never appear on child command lines.
             tokio::runtime::Runtime::new()
                 .map_err(|e| e.to_string())?
-                .block_on(async {
-                    let options = match cmd {
-                        Action::ConnectWs(opts) => opts.resolve(false).await?,
-                        _ => wuwei_hostd::service::options()?,
-                    };
-                    wuwei_hostd::ws_client::run(options, managed).await
-                })?;
-            // Let the registered manager reap the old process tree before
-            // starting the new connector. Foreground clients re-exec directly.
-            if managed {
-                return Ok(if cfg!(windows) { 75 } else { 0 });
-            }
-            wuwei_hostd::upgrade::restart(&exe)
+                .block_on(setup.resolve(false))?;
+            wuwei_hostd::supervisor::run(false)
+        }
+        Action::ServiceWorker {
+            foreground,
+            trial,
+            rolled_back,
+        } => {
+            wuwei_hostd::supervisor::watch_parent(trial);
+            let opts = wuwei_hostd::service::options()?;
+            tokio::runtime::Runtime::new()
+                .map_err(|e| e.to_string())?
+                .block_on(wuwei_hostd::ws_client::run(opts, !foreground, rolled_back))?;
+            Ok(wuwei_hostd::supervisor::RESTART)
         }
         Action::Hc { args } => hc(args),
         Action::Launch {

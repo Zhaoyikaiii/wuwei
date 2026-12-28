@@ -108,6 +108,11 @@ func (h *libraryHost) offer(m acp.HerdrMachine, target string) DeviceUpgrade {
 			break
 		}
 		u.Status, u.SHA256, u.Size = "ready", r.SHA256, r.Size
+		// The network may recover after the job timeout, or the server
+		// may have restarted while the client was restoring its worker.
+		if m.LatencyMS > 0 && h.hostdHub.RolledBack(m, r.SHA256) {
+			u.Status = "rolled_back"
+		}
 	}
 	return u
 }
@@ -131,7 +136,7 @@ func (h *libraryHost) upgradeStatus(s MCPStatusSnapshot) map[string]DeviceUpgrad
 			out[name] = job
 		case job.Version != target:
 			continue
-		case job.Status == "failed":
+		case job.Status == "failed" || job.Status == "rolled_back":
 			retry := online && live.Status == "ready" && job.SHA256 == live.SHA256
 			offline := !online && slices.ContainsFunc(s.Offline, func(m acp.HerdrMachine) bool { return m.Name == name })
 			if retry || offline {
@@ -160,7 +165,7 @@ func (h *libraryHost) startUpgrade(req UpgradeRequest) (MCPStatusSnapshot, error
 		state := s.Upgrades[d.Name]
 		_, duplicate := states[d.Name]
 		if duplicate || d.ConnectedMS <= 0 || d.SHA256 == "" || state.SHA256 != d.SHA256 || state.Version != d.Version ||
-			state.Status != "ready" && state.Status != "failed" || !h.sameConnection(d) {
+			state.Status != "ready" && state.Status != "failed" && state.Status != "rolled_back" || !h.sameConnection(d) {
 			return MCPStatusSnapshot{}, acp.ErrDeviceChanged
 		}
 		state.Status, state.Error, state.Percent = "queued", "", 0
@@ -238,28 +243,45 @@ func (h *libraryHost) runUpgrade(req UpgradeTarget, state DeviceUpgrade) {
 	}
 	// A lost ACK can still be followed by a verified reconnection.
 	publish("restarting", "")
-	if !h.awaitReconnect(parent, req.Name, req.ConnectedMS, req.Version) {
+	switch h.awaitReconnect(parent, req) {
+	case reconnected:
+		state.Percent = 100
+		publish("updated", "")
+	case rolledBack:
+		publish("rolled_back", "")
+	default:
 		publish("failed", "等待客户端重连超时")
-		return
 	}
-	state.Percent = 100
-	publish("updated", "")
 }
 
-func (h *libraryHost) awaitReconnect(parent context.Context, name string, connected int64, version string) bool {
+type reconnectResult uint8
+
+const (
+	reconnectTimeout reconnectResult = iota
+	reconnected
+	rolledBack
+)
+
+func (h *libraryHost) awaitReconnect(parent context.Context, req UpgradeTarget) reconnectResult {
 	ctx, cancel := context.WithTimeout(parent, time.Minute)
 	defer cancel()
 	poll := time.NewTicker(250 * time.Millisecond)
 	defer poll.Stop()
 	for {
 		for _, m := range h.hostdHub.Machines() {
-			if m.Name == name && m.ConnectedMS != connected && (version == "" || m.HostdVersion == version) && m.LatencyMS > 0 {
-				return true
+			if m.Name != req.Name || m.ConnectedMS == req.ConnectedMS || m.LatencyMS <= 0 {
+				continue
+			}
+			if req.Version == "" || m.HostdVersion == req.Version {
+				return reconnected
+			}
+			if h.hostdHub.RolledBack(m, req.SHA256) {
+				return rolledBack
 			}
 		}
 		select {
 		case <-ctx.Done():
-			return false
+			return reconnectTimeout
 		case <-poll.C:
 		}
 	}

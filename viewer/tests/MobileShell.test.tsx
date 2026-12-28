@@ -692,6 +692,12 @@ test('upgrade confirms the exact release and connection and waits for the verifi
   await tick()
   expect(el('.device-upgrade').textContent).toContain('等待新版 hostd 重连')
   expect(el('.device-forget')).toBeNull()
+  client.setQueryData(key,{...start,clients:[{...clientInfo,connected_ms:998}],upgrades:{mac:{...offer,status:'rolled_back'}}})
+  await tick()
+  expect(el('.device-upgrade [role=alert]').textContent).toContain('已自动回滚并重连')
+  await click('.device-upgrade button','重试')
+  expect(el('.upgrade-review').textContent).toContain('0.1.0 → 0.1.1')
+  await click('.upgrade-review .plain-button')
   client.setQueryData(key,{...start,clients:[{...clientInfo,connected_ms:999,hostd_version:'0.1.1'}],upgrades:{mac:{...offer,status:'updated'}}})
   await tick()
   expect(el('.device-upgrade').textContent).toContain('更新完成，已重连')
@@ -1459,7 +1465,7 @@ test('service panel requests only fixed diagnostics and waits for a confirmed re
   vi.spyOn(agentApi,'mcpStatus').mockResolvedValue(snapshot)
   const result = {ws:true,mcp:true,herdr:true,pid:314,uptime_sec:3661,release_key:true,tools:{git:true,agy:false}}
   const call = vi.spyOn(agentApi,'hostdService').mockImplementation(async req => ({
-    ...result, restarted:req.action === 'restart', events:[{time_ms:500,event:'connected'}],
+    ...result, restarted:req.action === 'restart', events:[{time_ms:500,event:'connected'},{time_ms:501,event:'background_ready'}],
   }))
   await render('/?view=mobile')
   await click('.mobile-connection')
@@ -1468,6 +1474,7 @@ test('service panel requests only fixed diagnostics and waits for a confirmed re
   await click('.device-actions button','诊断')
   expect(el('.service-summary').textContent).toContain('01:01:01')
   expect(el('.service-log').textContent).toContain('WS 已连接')
+  expect(el('.service-log').textContent).toContain('已配置 Windows 无窗口启动')
   expect(el('.service-tools').textContent).toContain('agy · 未检测到')
   await click('.service-review .plain-button')
   await click('.device-actions button','重启')

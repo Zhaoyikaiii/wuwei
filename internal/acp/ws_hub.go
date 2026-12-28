@@ -46,6 +46,7 @@ type WSFrame struct {
 	OS             string          `json:"os,omitempty"`
 	Arch           string          `json:"arch,omitempty"`
 	HostdVersion   string          `json:"hostd_version,omitempty"`
+	RolledBack     string          `json:"rolled_back,omitempty"`
 	HCVersion      string          `json:"hc_version,omitempty"`
 	Capabilities   []string        `json:"capabilities,omitempty"`
 	ServerName     string          `json:"server_name,omitempty"`
@@ -65,6 +66,7 @@ type WSHub struct {
 type wsPeer struct {
 	machine           HerdrMachine
 	canSuggestDirs    bool
+	rolledBack        string
 	ctx               context.Context
 	stop              context.CancelFunc
 	queue             chan []byte
@@ -166,7 +168,7 @@ func (h *WSHub) ServeWS(parent context.Context, w http.ResponseWriter, r *http.R
 		return
 	}
 	if err != nil || hello.Type != "hello" || hello.Name != device.Name ||
-		len(hello.Host) > 255 || len(hello.OS) > 64 || len(hello.Arch) > 64 || len(hello.HostdVersion) > 128 || len(hello.HCVersion) > 128 {
+		len(hello.Host) > 255 || len(hello.OS) > 64 || len(hello.Arch) > 64 || len(hello.HostdVersion) > 128 || len(hello.HCVersion) > 128 || len(hello.RolledBack) > 64 {
 		return
 	}
 	machine := HerdrMachine{
@@ -176,7 +178,7 @@ func (h *WSHub) ServeWS(parent context.Context, w http.ResponseWriter, r *http.R
 		HostdVersion: hello.HostdVersion, ConnectedMS: time.Now().UnixMilli(),
 		Version: hello.HCVersion, State: "connected", Transport: "ws", MCPPort: hello.MCPPort,
 	}
-	p := &wsPeer{machine: machine, canSuggestDirs: slices.Contains(hello.Capabilities, "host.directories"),
+	p := &wsPeer{machine: machine, rolledBack: hello.RolledBack, canSuggestDirs: slices.Contains(hello.Capabilities, "host.directories"),
 		ctx: ctx, stop: stop, queue: make(chan []byte, 32), pong: make(chan time.Time, 1), pending: make(map[uint64]*wsRequest), inbound: make(map[uint64]context.CancelFunc)}
 	p.lastSeen.Store(machine.ConnectedMS)
 	h.mu.Lock()
@@ -579,6 +581,13 @@ func (h *WSHub) Directories(ctx context.Context, name string, connected int64, d
 		return nil, errors.New("请更新目标机器的 hostd 后使用目录提示")
 	}
 	return p.call(ctx, "host.directories", map[string]string{"dir": dir, "prefix": prefix})
+}
+
+// A reconnect with the previous version is a rollback only when the
+// supervisor identified the specific failed release on this connection.
+func (h *WSHub) RolledBack(machine HerdrMachine, digest string) bool {
+	p := h.peer(machine.Name)
+	return digest != "" && p != nil && p.machine.ConnectedMS == machine.ConnectedMS && p.rolledBack == digest
 }
 
 // Upgrade checks the connection shown in the confirmation dialog and sends

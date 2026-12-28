@@ -69,7 +69,7 @@ func (h *libraryHost) service(parent context.Context, req ServiceRequest) (Servi
 		if !report.Restarting {
 			return ServiceReport{}, errors.New("客户端未确认重启")
 		}
-		if !h.awaitReconnect(parent, req.Name, req.ConnectedMS, "") {
+		if h.awaitReconnect(parent, UpgradeTarget{Name: req.Name, ConnectedMS: req.ConnectedMS}) != reconnected {
 			return ServiceReport{}, errors.New("等待客户端重连超时")
 		}
 		return ServiceReport{Restarted: true}, nil
