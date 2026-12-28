@@ -42,7 +42,7 @@ function formatStagedFile(dir, file, formatter, args, useStdin, fixHint) {
   console.log(formatter, file)
 }
 
-function check() {
+function check(lintViewer) {
   // Treat renames as deletion + addition so moving a file out of a subsystem also runs its checks.
   const changed = new Set(git(['diff', '--cached', '--no-renames', '--name-only', '-z']).split('\0').filter(Boolean))
   const viewer = [...changed].some(file => file.startsWith('viewer/') && !file.endsWith('.md'))
@@ -133,6 +133,7 @@ function check() {
     if (viewer && existsSync(join(dir, 'viewer', 'package.json'))) {
       const cwd = join(dir, 'viewer')
       symlinkSync(resolve('viewer/node_modules'), join(cwd, 'node_modules'), 'junction')
+      lintViewer(cwd)
       execFileSync('just', ['--justfile', resolve('justfile'), '--working-directory', dir, 'test-viewer'], {
         stdio: 'inherit',
       })
@@ -219,9 +220,11 @@ function runAdvisoryChecks({dir, changed, goStaged, rustChanged, viewer, scripts
   }
 }
 
-try {
-  check()
-} catch (error) {
-  console.error('pre-commit:', error.message)
-  process.exitCode = 1
+module.exports = function preCommit(lintViewer) {
+  try {
+    check(lintViewer)
+  } catch (error) {
+    console.error('pre-commit:', error.message)
+    process.exitCode = 1
+  }
 }

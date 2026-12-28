@@ -34,6 +34,7 @@ jobs:
 
       - name: Check JS scripts syntax & hook unit tests
         run: |
+          node --check .githooks/pre-commit
           for f in scripts/*.cjs scripts/*.mjs scripts/*.js; do
             [ -f "$f" ] && node --check "$f"
           done
@@ -199,6 +200,15 @@ jobs:
         with:
           toolchain: ${{ env.RUST_VERSION }}
       - run: npm --prefix viewer ci
+      - name: Audit viewer with ui-slop-lint
+        run: node viewer/scripts/ui-slop-lint.mjs --report-only --output ui-slop-lint.json
+      - name: Upload UI audit
+        if: always() && hashFiles('ui-slop-lint.json') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-slop-lint
+          path: ui-slop-lint.json
+          if-no-files-found: error
       - run: npm --prefix viewer run setup:pdf
       - run: npm --prefix viewer test
       - run: npm --prefix viewer run build

@@ -81,7 +81,7 @@ lint-complexity: lint-size lint-complexity-go lint-complexity-viewer lint-comple
 
 # Run the same staged checks as git commit.
 pre-commit:
-    @node scripts/pre-commit.cjs
+    @node .githooks/pre-commit
 
 test: _ensure-hooks
     go test ./...

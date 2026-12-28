@@ -1,2 +1,11 @@
-#!/bin/sh
-exec just pre-commit
+#!/usr/bin/env node
+const {execFileSync} = require('node:child_process')
+const {resolve} = require('node:path')
+const preCommit = require('../scripts/pre-commit.cjs')
+
+preCommit(viewer => {
+  const path = execFileSync('git', ['rev-parse', '--git-path', 'ui-slop-lint.json'], {encoding: 'utf8'}).trim()
+  execFileSync(process.execPath, ['scripts/ui-slop-lint.mjs', '--report-only', '--output', resolve(path)], {
+    cwd: viewer, stdio: 'inherit',
+  })
+})
