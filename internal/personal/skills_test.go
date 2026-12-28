@@ -31,9 +31,9 @@ func catalog(t *testing.T, opts DiscoverOptions) map[string]Skill {
 const builtinSkillCount = 6
 
 func TestBuiltinSkills(t *testing.T) {
-	opts := DiscoverOptions{UserDir: t.TempDir(), DefaultTier: "fast"}
+	opts := DiscoverOptions{UserDir: t.TempDir()}
 	got := catalog(t, opts)
-	if len(got) != builtinSkillCount || got["wuwei-skill"].Runtime.Tier != "fast" || got["wuwei-skill"].Description == "" {
+	if len(got) != builtinSkillCount || got["wuwei-skill"].Description == "" {
 		t.Fatalf("missing builtins: %d", len(got))
 	}
 	for id, want := range map[string][]SkillTrigger{
@@ -43,7 +43,7 @@ func TestBuiltinSkills(t *testing.T) {
 		"research-partner": {},
 	} {
 		s := got[id]
-		if s.Layer != "builtin" || s.Runtime.Autonomy != "preview" || (s.Runtime.Tier == "fast") != (id == "personal-memory") || !slices.Equal(s.Triggers, want) {
+		if s.Layer != "builtin" || s.Runtime.Autonomy != "preview" || !slices.Equal(s.Triggers, want) {
 			t.Errorf("unexpected starter %+v", s)
 		}
 	}
@@ -140,11 +140,11 @@ func TestSkillPrecedenceAndMetadata(t *testing.T) {
 	const standard = "---\r\nname: personal-memory\r\ndescription: |\r\n  standard skill\r\nlicense: MIT\r\n---\r\n# private instructions"
 	put(t, opts.UserDir, "unrelated-dir/SKILL.md", standard)
 	s := catalog(t, opts)["personal-memory"]
-	if s.Layer != "user" || s.Runtime != (SkillRuntime{Tier: "deep", Autonomy: "preview"}) || len(s.Triggers) != 0 || strings.TrimSpace(s.Description) != "standard skill" {
+	if s.Layer != "user" || s.Runtime != (SkillRuntime{Autonomy: "preview"}) || len(s.Triggers) != 0 || strings.TrimSpace(s.Description) != "standard skill" {
 		t.Fatalf("standard skill %+v", s)
 	}
 	put(t, opts.MemoryRoot, "skills/custom/SKILL.md", standard)
-	put(t, opts.MemoryRoot, "skills/custom/wuwei.yaml", "id: remember-v2\nruntime: {tier: fast}\nrequires: {network: true}\nmemory_scope: personal\n")
+	put(t, opts.MemoryRoot, "skills/custom/wuwei.yaml", "id: remember-v2\nruntime: {autonomy: preview}\nrequires: {network: true}\nmemory_scope: personal\n")
 	got := catalog(t, opts)
 	if len(got) != builtinSkillCount || got["remember-v2"].Layer != "personal" || got["remember-v2"].MemoryScope != "personal" || got["remember-v2"].Requires["network"] != true {
 		t.Fatalf("personal metadata %+v", got["remember-v2"])
@@ -173,7 +173,7 @@ func TestSkillPrecedenceAndMetadata(t *testing.T) {
 func TestSkillParseErrors(t *testing.T) {
 	opts := DiscoverOptions{UserDir: t.TempDir()}
 	put(t, opts.UserDir, "bad/SKILL.md", "---\nname: demo\n---\n# Demo")
-	for _, manifest := range []string{"id: ../oops", "runtime: {tier: other}", "triggers: ["} {
+	for _, manifest := range []string{"id: ../oops", "runtime: [", "triggers: ["} {
 		put(t, opts.UserDir, "bad/wuwei.yaml", manifest)
 		if _, err := DiscoverSkills(opts); err == nil || !strings.Contains(err.Error(), "bad") {
 			t.Errorf("manifest %q: %v", manifest, err)

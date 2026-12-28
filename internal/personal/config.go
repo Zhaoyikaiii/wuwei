@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -21,13 +22,11 @@ const (
 )
 
 type Config struct {
-	Companion    Companion `json:"companion,omitzero"`
-	MemoryRoot   string    `json:"memory_root"`
-	DefaultTier  string    `json:"default_tier,omitempty"`
-	Provider     string    `json:"provider,omitempty"`
-	Model        string    `json:"model,omitempty"`
-	AutoSync     bool      `json:"auto_sync,omitempty"`
-	IgnoredPaths []string  `json:"ignored_paths,omitempty"`
+	Companion    Companion                `json:"companion,omitzero"`
+	MemoryRoot   string                   `json:"memory_root"`
+	Machines     map[string]MachineModels `json:"machines,omitempty"`
+	AutoSync     bool                     `json:"auto_sync,omitempty"`
+	IgnoredPaths []string                 `json:"ignored_paths,omitempty"`
 }
 
 // A companion changes presentation only. It never grants tool permissions.
@@ -59,19 +58,30 @@ func (c *Companion) normalize() error {
 	return nil
 }
 
-// Resolve the default at use time. Binding a repo must not pin a different
-// vault's auxiliary model availability in the shared configuration.
-func (c Config) WithDefaults(auxiliaryConfigured bool) Config {
-	if c.DefaultTier == "" {
-		c.DefaultTier = "deep"
-		if auxiliaryConfigured {
-			c.DefaultTier = "fast"
-		}
+type Engine struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
+type MachineModels struct {
+	Bot   Engine `json:"bot"`
+	Agent Engine `json:"agent"`
+}
+
+var machineName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$`)
+var modelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127}$`)
+
+func ValidMachine(name string) bool { return machineName.MatchString(name) && name != "__local__" }
+
+func (c Config) Models(machine string) MachineModels {
+	choices := c.Machines[machine]
+	if choices.Bot.Provider == "" {
+		choices.Bot.Provider = "codex"
 	}
-	if len(c.IgnoredPaths) == 0 {
-		c.IgnoredPaths = defaultIgnores()
+	if choices.Agent.Provider == "" {
+		choices.Agent.Provider = "codex"
 	}
-	return c
+	return choices
 }
 
 func defaultIgnores() []string { return []string{"local/", "private/"} }
@@ -98,12 +108,20 @@ func (c *Config) normalize() error {
 		}
 		c.MemoryRoot = dir
 	}
-	if c.DefaultTier != "" && c.DefaultTier != "fast" && c.DefaultTier != "deep" {
-		return errors.New("default_tier 必须为 fast 或 deep")
-	}
-	c.Provider, c.Model = strings.TrimSpace(c.Provider), strings.TrimSpace(c.Model)
-	if strings.ContainsAny(c.Provider+c.Model, "\x00\r\n") {
-		return errors.New("智能体或模型 ID 无效")
+	for machine, models := range c.Machines {
+		if !ValidMachine(machine) {
+			return errors.New("无效的机器名")
+		}
+		for _, engine := range []Engine{models.Bot, models.Agent} {
+			switch engine.Provider {
+			case "codex", "claude", "gemini", "agy":
+			default:
+				return errors.New("请选择 Codex、Claude、Gemini 或 AGY")
+			}
+			if engine.Model != "" && !modelID.MatchString(engine.Model) {
+				return errors.New("无效的模型 ID")
+			}
+		}
 	}
 	for _, prefix := range c.IgnoredPaths {
 		p := strings.TrimSuffix(strings.ReplaceAll(prefix, "\\", "/"), "/")
@@ -117,8 +135,6 @@ func (c *Config) normalize() error {
 	return nil
 }
 
-// LoadConfig tolerates a missing config or disconnected memory drive. An
-// empty DefaultTier means automatic selection via WithDefaults.
 func LoadConfig(stateDir string) (Config, error) {
 	empty := Config{IgnoredPaths: defaultIgnores()}
 	if stateDir == "" {

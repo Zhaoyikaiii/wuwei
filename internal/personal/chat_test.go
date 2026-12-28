@@ -18,7 +18,7 @@ func TestChatPersistenceAndClear(t *testing.T) {
 		t.Fatalf("empty chat: %+v %v", messages, err)
 	}
 	user := ChatMessage{ID: "u", Role: "user", Content: "one\ntwo", ActiveNote: "Plan.md", Time: "2026-03-02T12:00:00Z"}
-	assistant := ChatMessage{ID: "a", Role: "assistant", Content: "**ok**", Time: user.Time, Tier: "fast",
+	assistant := ChatMessage{ID: "a", Role: "assistant", Content: "**ok**", Time: user.Time, BotEngine: &Engine{Provider: "codex", Model: "bot-1"},
 		TriggeredSkills: []TriggeredSkill{{ID: "remember", Name: "Remember", Source: "personal", Reason: "preference", DraftPath: "inbox/item.md"}}}
 	for _, msg := range []ChatMessage{user, assistant} {
 		if err := AppendChat(dir, msg); err != nil {

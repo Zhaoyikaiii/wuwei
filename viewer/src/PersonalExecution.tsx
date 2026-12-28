@@ -1,5 +1,6 @@
 import {createContext, useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode} from 'react'
 import {flushSync} from 'react-dom'
+import {useBotMachine} from './machineBot'
 import {SessionActions} from './SessionActions'
 import {useQuery} from '@tanstack/react-query'
 import {getPersonalExecution, type PersonalChatAgent, type PersonalChatMessage, type PersonalExecution} from './api'
@@ -45,7 +46,7 @@ export const executionKey = (id: string) => ['personal', 'agents', 'execution', 
 
 export const mobileExecutionKey = (id: string, session: string) => [...executionKey(id), 'replies', session]
 
-export function useExecution(id: string, mobile?: {session: string; live: boolean}) {
+export function useExecution(id: string, mobile?: {session: string; live: boolean; fetchOnce?: boolean}) {
   const replies = !!mobile
   return useQuery({
     queryKey: mobile ? mobileExecutionKey(id, mobile.session) : executionKey(id),
@@ -54,8 +55,9 @@ export function useExecution(id: string, mobile?: {session: string; live: boolea
       if (next.agent.id !== id) throw new Error(tr('无法刷新会话状态'))
       return withRecentEvents(client.getQueryData<PersonalExecution>(queryKey), next)
     },
-    enabled: !!id && (!mobile || mobile.live), retry: false, gcTime: 0, staleTime: mobile ? 0 : 1000,
+    enabled: !!id && (!mobile || mobile.live || !!mobile.fetchOnce), retry: false, gcTime: 0, staleTime: mobile ? 0 : 1000,
     refetchInterval: q => {
+      if (mobile && !mobile.live) return false
       if (q.state.error) return 8000
       const state = q.state.data?.agent.state
       if (state === 'finished' || state === 'removed') return false
@@ -72,7 +74,8 @@ const Receipt = createContext<{request: PersonalChatMessage; query: ExecQuery; h
 // Only an explicit @ starts following a session. Dismissing the status stops polling.
 export function ExecutionProvider({request, children}: {request?: PersonalChatMessage; children: ReactNode}) {
   const [hidden, setHidden] = useState('')
-  const active = request?.agent_id && request.id !== hidden ? request : undefined
+  const {host} = useBotMachine()
+  const active = host.online && request?.agent_id && request.id !== hidden ? request : undefined
   const query = useExecution(active?.agent_id ?? '')
   const {refetch} = query
   useEffect(() => {
@@ -132,7 +135,8 @@ export function useExecutionBar(inline?: PersonalChatAgent) {
   const latest = receipt?.request
   const id = selected?.id || latest?.agent_id || ''
   const same = !!receipt && id === latest?.agent_id
-  const inspected = useExecution(same ? '' : id)
+  const {host} = useBotMachine()
+  const inspected = useExecution(!host.online || same ? '' : id)
   const query = same ? receipt.query : inspected
   const data = query.data
   const replaced = !!(selected && data && ((selected.machine && selected.machine !== data.agent.machine) ||

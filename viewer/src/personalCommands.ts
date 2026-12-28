@@ -2,7 +2,7 @@ import type {PersonalSkill} from './api'
 import {tr} from './i18n'
 
 export type SettingsSection = 'settings' | 'model' | 'memory' | 'skills'
-type Action = SettingsSection | 'help' | 'stop' | 'new' | 'clear' | 'status' | 'copy' | 'chat' | 'fast' | 'deep' | 'pick-skill'
+type Action = SettingsSection | 'help' | 'stop' | 'new' | 'clear' | 'status' | 'copy' | 'chat' | 'pick-skill'
 export type PersonalCommand = {
   name: string
   label: string
@@ -28,18 +28,16 @@ export function personalCommands(skills: PersonalSkill[]) {
     {name: '/search', label: tr('在笔记里找'), action: 'chat', argument: tr('关键词')},
     {name: '/recall', label: tr('查找已确认的记忆'), action: 'chat', argument: tr('关键词')},
     {name: '/machines', label: tr('查看机器和连接状态'), action: 'chat'},
-    {name: '/agents', label: tr('查看各台机器的 Agent'), action: 'chat'},
+    {name: '/agents', label: tr('查看这台机器的 Agent'), action: 'chat'},
     {name: '/progress', label: tr('回看进度和状态变化'), action: 'chat', optional: true},
     {name: '/logs', label: tr('回看终端输出'), action: 'chat', argument: tr('会话编号')},
-    {name: '/dispatch', label: tr('派发任务'), action: 'chat', argument: tr('codex@机器名 任务')},
+    {name: '/dispatch', label: tr('派发任务'), action: 'chat', argument: tr('agent 任务')},
     {name: '/pause', label: tr('中断当前任务'), action: 'chat', argument: tr('会话编号')},
     {name: '/resume', label: tr('继续或追加指令'), action: 'chat', argument: tr('会话编号 [消息]')},
     {name: '/stop', label: tr('停止当前回复'), action: 'stop'},
     {name: '/copy', label: tr('复制上一条回复'), action: 'copy'},
     {name: '/status', label: tr('查看当前状态'), action: 'status'},
     {name: '/model', label: tr('选择模型'), action: 'model'},
-    {name: '/fast', label: tr('这条消息用快速模式'), action: 'fast', argument: tr('消息')},
-    {name: '/deep', label: tr('这条消息用深度模式'), action: 'deep', argument: tr('消息')},
     {name: '/memory', label: tr('查看记忆草稿'), action: 'chat'},
     {name: '/settings', label: tr('记忆与设置'), action: 'settings'},
     {name: '/clear', label: tr('清空当前库的对话，需确认'), action: 'clear'},

@@ -79,6 +79,58 @@
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
 }
+.settings-page .settings-form {
+  flex-direction: row;
+  width: 100%;
+  height: 100%;
+}
+.settings-page .settings-header {
+  width: 216px;
+  flex: none;
+  border-bottom: 0;
+  border-right: 1px solid var(--line);
+  background: var(--sidebar);
+  padding: 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+.settings-page .settings-header-top {
+  padding: 2px 8px 6px;
+}
+.settings-page .settings-tabs {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0;
+  gap: 2px;
+}
+.settings-page .settings-tab {
+  height: 30px;
+  padding: 0 10px;
+  justify-content: flex-start;
+  border-radius: var(--r-sm);
+}
+.settings-page .settings-body {
+  flex: 1;
+  padding: 24px 32px 40px;
+  background: var(--sidebar);
+}
+.settings-page .settings-pane {
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+@media (max-width: 760px) {
+  .settings-page .settings-form { flex-direction: column; }
+  .settings-page .settings-header {
+    width: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .settings-page .settings-tabs { flex-direction: row; }
+}
+
 .settings-pane {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

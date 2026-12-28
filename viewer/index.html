@@ -1,18 +1,21 @@
 <!doctype html>
-<html lang="zh-CN" data-palette="silver35">
+<html lang="zh-CN" data-palette="affect">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fcfbf8">
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1c1d1b">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f5f7">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e0e10">
   <link rel="icon" href="./assets/wuwei.svg" type="image/svg+xml">
   <title>Wuwei</title>
   <script>
     try {
       const root = document.documentElement
-      root.dataset.theme = localStorage.getItem('wuwei.theme') || 'system'
-      root.dataset.palette = localStorage.getItem('wuwei.palette') || 'silver35'
+      const theme = localStorage.getItem('wuwei.theme') || 'system'
+      root.dataset.theme = theme
+      root.dataset.palette = localStorage.getItem('wuwei.palette.v2') || 'affect'
+      const isDark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
+      root.classList.toggle('dark', isDark)
     } catch {}
   </script>
   <link rel="stylesheet" href="./assets/app.css">

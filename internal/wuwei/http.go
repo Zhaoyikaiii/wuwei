@@ -320,6 +320,9 @@ type libraryHost struct {
 	personalMu        sync.Mutex
 	linksMu           sync.Mutex
 	personalRuntime   personalRuntime
+	botMu             sync.Mutex
+	bots              map[string]*personalRuntime
+	botFactory        botFactory
 	sessionActionMu   sync.Mutex
 	skillMu           sync.Mutex
 	executionTools    toolCache
@@ -539,8 +542,7 @@ func (h *libraryHost) open(root string) (string, error) {
 	if next.watchDone, err = index.Watch(ctx, dir, next.scheduleIndex, next.watchStatus); err != nil {
 		next.watchStatus(err)
 	}
-	h.personalRuntime.mu.Lock()
-	h.personalRuntime.detachLocked(h.ctx)
+	unlockBots := h.detachBots()
 	h.mu.Lock()
 	if old != nil {
 		old.cancel()
@@ -555,7 +557,7 @@ func (h *libraryHost) open(root string) (string, error) {
 	next.startIndex()
 	h.mu.Unlock()
 	go h.watchAgentNotes(next)
-	h.personalRuntime.mu.Unlock()
+	unlockBots()
 	if old != nil || retiringAgent != nil {
 		h.retiring.Go(func() {
 			if old != nil {
@@ -579,8 +581,7 @@ func (h *libraryHost) close() {
 func (h *libraryHost) closeFolder() {
 	h.switchMu.Lock()
 	defer h.switchMu.Unlock()
-	h.personalRuntime.mu.Lock()
-	h.personalRuntime.detachLocked(h.ctx)
+	unlockBots := h.detachBots()
 	h.mu.Lock()
 	old := h.current
 	if old != nil {
@@ -592,7 +593,7 @@ func (h *libraryHost) closeFolder() {
 	h.agent = nil
 	h.agentMu.Unlock()
 	h.mu.Unlock()
-	h.personalRuntime.mu.Unlock()
+	unlockBots()
 	if old != nil {
 		old.close()
 	}

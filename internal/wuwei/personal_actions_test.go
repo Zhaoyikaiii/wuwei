@@ -101,9 +101,9 @@ func TestPersonalHostCommands(t *testing.T) {
 		t.Fatal("no agent cards", got)
 	}
 	host.check(t, &hostv2.ListMachinesRequest{})
-	host.check(t, &hostv2.ListAgentsRequest{IncludeUnmanaged: true})
+	host.check(t, &hostv2.ListAgentsRequest{Machine: "local", IncludeUnmanaged: true})
 	host.check(t, &hostv2.ListMachinesRequest{})
-	host.check(t, &hostv2.ListAgentsRequest{IncludeUnmanaged: true})
+	host.check(t, &hostv2.ListAgentsRequest{Machine: "local", IncludeUnmanaged: true})
 	ask("/dispatch codex@local 跑测试", "已派发")
 	host.check(t, &hostv2.SpawnAgentRequest{Kind: "codex", Command: "codex", Prompt: "跑测试", Labels: map[string]string{"wuwei_task": "跑测试"}, Machine: "local", VaultRoot: h.activeRoot(), StandaloneCliMode: true})
 	ask("/pause t8", "中断")
@@ -112,8 +112,8 @@ func TestPersonalHostCommands(t *testing.T) {
 	host.check(t, &hostv2.SendPromptRequest{AgentId: "t8", Text: "继续回归"})
 	ask("/progress term", "找到")
 	host.check(t, &hostv2.ListMachinesRequest{})
-	host.check(t, &hostv2.ListAgentsRequest{IncludeUnmanaged: true, IncludeFinished: true})
-	host.check(t, &hostv2.ListRecentEventsRequest{AgentId: "term", Limit: 160})
+	host.check(t, &hostv2.ListAgentsRequest{Machine: "local", IncludeUnmanaged: true, IncludeFinished: true})
+	host.check(t, &hostv2.ListRecentEventsRequest{Machine: "local", AgentId: "term", Limit: 160})
 	ask("/logs t8", "2 tests passed")
 	host.check(t, &hostv2.ListMachinesRequest{})
 	host.check(t, &hostv2.ReadOutputRequest{AgentId: "t8", Lines: 80, StripAnsi: true})
@@ -302,7 +302,7 @@ func TestPersonalInspectThenReadOutput(t *testing.T) {
 		t.Fatal(msg)
 	}
 	host.check(t, &hostv2.ListMachinesRequest{})
-	host.check(t, &hostv2.ListAgentsRequest{IncludeUnmanaged: true})
+	host.check(t, &hostv2.ListAgentsRequest{Machine: "local", IncludeUnmanaged: true})
 	host.check(t, &hostv2.ListMachinesRequest{})
 	host.check(t, &hostv2.ReadOutputRequest{AgentId: "term", Lines: 80, StripAnsi: true})
 }
@@ -351,4 +351,16 @@ func TestPersonalAgentsRefresh(t *testing.T) {
 	if len(res.Agents) != 2 || res.Agents[0].ID != "t2" || res.Agents[0].State != "working" || res.Agents[1].Provider != "codex" {
 		t.Fatal(res)
 	}
+}
+
+func TestPersonalDispatchUsesMachineAgent(t *testing.T) {
+	h := lookupLibrary(t)
+	host := installMockHost(t)
+	api := personalTestAPI(t, h)
+	api("config", map[string]any{"machines": map[string]personal.MachineModels{
+		"local": {Bot: personal.Engine{Provider: "claude", Model: "bot-1"}, Agent: personal.Engine{Provider: "codex", Model: "agent-2"}},
+	}}, 200, nil)
+	askPersonal(t, api, "/dispatch agent 检查配置")
+	host.check(t, &hostv2.SpawnAgentRequest{Kind: "codex", Command: "codex", Machine: "local", Prompt: "检查配置",
+		Args: []string{"--model", "agent-2"}, Labels: map[string]string{"wuwei_task": "检查配置"}, VaultRoot: h.activeRoot(), StandaloneCliMode: true})
 }

@@ -4,7 +4,10 @@ import {marked} from 'marked'
 import {useQuery} from '@tanstack/react-query'
 import {getPersonalAgents, type PersonalChatAgent, type PersonalChatTask} from './api'
 import {tr} from './i18n'
+import {useBotMachine} from './machineBot'
 import {PersonalSessions, sessionState} from './PersonalSessions'
+
+export const OpenSession = createContext<((agent: PersonalChatAgent) => void) | undefined>(undefined)
 
 export const OpenGroup = createContext<((id: string) => void) | undefined>(undefined)
 
@@ -89,6 +92,8 @@ const refreshMs = 4000
 
 export function AgentCards({agents: saved, refresh}: {agents: PersonalChatAgent[]; refresh: boolean}) {
   const openGroup = useContext(OpenGroup)
+  const openSession = useContext(OpenSession)
+  const {host} = useBotMachine()
   const sessions = useContext(PersonalSessions)
   const [expanded, setExpanded] = useState(false)
   const ids = saved.map(a => a.id)
@@ -96,7 +101,7 @@ export function AgentCards({agents: saved, refresh}: {agents: PersonalChatAgent[
   const herdr = saved.every(a => a.herdr)
   const live = useQuery({
     queryKey: ['personal', 'agents', ids, links, herdr], queryFn: ({signal}) => getPersonalAgents(ids, signal, links, herdr),
-    enabled: refresh && !sessions?.target && saved.some(a => !settled.has(a.state)), gcTime: 0, retry: false,
+    enabled: host.online && refresh && !sessions?.target && saved.some(a => !settled.has(a.state)), gcTime: 0, retry: false,
     refetchInterval: query => query.state.error ? 15000 : query.state.data?.agents?.some(a => !settled.has(a.state)) ? refreshMs : false,
   })
   const current = new Map(refresh ? live.data?.agents?.map(a => [a.id, a]) : undefined)
@@ -107,14 +112,16 @@ export function AgentCards({agents: saved, refresh}: {agents: PersonalChatAgent[
     return {...a, ...next, progress: next.progress, title: next.title || a.title, linked_note: next.linked_note}
   })
   return <section className="personal-cards" aria-label={tr('Agent 会话')}>
-    {refresh && live.isError && <p role="status">{tr('工作区状态暂时无法刷新')}</p>}
+    {host.online && refresh && live.isError && <p role="status">{tr('工作区状态暂时无法刷新')}</p>}
     <ul>{(expanded ? agents : agents.slice(0, 4)).map((agent, i) => {
       const state = sessionState(agent.state)
-      return <li key={agent.id} className="personal-agent" data-tone={state.tone} style={stagger(i)}>
+      return <li key={agent.id} className="personal-agent" data-tone={host.online ? state.tone : 'idle'} style={stagger(i)}>
         <div className="personal-agent-head">
-          <span title={agent.title || agent.provider}>{agent.title || agent.provider}</span>
-          <small>{tr(state.label)}</small>
-          {sessions && agent.herdr && !['finished', 'removed'].includes(agent.state) && <button type="button" className="personal-address"
+          {openSession ? <button type="button" className="bot-open" title={agent.title || agent.provider}
+            onClick={() => openSession(agent)}>{agent.title || agent.provider}</button> :
+            <span title={agent.title || agent.provider}>{agent.title || agent.provider}</span>}
+          <small>{host.online ? tr(state.label) : tr('离线')}</small>
+          {host.online && sessions && agent.herdr && !['finished', 'removed'].includes(agent.state) && <button type="button" className="personal-address"
             aria-label={tr('发给会话 {0}', agent.id)} title={tr('发给会话 {0}', agent.id)}
             onClick={() => sessions.choose(agent)}>@</button>}
         </div>

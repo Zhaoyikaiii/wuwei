@@ -17,10 +17,14 @@ pub(super) struct Workspace {
 }
 
 fn name(path: &Path) -> Option<String> {
+    label(path.file_name()?.to_str()?)
+}
+
+fn label(name: &str) -> Option<String> {
     static SIMPLE: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"^[\pL\pN _.-]+$").unwrap());
-    let name = path.file_name()?.to_str()?;
-    (name.len() <= 96
+    (!name.is_empty()
+        && name.len() <= 96
         && !matches!(name, "." | "..")
         && name.trim() == name
         && SIMPLE.is_match(name))
@@ -122,7 +126,12 @@ mod tests {
         let names = inspect(&cwd).unwrap();
         assert_eq!(names.project.as_deref(), Some("子项目-01"));
         assert_eq!(names.repo.as_deref(), Some("Inner Repo"));
-        assert!(inspect(&inner.join("../Inner Repo")).is_none());
+        // PathBuf::join normalizes .. on verbatim Windows paths. Preserve the
+        // original component so inspect sees the path supplied by the process.
+        let mut raw = inner.clone().into_os_string();
+        let sep = std::path::MAIN_SEPARATOR;
+        raw.push(format!("{sep}..{sep}Inner Repo"));
+        assert!(inspect(Path::new(&raw)).is_none());
         assert!(inspect(Path::new("relative")).is_none());
         #[cfg(unix)]
         {
@@ -147,7 +156,8 @@ mod tests {
             "🌎",
             &"界".repeat(33),
         ] {
-            assert!(name(Path::new(item)).is_none(), "{item:?}");
+            // On Windows Path::new("x:1") treats x: as a drive prefix.
+            assert!(label(item).is_none(), "{item:?}");
         }
         for item in ["Notes 9", "工具_7", "abc.ext", &"界".repeat(32)] {
             assert_eq!(name(Path::new(item)).as_deref(), Some(item));

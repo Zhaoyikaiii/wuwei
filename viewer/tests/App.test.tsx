@@ -4,11 +4,12 @@ import {act, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
 import App from '../src/App'
+import {useView} from '../src/store'
 import {tr} from '../src/i18n'
 
-vi.mock('../src/GlobalCanvas', () => ({default: ({personalLauncher, canvasControls}: {
-  personalLauncher: ReactNode; canvasControls: ReactNode
-}) => <div className="canvas-toolbar">{personalLauncher}{canvasControls}</div>}))
+vi.mock('../src/GlobalCanvas', () => ({default: ({canvasControls}: {
+  canvasControls: ReactNode
+}) => <div className="canvas-toolbar">{canvasControls}</div>}))
 vi.mock('../src/useToolbarBubble', () => ({useToolbarBubble: () => ({})}))
 
 let client: QueryClient, root: Root
@@ -26,6 +27,7 @@ async function openVault() {
   await act(async () => { await vi.advanceTimersByTimeAsync(32) })
 }
 const board = () => document.querySelector<HTMLButtonElement>(`button[aria-label="${tr('打开默认看板')}"]`)!
+const navButton = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('.nav-sidebar .nav-item')).find(b => b.textContent?.includes(label))!
 
 beforeEach(async () => {
   vi.useFakeTimers()
@@ -37,9 +39,11 @@ beforeEach(async () => {
   Element.prototype.scrollIntoView = vi.fn()
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   HTMLDialogElement.prototype.close = function () { this.open = false }
+  useView.setState({mode: 'command', sidebar: null, canvasExplorer: false, canvasDrawer: false})
   let vault = ''
   pending.length = 0
-  vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    const path = new URL(url, 'http://test').pathname
     if (path === '/api/query') {
       pending.push(init.signal!)
       return new Promise<Response>(() => {})
@@ -52,6 +56,9 @@ beforeEach(async () => {
       '/api/canvas/workspace': {aliases: {}, folders: [], tags: [], relations: [], views: [{name: 'Board', entity: 'task'}],
         schema: JSON.stringify({entities: [{entity: 'task', match: {}, properties: {status: {type: 'enum', values: ['todo', 'done']}}}]})},
       '/api/personal/tracking': {tasks: [], projects: {}, links: []},
+      '/api/personal/config': {config: {memory_root: '', ignored_paths: []}, initialized: false, git_status: {is_repo: false}},
+      '/api/personal/chat': {state: 'idle', messages: [], active_turn_id: '', activity: '', queued_count: 0, streaming_text: ''},
+      '/api/personal/skills': {skills: []},
       '/api/workspace/actions': [], '/api/agent/herdr/inbox': [], '/api/agent/providers': [],
     }
     return Response.json(responses[path] ?? {})
@@ -70,18 +77,22 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-test('the welcome screen exposes only available controls until a vault opens', async () => {
+test('the welcome screen exposes settings until a vault opens into the Agent-First command center', async () => {
   expect(document.querySelector('.vault-welcome .language-select select')).not.toBeNull()
-  expect(document.querySelector('.canvas-actions .settings-launch')).not.toBeNull()
-  expect(document.querySelector('.quick-routes,.schema-launch,.wf-launch,.graph-toggle,.personal-launch')).toBeNull()
+  expect(document.querySelector('.nav-sidebar .settings-launch')).not.toBeNull()
+  expect(document.querySelector('.nav-section')).toBeNull()
   await openVault()
   expect(document.querySelector('.vault-welcome')).toBeNull()
-  expect(document.querySelectorAll('.quick-routes,.schema-launch,.wf-launch,.graph-toggle,.personal-launch')).toHaveLength(5)
-  expect(document.querySelectorAll('.inbox-trigger,.project-trigger')).toHaveLength(2)
+  expect(document.querySelector('.app-shell')).not.toBeNull()
+  expect(document.querySelector('.bot-stream')).not.toBeNull()
+  expect(document.querySelector('.mw-avatar')).not.toBeNull()
+  expect(document.querySelectorAll('.personal-top')).toHaveLength(0)
+  expect(document.querySelectorAll('.nav-section .nav-item')).toHaveLength(6)
 })
 
-test('board and inbox shortcuts stay available in an empty vault', async () => {
+test('switching to canvas enables board and inbox shortcuts in an empty vault', async () => {
   await openVault()
+  await act(async () => { navButton(tr('无限画布')).click() })
   expect(board().dataset.active).toBe('false')
   await press('KeyG')
   await press('KeyB')
@@ -96,7 +107,7 @@ test.each(['kanban', 'tasks'])('opening a vault honors the %s link', async view 
   history.replaceState(null, '', '?view=' + view)
   await openVault()
   if (view === 'kanban') expect(board().dataset.active).toBe('true')
-  else expect(document.querySelector('dialog.project-hub[open]')).not.toBeNull()
+  else expect(document.querySelector('.projects-embedded .project-hub')).not.toBeNull()
 })
 
 test('file search leaves Tab and Shift+Tab available for focus navigation', async () => {
@@ -106,12 +117,12 @@ test('file search leaves Tab and Shift+Tab available for focus navigation', asyn
   const input = document.querySelector('.search-field input')!
   const views = document.querySelectorAll('.search-quick-views button')
   expect(views.length).toBeGreaterThan(1)
-  for (const shiftKey of [false,true]) {
-    const tab = new KeyboardEvent('keydown', {key:'Tab', shiftKey, bubbles:true, cancelable:true})
+  for (const shiftKey of [false, true]) {
+    const tab = new KeyboardEvent('keydown', {key: 'Tab', shiftKey, bubbles: true, cancelable: true})
     await act(async () => { input.dispatchEvent(tab) })
     expect(tab.defaultPrevented).toBe(false)
   }
-  await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowDown', altKey:true, bubbles:true})) })
+  await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', altKey: true, bubbles: true})) })
   expect(views[1].getAttribute('aria-pressed')).toBe('true')
 })
 
@@ -133,4 +144,92 @@ test.each(['Escape', 'Close'])('%s dismisses Search and aborts a stalled query',
   })
   expect(dialog.isConnected).toBe(false)
   expect(pending[0].aborted).toBe(true)
+})
+
+const chooseMachine = async (machine: string) => act(async () => {
+  const select = document.querySelector<HTMLSelectElement>('.mw-switch select')!
+  select.value = machine
+  select.dispatchEvent(new Event('change', {bubbles: true}))
+  await vi.advanceTimersByTimeAsync(32)
+})
+
+test('disconnected bots keep their own draft and reenable sending without resubmitting', async () => {
+  await openVault()
+  const original = globalThis.fetch
+  const sends: string[] = []
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+    if (url.startsWith('/api/personal/chat') && init.method === 'POST') sends.push(url)
+    return original(url, init)
+  })
+  const setOnline = async (online: boolean) => {
+    const box = {name: 'devbox', state: online ? 'connected' : 'offline', transport: 'ws'}
+    await act(async () => {
+      client.setQueryData(['mcp-status', '/work'], {clients: online ? [box] : [], offline: online ? [] : [box]})
+      await vi.advanceTimersByTimeAsync(30)
+    })
+  }
+
+  const input = () => document.querySelector<HTMLTextAreaElement>('.personal-composer textarea')!
+  const send = () => document.querySelector<HTMLButtonElement>('.personal-send')!
+  await setOnline(true)
+  await chooseMachine('devbox')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input(), 'devbox-only')
+    input().dispatchEvent(new Event('input', {bubbles: true}))
+    await vi.advanceTimersByTimeAsync(32)
+  })
+  expect(send().disabled).toBe(false)
+  await setOnline(false)
+  expect(document.querySelector('.mw-switch .mw-avatar')?.getAttribute('data-offline')).toBe('true')
+  expect(document.querySelector('.bot-stream [role=alert]')).toBeNull()
+  expect(send().disabled).toBe(true)
+  expect(input().value).toBe('devbox-only')
+  await chooseMachine('local')
+  expect(input().value).toBe('')
+  await chooseMachine('devbox')
+  expect(input().value).toBe('devbox-only')
+  await setOnline(true)
+  expect(send().disabled).toBe(false)
+  expect(sends).toHaveLength(0)
+  await act(async () => send().click())
+  expect(sends).toEqual(['/api/personal/chat?bot=devbox'])
+})
+
+test('saving Bot and Agent models changes only the selected machine and never sends a credential', async () => {
+  await openVault()
+  await act(async () => {
+    client.setQueryData(['mcp-status', '/work'], {clients: [{name: 'lab', state: 'connected', transport: 'ws'}]})
+    await vi.advanceTimersByTimeAsync(32)
+  })
+  const original = globalThis.fetch
+  const updates: unknown[] = []
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+    if (url === '/api/personal/config' && init.method === 'POST') {
+      const patch = JSON.parse(String(init.body))
+      updates.push(patch)
+      return Response.json({config: {memory_root: '', ignored_paths: [], ...patch}, initialized: false})
+    }
+    return original(url, init)
+  })
+  await chooseMachine('lab')
+  await act(async () => document.querySelector<HTMLButtonElement>('.mw-tools button')!.click())
+  const inputs = document.querySelectorAll<HTMLInputElement>('.mw-models input')
+  expect(inputs).toHaveLength(2)
+  await enter(inputs[0], 'bot-model')
+  await act(async () => {
+    const select = document.querySelectorAll<HTMLSelectElement>('.mw-models select')[1]
+    select.value = 'claude'
+    select.dispatchEvent(new Event('change', {bubbles: true}))
+  })
+  await enter(inputs[1], 'agent-model')
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('.mw-models button[type=submit]')!.click()
+    await vi.advanceTimersByTimeAsync(50)
+  })
+  expect(updates).toEqual([{machines: {lab: {
+    bot: {provider: 'codex', model: 'bot-model'}, agent: {provider: 'claude', model: 'agent-model'},
+  }}}])
+  expect(document.querySelector('.bot-engine')?.textContent).toContain('bot-model')
+  await chooseMachine('local')
+  expect(document.querySelector('.bot-engine')?.textContent).toContain('codex')
 })

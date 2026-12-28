@@ -165,7 +165,7 @@ func chatShortcut(message, skillID string) (chatAction, bool) {
 }
 
 func (t *personalTurn) listSkills() chatReply {
-	catalog, err := discoverPersonal(t.defaults, t.root)
+	catalog, err := discoverPersonal(t.cfg, t.root)
 	if err != nil {
 		return chatReply{Reply: "技能目录读取失败，请检查技能文件后重试。"}
 	}

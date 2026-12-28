@@ -2,7 +2,7 @@ import {useQuery} from '@tanstack/react-query'
 import {getPersonalChat, type PersonalChatMessage} from './api'
 import {tr, type Message} from './i18n'
 
-export type Ticket = {id:string; request:string; agent:string}
+export type Ticket = {id:string; request:string; agent:string; machine:string}
 type Receipt = {label:Message; pending?:boolean; issue?:boolean; detail?:string}
 
 // Requests and replies may be interleaved. A queue acknowledgement, a
@@ -27,8 +27,9 @@ export function useProjectReceipts(root:string, tickets:Ticket[], busy:boolean) 
     queryKey:['project-receipts',root,tickets],
     enabled:!!tickets.length && !busy, gcTime:0, retry:false, refetchOnWindowFocus:false,
     queryFn:async ({signal})=>{
-      const {messages} = await getPersonalChat(signal, root)
-      return new Map(tickets.map(t=>[t.id,projectReceipt(messages,t)]))
+      const byHost = new Map(await Promise.all(Array.from(new Set(tickets.map(t => t.machine)), async machine =>
+        [machine, (await getPersonalChat(signal, root, machine)).messages] as const)))
+      return new Map(tickets.map(t=>[t.id,projectReceipt(byHost.get(t.machine)!,t)]))
     },
     refetchInterval:q=>q.state.error ? 5000 :
       [...q.state.data?.values() ?? []].some(r=>r.pending) ? 2000 : false,

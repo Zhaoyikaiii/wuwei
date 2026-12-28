@@ -1,8 +1,7 @@
-import type {PersonalChatAgent, PersonalChatRequest, PersonalSkill, PersonalTier} from './api'
+import type {PersonalChatAgent, PersonalChatRequest, PersonalSkill} from './api'
 
 export type PersonalDraft = {
   text: string
-  tier?: PersonalTier
   excludeContext?: boolean
   skill?: PersonalSkill
   target?: PersonalChatAgent
@@ -22,7 +21,7 @@ export function prepareSubmission(draft: PersonalDraft, request: Omit<PersonalCh
 }
 
 export function hasDraftEdits(draft: PersonalDraft) {
-  return !!(draft.text || draft.tier || draft.excludeContext || draft.skill || draft.target || draft.board)
+  return !!(draft.text || draft.excludeContext || draft.skill || draft.target || draft.board)
 }
 
 // One in-memory store per open vault. A failed POST can finish after the

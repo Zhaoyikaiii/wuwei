@@ -3,13 +3,16 @@
  * Workspace History, Git Commit & Split Diff, Usage & Help Modals
  */
 
-/* Command Palette (Cmd+K) — calm, Raycast-grade, zero pill soup */
+/* Command Palette (Cmd+K) — affectUI Clean floating command menu */
 .search-modal {
-  width: min(640px, calc(100% - 24px));
+  width: min(620px, calc(100% - 24px));
   padding: 0;
-  margin-top: min(10dvh, 88px);
-  height: min(560px, 80dvh);
-  overflow: auto;
+  margin-top: min(11dvh, 92px);
+  max-height: min(540px, 78dvh);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-high);
+  overflow: hidden;
 }
 .search-modal[open] { display: flex; flex-direction: column; }
 
@@ -17,10 +20,11 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--raised);
+  background: var(--surface-raised);
   flex: none;
   gap: 10px;
-  padding: 12px 12px 12px 16px;
+  min-height: 48px;
+  padding: 0 12px 0 16px;
   border-bottom: 1px solid var(--hairline);
 }
 .search-field > .icon { width: 16px; height: 16px; color: var(--faint); }
@@ -30,38 +34,37 @@
   flex: none;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 0 14px;
-  min-height: 36px;
+  padding: 6px 12px;
+  min-height: 40px;
   border-bottom: 1px solid var(--hairline);
-  background: var(--raised);
+  background: var(--surface-raised);
 }
 .query-kind-tabs {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
-  height: 36px;
+  gap: 2px;
+  padding: 2px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  background: var(--surface-subtle);
 }
 .query-kind-tabs button {
   position: relative;
-  height: 100%;
-  padding: 0 2px;
+  height: 24px;
+  padding: 0 9px;
   font-size: 12px;
   font-weight: 500;
   color: var(--muted);
-  border-radius: 0;
+  border-radius: 6px;
 }
-.query-kind-tabs button:hover { background: none; color: var(--ink); }
+.query-kind-tabs button:hover { background: var(--hover); color: var(--ink); }
 .query-kind-tabs button[aria-selected=true] {
+  background: var(--surface-canvas);
+  box-shadow: var(--shadow-card);
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 550;
 }
-.query-kind-tabs button[aria-selected=true]::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 -1px;
-  height: 1.5px;
-  background: var(--ink);
-}
+.query-kind-tabs button[aria-selected=true]::after { display: none; }
 
 .mode-pills {
   display: inline-flex;

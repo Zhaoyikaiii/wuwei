@@ -1,6 +1,7 @@
 import {useContext, useState} from 'react'
 import type {PersonalChatMessage} from './api'
 import {tr} from './i18n'
+import {useBotMachine} from './machineBot'
 import {AgentCards, OpenNote, TaskCards} from './PersonalCards'
 
 export function skillProblem(error: string) {
@@ -12,9 +13,8 @@ export function skillProblem(error: string) {
 
 export function PersonalProblem({error, message}: {error: string; message: string}) {
   const [inspect, setInspect] = useState(false)
-  const needsSetup = /请.{0,24}(配置辅助模型|设置可用的 ACP|设置 provider)/.test(error)
   return <div className="personal-problem">
-    <span role="alert">{needsSetup ? tr('还差一步。请到「记忆与设置」里选好模型。') : skillProblem(error) ?? message}</span>
+    <span role="alert">{skillProblem(error) ?? message}</span>
     <button type="button" aria-expanded={inspect} onClick={() => setInspect(!inspect)}>
       {inspect ? tr('收起详情') : tr('查看详情')}
     </button>
@@ -25,6 +25,7 @@ export function PersonalProblem({error, message}: {error: string; message: strin
 // Only surface things the reader may want to act on or verify. A skill
 // selection alone produces no UI, and provider-supplied reasons stay private.
 export function PersonalActivity({message, live = false}: {message: PersonalChatMessage; live?: boolean}) {
+  const {host} = useBotMachine()
   const open = useContext(OpenNote)
   const sources = message.sources ?? []
   const tasks = message.tasks ?? []
@@ -38,7 +39,7 @@ export function PersonalActivity({message, live = false}: {message: PersonalChat
   return <div className="personal-evidence">
     {!!tasks.length && <TaskCards tasks={tasks} />}
     {!!agents.length && <AgentCards agents={agents} refresh={live} />}
-    {message.error && <PersonalProblem error={message.error} message={message.status === 'error'
+    {message.error && host.online && <PersonalProblem error={message.error} message={message.status === 'error'
       ? tr('这次没能回复完，请再发一次。') : tr('草稿没存下来，回复还在。')}/>}
     {notice && <p>{notice}</p>}
     {(!!sources.length || draft) && <details className="personal-activity">

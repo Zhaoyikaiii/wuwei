@@ -7,6 +7,8 @@ import {
 import type {FindDirection} from './noteFind.ts'
 import {parsePalette, type Palette, type Theme} from './palettes.ts'
 
+/** Primary workspace mode in the Agent-First Command Center architecture. */
+export type WorkspaceMode = 'command' | 'canvas' | 'agents' | 'projects' | 'workflows' | 'knowledge' | 'settings'
 export type Sidebar = 'views' | 'workflows' | 'terminal' | 'settings'
 export type SettingsTab = 'vault' | 'writing' | 'appearance' | 'shortcuts' | 'machines' | 'agent' | 'mcp' | 'skill' | 'agent-rules' | 'auxiliary'
 type CanvasOption = 'graph' | 'labels' | 'grid' | 'minimap' | 'typewriter'
@@ -37,6 +39,23 @@ export interface NoteMotionState {
 
 interface ViewState extends Record<CanvasOption, boolean> {
   setCanvasOption: (key: CanvasOption, enabled: boolean) => void
+  /** Active top-level workspace mode (defaults to 'command' — Agent-First Command Center). */
+  mode: WorkspaceMode
+  setMode: (mode: WorkspaceMode) => void
+  /** Left navigation sidebar collapsed to icon rail. */
+  navCollapsed: boolean
+  setNavCollapsed: (collapsed: boolean) => void
+  toggleNavCollapsed: () => void
+  /** Right live operations rail in Command Center mode. */
+  opsRailOpen: boolean
+  setOpsRailOpen: (open: boolean) => void
+  /** Collapsible explorer panel inside Canvas mode. */
+  canvasExplorer: boolean
+  setCanvasExplorer: (open: boolean) => void
+  /** Collapsible right AI assistant drawer inside Canvas mode. */
+  canvasDrawer: boolean
+  setCanvasDrawer: (open: boolean) => void
+  /** Active panel/sidebar slot mapped cleanly onto workspace modes. */
   sidebar: Sidebar | null
   setSidebar: (sidebar: Sidebar | null) => void
   toggleSidebar: (mode: Sidebar) => void
@@ -62,11 +81,19 @@ interface ViewState extends Record<CanvasOption, boolean> {
 const wideLayout = typeof matchMedia === 'function' ? matchMedia('(min-width:800px)') : {matches: true}
 const {theme, palette} = typeof document !== 'undefined' ? document.documentElement.dataset : {}
 
-function canvasOption(key: CanvasOption, fallback = true) {
+function readBool(key: string, fallback: boolean) {
   try {
-    const saved = localStorage.getItem('wuwei.canvas.' + key)
+    const saved = localStorage.getItem(key)
     return saved == null ? fallback : saved === 'true'
   } catch { return fallback }
+}
+
+function saveBool(key: string, value: boolean) {
+  try { localStorage.setItem(key, String(value)) } catch {}
+}
+
+function canvasOption(key: CanvasOption, fallback = true) {
+  return readBool('wuwei.canvas.' + key, fallback)
 }
 
 function readLeaderKey(): LeaderKey {
@@ -85,6 +112,14 @@ function saveKeybindings(next: KeybindingOverrides) {
   try { localStorage.setItem(KEYBINDINGS_STORAGE_KEY, JSON.stringify(next)) } catch {}
 }
 
+function modeForSidebar(s: Sidebar | null, current: WorkspaceMode): WorkspaceMode {
+  if (s === 'workflows') return 'workflows'
+  if (s === 'terminal') return 'agents'
+  if (s === 'settings') return 'settings'
+  if (s === 'views') return 'canvas'
+  return current
+}
+
 export const useView = create<ViewState>(set => ({
   graph: canvasOption('graph'),
   labels: canvasOption('labels'),
@@ -92,13 +127,57 @@ export const useView = create<ViewState>(set => ({
   minimap: canvasOption('minimap'),
   typewriter: canvasOption('typewriter', false),
   setCanvasOption: (key, enabled) => {
-    try { localStorage.setItem('wuwei.canvas.' + key, String(enabled)) } catch {}
+    saveBool('wuwei.canvas.' + key, enabled)
     set({[key]: enabled})
   },
+  mode: 'command',
+  setMode: mode => set(state => ({
+    mode,
+    sidebar: mode === 'settings' ? 'settings'
+      : mode === 'workflows' ? 'workflows'
+      : mode === 'agents' ? 'terminal'
+      : mode === 'canvas' && state.canvasExplorer ? 'views' : null,
+  })),
+  navCollapsed: readBool('wuwei.nav.collapsed', false),
+  setNavCollapsed: navCollapsed => {
+    saveBool('wuwei.nav.collapsed', navCollapsed)
+    set({navCollapsed})
+  },
+  toggleNavCollapsed: () => set(state => {
+    const next = !state.navCollapsed
+    saveBool('wuwei.nav.collapsed', next)
+    return {navCollapsed: next}
+  }),
+  opsRailOpen: readBool('wuwei.ops.open', true),
+  setOpsRailOpen: opsRailOpen => {
+    saveBool('wuwei.ops.open', opsRailOpen)
+    set({opsRailOpen})
+  },
+  canvasExplorer: readBool('wuwei.canvas.explorer', false),
+  setCanvasExplorer: canvasExplorer => {
+    saveBool('wuwei.canvas.explorer', canvasExplorer)
+    set(state => ({canvasExplorer, sidebar: state.mode === 'canvas' && canvasExplorer ? 'views' : null}))
+  },
+  canvasDrawer: false,
+  setCanvasDrawer: canvasDrawer => set({canvasDrawer}),
   sidebar: null,
-  setSidebar: sidebar => set({sidebar}),
-  toggleSidebar: mode => set(state => ({sidebar: state.sidebar === mode ? null : mode})),
-  closeDrawer: () => { if (!wideLayout.matches) set({sidebar: null}) },
+  setSidebar: sidebar => set(state => ({
+    sidebar,
+    mode: modeForSidebar(sidebar, state.mode),
+    canvasExplorer: sidebar === 'views' ? true : sidebar === null && state.mode === 'canvas' ? false : state.canvasExplorer,
+  })),
+  toggleSidebar: target => set(state => {
+    if (target === 'views') {
+      if (state.mode !== 'canvas') return {mode: 'canvas', canvasExplorer: true, sidebar: 'views'}
+      const next = !state.canvasExplorer
+      saveBool('wuwei.canvas.explorer', next)
+      return {canvasExplorer: next, sidebar: next ? 'views' : null}
+    }
+    const nextMode = modeForSidebar(target, state.mode)
+    if (state.sidebar === target) return {mode: 'command', sidebar: null}
+    return {mode: nextMode, sidebar: target}
+  }),
+  closeDrawer: () => { if (!wideLayout.matches) set({sidebar: null, canvasExplorer: false, canvasDrawer: false}) },
   setSidebarWidth: sidebarWidth => set({sidebarWidth}),
   theme: theme === 'light' || theme === 'dark' ? theme : 'system',
   setTheme: theme => set({theme}),

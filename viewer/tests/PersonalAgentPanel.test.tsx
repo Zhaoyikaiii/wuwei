@@ -13,9 +13,9 @@ import {useWalk} from '../src/useWalk'
 
 const skills: PersonalSkill[] = [
   {id: 'brief', name: 'Daily briefing', layer: 'builtin', description: 'Today’s priorities', path: 'brief/SKILL.md',
-    triggers: [{type: 'slash', command: '/today'}, {type: 'schedule', cron: '0 8 * * *'}], runtime: {tier: 'deep', autonomy: 'preview'}},
+    triggers: [{type: 'slash', command: '/today'}, {type: 'schedule', cron: '0 8 * * *'}], runtime: {autonomy: 'preview'}},
   {id: 'capture', name: 'Remember', layer: 'personal', description: 'Capture a fact', path: 'skills/capture/SKILL.md',
-    triggers: [{type: 'canvas_action'}, {type: 'lifecycle', event: 'on_session_end'}], runtime: {tier: 'fast', autonomy: 'manual'}},
+    triggers: [{type: 'canvas_action'}, {type: 'lifecycle', event: 'on_session_end'}], runtime: {autonomy: 'manual'}},
 ]
 const markdown = '# Proposed\n\n**Check dates**\n\n<img src="https://example.org" onerror="alert(1)"><script>bad()</script>'
 let client: QueryClient, root: Root, config: PersonalConfig, inbox: PersonalInboxItem[]
@@ -39,7 +39,7 @@ class PersonalEvents extends EventTarget {
 function finishReply(content: string, saved = false) {
   const assistant: PersonalChatMessage = {
     id: 'a' + history.messages.length, turn_id: history.active_turn_id, role: 'assistant',
-    time: new Date().toISOString(), content, tier: 'deep', status: 'done',
+    time: new Date().toISOString(), content, bot_engine: {provider: 'codex', model: 'analysis-1'}, status: 'done',
   }
   if (saved) {
     assistant.triggered_skills = [{id: 'personal-memory', name: 'Remember', source: 'personal', reason: 'Preference', draft_path: 'inbox/new.md'}]
@@ -77,7 +77,7 @@ async function change(label: string, value: string) {
 }
 async function renderPanel(activeNote = 'Notes/Plan.md', selection = 'Important', drafts?: ReturnType<typeof createPersonalDrafts>) {
   await act(async () => root.render(<QueryClientProvider client={client}>
-    <PersonalAgentPanel activeNote={activeNote} groupId="a & b" groupName="Work" selection={selection} close={close} drafts={drafts} />
+    <PersonalAgentPanel activeNote={activeNote} groupId="a & b" selection={selection} close={close} drafts={drafts} />
   </QueryClientProvider>))
   await settle()
 }
@@ -95,7 +95,7 @@ beforeEach(async () => {
   HTMLElement.prototype.scrollTo = vi.fn()
   HTMLElement.prototype.scrollIntoView = vi.fn()
   close.mockClear()
-  config = {memory_root: '/memory', default_tier: 'deep', ignored_paths: ['local/', 'private/']}
+  config = {memory_root: '/memory', ignored_paths: ['local/', 'private/']}
   inbox = [{path: 'inbox/old.md', title: 'Old draft', status: 'pending', created_at: '2026-03-02T12:00:00Z'}]
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('WUWEI_API_ORIGIN', 'http://viewer.test')
@@ -121,7 +121,7 @@ beforeEach(async () => {
     if (path === '/api/personal/overview') return Response.json({herdr: true, sessions: 5, waiting: 2, working: 1, pending: inbox.length})
     if (path === '/api/personal/skills') return Response.json({skills})
     if (path === '/api/personal/tracking') return Response.json({links: []})
-    if (path === '/api/personal/agents?herdr=1&links=1') return Response.json({agents: [
+    if (path === '/api/personal/agents?herdr=1&links=1&bot=local') return Response.json({agents: [
       {id: 'devbox/t8', title: '界面回归', provider: 'codex', machine: 'devbox', created_ms: 100, workspace: 'Build', state: 'working', progress: 40, herdr: true},
       {id: 't8', title: '读书记录', provider: 'agy', machine: 'local', created_ms: 100, directory: 'Notes', state: 'idle', herdr: true},
     ]})
@@ -147,7 +147,7 @@ beforeEach(async () => {
     if (new URL(url).pathname === '/api/personal/chat' && !body) return Response.json(history)
     if (path === '/api/personal/chat' && body) {
       if (body.message === 'Missing') return Response.json({error: '未找到该技能，请刷新技能列表'}, {status: 400})
-      if (body.message === 'Fail') return Response.json({error: '请配置辅助模型'}, {status: 409})
+      if (body.message === 'Fail') return Response.json({error: '目标机器上的 CLI 未登录'}, {status: 409})
       const queued = history.state === 'working'
       const user: PersonalChatMessage = {id: 'u' + history.messages.length, role: 'user', time: new Date().toISOString(),
         content: body.message, request_id: body.request_id, active_note: body.active_note, status: queued ? 'queued' : 'running',
@@ -170,12 +170,10 @@ beforeEach(async () => {
       PersonalEvents.latest.emit('state', {state: 'idle', active_turn_id: '', activity: '', queued_count: 0})
       return Response.json({ok: true, state: 'idle'})
     }
-    if (path === '/api/personal/run-skill') {
-      if (body.tier === 'fast') return Response.json({skill_id: body.skill_id, tier: 'fast', error: '请配置辅助模型'}, {status: 409})
+    if (path.startsWith('/api/personal/run-skill')) {
       if (body.save_draft) inbox.unshift({path: 'inbox/new.md', title: 'New draft', status: 'pending'})
-      return Response.json({skill_id: body.skill_id, tier: 'deep', output: markdown, draft_path: body.save_draft ? 'inbox/new.md' : undefined})
+      return Response.json({skill_id: body.skill_id, output: markdown, draft_path: body.save_draft ? 'inbox/new.md' : undefined})
     }
-    if (path === '/api/agent/providers') return Response.json([{id: 'herdr:codex', available: true, name: 'Codex'}])
     if (path === '/api/personal/init') {
       if (body.bind) config.memory_root = body.dir
       return Response.json({dir: body.dir, created: ['schema.yaml'], skipped: [], git_initialized: body.git})
@@ -198,7 +196,7 @@ async function renderBoardDraft(hasPendingNote: (path: string) => boolean) {
   const drafts = createPersonalDrafts()
   drafts.openBoardNote({path: 'tasks/ship.md', title: 'Ship', status: 'todo'}, '检查进展')
   await act(async () => root.render(<QueryClientProvider client={client}>
-    <PersonalAgentPanel key="board" vaultRoot="demo" activeNote="other.md" groupId="current" groupName="Work"
+    <PersonalAgentPanel key="board" vaultRoot="demo" activeNote="other.md" groupId="current"
       selection="unrelated selection" close={close} drafts={drafts} hasPendingNote={hasPendingNote} />
   </QueryClientProvider>))
   await settle()
@@ -264,23 +262,25 @@ test('reopening a moved board task preserves the text and asks for status sync a
 
 test('opens a neutral conversation with a composer and live, read-only suggestions', async () => {
   expect(view().matches('aside.personal-panel')).toBe(true)
-  expect(view().querySelector('.personal-chat[data-empty=true] h1')?.textContent).toBe('新对话')
+  expect(view().querySelector('.bot-intro strong')?.textContent).toBe('本机')
   expect(input().placeholder).toContain('/ 指令，$ 技能')
   expect(document.activeElement).toBe(input())
   expect(view().querySelector('[role=tab], [role=tablist], .personal-skills, .personal-settings')).toBeNull()
-  expect(control('本条消息的模式')).toBeDefined()
   expect(control('选择 Herdr 会话')).toBeDefined()
   expect(control('语音输入')).toBeDefined()
   expect(view().querySelector('.personal-session-bar')).toBeNull()
   expect(view().querySelector('.personal-context')?.textContent).toBe('当前笔记 · Plan.md')
-  expect(view().querySelector('.personal-status')?.textContent).toBe('在线')
+  expect(view().querySelector('.bot-tools [role=status]')?.getAttribute('data-connection')).toBe('online')
   expect(view().querySelector('aside, nav')).toBeNull()
-  expect(view().querySelectorAll('.personal-top > button')).toHaveLength(2)
+  expect(view().querySelector('.personal-top, .personal-resize, .agent-avatar')).toBeNull()
   expect(control('新对话')).toBeUndefined()
   expect(control('停止')).toBeUndefined()
   expect(PersonalEvents.latest.url).toBe('http://viewer.test/api/personal/events')
   expect((control('发送') as HTMLButtonElement).disabled).toBe(true)
   expect(calls.map(c => c.path).sort()).toEqual(['/api/personal/config', '/api/personal/overview', '/api/personal/skills'])
+  expect([...view().querySelectorAll('.bot-intro button')].map(b => b.textContent)).toEqual(['机器状态', '查看会话', '最近进展'])
+  expect(view().querySelector('.personal-examples')).toBeNull()
+  await click('对话建议')
   expect([...view().querySelectorAll('.personal-examples button')].map(b => b.textContent)).toEqual([
     '提炼选文要点，列出待确认的问题',
     '查看 Herdr 工作区状态5 个会话 · 2 个待处理', '有哪些待处理草稿1 条待处理', '梳理当前知识库的待办',
@@ -288,13 +288,15 @@ test('opens a neutral conversation with a composer and live, read-only suggestio
   await click('梳理当前知识库的待办')
   expect(input().value).toBe('梳理当前知识库的待办')
   expect(write('chat')).toBeUndefined()
-  await click('收起对话')
-  expect(close).toHaveBeenCalledOnce()
   await press('Escape')
-  expect(close).toHaveBeenCalledTimes(2)
+  expect(view().querySelector('.personal-examples')).toBeNull()
+  expect(close).not.toHaveBeenCalled()
+  await press('Escape')
+  expect(close).toHaveBeenCalledOnce()
 })
 
 test('context suggestions follow the note attachment and only fill a draft', async () => {
+  await click('对话建议')
   await click('移除 Notes/Plan.md')
   expect(control('提炼选文要点，列出待确认的问题')).toBeUndefined()
   await click('恢复上下文')
@@ -313,7 +315,7 @@ test('renders safe Markdown, one collapsed activity summary and a copy button wi
   expect(write('run-skill')).toBeUndefined()
   expect(view().querySelector('.personal-user')?.textContent).toBe(message)
   expect(view().querySelector('article footer time')?.getAttribute('datetime')).toBe(history.messages[1].time)
-  expect(view().querySelector('article footer')?.textContent).toContain('深度模式')
+  expect(view().querySelector('article footer')?.textContent).toContain('analysis-1')
   expect(view().querySelector('.personal-examples, article header, .personal-user footer, img, script')).toBeNull()
   expect(view().querySelector('.personal-markdown strong')?.textContent).toBe('Check dates')
   expect(view().querySelectorAll('article button')).toHaveLength(1)
@@ -349,7 +351,7 @@ test('groups the continuous timeline by local calendar dates and replaces it on 
   expect([...view().querySelectorAll('.personal-user, .personal-markdown')].map(el => el.textContent.trim())).toEqual(messages.map(m => m.content))
   await act(async () => PersonalEvents.latest.emit('cleared', {}))
   expect(view().querySelector('article, time')).toBeNull()
-  expect(view().querySelector('h1')?.textContent).toBe('新对话')
+  expect(view().querySelector('.bot-intro strong')?.textContent).toBe('本机')
 })
 
 test('streams safe Markdown from a mid-turn snapshot and queues another message without losing text', async () => {
@@ -357,8 +359,8 @@ test('streams safe Markdown from a mid-turn snapshot and queues another message 
     messages: [{id: 'first', role: 'user', time: new Date().toISOString(), content: 'First'}]}
   await act(async () => PersonalEvents.latest.emit('snapshot', history))
   expect(view().querySelector('.personal-live')?.textContent.trim()).toBe('A **live')
-  expect(view().querySelector('.agent-avatar')?.getAttribute('data-state')).toBe('speak')
-  expect(view().querySelector('.personal-status')?.getAttribute('data-working')).toBe('true')
+  expect(view().querySelector('.agent-avatar')).toBeNull()
+  expect(view().querySelector('.bot-tools [role=status]')?.getAttribute('data-working')).toBe('true')
   expect(view().textContent).not.toContain('后台运行中')
   expect(input().readOnly).toBe(false)
   await act(async () => {
@@ -393,7 +395,7 @@ test('streams safe Markdown from a mid-turn snapshot and queues another message 
   expect(write('stop')).toEqual({clear_queue: false, turn_id: 'u1'})
   expect(control('停止')).toBeUndefined()
   expect(input().value).toBe('Keep typing')
-  expect(view().querySelector('.personal-status')?.textContent).toBe('在线')
+  expect(view().querySelector('.bot-tools [role=status]')?.getAttribute('data-connection')).toBe('online')
 })
 
 test('shows an optimistic user turn while awaiting acceptance and keeps later input', async () => {
@@ -432,7 +434,6 @@ test.each([false, true])('retains both drafts and privacy choices after a delaye
     return request(url, init)
   })
   await click('移除 Notes/Plan.md')
-  await change('本条消息的模式', 'fast')
   await send('Fail')
   await change('输入消息', 'Follow up')
   if (closed) await act(async () => root.render(null))
@@ -443,7 +444,6 @@ test.each([false, true])('retains both drafts and privacy choices after a delaye
   expect(view().querySelector('.personal-unsent')?.textContent).toContain('Fail')
   await click('切换草稿')
   expect(input().value).toBe('Fail')
-  expect((control('本条消息的模式') as HTMLSelectElement).value).toBe('fast')
   expect(view().querySelector('.personal-context')).toBeNull()
   expect(control('恢复上下文')).toBeDefined()
   await click('切换草稿')
@@ -478,7 +478,7 @@ test.each([true, false])('withdraw one waiting message without interrupting the 
   expect(ids).toEqual(['u1'])
   expect(write('stop')).toBeUndefined()
   expect(view().querySelector('.personal-live')?.textContent).toContain('In progress')
-  expect(view().querySelector('.personal-status')?.textContent).toContain('排队 1')
+  expect(view().querySelector('.bot-tools [role=status]')?.textContent).toContain('排队 1')
   expect(control('撤回排队消息「Third」')).toBeDefined()
   expect(control('撤回排队消息「Second」')).toBeUndefined()
   expect(input().value).toBe('Unsent draft')
@@ -530,15 +530,15 @@ test('recovers through history during a disconnect and resumes from the next SSE
   await act(async () => { PersonalEvents.latest.onerror?.() })
   await settle()
   expect(view().querySelector('.personal-live')?.textContent.trim()).toBe('On disk')
-  expect(view().querySelector('.personal-status')?.textContent).toBe('定时刷新')
+  expect(view().querySelector('.bot-tools [role=status]')?.textContent).toBe('定时刷新')
   await act(async () => {
     PersonalEvents.latest.emit('snapshot', {...history, streaming_text: 'Reconnected'})
     PersonalEvents.latest.emit('delta', {turn_id: 'live', delta: ' again'})
   })
   expect(view().querySelector('.personal-live')?.textContent.trim()).toBe('Reconnected again')
   expect(view().querySelectorAll('.personal-user')).toHaveLength(1)
-  expect(view().querySelector('.personal-status')?.getAttribute('data-working')).toBe('true')
-  expect(view().querySelector('.personal-status')?.textContent).toBe('处理中…')
+  expect(view().querySelector('.bot-tools [role=status]')?.getAttribute('data-working')).toBe('true')
+  expect(view().querySelector('.bot-tools [role=status]')?.textContent).toBe('处理中…')
 })
 
 test('does not offer to resend a message already acknowledged over the live stream', async () => {
@@ -678,7 +678,7 @@ test('hides all attachment controls when there is no note or settings exclude th
   expect(view().textContent).not.toContain('Work')
   await renderPanel()
   await click('记忆与设置')
-  await expand('模型与隐私')
+  await expand('记忆库与隐私')
   await change('忽略路径（每行一个相对路径）', 'private/\nnotes/')
   await click('保存')
   await click('关闭')
@@ -692,27 +692,27 @@ test('hides all attachment controls when there is no note or settings exclude th
 test('restores a failed message and its privacy choice while leaving setup in the dialog', async () => {
   await click('移除 Notes/Plan.md')
   await send('Fail')
-  expect(view().querySelector('[role=alert]')?.textContent).toContain('选好模型')
-  expect(view().textContent).not.toContain('请配置辅助模型')
+  expect(view().querySelector('[role=alert]')?.textContent).toContain('发送失败')
+  expect(view().textContent).not.toContain('目标机器上的 CLI 未登录')
   await click('查看详情')
-  expect(view().textContent).toContain('请配置辅助模型')
+  expect(view().textContent).toContain('目标机器上的 CLI 未登录')
   expect(view().querySelector('article, .personal-steps, .personal-context, .personal-settings')).toBeNull()
   expect(input().value).toBe('Fail')
   await click('记忆与设置')
-  expect(control('默认层级')).toBeDefined()
+  expect(control('绑定已有记忆库')).toBeDefined()
 })
 
 test('localizes the empty state, composer and settings independently of the memory binding', async () => {
   setLanguage('en')
   await renderPanel()
-  expect(view().querySelector('h1')?.textContent).toBe('New conversation')
+  expect(control('Suggested prompts')).toBeDefined()
   expect(control('Enter a message').getAttribute('placeholder')).toContain('/ commands, $ skills')
   await click('Memory & settings')
   config.memory_root = ''
   await click('Refresh')
   expect(view().textContent).toContain('Unbound')
   await click('Close')
-  expect(view().querySelector('.personal-status')?.textContent).toBe('Online')
+  expect(view().querySelector('.bot-tools [role=status]')?.getAttribute('data-connection')).toBe('online')
   expect(view().textContent).not.toContain('Unbound')
 })
 
@@ -735,29 +735,26 @@ test('filters by trigger metadata and source, then selects a skill without sendi
   expect(write('run-skill')).toBeUndefined()
 })
 
-test('keeps the legacy direct skill API available outside the panel', async () => {
-  await runPersonalSkill({skill_id: 'capture', tier: 'deep'})
-  expect(write('run-skill')).toEqual({skill_id: 'capture', tier: 'deep'})
-  await expect(runPersonalSkill({skill_id: 'brief', tier: 'fast'})).rejects.toThrow('请配置辅助模型')
+test('sends direct skill requests without model overrides', async () => {
+  await runPersonalSkill({skill_id: 'capture'})
+  expect(write('run-skill')).toEqual({skill_id: 'capture'})
+  await runPersonalSkill({skill_id: 'brief'}, undefined, 'devbox')
+  expect(write('run-skill?bot=devbox')).toEqual({skill_id: 'brief'})
 })
 
-test('initializes and binds a repo, then saves an existing path and model/privacy preferences', async () => {
+test('initializes and binds a repo, then saves an existing path and privacy preferences', async () => {
   await click('记忆与设置')
   await expand('初始化新个人记忆库')
   await change('新目录', '/new')
   await click('初始化')
   expect(write('init')).toEqual({dir: '/new', git: true, bind: true})
   expect((control('绑定已有记忆库') as HTMLInputElement).value).toBe('/new')
-  expect(view().querySelector('datalist option')?.getAttribute('value')).toBe('herdr:codex')
-  await expand('模型与隐私')
+  await expand('记忆库与隐私')
   await change('绑定已有记忆库', '/existing')
-  await change('默认层级', 'fast')
-  await change('服务 ID', 'herdr:codex')
-  await change('模型 ID', 'test')
   expect(view().textContent).not.toContain('自动同步')
   await change('忽略路径（每行一个相对路径）', ' private/ \n\nlocal/\nsecret/')
   await click('保存')
-  expect(write('config')).toEqual({memory_root: '/existing', default_tier: 'fast', provider: 'herdr:codex', model: 'test',
+  expect(write('config')).toEqual({memory_root: '/existing',
     ignored_paths: ['private/', 'local/', 'secret/']})
   expect(view().textContent).toContain('/existing')
 })
@@ -769,7 +766,7 @@ test('initialization can skip Git and binding, and changing the binding alone pr
   for (const box of view().querySelectorAll<HTMLInputElement>('details[open] form input[type=checkbox]')) await click(box)
   await click('初始化')
   expect(write('init')).toEqual({dir: '/standalone', git: false, bind: false})
-  await expand('模型与隐私')
+  await expand('记忆库与隐私')
   expect((control('绑定已有记忆库') as HTMLInputElement).value).toBe('/memory')
   await change('绑定已有记忆库', '/other')
   await click('保存')
@@ -811,7 +808,7 @@ test('previews a pending draft and saves only the reviewed version', async () =>
 
 test('shows host-supplied sources and allows opting out without an active note', async () => {
   await act(async () => root.render(<QueryClientProvider client={client}>
-    <PersonalAgentPanel vaultRoot="/work/Research" activeNote="" groupId="" groupName="" selection="" close={close} />
+    <PersonalAgentPanel vaultRoot="/work/Research" activeNote="" groupId="" selection="" close={close} />
   </QueryClientProvider>))
   await settle()
   expect(view().querySelector('.personal-context')?.textContent).toContain('Research')
@@ -831,7 +828,7 @@ test('shows host-supplied sources and allows opting out without an active note',
 test('renders task and agent cards, live steps and checklists, and opens a task note', async () => {
   const openNote = vi.fn(), openGroup = vi.fn()
   await act(async () => root.render(<QueryClientProvider client={client}>
-    <PersonalAgentPanel activeNote="" groupId="" groupName="" selection="" close={close} openNote={openNote} openGroup={openGroup} />
+    <PersonalAgentPanel activeNote="" groupId="" selection="" close={close} openNote={openNote} openGroup={openGroup} />
   </QueryClientProvider>))
   await settle()
   // Reopening mid-turn: the state carries every phase entered so far.
@@ -868,7 +865,7 @@ test('renders task and agent cards, live steps and checklists, and opens a task 
 
 test('past topics and direct receipts do not poll old agent cards', async () => {
   const time = new Date().toISOString()
-  const report = {role: 'assistant', time, tier: 'deep', host_snapshot: true, content: 'Status',
+  const report = {role: 'assistant', time, host_snapshot: true, content: 'Status',
     agents: [{id: 't8', provider: 'codex', machine: 'local', herdr: true, state: 'working'}]}
   const messages = [
     {...report, id: 'old'},
@@ -879,7 +876,7 @@ test('past topics and direct receipts do not poll old agent cards', async () => 
   await act(async () => PersonalEvents.latest.emit('snapshot', {...history, messages}))
   await settle()
   expect(view().querySelectorAll('.personal-agent')).toHaveLength(2)
-  expect(view().querySelector('.personal-assistant footer')?.textContent).not.toContain('深度模式')
+  expect(view().querySelector('.personal-assistant footer')?.textContent).not.toContain('analysis-1')
   expect(calls.some(c => c.path.startsWith('/api/personal/agents?id='))).toBe(false)
   expect(calls.some(c => c.path.startsWith('/api/personal/execution?id=t8'))).toBe(true)
 })
@@ -909,6 +906,8 @@ test('the global button captures the active note selection and the shortcut togg
     <><article className="walk-card" data-note-path="Plan.md"><div className="card-body-scroll">Plan excerpt</div></article>
       <div className="canvas-toolbar">{personalLauncher}</div></>}))
   const {default: App} = await import('../src/App')
+  const {useView} = await import('../src/store')
+  useView.setState({mode: 'canvas', canvasDrawer: false, sidebar: null})
   const fetchPanel = globalThis.fetch
   vi.stubGlobal('fetch', (url: string, options: RequestInit) => {
     const path = new URL(url).pathname
@@ -928,8 +927,8 @@ test('the global button captures the active note selection and the shortcut togg
   await act(async () => root.render(<QueryClientProvider client={client}><App /></QueryClientProvider>))
   await settle()
   window.getSelection()!.selectAllChildren(document.querySelector('.card-body-scroll')!)
-  await click(document.querySelector('.personal-launch')!)
-  expect(document.querySelector('.personal-launch')?.getAttribute('aria-expanded')).toBe('true')
+  const assistantBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('.workspace-heading button')).find(b => b.textContent?.includes('助手'))!
+  await click(assistantBtn)
   expect(view().querySelector('.personal-excerpt')?.getAttribute('title')).toBe('Plan excerpt')
   await change('输入消息', 'Summarize this excerpt')
   await click('发送')
@@ -942,7 +941,6 @@ test('the global button captures the active note selection and the shortcut togg
   await toggle()
   expect(previous.closed).toBe(true)
   expect(document.querySelector('.personal-panel')).toBeNull()
-  expect(document.activeElement).toBe(document.querySelector('.personal-launch'))
   await toggle()
   expect(document.querySelector('.personal-panel')).not.toBeNull()
   await settle()
@@ -955,7 +953,7 @@ function CanvasTest({vault, group, open = true}: {vault: string; group: string; 
   const canvas = usePersonalCanvas({...walk, group: {...walk.group, id: group}}, [])
   return <PersonalCanvas value={canvas}>
     <div className="walk-plane">{canvas.layer}</div>
-    {open && <PersonalAgentPanel activeNote="" selection="" groupName={group} groupId={group} vaultRoot={vault} close={close} />}
+    {open && <PersonalAgentPanel activeNote="" selection="" groupId={group} vaultRoot={vault} close={close} />}
   </PersonalCanvas>
 }
 
@@ -1027,6 +1025,7 @@ test('clearing the timeline or switching vaults discards temporary replies', asy
 })
 
 test('reviews a versioned draft from chat, keeping the preview out of sent text', async () => {
+  await click('对话建议')
   await click('有哪些待处理草稿')
   expect(write('chat')?.message).toBe('有哪些待处理草稿')
   expect(calls.some(c => c.path.startsWith('/api/personal/draft?'))).toBe(false)
@@ -1066,6 +1065,7 @@ test('uses workspace skill starters without executing skill-provided commands on
   await act(async () => client.setQueryData(['personal', 'skills', undefined, config.memory_root, config.ignored_paths],
     {skills: [{...skills[0], collaboration: {mode: 'workspace', starters: ['/dispatch custom example']}}]}))
   await settle()
+  await click('对话建议')
   await click('/dispatch custom example')
   expect(input().value).toBe('/dispatch custom example')
   expect(write('chat')).toBeUndefined()
@@ -1077,7 +1077,7 @@ test('uses workspace skill starters without executing skill-provided commands on
 
 test('shows neutral phases and hides legacy avatar cues, skill labels and provider details', async () => {
   await send('First')
-  expect(view().querySelector('.agent-avatar')?.getAttribute('data-state')).toBe('think')
+  expect(view().querySelector('.bot-tools [role=status]')?.textContent).toBe('处理中…')
   const phase = (activity: string) => act(async () =>
     PersonalEvents.latest.emit('activity', {turn_id: history.active_turn_id, activity}))
   await phase('private/meeting/SKILL.md')
@@ -1092,7 +1092,7 @@ test('shows neutral phases and hides legacy avatar cues, skill labels and provid
     PersonalEvents.latest.emit('state', {state: 'idle', active_turn_id: '', activity: '', queued_count: 0})
   })
   expect(view().querySelector('.aw-portrait, .personal-companion')).toBeNull()
-  expect(view().querySelector('.agent-avatar')?.getAttribute('data-state')).toBe('idle')
+  expect(view().querySelector('.bot-tools [role=status]')?.textContent).toBe('')
   expect(view().textContent).not.toMatch(/daily-briefing|secret reason|builtin/)
   expect(view().querySelector('.personal-activity')).toBeNull()
   await act(async () => PersonalEvents.latest.emit('message', {id: 'err', role: 'assistant',
@@ -1160,7 +1160,7 @@ test('voice input previews revisions at the selection and sends only the edited 
   const mic = Dictation.latest
   expect(mic).toMatchObject({lang: 'zh-CN', continuous: true, interimResults: true})
   expect(view().textContent).toContain('正在听写…')
-  expect(view().querySelector('.agent-avatar')?.getAttribute('data-state')).toBe('listen')
+  expect(view().querySelector('.agent-avatar')).toBeNull()
   await act(async () => mic.say('跟尽'))
   expect(input().value).toBe('帮我跟尽一下')
   await act(async () => mic.say('跟进', '安卓'))
@@ -1393,7 +1393,7 @@ async function renderExecution(reply: (id: string) => Response | Promise<Respons
   }))
   vi.stubGlobal('matchMedia', (media: string) => Object.assign(new EventTarget(), {matches: media.includes('min-width')}))
   await act(async () => root.render(<QueryClientProvider client={client}>
-    <PersonalAgentPanel focused activeNote="" groupId="" groupName="" selection="" close={close} />
+    <PersonalAgentPanel activeNote="" groupId="" selection="" close={close} />
   </QueryClientProvider>))
   await settle()
   await settle()
@@ -1431,11 +1431,9 @@ test('a recovered Herdr draft keeps its recipient separate from the next note qu
   await click('切换草稿')
   expect(input().value).toBe('Fail')
   expect(control('更换会话 devbox/t8')).toBeDefined()
-  expect(control('本条消息的模式')).toBeUndefined()
   await click('切换草稿')
   expect(input().value).toBe('New question')
   expect(control('移除会话')).toBeUndefined()
-  expect(control('本条消息的模式')).toBeDefined()
   await click('放弃草稿')
   expect(view().querySelector('.personal-unsent')).toBeNull()
   expect(input().value).toBe('New question')
@@ -1621,7 +1619,7 @@ test.each(['machine','created_ms'])('an ordinary recipient with changed %s block
   expect(write('chat')).toBeUndefined()
   expect(input().value).toBe('Keep draft')
   await click('更换会话 devbox/t8')
-  await act(async () => { client.setQueryData(['personal','agents','roster'], {agents:[replacement]}) })
+  await act(async () => { client.setQueryData(['personal','agents','roster','local'], {agents:[replacement]}) })
   await settle()
   await click(view().querySelector<HTMLElement>('[role=option]')!)
   await press('Enter')
@@ -1748,16 +1746,15 @@ test('local shortcuts navigate to the requested section, then preserve a one-tur
   await send('/help')
   expect(view().querySelector('[role=listbox]')?.textContent).toContain('/settings')
   await send('/model')
-  expect(view().querySelector('details[open] summary')?.textContent).toContain('模型与隐私')
-  await click('关闭')
+  await change('Personal Bot CLI', 'gemini')
+  await change('Personal Bot 模型 ID', 'flash')
+  await change('Agent 模型 ID', 'coding')
+  await click('保存')
+  expect(write('config')).toEqual({machines: {local: {bot: {provider: 'gemini', model: 'flash'}, agent: {provider: 'codex', model: 'coding'}}}})
   await send('/status')
-  expect(view().textContent).toContain('深度模式')
-  expect(write('chat')).toBeUndefined()
-  await send('/fast 这个问题简单答一下')
-  expect(write('chat')).toEqual({request_id: requestID, message: '这个问题简单答一下', tier: 'fast', exclude_context: true})
-  expect(write('config')).toBeUndefined()
+  expect(write('chat')).toEqual({request_id: requestID, message: '/status', exclude_context: true})
+  await act(async () => finishReply('OK'))
   await send('再聊聊')
-  expect(write('chat')?.tier).toBeUndefined()
   expect(write('chat')?.active_note).toBe('Notes/Plan.md')
 })
 
@@ -1818,7 +1815,7 @@ test('dispatches remote agent commands without asking users to edit notes manual
   expect(names).not.toContain('/write')
   await send('/dispatch')
   expect(write('chat')).toBeUndefined()
-  expect(view().textContent).toContain('codex@机器名 任务')
+  expect(view().textContent).toContain('agent 任务')
   for (const command of ['/dispatch codex@devbox 测试', '/pause devbox/t1', '/resume devbox/t1', '/logs devbox/t1']) {
     await send(command)
     expect(write('chat')?.message).toBe(command)
@@ -1826,11 +1823,10 @@ test('dispatches remote agent commands without asking users to edit notes manual
   }
 })
 
-test('one-turn mode and restored context survive a new topic without dropping the draft', async () => {
+test('restored context and input survive a new topic without dropping the draft', async () => {
   await send('Old topic')
   await act(async () => finishReply('Earlier response'))
   await change('输入消息', 'New draft')
-  await change('本条消息的模式', 'fast')
   await click('移除 Notes/Plan.md')
   await click('新话题')
   expect(write('topic')).toEqual({})
@@ -1838,9 +1834,7 @@ test('one-turn mode and restored context survive a new topic without dropping th
   expect(view().querySelector('.personal-context')).toBeNull()
   await click('恢复上下文')
   await click('发送')
-  expect(write('chat')).toMatchObject({message: 'New draft', active_note: 'Notes/Plan.md', tier: 'fast'})
-  expect((control('本条消息的模式') as HTMLSelectElement).value).toBe('')
+  expect(write('chat')).toMatchObject({message: 'New draft', active_note: 'Notes/Plan.md'})
   expect(write('config')).toBeUndefined()
   await send('Follow up')
-  expect(write('chat')?.tier).toBeUndefined()
 })

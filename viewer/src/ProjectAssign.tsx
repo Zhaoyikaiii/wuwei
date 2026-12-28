@@ -105,16 +105,16 @@ function AssignmentForm({items, handoff, busy, draft, update:edit, discard, init
               handoff_from:handoff?.source.agent_id,handoff_version:a.version,
               sync_status:sync && !byPath.get(path)?.links.some(l=>l.sync_status) && status && ['todo','in_progress','blocked'].includes(status) ? status : undefined}})
           update(path,{retry:original.retry,issue:undefined})
-          const response = await sendPersonalChat(req).catch(async e => {
+          const response = await sendPersonalChat(req, undefined, agent.machine).catch(async e => {
             if (e instanceof Error && 'status' in e && e.status===409) throw e
-            const receipt = await getPersonalChat(AbortSignal.timeout(3000),desk.root).catch(()=>undefined)
+            const receipt = await getPersonalChat(AbortSignal.timeout(3000),desk.root,agent.machine).catch(()=>undefined)
             const user_message = receipt?.messages.find(m=>m.role==='user' && m.request_id===req.request_id && m.content===req.message)
             if (!user_message) throw e
             return {user_message}
           })
           const user = response.user_message
           if (!user?.id || user.request_id!==req.request_id || user.agent_id!==agent.id) throw Error(tr('未能确认派发结果'))
-          update(path,{accepted:{id:user.id, request:req.request_id, agent:agent.id}})
+          update(path,{accepted:{id:user.id, request:req.request_id, agent:agent.id, machine:agent.machine}})
         } catch(e) { update(path,{issue:errorText(e)}) }
       }
     } catch(e) { for (const [path] of chosen) update(path,{issue:errorText(e)}) }

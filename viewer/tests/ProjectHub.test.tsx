@@ -143,7 +143,7 @@ test('stale assignments keep edits, and late receipts lock submitted tasks acros
   await click('批量分派')
   await settle()
   expect(document.querySelectorAll('.project-receipt')).toHaveLength(2)
-  expect(api.getPersonalChat).toHaveBeenCalledWith(expect.any(AbortSignal),'first')
+  expect(api.getPersonalChat).toHaveBeenCalledWith(expect.any(AbortSignal),'first','lab')
   expect(el('.project-assign').textContent).toContain('正在发送到 Herdr')
   expect(el('.project-assign textarea')).toBeNull()
   expect(send).toHaveBeenCalledTimes(2)
@@ -169,7 +169,7 @@ test('a version refresh preserves the retry key for the same payload, never for 
     await click('更新任务版本')
   }
   await submit()
-  expect(api.getPersonalChat).toHaveBeenCalledWith(expect.any(AbortSignal),'first')
+  expect(api.getPersonalChat).toHaveBeenCalledWith(expect.any(AbortSignal),'first','lab')
   await click('任务清单')
   await click('批量分派')
   await settle()

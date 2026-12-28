@@ -54,7 +54,7 @@ function applyEvent(current: PersonalChatHistory, event: PersonalEvent): Persona
   }
 }
 
-export function usePersonalTimeline() {
+export function usePersonalTimeline(bot = 'local', root?: string) {
   const cache = useQueryClient()
   const [timeline, setTimeline] = useState<PersonalChatHistory>()
   const [connection, setConnection] = useState<'connecting' | 'online' | 'polling' | 'offline'>('connecting')
@@ -75,14 +75,14 @@ export function usePersonalTimeline() {
     awaiting.current = ticket
     setPending(req.message)
     try {
-      return await sendPersonalChat(req)
+      return await sendPersonalChat(req, undefined, bot)
     } catch (error) {
       // The server may have persisted the turn even though the connection
       // dropped. Reconcile once, without ever automatically resending it.
       const status = error instanceof Error && 'status' in error ? Number(error.status) : 0
       if (!ticket.accepted && (!status || status >= 500)) {
         const before = revision.current
-        const snapshot = await getPersonalChat(AbortSignal.timeout(3000)).catch(() => undefined)
+        const snapshot = await getPersonalChat(AbortSignal.timeout(3000), root, bot).catch(() => undefined)
         if (snapshot && awaiting.current === ticket) {
           acknowledge(snapshot.messages)
           if (ticket.accepted && before === revision.current) {
@@ -99,11 +99,11 @@ export function usePersonalTimeline() {
         setPending(undefined)
       }
     }
-  }, [acknowledge])
+  }, [acknowledge, bot, root])
   const withdraw = useCallback(async (id: string) => {
     const before = revision.current
     try {
-      const result = await cancelPersonalQueueItem(id)
+      const result = await cancelPersonalQueueItem(id, bot)
       if (!result.ok || result.turn_id !== id) throw Error('Unexpected queue response')
       // A live message may already have removed this item. In polling mode,
       // update only the requested row, preserving the active stream.
@@ -115,12 +115,12 @@ export function usePersonalTimeline() {
       revision.current++
     } catch (error) {
       if (error instanceof Error && 'status' in error && error.status === 409 && before === revision.current) {
-        const next = await getPersonalChat()
+        const next = await getPersonalChat(undefined, root, bot)
         if (revision.current === before) setTimeline(next)
       }
       throw error
     }
-  }, [])
+  }, [bot, root])
   useEffect(() => {
     let closed = false
     let poll: ReturnType<typeof setTimeout> | undefined
@@ -139,7 +139,7 @@ export function usePersonalTimeline() {
       request = controller
       const before = revision.current
       try {
-        const snapshot = await getPersonalChat(controller.signal)
+        const snapshot = await getPersonalChat(controller.signal, root, bot)
         if (controller.signal.aborted) return
         setConnection('polling')
         acknowledge(snapshot.messages)
@@ -181,13 +181,13 @@ export function usePersonalTimeline() {
       if (event.type === 'message' && (event.data.review || event.data.triggered_skills?.some(s => s.draft_path))) refreshMemory()
       if (event.type === 'cleared' || event.type === 'snapshot' || event.type === 'message') revision.current++
       setTimeline(current => applyEvent(current ?? idle, event))
-    }, fallback)
+    }, fallback, root, bot)
     return () => {
       closed = true
       clearTimeout(poll)
       request?.abort()
       unsubscribe()
     }
-  }, [cache, acknowledge])
+  }, [cache, acknowledge, root, bot])
   return {timeline, setTimeline, revision, connection, readError, pending, post, withdraw}
 }

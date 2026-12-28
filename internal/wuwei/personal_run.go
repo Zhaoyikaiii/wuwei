@@ -1,7 +1,6 @@
 package wuwei
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,9 +8,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-
-	"wuwei.local/app/internal/acp"
-	"wuwei.local/app/internal/auxiliary"
 	"wuwei.local/app/internal/personal"
 )
 
@@ -20,7 +16,6 @@ type personalInput struct {
 	Selection      string `json:"selection"`
 	GroupID        string `json:"group_id"`
 	ExcludeContext bool   `json:"exclude_context,omitempty"`
-	Tier           string `json:"tier"`
 }
 
 type personalRunRequest struct {
@@ -33,7 +28,6 @@ type personalRunRequest struct {
 
 type personalRunResult struct {
 	SkillID    string `json:"skill_id"`
-	Tier       string `json:"tier"`
 	Output     string `json:"output,omitempty"`
 	DraftPath  string `json:"draft_path,omitempty"`
 	DraftError string `json:"draft_error,omitempty"`
@@ -108,8 +102,8 @@ func (h *libraryHost) personalRunSkill(w http.ResponseWriter, r *http.Request, c
 	if !agentBody.decode(w, r, &req) {
 		return
 	}
-	if req.SkillID == "" || (req.Tier != "" && req.Tier != "fast" && req.Tier != "deep") {
-		apiError(w, http.StatusBadRequest, errors.New("请提供 skill_id，tier 可选 fast 或 deep"))
+	if req.SkillID == "" {
+		apiError(w, http.StatusBadRequest, errors.New("请提供 skill_id"))
 		return
 	}
 	ctx, root, cancel := h.personalRunContext(r.Context())
@@ -118,8 +112,7 @@ func (h *libraryHost) personalRunSkill(w http.ResponseWriter, r *http.Request, c
 		chatStorageError(w, errChatVaultChanged)
 		return
 	}
-	model := h.personalModel(root)
-	catalog, err := discoverPersonal(cfg.WithDefaults(model.settings.Configured), root)
+	catalog, err := discoverPersonal(cfg, root)
 	if err != nil {
 		apiError(w, http.StatusBadRequest, err)
 		return
@@ -130,8 +123,8 @@ func (h *libraryHost) personalRunSkill(w http.ResponseWriter, r *http.Request, c
 		return
 	}
 	skill := catalog[i]
-	result := personalRunResult{SkillID: skill.ID, Tier: cmp.Or(req.Tier, skill.Runtime.Tier)}
-	run, err := model.runner(result.Tier, cfg, h.getAgentConfig)
+	result := personalRunResult{SkillID: skill.ID}
+	run, err := h.runner(botMachine(r), cfg)
 	if err != nil {
 		result.Error = err.Error()
 		writeJSON(w, http.StatusConflict, result)
@@ -181,46 +174,20 @@ func (h *libraryHost) writePersonalDraftLocked(ctx context.Context, cfg personal
 	return personal.WriteInboxDraft(cfg.MemoryRoot, id, title, body)
 }
 
-type personalModel struct {
-	root      string
-	assistant *auxiliary.Assistant
-	settings  auxiliary.ModelSettings
-	err       error
-}
-
-func (h *libraryHost) personalModel(root string) personalModel {
-	m := personalModel{root: root, assistant: auxiliary.NewAssistant(h.activeRoot)}
-	if root != "" {
-		m.settings, m.err = auxiliary.SkillSettings(m.assistant, root)
-	}
-	return m
-}
-
 type personalRunner func(context.Context, string, func(string)) (string, error)
+type botFactory func(string, personal.Engine) (personalRunner, error)
 
-func (m personalModel) runner(tier string, cfg personal.Config, agentConfig func() acp.Config) (personalRunner, error) {
-	if tier == "fast" {
-		if m.err != nil {
-			return nil, m.err
-		}
-		if !m.settings.Configured {
-			return nil, errors.New("请打开知识库并在设置中配置辅助模型，或选择 deep 并设置 provider")
-		}
-		return func(ctx context.Context, prompt string, onDelta func(string)) (string, error) {
-			return auxiliary.RunSkillStream(ctx, m.assistant, m.root, m.settings, prompt, onDelta)
-		}, nil
+func botMachine(r *http.Request) string {
+	if name := r.URL.Query().Get("bot"); name != "" {
+		return name
 	}
-	agents := agentConfig()
-	provider := cfg.Provider
-	// CleanConfig supplies Gemini even on a fresh install. Avoid launching
-	// an implicit provider with the user's personal data.
-	if provider == "" && (strings.HasPrefix(agents.DefaultProvider, "herdr:") || agents.Providers[agents.DefaultProvider].Command != "") {
-		provider = agents.DefaultProvider
+	return "local"
+}
+
+func (h *libraryHost) runner(machine string, cfg personal.Config) (personalRunner, error) {
+	engine := cfg.Models(machine).Bot
+	if h.botFactory != nil {
+		return h.botFactory(machine, engine)
 	}
-	if !acp.IsValidProvider(provider) {
-		return nil, errors.New("请在个人助手配置中设置可用的 ACP 或 Herdr provider（例如 herdr:codex），或配置辅助模型并选择 fast")
-	}
-	return func(ctx context.Context, prompt string, onDelta func(string)) (string, error) {
-		return acp.RunTextStream(ctx, agents, provider, cfg.Model, prompt, onDelta)
-	}, nil
+	return h.hostdHub.BotRunner(machine, engine.Provider, engine.Model, h.getAgentConfig())
 }

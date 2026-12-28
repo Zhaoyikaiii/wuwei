@@ -1,21 +1,20 @@
+import {modelsFor, useBotMachine} from './machineBot'
 import {useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject} from 'react'
 import {matchSkills, PersonalSkills, skillLabel, skillPrefix, SkillTitle} from './PersonalSkills'
 import {ExecutionBar, useExecutionBar} from './PersonalExecution'
 import {PersonalSessions, sessionPrefix, SessionTitle, useSessionList} from './PersonalSessions'
-import {copyText, type PersonalChatAgent, type PersonalSkill, type PersonalChatHistory, type PersonalConfig, type PersonalTier} from './api'
+import {copyText, type PersonalChatAgent, type PersonalSkill, type PersonalChatHistory, type PersonalConfig} from './api'
 import {Icon} from './Icon'
 import {tr} from './i18n'
 import type {usePersonalDictation} from './usePersonalDictation'
 import {matchPersonalCommands, parsePersonalCommand, personalCommands, type PersonalCommand, type SettingsSection} from './personalCommands'
 
 type Props = {
-  tier?: PersonalTier
-  setTier: (tier?: PersonalTier) => void
   composer: RefObject<HTMLTextAreaElement | null>
   voice: ReturnType<typeof usePersonalDictation>
   text: string
   change: (text: string) => void
-  send: (message: string, tier?: PersonalTier, skill?: PersonalSkill, target?: PersonalChatAgent) => void
+  send: (message: string, skill?: PersonalSkill, target?: PersonalChatAgent) => void
   openSettings: (section: SettingsSection) => void
   historyAction: (action: 'new' | 'clear') => void
   stop: () => void
@@ -25,8 +24,9 @@ type Props = {
   children: ReactNode
 }
 
-export function PersonalComposer({tier, setTier, composer, voice, text, change, send, openSettings, historyAction, stop,
+export function PersonalComposer({composer, voice, text, change, send, openSettings, historyAction, stop,
   chat, config, disabled, children}: Props) {
+  const {host} = useBotMachine()
   const menuID = useId()
   const stopLabel = chat.error ? tr('保存') : tr('停止')
   const menu = useRef<HTMLDivElement>(null)
@@ -46,7 +46,7 @@ export function PersonalComposer({tier, setTier, composer, voice, text, change, 
   const prefix = interpreting && !mention ? skillPrefix(text) : undefined
   const parsed = interpreting && !mention && !prefix ? parsePersonalCommand(text) : undefined
   const sessionMode = browsing ? picker === 'session' : !!mention
-  const roster = useSessionList(sessionMode, search ?? mention?.key ?? '')
+  const roster = useSessionList(host.online && sessionMode, search ?? mention?.key ?? '', host.id)
   const inline = mention && !mention.editing ? roster.sessions.find(a => a.id === mention.key) : undefined
   const bar = useExecutionBar(inline)
   // A complete typed address is a selection too. Do not resolve it again
@@ -195,7 +195,7 @@ export function PersonalComposer({tier, setTier, composer, voice, text, change, 
     if (picking && option) return pin(option)
     if (!message || disabled || browsing || bar.blocked) return
     if (mention) {
-      if (inline && mention.input) return send(mention.input, undefined, undefined, inline)
+      if (inline && mention.input) return send(mention.input, undefined, inline)
       if (inline) return pin(inline)
       setDismissed(false)
       setFeedback(tr('请选择要接收消息的 Herdr 会话。'))
@@ -208,7 +208,7 @@ export function PersonalComposer({tier, setTier, composer, voice, text, change, 
         setFeedback(tr('没有匹配的技能'))
         return
       }
-      if (match) return send(prefix.input, undefined, match)
+      if (match) return send(prefix.input, match)
       // Names and translated labels are resolved against the current server
       // catalog. The server also rejects unknown explicit skill IDs.
       return send(message.replace(/^＄/, '$').replace(/^／/, '/'))
@@ -262,16 +262,13 @@ export function PersonalComposer({tier, setTier, composer, voice, text, change, 
         return
       }
       case 'status':
-        return respond(tr('当前是{0}，还有 {1} 条待回。', config?.default_tier === 'fast' ? tr('快速模式') : tr('深度模式'), chat.queued_count))
+        return send('/status')
       case 'new':
       case 'clear':
         if (action === 'new' && chat.state === 'working') return respond(tr('请等待当前回复完成，或输入 /stop 停止。'))
         if (action === 'clear' && !window.confirm(tr('清空当前库的全部对话并停止待回复的消息？这个操作无法撤销，已保存的记忆会保留。'))) return
         historyAction(action)
         return
-      case 'fast':
-      case 'deep':
-        return send(parsed.args, action)
       case 'chat':
         return send(exact.name + (parsed.args ? ' ' + parsed.args : ''))
     }
@@ -333,9 +330,7 @@ export function PersonalComposer({tier, setTier, composer, voice, text, change, 
 
   const direct = !!(target || inline)
   const recipient = tr('选择 Herdr 会话')
-  const skillMode = !!(skill || prefix)
-  const defaultMode = skillMode ? tr('技能默认') : config?.default_tier === 'fast' ? tr('快速') : tr('深度')
-  const modeName = !tier ? defaultMode : tier === 'fast' ? tr('快速') : tr('深度')
+  const engine = modelsFor(config, host.id).bot
   return <>
     <ExecutionBar bar={bar} input={mention?.input} show={showSessions} disabled={!!preview} />
     <form className="personal-composer" onSubmit={e => { e.preventDefault(); submit() }}
@@ -365,7 +360,7 @@ export function PersonalComposer({tier, setTier, composer, voice, text, change, 
           {'provider' in s ? <SessionTitle agent={s} /> : <SkillTitle skill={s} />}
         </button>)}
         {!options.length && <p role="status">{sessionMode
-          ? roster.loading ? tr('正在读取…') : roster.error ? tr('Herdr 暂时无法连接') : tr('没有匹配的 Herdr 会话')
+          ? !host.online ? tr('离线') : roster.loading ? tr('正在读取…') : roster.error ? tr('Herdr 暂时无法连接') : tr('没有匹配的 Herdr 会话')
           : catalog.isPending ? tr('正在读取…') : catalog.error ? tr('技能加载失败，请重试。') : tr('没有匹配的技能')}</p>}
       </div>
     </div>}
@@ -412,23 +407,14 @@ export function PersonalComposer({tier, setTier, composer, voice, text, change, 
           if (browsing && !sessionMode) {setSearch(undefined); composer.current?.focus()}
           else showSkills()
         }}><Icon name="workflow" />{tr('技能')}</button>}
-      {!skill && !direct && <button type="button" className="personal-session-picker" aria-label={recipient} aria-haspopup="listbox"
+      {!skill && !direct && <button type="button" className="personal-session-picker" aria-label={recipient} disabled={!host.online} aria-haspopup="listbox"
         aria-expanded={picking && sessionMode} title={recipient + ' (@)'} onMouseDown={e => e.preventDefault()} onClick={showSessions}>
         <span className="personal-at">@</span><span>{tr('会话')}</span>
       </button>}
       {direct ? <span className="personal-direct-mode">{tr('仅发送正文，不附带笔记和选文')}</span> :
-        !mention && !parsed && config?.default_tier && <label className="personal-mode" data-overridden={!!tier}
-          title={tier ? tr('仅本次使用{0}', modeName) : tr('本条消息的模式')}>
-          <span>{modeName}</span><Icon name="down" />
-          <select aria-label={tr('本条消息的模式')} value={tier ?? ''} onChange={e => {
-            setTier(e.target.value as PersonalTier || undefined)
-            composer.current?.focus({preventScroll: true})
-          }}>
-            <option value="">{skillMode ? defaultMode : tr('默认') + ' · ' + defaultMode}</option>
-            <option value="fast">{tr('快速模式')}</option>
-            <option value="deep">{tr('深度模式')}</option>
-          </select>
-        </label>}
+        !mention && <button type="button" className="bot-engine" title={tr('选择模型')} onClick={() => openSettings('model')}>
+          <span>{engine.model || engine.provider}</span><Icon name="down" />
+        </button>}
       <button className="personal-mic icon-button" type="button" aria-label={tr('语音输入')} title={tr('语音输入')}
         disabled={disabled || composing} onMouseDown={e => e.preventDefault()} onClick={() => {
           setFeedback('')

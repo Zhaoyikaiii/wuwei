@@ -375,7 +375,8 @@ export const agentApi = {
   },
 }
 
-export type PersonalTier = 'fast' | 'deep'
+export interface Engine {provider: 'codex' | 'claude' | 'gemini' | 'agy'; model: string}
+export interface MachineModels {bot: Engine; agent: Engine}
 export interface PersonalCompanion {
   name?: string
   call_me?: string
@@ -385,21 +386,19 @@ export interface PersonalCompanion {
 export interface PersonalConfig {
   companion?: PersonalCompanion
   memory_root: string
-  default_tier?: PersonalTier
-  provider?: string
-  model?: string
+  machines?: Record<string, MachineModels>
   auto_sync?: boolean
   ignored_paths?: string[]
 }
 export interface PersonalConfigResponse {
-  config: PersonalConfig & {default_tier: PersonalTier; ignored_paths: string[]}
+  config: PersonalConfig & {ignored_paths: string[]}
   initialized: boolean
   git_status: GitStatus
 }
 export interface PersonalInitRequest {dir: string; git?: boolean; git_init?: boolean; bind?: boolean}
 export interface PersonalInitResult {dir: string; created: string[]; skipped: string[]; git_initialized: boolean}
 export interface PersonalSkillTrigger {type: string; command?: string; event?: string; cron?: string}
-export interface PersonalSkillRuntime {tier: PersonalTier; autonomy: string}
+export interface PersonalSkillRuntime {autonomy: string}
 export interface PersonalSkillCollaboration {
   mode?: string
   label?: string
@@ -434,7 +433,6 @@ interface PersonalInput {
   selection?: string
   group_id?: string
   exclude_context?: boolean
-  tier?: PersonalTier
 }
 export interface BoardFollow {
   root: string; path: string; machine: string; created_ms: number; sync_status?: string; project_version?: string
@@ -459,6 +457,8 @@ export interface PersonalTriggeredSkill {
   draft_path?: string
 }
 export interface PersonalChatMessage {
+  bot_machine?: string
+  bot_engine?: Engine
   request_id?: string
   tools?: PersonalToolCall[]
   agent_id?: string
@@ -478,7 +478,6 @@ export interface PersonalChatMessage {
   triggered_skills?: PersonalTriggeredSkill[]
   sources?: {kind: 'vault' | 'memory'; path: string}[]
   lookup_status?: 'disabled' | 'limited' | 'empty' | 'found'
-  tier?: PersonalTier
   error?: string
   tasks?: PersonalChatTask[]
   agents?: PersonalChatAgent[]
@@ -593,7 +592,6 @@ export interface PersonalRunRequest extends PersonalInput {
 }
 export interface PersonalRunResult {
   skill_id: string
-  tier: PersonalTier
   output?: string
   draft_path?: string
   draft_error?: string
@@ -621,9 +619,12 @@ export function bindPersonalTimeline(root?: string) {
   return () => { if (timeline === current) timeline = undefined }
 }
 const personalRootQuery = (root?: string) => root === undefined ? '' : '?' + new URLSearchParams({root})
-export const getPersonalChat = (signal?: AbortSignal, root = personalRoot()) =>
-  request<PersonalChatHistory>('/api/personal/chat' + personalRootQuery(root), {signal})
-export const getPersonalOverview = (signal?: AbortSignal) => request<PersonalOverview>('/api/personal/overview', {signal})
+function botPath(path: string, bot: string) {
+  return bot === 'local' ? path : path + (path.includes('?') ? '&' : '?') + new URLSearchParams({bot})
+}
+export const getPersonalChat = (signal?: AbortSignal, root = personalRoot(), bot = 'local') =>
+  request<PersonalChatHistory>(botPath('/api/personal/chat' + personalRootQuery(root), bot), {signal})
+export const getPersonalOverview = (signal?: AbortSignal, bot = 'local') => request<PersonalOverview>(botPath('/api/personal/overview', bot), {signal})
 export const getBoardTracking = (root: string, signal?: AbortSignal) =>
   webPost<{links: BoardTracking[]}>('personal/tracking', {root}, signal)
 export type BriefingItem = import('./mygo').BoardItem & {waiting?: boolean}
@@ -638,8 +639,8 @@ export type ProjectTask = import('./mygo').BoardItem & {
 export interface ProjectFeed {tasks: ProjectTask[]; projects: Record<string, string>; links: BoardTracking[]}
 export const projectFeed = (root: string, dates: boolean, signal: AbortSignal) =>
   webPost<ProjectFeed>('personal/tracking', {root, projects: true, dates}, signal)
-export const planGoal = (root: string, goal: string, signal: AbortSignal) =>
-  webPost<{steps: {title: string; task: string}[]}>('personal/plan', {root, goal}, signal)
+export const planGoal = (root: string, goal: string, signal: AbortSignal, bot: string) =>
+  webPost<{steps: {title: string; task: string}[]}>(botPath('personal/plan', bot), {root, goal}, signal)
 export const validateProjectPlan = (root: string, notes: CreateRequest[]) =>
   webPost<{invalid_path: string}>('personal/plan/validate', {root, notes})
 export async function getTaskBriefing(root: string, previous: string[], signal?: AbortSignal): Promise<TaskBriefing> {
@@ -662,25 +663,25 @@ export const getBoardExecution = (root: string, link: BoardTracking, signal?: Ab
   }, signal)
 export const stopBoardTracking = (root: string, link: BoardTracking) =>
   webPost<{ok: boolean}>('personal/tracking/stop', trackedSession(root, link))
-export const getHerdrSessions = (signal?: AbortSignal) =>
-  request<{agents: PersonalChatAgent[]}>('/api/personal/agents?herdr=1&links=1', {signal})
+export const getHerdrSessions = (signal?: AbortSignal, bot?: string) =>
+  request<{agents: PersonalChatAgent[]}>('/api/personal/agents?herdr=1&links=1' + (bot ? '&' + new URLSearchParams({bot}) : ''), {signal})
 export const getPersonalExecution = (id: string, signal?: AbortSignal, replies = false) =>
   request<PersonalExecution>('/api/personal/execution?' + new URLSearchParams(replies ? {id, replies: '1'} : {id}), {signal, cache: 'no-store'})
 export const controlSession = (req: SessionRequest) =>
   webPost<{action: SessionOperation; id: string}>('personal/session', req)
 export const getPersonalAgents = (ids: string[], signal?: AbortSignal, links = false, herdr = false) =>
   request<{agents: PersonalChatAgent[]}>('/api/personal/agents?' + new URLSearchParams(ids.map(id => ['id', id])) + (links ? '&links=1' : '') + (herdr ? '&herdr=1' : ''), {signal})
-export const newPersonalTopic = (root = personalRoot()) => webPost<PersonalChatHistory>('personal/topic', {root})
-export const stopPersonalChat = (turnId: string) =>
-  webPost<{ok: boolean}>('personal/stop', {turn_id: turnId, clear_queue: false})
-export const cancelPersonalQueueItem = (turnId: string) =>
-  webPost<{ok: boolean; turn_id: string; queued_count: number}>('personal/queue/cancel', {turn_id: turnId})
+export const newPersonalTopic = (root = personalRoot(), bot = 'local') => webPost<PersonalChatHistory>(botPath('personal/topic', bot), {root})
+export const stopPersonalChat = (turnId: string, bot = 'local') =>
+  webPost<{ok: boolean}>(botPath('personal/stop', bot), {turn_id: turnId, clear_queue: false})
+export const cancelPersonalQueueItem = (turnId: string, bot = 'local') =>
+  webPost<{ok: boolean; turn_id: string; queued_count: number}>(botPath('personal/queue/cancel', bot), {turn_id: turnId})
 
 function streamRoot(root?: string) {
   return root && /^(?:[a-z]:[\\/]|\\\\)/i.test(root) ? root.replaceAll('\\', '/').toLowerCase() : root
 }
 
-export function subscribePersonalEvents(receive: (event: PersonalEvent) => void, disconnected: () => void = () => {}, root = personalRoot()) {
+export function subscribePersonalEvents(receive: (event: PersonalEvent) => void, disconnected: () => void = () => {}, root = personalRoot(), bot = 'local') {
   if (native) {
     const controller = new AbortController()
     const {signal} = controller
@@ -697,7 +698,7 @@ export function subscribePersonalEvents(receive: (event: PersonalEvent) => void,
     })
     const connect = () => {
       ready = false
-      void Desktop.watchPersonal.with({signal})(key).catch(() => {
+      void Desktop.watchPersonal.with({signal})(key, bot).catch(() => {
         if (signal.aborted) return
         disconnected()
         setTimeout(() => { if (!signal.aborted) connect() }, 3000)
@@ -710,7 +711,7 @@ export function subscribePersonalEvents(receive: (event: PersonalEvent) => void,
     disconnected()
     return () => {}
   }
-  const events = new EventSource(WUWEI_API_ORIGIN + '/api/personal/events' + personalRootQuery(root))
+  const events = new EventSource(WUWEI_API_ORIGIN + botPath('/api/personal/events' + personalRootQuery(root), bot))
   for (const type of ['snapshot', 'message', 'state', 'delta', 'activity', 'cleared'] as const) {
     events.addEventListener(type, event => {
       if (type === 'cleared') return receive({type})
@@ -736,11 +737,11 @@ function eventsForPersonal(key: string, receive: (event: PersonalEvent) => void)
   })
 }
 
-export const sendPersonalChat = (req: PersonalChatRequest, signal?: AbortSignal) =>
-  webPost<PersonalChatResponse>('personal/chat', {...req, root: req.root ?? req.board_follow?.root ?? req.board_recipient?.root ?? personalRoot()}, signal)
-export const clearPersonalChat = (root = personalRoot()) =>
-  request<{ok: boolean}>('/api/personal/chat' + personalRootQuery(root), {method: 'DELETE', headers: {'X-Wuwei-Request': '1'}})
-export const runPersonalSkill = (req: PersonalRunRequest, signal?: AbortSignal) => webPost<PersonalRunResult>('personal/run-skill', req, signal)
+export const sendPersonalChat = (req: PersonalChatRequest, signal?: AbortSignal, bot = 'local') =>
+  webPost<PersonalChatResponse>(botPath('personal/chat', bot), {...req, root: req.root ?? req.board_follow?.root ?? req.board_recipient?.root ?? personalRoot()}, signal)
+export const clearPersonalChat = (root = personalRoot(), bot = 'local') =>
+  request<{ok: boolean}>(botPath('/api/personal/chat' + personalRootQuery(root), bot), {method: 'DELETE', headers: {'X-Wuwei-Request': '1'}})
+export const runPersonalSkill = (req: PersonalRunRequest, signal?: AbortSignal, bot = 'local') => webPost<PersonalRunResult>(botPath('personal/run-skill', bot), req, signal)
 export const syncPersonalRepo = ({root, git}: {root: string; git: GitStatus}) =>
   webPost<GitActionResult>('personal/sync', {root, branch: git.branch, upstream: git.upstream ?? '', change_id: git.change_id})
 

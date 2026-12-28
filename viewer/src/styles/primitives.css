@@ -11,13 +11,13 @@ body { min-width: 280px; overscroll-behavior: none; }
 ul { list-style: none; padding: 0; }
 hr { height: 1px; border: 0; background: var(--hairline); }
 
-button, input, select, textarea {
+:where(button, input, select, textarea) {
   font: inherit;
   color: inherit;
   -webkit-tap-highlight-color: transparent;
 }
 
-button {
+:where(button) {
   cursor: pointer;
   border: 0;
   background: none;
@@ -29,15 +29,17 @@ button {
     box-shadow var(--dur-fast) var(--ease-out),
     opacity var(--dur-fast) var(--ease-out);
 }
-button:disabled { cursor: default; opacity: 0.44; }
-button:enabled:hover { background: var(--hover); }
-button:enabled:active { background: var(--selected); }
+:where(button:disabled) { cursor: default; opacity: 0.44; }
+:where(button:enabled:hover) { background: var(--hover); }
+:where(button:enabled:active) { background: var(--selected); }
 
-button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible,
-a:focus-visible,
+:where(
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  a:focus-visible
+),
 :is(.sidebar-sort, .group-jump):has(select:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
@@ -151,16 +153,16 @@ textarea::placeholder { color: var(--faint); }
   text-overflow: ellipsis;
 }
 
-/* Buttons */
+/* Buttons — affectUI Clean monochrome ink chip + hairline-shadow secondary */
 .plain-button,
 .primary-button {
   display: inline-flex;
   justify-content: center;
   align-items: center;
-  padding: 0 11px;
-  gap: 5px;
-  border-radius: var(--r-xs);
-  font-size: 12.5px;
+  padding: 0 12px;
+  gap: 6px;
+  border-radius: var(--r-sm);
+  font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
   height: var(--h-sm);
@@ -168,30 +170,28 @@ textarea::placeholder { color: var(--faint); }
 }
 
 .plain-button {
-  border: 1px solid var(--line-control);
+  border: 0;
   background: var(--paper);
   color: var(--ink);
-  box-shadow: 0 1px 1px light-dark(rgb(0 0 0 / 3%), rgb(0 0 0 / 16%));
+  box-shadow: var(--shadow-card);
 }
 .plain-button:enabled:hover {
-  background: var(--soft);
-  border-color: var(--line-strong);
+  background: var(--raised);
+  box-shadow: var(--shadow-card-hover);
 }
-.plain-button:enabled:active { background: var(--selected); }
+.plain-button:enabled:active { background: var(--soft); }
 
 .primary-button {
-  background: var(--accent);
-  color: var(--on-accent);
-  border: 1px solid color-mix(in srgb, var(--ink) 12%, var(--accent));
-  box-shadow:
-    inset 0 1px 0 light-dark(rgb(255 255 255 / 16%), rgb(255 255 255 / 12%)),
-    0 1px 2px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 24%));
+  background: var(--aui-primary);
+  color: var(--aui-on-primary);
+  border: 0;
+  box-shadow: 0 1px 2px light-dark(rgb(0 0 0 / 12%), rgb(0 0 0 / 35%));
 }
 .primary-button:enabled:hover {
-  background: color-mix(in srgb, var(--accent) 92%, var(--ink));
+  opacity: 0.88;
 }
 .primary-button:enabled:active {
-  background: color-mix(in srgb, var(--accent) 85%, var(--ink));
+  opacity: 0.8;
 }
 
 .text-button {

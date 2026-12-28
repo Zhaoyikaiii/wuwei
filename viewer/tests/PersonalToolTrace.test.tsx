@@ -49,7 +49,7 @@ afterEach(async () => {
 
 test('keeps live tool progress across queue updates and replaces it with the persisted trace', async () => {
   await act(async () => root.render(<QueryClientProvider client={client}>
-    <PersonalAgentPanel activeNote="" groupId="" groupName="" selection="" close={vi.fn()} />
+    <PersonalAgentPanel activeNote="" groupId="" selection="" close={vi.fn()} />
   </QueryClientProvider>))
   await emit('snapshot', {...state, messages: [user], streaming_text: '', tools: [first]})
   expect(toggle().textContent).toContain('正在调用 vault_lookup')

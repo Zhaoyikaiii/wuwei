@@ -7,7 +7,7 @@ triggers:
   - {type: slash, command: /dispatch}
   - {type: slash, command: /pause}
   - {type: slash, command: /resume}
-runtime: {tier: deep, autonomy: preview}
+runtime: {autonomy: preview}
 memory_scope: personal
 collaboration:
   mode: workspace

@@ -24,7 +24,6 @@ type SkillTrigger struct {
 }
 
 type SkillRuntime struct {
-	Tier     string `yaml:"tier" json:"tier"`
 	Autonomy string `yaml:"autonomy" json:"autonomy"`
 }
 
@@ -57,7 +56,6 @@ type DiscoverOptions struct {
 	UserDir      string
 	MemoryRoot   string
 	VaultRoot    string
-	DefaultTier  string
 	IgnoredPaths []string
 }
 
@@ -73,7 +71,7 @@ func validID(id string) bool {
 	return true
 }
 
-func parseSkill(name, content, sidecar, defaultTier string) (Skill, error) {
+func parseSkill(name, content, sidecar string) (Skill, error) {
 	var meta struct{ ID, Name, Description string }
 	if err := decodeFrontmatter(content, &meta); err != nil {
 		return Skill{}, err
@@ -86,10 +84,6 @@ func parseSkill(name, content, sidecar, defaultTier string) (Skill, error) {
 	s.ID = cmp.Or(strings.TrimSpace(s.ID), s.Name)
 	if !validID(s.ID) {
 		return Skill{}, fmt.Errorf("无效的技能 ID %q", s.ID)
-	}
-	s.Runtime.Tier = cmp.Or(s.Runtime.Tier, defaultTier, "deep")
-	if s.Runtime.Tier != "fast" && s.Runtime.Tier != "deep" {
-		return Skill{}, fmt.Errorf("无效的运行层级 %q", s.Runtime.Tier)
 	}
 	s.Runtime.Autonomy = cmp.Or(s.Runtime.Autonomy, "preview")
 	if s.Collaboration != nil {
@@ -161,7 +155,7 @@ func DiscoverSkills(opts DiscoverOptions) ([]Skill, error) {
 		opts.UserDir = filepath.Join(home, ".agents", "skills")
 	}
 	r := registry{opts: opts}
-	builtin, err := parseSkill("wuwei-skill", skills.Wuwei, "", opts.DefaultTier)
+	builtin, err := parseSkill("wuwei-skill", skills.Wuwei, "")
 	if err != nil {
 		return nil, err
 	}
@@ -237,7 +231,7 @@ func (r *registry) scan(fsys fs.FS, folder, layer string) error {
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		s, err := parseSkill(entry.Name(), content, manifest, r.opts.DefaultTier)
+		s, err := parseSkill(entry.Name(), content, manifest)
 		if err != nil {
 			return fmt.Errorf("%s %s: %w", layer, dir, err)
 		}

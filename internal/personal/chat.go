@@ -77,7 +77,8 @@ type ChatMessage struct {
 	SkillList       bool             `json:"skill_list,omitempty"`
 	Mode            string           `json:"mode,omitempty"`
 	TriggeredSkills []TriggeredSkill `json:"triggered_skills,omitempty"`
-	Tier            string           `json:"tier,omitempty"`
+	BotMachine      string           `json:"bot_machine,omitempty"`
+	BotEngine       *Engine          `json:"bot_engine,omitempty"`
 	Error           string           `json:"error,omitempty"`
 	Tasks           []ChatTask       `json:"tasks,omitempty"`
 	Agents          []ChatAgent      `json:"agents,omitempty"`

@@ -286,8 +286,8 @@ type PersonalFrame struct {
 	Frame string `json:"frame"`
 }
 
-func (d *Desktop) WatchPersonal(ctx context.Context, key string) error {
-	return wuwei.WatchPersonal(ctx, d.library, func(frame string) error {
+func (d *Desktop) WatchPersonal(ctx context.Context, key, machine string) error {
+	return wuwei.WatchPersonal(ctx, d.library, machine, func(frame string) error {
 		d.uiMu.Lock()
 		w := d.window
 		d.uiMu.Unlock()

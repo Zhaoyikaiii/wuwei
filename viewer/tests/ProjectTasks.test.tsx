@@ -133,7 +133,7 @@ test('only suppress an inbox banner when muted, snoozed or showing the matching 
 })
 
 test('project receipts distinguish tracking failures and never infer delivery from the agent name or reply text',()=>{
-  const ticket = {id:'turn-1',request:'req-1',agent:'t1'}
+  const ticket = {id:'turn-1',request:'req-1',agent:'t1',machine:'local'}
   const user = {role:'user',id:ticket.id,request_id:ticket.request,agent_id:'t1',content:'do it',time:''} as const
   const reply = {role:'assistant',turn_id:user.id,id:'reply',content:'已发送',time:'',status:'error'} as const
   const sent = {name:'host_resume',state:'completed',started_ms:1} as const

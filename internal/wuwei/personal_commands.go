@@ -33,17 +33,18 @@ func (h *libraryHost) personalNewTopic(w http.ResponseWriter, r *http.Request) {
 	if !agentBody.decode(w, r, &struct{}{}) {
 		return
 	}
-	rt := &h.personalRuntime
+	machine := botMachine(r)
+	rt := h.botRuntime(machine)
 	rt.mu.Lock()
 	if rt.active != nil {
 		rt.mu.Unlock()
 		apiError(w, http.StatusConflict, errors.New("请等当前回复结束或先停止回复"))
 		return
 	}
-	dir := h.personalChatDir(h.activeRoot())
+	dir := botDir(h.personalChatDir(h.activeRoot()), machine)
 	snapshot, err := rt.snapshotLocked(dir)
 	if n := len(snapshot.Messages); err == nil && n > 0 && snapshot.Messages[n-1].Status != "topic" {
-		row := personal.ChatMessage{ID: rand.Text(), Time: chatTime(), Role: "user", Status: "topic"}
+		row := personal.ChatMessage{BotMachine: machine, ID: rand.Text(), Time: chatTime(), Role: "user", Status: "topic"}
 		snapshot.Messages, err = personal.AppendChatMessages(dir, row)
 		if err == nil {
 			rt.messageCount = len(snapshot.Messages)

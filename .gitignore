@@ -3,3 +3,4 @@
 /build/
 /.mygo/
 /hostd/target/
+node_modules/

@@ -15,10 +15,10 @@
 @import "./mobile.css";
 
 /* Typed colors give Canvas and HTML the same resolved value, including in system mode. */
-@property --node-0{syntax:"<color>";inherits:true;initial-value:#0d9488}
-@property --node-1{syntax:"<color>";inherits:true;initial-value:#3b82f6}
+@property --node-0{syntax:"<color>";inherits:true;initial-value:#0060e2}
+@property --node-1{syntax:"<color>";inherits:true;initial-value:#0d9488}
 @property --node-2{syntax:"<color>";inherits:true;initial-value:#d97706}
-@property --node-3{syntax:"<color>";inherits:true;initial-value:#8b5cf6}
+@property --node-3{syntax:"<color>";inherits:true;initial-value:#7c3aed}
 @property --node-4{syntax:"<color>";inherits:true;initial-value:#e11d48}
 @property --node-5{syntax:"<color>";inherits:true;initial-value:#059669}
 @property --node-6{syntax:"<color>";inherits:true;initial-value:#c026d3}
@@ -26,8 +26,13 @@
 @property --node-8{syntax:"<color>";inherits:true;initial-value:#65a30d}
 @property --node-9{syntax:"<color>";inherits:true;initial-value:#0284c7}
 
-/* Swatches use the same tokens as the workspace, including the current color mode. */
-:root,[data-palette=wuwei]{
+/* Default affectUI Clean Palette — crisp alabaster/obsidian neutrals + electric cobalt accent */
+:root,[data-palette=affect]{
+  --paper:light-dark(#ffffff,#161618);--sidebar:light-dark(#f5f5f7,#0e0e10);--graph:light-dark(#ededf0,#09090b);--raised:light-dark(#ffffff,#1e1e21);
+  --ink:light-dark(#111113,#f4f4f5);--text:light-dark(#27272a,#d4d4d8);--muted:light-dark(#52525b,#a1a1aa);--faint:light-dark(#63636e,#94949e);
+  --accent:light-dark(#0058d0,#60a5fa);--keyword:light-dark(#6d28d9,#c4b5fd);--string:light-dark(#0369a1,#7dd3fc);--number:light-dark(#9a4a06,#f5b968);
+}
+[data-palette=wuwei]{
   --paper:light-dark(#ffffff,#18191c);--sidebar:light-dark(#f7f8fa,#121316);--graph:light-dark(#f0f2f5,#0c0d10);--raised:light-dark(#ffffff,#202227);
   --ink:light-dark(#18191c,#f1f2f5);--text:light-dark(#3b3f47,#cfd3dc);--muted:light-dark(#5d636f,#9ca2b0);--faint:light-dark(#69707d,#89909e);
   --accent:light-dark(#0c7366,#53c9b5);--keyword:light-dark(#76389e,#c8a3ee);--string:light-dark(#205aa8,#8dbbf5);--number:light-dark(#9c4e10,#ebb678);

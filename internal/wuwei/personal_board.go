@@ -177,7 +177,7 @@ func (t *personalTurn) sendBoardTask(h *libraryHost, reply *chatReply) error {
 	ctx, cancel := context.WithTimeout(t.ctx, 30*time.Second)
 	defer cancel()
 	reply.hostSnapshot = true
-	sent := h.personalRuntime.beginTool(t, "host_resume")
+	sent := t.runtime(h).beginTool(t, "host_resume")
 	link, err := t.boardDestination(ctx, h)
 	var target agentSummary
 	if err == nil {
@@ -193,7 +193,7 @@ func (t *personalTurn) sendBoardTask(h *libraryHost, reply *chatReply) error {
 		}
 	}
 	if err == nil {
-		reply.Reply, err = h.runHostAction(ctx, t.root, t.dispatchGroup, &reply.Actions[0])
+		reply.Reply, err = h.runHostAction(ctx, t, &reply.Actions[0])
 	}
 	sent(err)
 	if err != nil {
@@ -201,7 +201,7 @@ func (t *personalTurn) sendBoardTask(h *libraryHost, reply *chatReply) error {
 		return nil
 	}
 
-	tracked := h.personalRuntime.beginTool(t, "host_track")
+	tracked := t.runtime(h).beginTool(t, "host_track")
 	// MinTurn is the first completion we can credit. A non-waiting send
 	// can still return the old counter, or omit it altogether.
 	link.MinTurn = max(link.MinTurn, reply.Actions[0].sentTurn, target.Turn+1)

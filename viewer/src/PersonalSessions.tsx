@@ -50,10 +50,10 @@ export function sessionContext(agent: PersonalChatAgent) {
   return [...new Set([agent.provider, agent.workspace || agent.directory, agent.group_name, location].filter(Boolean))].join(' · ')
 }
 
-export function useSessionList(enabled: boolean, query: string) {
+export function useSessionList(enabled: boolean, query: string, bot?: string) {
   const list = useQuery({
-    queryKey: ['personal', 'agents', 'roster'],
-    queryFn: ({signal}) => getHerdrSessions(signal), enabled, retry: false, gcTime: 0,
+    queryKey: bot ? ['personal', 'agents', 'roster', bot] : ['personal', 'agents', 'roster'],
+    queryFn: ({signal}) => getHerdrSessions(signal, bot), enabled, retry: false, gcTime: 0,
     refetchInterval: enabled ? 5000 : false,
   })
   const key = query.trim().toLowerCase()

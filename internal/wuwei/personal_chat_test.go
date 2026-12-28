@@ -17,9 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zalando/go-keyring"
 	"wuwei.local/app/internal/acp"
-	"wuwei.local/app/internal/auxiliary"
+
 	"wuwei.local/app/internal/personal"
 )
 
@@ -68,22 +67,8 @@ func awaitChat(t *testing.T, call personalCall, body any, out *chatResult) {
 
 func chatModel(t *testing.T, h *libraryHost, reply func(string) string) {
 	t.Helper()
-	keyring.MockInit()
-	previous := http.DefaultTransport
-	t.Cleanup(func() { http.DefaultTransport = previous })
-	http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		defer r.Body.Close()
-		var req struct{ Messages []struct{ Content string } }
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) != 2 || r.URL.Host != "chat.test" {
-			return nil, fmt.Errorf("unexpected model request: %v", err)
-		}
-		w := httptest.NewRecorder()
-		content := reply(req.Messages[1].Content)
-		fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, content)
-		return w.Result(), nil
-	})
-	if _, err := auxiliary.NewAssistant(h.activeRoot).Save(h.activeRoot(), "https://chat.test/v1", "chat-test", "fake-key"); err != nil {
-		t.Fatal(err)
+	h.botFactory = func(string, personal.Engine) (personalRunner, error) {
+		return func(_ context.Context, prompt string, _ func(string)) (string, error) { return reply(prompt), nil }, nil
 	}
 }
 
@@ -135,7 +120,7 @@ func TestPersonalChatAutomaticSkills(t *testing.T) {
 		}
 	}
 	if result.User.Role != "user" || result.User.ActiveNote != "plan.md" || result.Assistant.Role != "assistant" ||
-		result.Assistant.Tier != "fast" || result.Assistant.Content != "**Ready** for review" ||
+		result.Assistant.BotEngine == nil || result.Assistant.Content != "**Ready** for review" ||
 		!reflect.DeepEqual(result.Messages, []personal.ChatMessage{result.User, result.Assistant}) {
 		t.Fatalf("turn: %+v", result)
 	}
@@ -326,7 +311,7 @@ func TestPersonalChatClearAndValidation(t *testing.T) {
 	call := personalTestAPI(t, h)
 	call("chat", map[string]any{"message": " "}, 400, nil)
 	call("chat", map[string]any{"message": "hello", "tier": "unknown"}, 400, nil)
-	call("chat", map[string]any{"message": "hello", "tier": "fast"}, 409, nil)
+	call("chat?bot=offline", map[string]any{"message": "hello"}, 409, nil)
 	chatModel(t, h, func(string) string { return "Hi!" })
 	awaitChat(t, call, map[string]any{"message": "hello"}, nil)
 	handler := h.handler("4317", "http://localhost:5173")
@@ -482,39 +467,46 @@ func TestPersonalChatPreflight(t *testing.T) {
 	}
 }
 
-// Let tests advance an OpenAI-compatible provider one chunk at a time.
+type chatChunk struct{ text, finish string }
 type chatStream struct {
 	ctx    context.Context
-	writer *io.PipeWriter
+	chunks chan chatChunk
 	prompt string
 }
 
 func (s chatStream) send(t *testing.T, text, finish string) {
 	t.Helper()
-	data, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"content": text}, "finish_reason": finish}}})
-	if _, err := fmt.Fprintf(s.writer, "data: %s\n\n", data); err != nil {
-		t.Fatal(err)
+	select {
+	case s.chunks <- chatChunk{text, finish}:
+	case <-s.ctx.Done():
+		t.Fatal("cancelled")
 	}
 }
-
 func streamingModel(t *testing.T, h *libraryHost) <-chan chatStream {
 	t.Helper()
-	chatModel(t, h, nil)
 	calls := make(chan chatStream, 4)
-	http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		defer r.Body.Close()
-		var req struct {
-			Stream   bool
-			Messages []struct{ Content string }
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !req.Stream || len(req.Messages) != 2 {
-			return nil, fmt.Errorf("unexpected stream request: %v", err)
-		}
-		reader, writer := io.Pipe()
-		context.AfterFunc(r.Context(), func() { writer.CloseWithError(context.Canceled) })
-		calls <- chatStream{r.Context(), writer, req.Messages[1].Content}
-		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: reader}, nil
-	})
+	h.botFactory = func(string, personal.Engine) (personalRunner, error) {
+		return func(ctx context.Context, prompt string, onDelta func(string)) (string, error) {
+			s := chatStream{ctx, make(chan chatChunk), prompt}
+			calls <- s
+			var b strings.Builder
+			for {
+				select {
+				case <-ctx.Done():
+					return "", ctx.Err()
+				case c, ok := <-s.chunks:
+					if !ok {
+						return "", io.ErrUnexpectedEOF
+					}
+					b.WriteString(c.text)
+					onDelta(c.text)
+					if c.finish != "" {
+						return b.String(), nil
+					}
+				}
+			}
+		}, nil
+	}
 	return calls
 }
 
@@ -1025,7 +1017,7 @@ func TestPersonalChatClearWhileRunning(t *testing.T) {
 		t.Fatal("clear did not cancel")
 	}
 	call("chat", map[string]string{"message": "fresh"}, 202, nil)
-	nextChatStream(t, calls).writer.Close()
+	close(nextChatStream(t, calls).chunks)
 	m := waitChatIdle(t, call).Messages
 	if len(m) != 2 || m[0].Content != "fresh" || m[1].Status != "error" || m[1].Error == "" {
 		t.Fatalf("late result or missing persistent error: %+v", m)
@@ -1107,7 +1099,12 @@ func TestPersonalChatDeepACPStream(t *testing.T) {
 			acp.ProviderGemini: {Command: exe, Args: []string{"-test.run=^TestPersonalACPHelper$"}},
 		}}
 	}
-	call("chat", map[string]string{"tier": "deep", "message": "Hello"}, 202, nil)
+	h.botFactory = func(string, personal.Engine) (personalRunner, error) {
+		return func(ctx context.Context, text string, delta func(string)) (string, error) {
+			return acp.RunTextStream(ctx, h.getAgentConfig(), "gemini", "", text, delta)
+		}, nil
+	}
+	call("chat", map[string]string{"message": "Hello"}, 202, nil)
 	read("message", nil)
 	read("state", nil)
 	read("activity", nil)
@@ -1125,7 +1122,7 @@ func TestPersonalChatDeepACPStream(t *testing.T) {
 	var final personal.ChatMessage
 	read("message", &final)
 	read("state", nil)
-	if delta.Delta != " and second" || final.Tier != "deep" || final.Content != "first and second" || final.Status != "done" {
+	if delta.Delta != " and second" || final.BotMachine != "local" || final.Content != "first and second" || final.Status != "done" {
 		t.Fatalf("deep reply: %v %+v", delta, final)
 	}
 }
@@ -1239,5 +1236,43 @@ func TestPersonalAmbientHidesNestedMemory(t *testing.T) {
 		if !vault.hiddenFocus || selected != "" || vault.ActiveNote != "" || len(vault.OpenNotes) != 1 || vault.OpenNotes[0] != "Plan.md" {
 			t.Fatal(name, vault, selected)
 		}
+	}
+}
+
+func TestPersonalBotIsolation(t *testing.T) {
+	h := lookupLibrary(t)
+	api := personalTestAPI(t, h)
+	calls := streamingModel(t, h)
+	remote := func(path string, body any, status int, result any) string {
+		return api(path+"?bot=devbox", body, status, result)
+	}
+	choices := personal.MachineModels{
+		Bot:   personal.Engine{Provider: "claude", Model: "sonnet"},
+		Agent: personal.Engine{Provider: "codex", Model: "build-1"},
+	}
+	api("config", map[string]any{"machines": map[string]personal.MachineModels{"devbox": choices}}, 200, nil)
+	var saved struct{ Config personal.Config }
+	api("config", map[string]any{"machines": map[string]personal.MachineModels{"local": {Bot: personal.Engine{Provider: "gemini"}, Agent: personal.Engine{Provider: "codex"}}}}, 200, &saved)
+	if saved.Config.Models("devbox") != choices {
+		t.Fatal(saved)
+	}
+	var a, b personalAccepted
+	api("chat", map[string]string{"message": "local question"}, 202, &a)
+	local := nextChatStream(t, calls)
+	remote("chat", map[string]string{"message": "remote question"}, 202, &b)
+	box := nextChatStream(t, calls)
+	if a.User.ID == b.User.ID || len(b.Messages) != 1 || strings.Contains(box.prompt, "local question") || !strings.Contains(box.prompt, "remote question") {
+		t.Fatal("cross-machine prompt", b, box.prompt)
+	}
+	api("stop", map[string]any{"turn_id": a.User.ID}, 200, nil)
+	box.send(t, "remote answer", "stop")
+	remoteResult := waitChatIdle(t, remote)
+	localResult := waitChatIdle(t, api)
+	if len(remoteResult.Messages) != 2 || len(localResult.Messages) != 1 || localResult.Messages[0].Status != "stopped" || local.ctx.Err() == nil {
+		t.Fatal(localResult, remoteResult)
+	}
+	answer := remoteResult.Messages[1]
+	if answer.BotMachine != "devbox" || answer.BotEngine == nil || *answer.BotEngine != choices.Bot || answer.Content != "remote answer" {
+		t.Fatal(answer)
 	}
 }

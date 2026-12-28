@@ -15,12 +15,13 @@ import (
 
 // Keep the snapshot compact. Terminal output is requested separately.
 type hostSummary struct {
-	Tracking map[string]personal.AgentLink `json:"tracking,omitempty"`
-	Machines []machineSummary              `json:"machines"`
-	Agents   []agentSummary                `json:"agents,omitempty"`
-	Output   string                        `json:"output,omitempty"`
-	Events   []agentEvent                  `json:"events,omitempty"`
-	Limited  bool                          `json:"limited,omitempty"`
+	Resources string                        `json:"resources,omitempty"`
+	Tracking  map[string]personal.AgentLink `json:"tracking,omitempty"`
+	Machines  []machineSummary              `json:"machines"`
+	Agents    []agentSummary                `json:"agents,omitempty"`
+	Output    string                        `json:"output,omitempty"`
+	Events    []agentEvent                  `json:"events,omitempty"`
+	Limited   bool                          `json:"limited,omitempty"`
 }
 type machineSummary struct {
 	Name  string `json:"name"`
@@ -108,7 +109,7 @@ func hostState(state string) string {
 }
 func stateText(state string) string { return cmp.Or(hostStates[state], "状态未知") }
 
-func (h *libraryHost) hostSnapshot(ctx context.Context, view, id string) (*hostSummary, error) {
+func (h *libraryHost) hostSnapshot(ctx context.Context, machine, view, id string) (*hostSummary, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	c, err := h.ensureAgent().AgentHost(ctx)
@@ -116,6 +117,21 @@ func (h *libraryHost) hostSnapshot(ctx context.Context, view, id string) (*hostS
 		return nil, errHostUnavailable
 	}
 	out := &hostSummary{}
+	for _, m := range h.hostdHub.Machines() {
+		if m.Name != machine || m.Metrics == nil {
+			continue
+		}
+		metrics := m.Metrics
+		fields := []string{fmt.Sprintf("CPU %.0f%%", metrics.CPU)}
+		if metrics.MemoryTotal > 0 {
+			fields = append(fields, fmt.Sprintf("内存 %.0f%%", 100*float64(metrics.MemoryUsed)/float64(metrics.MemoryTotal)))
+		}
+		if metrics.DiskTotal > 0 {
+			fields = append(fields, fmt.Sprintf("磁盘可用 %.1f GiB", float64(metrics.DiskFree)/(1<<30)))
+		}
+		out.Resources = strings.Join(fields, " · ")
+		break
+	}
 	machines, err := c.ListMachines(ctx)
 	if err != nil {
 		return nil, errHostUnavailable
@@ -133,7 +149,9 @@ func (h *libraryHost) hostSnapshot(ctx context.Context, view, id string) (*hostS
 		if m.Local {
 			state = "online"
 		}
-		out.Machines = append(out.Machines, machineSummary{name, state, m.Local})
+		if view == "machines" || machine == "" || name == machine {
+			out.Machines = append(out.Machines, machineSummary{name, state, m.Local})
+		}
 	}
 	if view == "machines" {
 		return out, nil
@@ -141,6 +159,9 @@ func (h *libraryHost) hostSnapshot(ctx context.Context, view, id string) (*hostS
 	if view == "logs" {
 		if id == "" {
 			return nil, errors.New("请告诉我要看哪个会话。")
+		}
+		if name, _, ok := strings.Cut(id, "/"); machine != "" && ((ok && name != machine) || (!ok && machine != "local")) {
+			return nil, errors.New("请选择当前机器上的会话")
 		}
 		r, err := c.ReadOutput(ctx, &hostv2.ReadOutputRequest{AgentId: id, Lines: 80, StripAnsi: true})
 		if err != nil {
@@ -158,7 +179,7 @@ func (h *libraryHost) hostSnapshot(ctx context.Context, view, id string) (*hostS
 	if view != "agents" && view != "progress" && view != "workspaces" {
 		return nil, errHostUnavailable
 	}
-	list, err := c.ListAgents(ctx, &hostv2.ListAgentsRequest{IncludeFinished: view == "progress", IncludeUnmanaged: view != "workspaces"})
+	list, err := c.ListAgents(ctx, &hostv2.ListAgentsRequest{Machine: machine, IncludeFinished: view == "progress", IncludeUnmanaged: view != "workspaces"})
 	if err != nil {
 		return nil, errHostUnavailable
 	}
@@ -174,7 +195,7 @@ func (h *libraryHost) hostSnapshot(ctx context.Context, view, id string) (*hostS
 	if view != "progress" || len(allowed) == 0 {
 		return out, nil
 	}
-	events, err := c.ListRecentEvents(ctx, &hostv2.ListRecentEventsRequest{AgentId: id, Limit: 160})
+	events, err := c.ListRecentEvents(ctx, &hostv2.ListRecentEventsRequest{Machine: machine, AgentId: id, Limit: 160})
 	if err != nil {
 		out.Limited = true
 		return out, nil
@@ -267,25 +288,34 @@ func mapLocal(name string) string {
 	return name
 }
 
-func (h *libraryHost) runHostAction(ctx context.Context, root, groupID string, p *chatAction) (string, error) {
+func (h *libraryHost) runHostAction(ctx context.Context, t *personalTurn, p *chatAction) (string, error) {
 	c, err := h.ensureAgent().AgentHost(ctx)
 	if err != nil {
 		return "", errHostUnavailable
 	}
 	switch p.Kind {
 	case "dispatch":
+		root, groupID := t.root, t.dispatchGroup
+		p.Machine = cmp.Or(p.Machine, t.machine, "local")
+		agent := t.cfg.Models(p.Machine).Agent
 		p.Provider = strings.ToLower(p.Provider)
+		if p.Provider == "" || p.Provider == "agent" {
+			p.Provider = agent.Provider
+		}
 		if !agentProvider(p.Provider) || strings.TrimSpace(p.Content) == "" {
-			return "", errors.New("用法为 /dispatch codex@机器名 任务，也可以用 claude、agy 或 gemini。")
+			return "", errors.New("用法为 /dispatch agent 任务，或指定工具和机器，例如 /dispatch codex@devbox 任务。")
 		}
 		rules, err := h.getAgentConfig().HostCapabilityRules(root, "", p.Provider)
 		if err != nil {
 			return "", err
 		}
-		req := &hostv2.SpawnAgentRequest{Machine: cmp.Or(p.Machine, "local"), Kind: p.Provider, Command: p.Provider, Prompt: p.Content, VaultRoot: root, GroupId: groupID, CapabilityRules: rules, StandaloneCliMode: true, Cwd: p.Cwd}
+		req := &hostv2.SpawnAgentRequest{Machine: p.Machine, Kind: p.Provider, Command: p.Provider, Prompt: p.Content, VaultRoot: root, GroupId: groupID, CapabilityRules: rules, StandaloneCliMode: true, Cwd: p.Cwd}
+		if p.Provider == agent.Provider && agent.Model != "" {
+			req.Args = []string{"--model", agent.Model}
+		}
 		req.Labels = map[string]string{"wuwei_task": clipPersonal(strings.Join(strings.Fields(p.Content), " "), 160)}
 		if p.Provider == "agy" || p.Provider == "gemini" {
-			req.Args = []string{"-i"}
+			req.Args = append(req.Args, "-i")
 		}
 		a, err := c.SpawnAgent(ctx, req)
 		if err == nil && a.GetAgentId() != "" {

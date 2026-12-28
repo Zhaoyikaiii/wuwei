@@ -8,12 +8,12 @@ const target = {id: 'dev/t1', machine: 'dev', created_ms: 35, provider: 'codex',
 
 test('ordinary board questions and direct replies reopen independently', () => {
   const drafts = createPersonalDrafts()
-  drafts.edit({board: tracked, text: 'Edited question', tier: 'fast'})
+  drafts.edit({board: tracked, text: 'Edited question'})
   drafts.openBoardNote(tracked, 'Reply template', target)
   assert.deepEqual(drafts.snapshot().draft, {board: {...board, follow: false, sync: false}, text: 'Reply template', target})
   drafts.edit(d => ({...d, text: 'Edited reply'}))
   drafts.openBoardNote(board, 'Question template')
-  assert.deepEqual(drafts.snapshot().draft, {board: tracked, text: 'Edited question', tier: 'fast'})
+  assert.deepEqual(drafts.snapshot().draft, {board: tracked, text: 'Edited question'})
   drafts.openBoardNote(board, 'Another template', {...target})
   assert.equal(drafts.snapshot().draft.text, 'Edited reply')
   assert.equal(drafts.snapshot().saved.length, 1)

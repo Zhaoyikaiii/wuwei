@@ -1,19 +1,27 @@
 /*
- * Wuwei Design Tokens
- * Semantic token architecture inspired by Astryx & desktop-native craft tools.
- * Color palettes live in ../style.css so theme contrast invariants stay verifiable.
+ * Wuwei v3 Design Tokens — Framed-Inset affectUI Clean Workbench
+ * 3-tier tinted neutral surfaces, 0.5px micro-hairline elevation, monochrome ink primary, cobalt accent.
  */
 
 :root {
   color-scheme: light dark;
 
-  /* Frame geometry */
-  --bar-height: max(40px, var(--mygo-titlebar-height, 0px));
-  --rail-width: 44px;
-  --canvas-toolbar-height: 36px;
-  --sidebar-width: clamp(296px, 23vw, 356px);
+  /* Typography */
+  --sans: "Inter", "InterVariable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
 
-  /* 4px spacing scale */
+  /* Framed-Inset Shell Geometry */
+  --bar-height: max(44px, var(--mygo-titlebar-height, 0px));
+  --nav-width: 224px;
+  --nav-collapsed-width: 54px;
+  --ops-width: 328px;
+  --drawer-width: 400px;
+  --statusbar-height: 26px;
+  --canvas-toolbar-height: 36px;
+  --sidebar-width: clamp(268px, 22vw, 332px);
+  --rail-width: 54px;
+
+  /* 4px / 8px Spacing Scale */
   --sp-0-5: 2px;
   --sp-1: 4px;
   --sp-1-5: 6px;
@@ -23,73 +31,124 @@
   --sp-5: 20px;
   --sp-6: 24px;
 
-  /* Desktop-native control heights */
+  /* Desktop-Native Control Heights */
   --h-xs: 24px;
-  --h-sm: 28px;
-  --h-md: 32px;
-  --h-lg: 36px;
+  --h-sm: 30px;
+  --h-md: 34px;
+  --h-lg: 38px;
 
-  /* Concentric border radii (crisp, non-bubbly) */
-  --r-xs: 4px;
-  --r-sm: 6px;
-  --r-md: 8px;
-  --r-lg: 10px;
+  /* Nested-Concentric Radii */
+  --r-xs: 5px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 12px;
   --r-pill: 999px;
 
-  /* Borders & hairlines */
-  --hairline: light-dark(rgb(24 24 27 / 6%), rgb(250 250 250 / 7%));
-  --line: light-dark(rgb(24 24 27 / 10%), rgb(250 250 250 / 11%));
-  --line-strong: light-dark(rgb(24 24 27 / 18%), rgb(250 250 250 / 18%));
-  --line-control: light-dark(rgb(24 24 27 / 14%), rgb(250 250 250 / 14%));
+  /* 3-Tier Semantic Surface Ladder */
+  --surface-shell: var(--sidebar);
+  --surface-canvas: var(--paper);
+  --surface-subtle: light-dark(#f7f7f9, #18181c);
+  --surface-raised: var(--raised);
 
-  /* Interactive neutral overlays */
-  --soft: light-dark(rgb(24 24 27 / 3.5%), rgb(255 255 255 / 4.5%));
-  --hover: light-dark(rgb(24 24 27 / 5%), rgb(255 255 255 / 6%));
-  --selected: light-dark(rgb(24 24 27 / 7.5%), rgb(255 255 255 / 9%));
-  --active: color-mix(in srgb, var(--accent) 11%, transparent);
-  --on-accent: light-dark(#fff, #141514);
-  --current-note: color-mix(in srgb, var(--accent) 16%, var(--paper));
+  /* Micro-Hairlines & Borders */
+  --hairline: light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 6.5%));
+  --line: light-dark(rgb(0 0 0 / 8.5%), rgb(255 255 255 / 9.5%));
+  --line-strong: light-dark(rgb(0 0 0 / 14%), rgb(255 255 255 / 16%));
+  --line-control: light-dark(rgb(0 0 0 / 11%), rgb(255 255 255 / 13%));
+
+  /* Neutral Interactive Overlays */
+  --soft: light-dark(rgb(0 0 0 / 3.5%), rgb(255 255 255 / 4.5%));
+  --hover: light-dark(rgb(0 0 0 / 4.5%), rgb(255 255 255 / 6%));
+  --selected: light-dark(rgb(0 0 0 / 6.5%), rgb(255 255 255 / 9%));
+  --active: color-mix(in srgb, var(--accent) 10%, transparent);
+  --on-accent: light-dark(#ffffff, #0e0e10);
+  --current-note: color-mix(in srgb, var(--accent) 9%, var(--paper));
   --focus: var(--accent);
 
-  /* Canvas surface & graph tokens */
-  --bg: var(--paper);
-  --grid-dot: color-mix(in srgb, var(--ink) 11%, transparent);
-  --wire: color-mix(in srgb, var(--text) 28%, transparent);
+  /* Canvas Surface & Graph Tokens */
+  --bg: var(--surface-shell);
+  --grid-dot: light-dark(rgb(0 0 0 / 8.5%), rgb(255 255 255 / 8.5%));
+  --wire: light-dark(rgb(0 0 0 / 18%), rgb(255 255 255 / 20%));
 
-  /* Semantic status colors (reserved strictly for real status) */
+  /* Semantic Status Colors (Strictly for 6px–14px Dots, Badges & Diff Deltas) */
   --wf-running: var(--accent);
-  --danger: light-dark(#b42336, #f2838c);
-  --warn: light-dark(#9a5508, #e6b467);
-  --success: light-dark(#1d7348, #67c494);
+  --danger: light-dark(#c4320a, #f87171);
+  --warn: light-dark(#b45309, #fbbf24);
+  --success: light-dark(#15803d, #4ade80);
+  --info: light-dark(#0058d0, #60a5fa);
 
-  /* Monochrome neutral navigation defaults (no rainbow chrome) */
+  /* Monochrome Navigation Defaults */
   --nav-blue: var(--muted);
   --nav-green: var(--muted);
   --nav-amber: var(--muted);
   --nav-violet: var(--muted);
   --nav-slate: var(--muted);
 
-  /* Graded 3-level elevation (Astryx low / med / high) */
-  --shadow-low: 0 1px 2px light-dark(rgb(18 20 24 / 5%), rgb(0 0 0 / 22%));
+  /* Signature affectUI Clean Micro-Hairline + Whisper Lift Shadows */
+  --shadow-pane:
+    0 0 0 0.5px light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 9%)),
+    0 1px 3px 0 light-dark(rgb(0 0 0 / 4%), rgb(0 0 0 / 42%));
+  --shadow-card:
+    0 0 0 0.5px light-dark(rgb(0 0 0 / 7%), rgb(255 255 255 / 10%)),
+    0 1px 2px 0 light-dark(rgb(0 0 0 / 4%), rgb(0 0 0 / 32%));
+  --shadow-card-hover:
+    0 0 0 0.5px light-dark(rgb(0 0 0 / 13%), rgb(255 255 255 / 16%)),
+    0 2px 6px -1px light-dark(rgb(0 0 0 / 7%), rgb(0 0 0 / 46%));
+  --shadow-composer:
+    0 0 0 0.5px light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 13%)),
+    0 4px 18px -4px light-dark(rgb(0 0 0 / 7%), rgb(0 0 0 / 48%));
+  --shadow-low: var(--shadow-card);
   --shadow-med:
-    0 1px 2px light-dark(rgb(18 20 24 / 6%), rgb(0 0 0 / 26%)),
-    0 4px 14px light-dark(rgb(18 20 24 / 7%), rgb(0 0 0 / 28%));
+    0 0 0 0.5px light-dark(rgb(0 0 0 / 9%), rgb(255 255 255 / 12%)),
+    0 6px 20px -4px light-dark(rgb(0 0 0 / 9%), rgb(0 0 0 / 50%));
   --shadow-high:
-    0 2px 4px light-dark(rgb(18 20 24 / 7%), rgb(0 0 0 / 32%)),
-    0 12px 32px light-dark(rgb(18 20 24 / 12%), rgb(0 0 0 / 46%));
+    0 0 0 0.5px light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 14%)),
+    0 20px 44px -10px light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 64%));
   --shadow: var(--shadow-med);
-  --float: 0 0 0 1px var(--line), var(--shadow-low);
-  --elev: 0 0 0 1px var(--line), var(--shadow-high);
-  --ring-focus: 0 0 0 1px var(--focus), 0 0 0 3px color-mix(in srgb, var(--focus) 20%, transparent);
+  --float: var(--shadow-card);
+  --elev: var(--shadow-high);
+  --ring-focus: 0 0 0 1px var(--focus), 0 0 0 3px color-mix(in srgb, var(--focus) 16%, transparent);
 
-  /* Typography */
-  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", system-ui, sans-serif;
-  --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  /* Quiet Motion */
+  --dur-fast: 120ms;
+  --dur-normal: 200ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* Quiet motion */
-  --dur-fast: 110ms;
-  --dur-normal: 150ms;
-  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  /* affectUI Clean Native Tokens (--aui-*) */
+  --aui-font: var(--sans);
+  --aui-font-mono: var(--mono);
+  --aui-surface: var(--surface-canvas);
+  --aui-overlay: var(--surface-raised);
+  --aui-subtle: light-dark(rgb(0 0 0 / 3.5%), rgb(255 255 255 / 5%));
+  --aui-ink: var(--ink);
+  --aui-muted: var(--muted);
+  --aui-placeholder: var(--faint);
+  --aui-border: light-dark(rgb(0 0 0 / 7%), rgb(255 255 255 / 10%));
+  --aui-border-strong: light-dark(rgb(0 0 0 / 13%), rgb(255 255 255 / 17%));
+  --aui-primary: light-dark(#141416, #f4f4f5);
+  --aui-on-primary: light-dark(#fcfcfc, #111113);
+  --aui-focus: var(--accent);
+  --aui-radius-sm: 5px;
+  --aui-radius: 8px;
+  --aui-radius-lg: 10px;
+  --aui-shadow-card: var(--shadow-card);
+  --aui-shadow-popover: var(--shadow-high);
+  --aui-ease: var(--ease-out);
+  --aui-success: var(--success);
+  --aui-success-soft: color-mix(in srgb, var(--success) 11%, transparent);
+  --aui-warning: var(--warn);
+  --aui-warning-soft: color-mix(in srgb, var(--warn) 11%, transparent);
+  --aui-danger: var(--danger);
+  --aui-danger-soft: color-mix(in srgb, var(--danger) 10%, transparent);
+  --aui-info: var(--info);
+  --aui-info-soft: color-mix(in srgb, var(--info) 10%, transparent);
+  --aui-red: var(--danger);
+  --aui-green: var(--success);
+  --aui-amber: var(--warn);
+  --aui-blue: var(--info);
+  --aui-purple: var(--keyword);
+  --aui-orange: var(--number);
+  --aui-cyan: var(--accent);
 
   font: 400 calc(13px * var(--mygo-text-scale, 1)) / 1.5 var(--sans);
   color: var(--ink);

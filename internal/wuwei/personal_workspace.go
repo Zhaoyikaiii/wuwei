@@ -119,7 +119,7 @@ func (h *libraryHost) personalOverview(w http.ResponseWriter, r *http.Request, c
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-	if info, err := h.hostSnapshot(ctx, "workspaces", ""); err == nil {
+	if info, err := h.hostSnapshot(ctx, botMachine(r), "workspaces", ""); err == nil {
 		out.Herdr = true
 		out.Sessions = len(info.Agents)
 		best := 2

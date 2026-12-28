@@ -1,15 +1,16 @@
+import {useBotMachine} from './machineBot'
+import {MachineModelDialog, hostLabel, Glyph} from './shell/MachineBar'
 import {AssistantRuntimeProvider, MessagePrimitive, ThreadPrimitive, useExternalStoreRuntime} from '@assistant-ui/react'
 import {memo, useMemo, useEffect, useLayoutEffect, useContext, useRef, useState, useSyncExternalStore} from 'react'
 import {useIsMutating, useMutation, useQuery, useQueryClient, type UseQueryResult} from '@tanstack/react-query'
 import {
-  agentApi, bindPersonalTimeline, clearPersonalChat, newPersonalTopic, copyText, errorText, getPersonalChat, getPersonalConfig, getPersonalContext, getPersonalSkills,
+  bindPersonalTimeline, clearPersonalChat, newPersonalTopic, copyText, errorText, getPersonalChat, getPersonalConfig, getPersonalContext, getPersonalSkills,
   initPersonalRepo, native, previewPersonalDraft, reviewPersonalDraft, type DraftAction, savePersonalConfig, stopPersonalChat, syncPersonalRepo,
   type PersonalChatMessage, type PersonalChatHistory, type PersonalConfig, type PersonalConfigResponse,
-  type PersonalSkill, type PersonalTier, type PersonalChatAgent, type PersonalExecution,
+  type PersonalSkill, type PersonalChatAgent, type PersonalExecution,
 } from './api'
 import {tr} from './i18n'
 import {Icon} from './Icon'
-import {AgentAvatar} from './AgentAvatar'
 import {Modal} from './Search'
 import {idle, usePersonalTimeline} from './usePersonalTimeline'
 import {PersonalComposer} from './PersonalComposer'
@@ -22,15 +23,16 @@ import type {SettingsSection} from './personalCommands'
 import {PersonalActivity, PersonalProblem, skillProblem} from './PersonalActivity'
 import {matchesSession, PersonalSessions, SessionTag} from './PersonalSessions'
 import {PersonalStart, usePersonalOverview} from './PersonalStart'
-import {ProjectButton} from './ProjectControls'
 import {PersonalBriefing} from './PersonalBriefing'
+import type {FollowTask} from './KanbanReview'
 import {PersonalReview, ReviewContext, reviewBatch} from './PersonalReview'
 import {PersonalCanvas} from './PersonalCanvas'
 import {PersonalSkills, SkillList, SkillTag, skillLabel} from './PersonalSkills'
 import {Markdown, OpenGroup, OpenNote, PersonalSteps} from './PersonalCards'
 import {frontmatter} from './vault'
+import {ThinkingLoader} from './ui'
 
-type Ambient = {vaultRoot?: string; activeNote: string; groupId: string; groupName: string; selection: string}
+type Ambient = {vaultRoot?: string; activeNote: string; groupId: string; selection: string}
 type Actions = {busy: boolean; refresh: () => Promise<void>}
 type Catalog = UseQueryResult<{skills: PersonalSkill[]}>
 const personalKey = ['personal']
@@ -45,19 +47,20 @@ function isIgnored(path: string, ignoredPaths: string[]) {
 }
 
 type PanelProps = Ambient & {
-  close: () => void
-  focused?: boolean
-  toggleCanvas?: () => void
+  close?: () => void
   openNote?: (path: string) => void
   openGroup?: (id: string) => void
+  followTask?: FollowTask
   clearSelection?: () => void
   drafts?: ReturnType<typeof createPersonalDrafts>
   hasPendingNote?: (path: string) => boolean
 }
 
-export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, openGroup, vaultRoot, activeNote: canvasNote, groupId, groupName, selection: canvasSelection, clearSelection, drafts: sharedDrafts, hasPendingNote}: PanelProps) {
+export function PersonalAgentPanel({close, followTask, openNote, openGroup, vaultRoot, activeNote: canvasNote, groupId, selection: canvasSelection, clearSelection, drafts: sharedDrafts, hasPendingNote}: PanelProps) {
+  const {host} = useBotMachine()
   const canvas = useContext(PersonalCanvas)
   const desktop = useDesktopLayout()
+  const [suggestions, setSuggestions] = useState(false)
   const [settings, setSettings] = useState<SettingsSection>()
   const [drafts] = useState(() => sharedDrafts ?? createPersonalDrafts())
   const {draft, saved} = useSyncExternalStore(drafts.subscribe, drafts.snapshot)
@@ -96,14 +99,10 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
     queryFn: ({signal}) => getPersonalSkills(signal), enabled: !!info, retry: false, gcTime: 0, staleTime: 15000,
   })
   useLayoutEffect(() => bindPersonalTimeline(vaultRoot), [vaultRoot])
-  const {timeline, setTimeline, revision, connection, readError, pending, post, withdraw} = usePersonalTimeline()
+  const {timeline, setTimeline, revision, connection, readError, pending, post, withdraw} = usePersonalTimeline(host.id, vaultRoot)
   const chat = timeline ?? idle
   const latestSession = chat.messages.slice().reverse().find(m => m.role === 'user' && (!!m.agent_id || m.status === 'topic'))
   const working = chat.state === 'working'
-  const avatarState = voice.preview?.phase === 'listening' ? 'listen'
-    : connection === 'offline' ? 'sleep'
-    : working && chat.streaming_text ? 'speak'
-    : working || pending ? 'think' : 'idle'
   const accessible = info && !config.error && (activeNote ? !isIgnored(activeNote, info.config.ignored_paths) : !!vaultRoot)
   const excluded = accessible && draft.excludeContext
   const attached = accessible && !excluded && !!activeNote
@@ -129,19 +128,19 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
       board: current.board && {...current.board, follow: false, sync: false}}))
     composer.current?.focus({preventScroll: true})
   }
-  const stop = useMutation({mutationFn: stopPersonalChat, gcTime: 0, retry: false, networkMode: 'always'})
+  const stop = useMutation({mutationFn: (turn: string) => stopPersonalChat(turn, host.id), gcTime: 0, retry: false, networkMode: 'always'})
   const missedStop = stop.error && 'status' in stop.error && stop.error.status === 409
   const history = useMutation({
     gcTime: 0, retry: false, networkMode: 'always', mutationFn: async (action: 'new' | 'clear') => {
-      if (action === 'new') return newPersonalTopic(vaultRoot)
-      await clearPersonalChat(vaultRoot)
+      if (action === 'new') return newPersonalTopic(vaultRoot, host.id)
+      await clearPersonalChat(vaultRoot, host.id)
       return idle
     },
   })
   const empty = !!timeline && !chat.messages.length && !working && !pending
   const overview = usePersonalOverview(vaultRoot, empty && !draft.skill && !draft.target && !draft.board ? info?.config : undefined)
   const error = config.error || readError || chat.error || send.error || stop.error || history.error
-  const disabled = history.isPending || !!pending || !info || !timeline || !!chat.error
+  const disabled = !host.online || connection === 'offline' || history.isPending || !!pending || !info || !timeline || !!chat.error
 
   useEffect(() => {
     if (!settings && !window.matchMedia?.('(pointer: coarse)').matches) composer.current?.focus({preventScroll: true})
@@ -168,9 +167,9 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
   }
 
   const batch = useMemo(() => reviewBatch(chat.messages), [chat.messages])
-  const vaultName = vaultRoot?.replaceAll('\\', '/').split('/').at(-1)
-  function submit(message: string, tier = draft.tier, skill = draft.skill, target = draft.target) {
+  function submit(message: string, skill = draft.skill, target = draft.target) {
     if (!message || disabled) return
+    setSuggestions(false)
     const before = revision.current
     if (stop.isError) stop.reset()
     history.reset()
@@ -202,7 +201,7 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
     } : undefined
     const req = target ? {message, agent_id: target.id, exclude_context: true,
       ...(board_follow ? {board_follow} : recipient ? {board_recipient: recipient} : identity),
-    } : {message, tier, skill_id: skill?.id, review_for: skill || board ? undefined : batch?.id, ...(attached
+    } : {message, skill_id: skill?.id, review_for: skill || board ? undefined : batch?.id, ...(attached
       ? {group_id: groupId, active_note: activeNote, selection}
       : vaultOnly ? {vault_only: true, group_id: groupId || undefined} : {exclude_context: true})}
     const original = target && !draft.target ? {...draft, target, text: message} : draft
@@ -234,7 +233,7 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
     stop.mutate(turn, {onSettled: async (_, err) => {
       if (err && !('status' in err && err.status === 409)) return
       if (before !== revision.current) return
-      const snapshot = await getPersonalChat(undefined, vaultRoot).catch(() => undefined)
+      const snapshot = await getPersonalChat(undefined, vaultRoot, host.id).catch(() => undefined)
       if (!snapshot || before !== revision.current) return
       setTimeline(current => current?.active_turn_id === turn ? snapshot : current)
     }})
@@ -249,59 +248,50 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
   })
 
   return <>
-    <aside className="personal-panel" id="personal-panel" data-desktop={desktop || undefined} data-mode={focused ? 'focus' : 'bubble'}
-      role={focused ? undefined : 'dialog'} aria-label={tr('个人助手')} onKeyDown={e => {
+    <aside className="personal-panel" id="personal-panel" data-desktop={desktop || undefined}
+      aria-label={tr('个人助手')} onKeyDown={e => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing || (e.target as Element).closest('dialog')) return
-      e.preventDefault()
-      if (voice.preview) voice.cancel()
-      else close()
+      if (voice.preview) { e.preventDefault(); voice.cancel(); return }
+      if (suggestions && empty) {e.preventDefault(); setSuggestions(false); return}
+      if (close) {e.preventDefault(); close()}
     }}>
-      {!focused && <><PanelResize axis="height" />{desktop && <PanelResize axis="width" />}</>}
       <OpenNote value={openNote}><OpenGroup value={openGroup}>
         <PersonalSessions value={{target: draft.target, choose: chooseSession}}>
         <PersonalSkills value={{catalog, selected: draft.skill, choose: chooseSkill}}>
         <AssistantRuntimeProvider runtime={runtime}>
         <ExecutionProvider request={latestSession?.status === 'stopped' || latestSession?.status === 'error' ? undefined : latestSession}>
         <ThreadPrimitive.Root className="personal-chat" data-empty={empty}>
-          <header className="personal-top">
-            <div className="personal-heading">
-              {info && info.config.companion?.avatar !== 'none' && <AgentAvatar state={avatarState} />}
-              <strong>{focused ? 'Wuwei' : tr('个人助手')}</strong>
-              {desktop && focused && vaultName && <span className="personal-location">{vaultName}</span>}
-              <span className="personal-status" role="status" data-working={working} data-online={connection === 'online'}>
-                {connection === 'connecting' ? tr('连接中…') : connection === 'offline' ? tr('已断开')
-                  : connection === 'polling' ? tr('定时刷新') : working ? tr('处理中…') : tr('在线')}
-                {chat.queued_count > 0 && <span>{tr('排队 {0}', chat.queued_count)}</span>}
-              </span>
+          <div className="bot-tools">
+            <span role="status" data-connection={connection} data-working={working}>
+              {!host.online || connection === 'offline' ? tr('连接恢复后可发送草稿') :
+                connection === 'polling' ? tr('定时刷新') : working ? tr('处理中…') : connection === 'connecting' ? tr('连接中…') : ''}
+              {host.online && chat.queued_count > 0 && tr('排队 {0}', chat.queued_count)}
+            </span>
+            {host.online && vaultRoot && openNote && followTask && info && !config.error && !draft.excludeContext && !draft.board && !draft.target && !voice.preview &&
+              <PersonalBriefing config={info.config} openNote={openNote} follow={(note, agent) => {
+                setBoardIssue('')
+                send.reset()
+                followTask(note, agent)
+                composer.current?.focus({preventScroll: true})
+              }} />}
+            {empty && !draft.skill && !draft.board && !draft.target && host.online &&
+              <button type="button" aria-expanded={suggestions} onClick={() => setSuggestions(!suggestions)}>{tr('对话建议')}</button>}
+            {!!chat.messages.length && chat.messages.at(-1)?.status !== 'topic' && <button type="button"
+              disabled={disabled || working || !!voice.preview} onClick={() => historyAction('new', true)}><Glyph name="plus"/>{tr('新话题')}</button>}
+            <button type="button" aria-haspopup="dialog" onClick={() => {voice.finish(); setSettings('settings')}}>{tr('记忆与设置')}</button>
+          </div>
+          {empty ? <div className="bot-intro">
+            <strong>{hostLabel(host)}</strong>
+            <span>{host.online ? [host.device?.os, host.device?.arch, overview && tr('{0} 个会话', overview.sessions)].filter(Boolean).join(' · ') : tr('离线')}</span>
+            <div>
+              <button type="button" disabled={disabled || !!draft.text} onClick={() => submit('/status')}>{tr('机器状态')}</button>
+              <button type="button" disabled={disabled || !!draft.text} onClick={() => submit('/agents')}>{tr('查看会话')}</button>
+              <button type="button" disabled={disabled || !!draft.text} onClick={() => submit('/progress')}>{tr('最近进展')}</button>
             </div>
-            {!!chat.messages.length && chat.messages.at(-1)?.status !== 'topic' && <button type="button" className="personal-new"
-              disabled={disabled || working || !!voice.preview} aria-label={tr('新话题')} title={tr('换个话题，保留旧对话')}
-              onClick={() => historyAction('new', true)}><Icon name="plus" /><span>{tr('新话题')}</span></button>}
-            {toggleCanvas && <button className="personal-switch" type="button"
-              aria-label={focused ? tr('展开画布') : tr('专注对话')} title={focused ? tr('展开画布') : tr('专注对话')}
-              onClick={() => {toggleCanvas(); composer.current?.focus({preventScroll: true})}}>
-              <Icon name={focused ? 'layers' : 'expand'} /><span>{focused ? tr('画布') : tr('专注对话')}</span>
-            </button>}
-            <ProjectButton />
-            <button className="icon-button" aria-label={tr('记忆与设置')} title={tr('记忆与设置')} aria-haspopup="dialog"
-              onClick={() => { voice.finish(); setSettings('settings') }}><Icon name="settings" /></button>
-            <button className="icon-button personal-back" aria-label={focused ? tr('返回画布') : tr('收起对话')} aria-keyshortcuts="Escape"
-              title={(focused ? tr('返回画布') : tr('收起对话')) + ' (Esc)'} onClick={close}><Icon name={focused ? 'close' : 'down'} /></button>
-          </header>
-          {vaultRoot && openNote && info && !config.error && !draft.excludeContext && !draft.board && !draft.target && !voice.preview &&
-            <PersonalBriefing config={info.config} openNote={openNote} follow={(note, agent) => {
-              setBoardIssue('')
-              send.reset()
-              drafts.openBoardNote(note, '', agent)
-              composer.current?.focus({preventScroll: true})
-            }} />}
-          {empty ? <div className="personal-intro">
-            <h1>{tr('新对话')}</h1>
-            {vaultName && groupName && <span>{tr('工作组')} · {groupName}</span>}
           </div> : <ReviewContext value={{batch, disabled: disabled || working || !!draft.text || !!draft.skill || !!draft.target || !!voice.preview, send: submit}}>
             <Conversation chat={chat} withdraw={withdraw} loading={!timeline && !error} pending={pending} />
           </ReviewContext>}
-          {!draft.target && !draft.board && (empty || (draft.skill && !draft.text && !voice.preview)) && <PersonalStart overview={overview}
+          {(suggestions || draft.skill) && host.online && !draft.target && !draft.board && (empty || (draft.skill && !draft.text && !voice.preview)) && <PersonalStart overview={overview}
             note={attached ? (selection ? 'selection' : 'note') : undefined}
             compact={!empty} disabled={disabled || !!voice.preview || !!draft.text.trim()}
             choose={(text, readOnly) => {
@@ -312,7 +302,7 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
               }
             }} />}
           <div className="personal-entry">
-            {!!error && <PersonalProblem error={errorText(error)} message={
+            {!!error && host.online && <PersonalProblem error={errorText(error)} message={
               chat.error || (history.error ? tr('这次没能更新对话。请再试一次。') : send.error ? tr('发送失败，请重试。')
                 : missedStop ? tr('原来的回复已结束，未停止后续消息。')
                 : stop.error ? tr('这次没能停下来，请再试一次。') : tr('连接失败，请稍后重试。'))}/>}
@@ -332,7 +322,6 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
               disabled={disabled || !!voice.preview} accessible={!!accessible} />}
             {boardIssue && <div role="alert">{boardIssue}</div>}
             <PersonalComposer composer={composer} voice={voice} text={draft.text} change={text => setDraft({...draft, text})}
-              tier={draft.tier} setTier={tier => setDraft({...draft, tier})}
               send={submit} openSettings={setSettings} stop={stopActive} historyAction={historyAction}
               chat={chat} config={info?.config} disabled={disabled}>
               {attached && selection && clearSelection && <button type="button" className="personal-excerpt" title={selection}
@@ -355,55 +344,12 @@ export function PersonalAgentPanel({close, focused, toggleCanvas, openNote, open
         </PersonalSessions>
       </OpenGroup></OpenNote>
     </aside>
-    {settings && <Settings section={settings} info={info} error={config.error} catalog={catalog} useSkill={s => {
+    {settings === 'model' ? <MachineModelDialog close={() => setSettings(undefined)} /> : settings && <Settings section={settings} info={info} error={config.error} catalog={catalog} useSkill={s => {
       setSettings(undefined)
       chooseSkill(s)
     }} groupId={groupId} busy={busy} close={() => setSettings(undefined)}
       refresh={() => cache.invalidateQueries({queryKey: personalKey})} />}
   </>
-}
-
-function PanelResize({axis}: {axis: 'width' | 'height'}) {
-  const handle = useRef<HTMLDivElement>(null)
-  const start = useRef(0)
-  const horizontal = axis === 'height'
-  const dimension = '--personal-' + axis
-  // The bubble is bottom-aligned and horizontally centered. Dragging its
-  // left edge therefore moves the right edge by the same distance.
-  const position = (e: {clientX: number; clientY: number}) => horizontal ? e.clientY : 2 * e.clientX
-  useLayoutEffect(() => {
-    const bar = handle.current!, panel = bar.parentElement!
-    const update = () => {
-      const ratio = horizontal ? panel.offsetHeight / innerHeight : panel.offsetWidth / innerWidth
-      bar.setAttribute('aria-valuenow', String(Math.round(100 * ratio)))
-    }
-    update()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(update)
-    observer.observe(panel)
-    return () => observer.disconnect()
-  }, [horizontal])
-  return <div ref={handle} className="personal-resize" role="separator" tabIndex={0}
-    aria-label={horizontal ? tr('调整对话栏高度') : tr('调整对话栏宽度')} aria-controls="personal-panel"
-    aria-orientation={horizontal ? 'horizontal' : 'vertical'}
-    onPointerDown={e => {
-      if (e.button !== 0) return
-      e.preventDefault()
-      start.current = e.currentTarget.parentElement!.getBoundingClientRect()[axis] + position(e)
-      e.currentTarget.setPointerCapture(e.pointerId)
-    }}
-    onPointerMove={e => {
-      if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
-      e.currentTarget.parentElement!.style.setProperty(dimension, start.current - position(e) + 'px')
-    }}
-    onDoubleClick={e => e.currentTarget.parentElement!.style.removeProperty(dimension)}
-    onKeyDown={e => {
-      const delta = e.key === (horizontal ? 'ArrowUp' : 'ArrowLeft') ? 20 : e.key === (horizontal ? 'ArrowDown' : 'ArrowRight') ? -20 : 0
-      if (!delta) return
-      e.preventDefault()
-      const panel = e.currentTarget.parentElement!
-      panel.style.setProperty(dimension, (horizontal ? panel.offsetHeight : panel.offsetWidth) + delta + 'px')
-    }} />
 }
 
 function dayKey(date: Date) {
@@ -486,6 +432,13 @@ function Conversation({chat, loading, pending, withdraw}: QueueProps & {chat: Pe
         {(pending || last?.id !== chat.active_turn_id) && <ReplyContext question={chat.messages.find(m => m.id === chat.active_turn_id)} />}
         {!!chat.tools?.length && <PersonalToolTrace tools={chat.tools} live />}
         <PersonalSteps phases={chat.phases} activity={chat.activity} />
+        {!chat.streaming_text && !chat.phases?.length && (
+          <ThinkingLoader
+            size="sm"
+            variant="plain"
+            phases={[tr('思考中…'), tr('检索上下文…'), tr('组织回复…')]}
+          />
+        )}
         {chat.streaming_text && <article className="personal-assistant personal-live" aria-label={tr('助手')}><Markdown text={chat.streaming_text} /></article>}
       </div>}
     </div>
@@ -523,7 +476,7 @@ function AssistantTurn({message, question, live}: {message: PersonalChatMessage;
     {message.status === 'stopped' && <span className="personal-stopped">{tr('已停止')}</span>}
     {message.content && !message.review && !message.review_hint && !message.draft_list && !message.skill_list && <footer>
       <time dateTime={message.time} title={new Date(message.time).toLocaleString()}>{new Date(message.time).toTimeString().slice(0, 5)}</time>
-      {message.tier && !message.host_snapshot && <span>{message.tier === 'fast' ? tr('快速模式') : tr('深度模式')}</span>}
+      {message.bot_engine && <span>{message.bot_engine.model || message.bot_engine.provider}</span>}
       {canvas && <button className="personal-place" draggable title={tr('拖到画布上，或点击自动定位')}
         onDragStart={e => {
           e.dataTransfer.effectAllowed = 'copy'
@@ -556,7 +509,7 @@ function Settings({section, info, error, catalog, useSkill, groupId, close, ...a
       {error ? <p role="alert">{errorText(error)}</p> : !info && <p role="status">{tr('正在读取…')}</p>}
       {info && <>
         <Memory expanded={section === 'memory'} key={info.config.memory_root} info={info} groupId={groupId} {...actions} />
-        <Setup expanded={section === 'model' || (section === 'memory' && !info.config.memory_root)} config={info.config} {...actions} />
+        <Setup expanded={section === 'memory' && !info.config.memory_root} config={info.config} {...actions} />
       </>}
       <Skills expanded={section === 'skills'} catalog={catalog} select={useSkill} />
     </div>
@@ -569,7 +522,7 @@ function Skills({catalog, expanded, select}: {catalog: Catalog; expanded: boolea
   const skills = catalog.data?.skills ?? []
   const needle = query.trim().toLowerCase()
   const matches = skills.filter(s => (!layer || s.layer === layer) && (!needle ||
-    [s.name, s.id, skillLabel(s), s.description, s.layer, s.runtime.tier, ...(s.triggers ?? []).flatMap(t => [t.type, t.command, t.event, t.cron])]
+    [s.name, s.id, skillLabel(s), s.description, s.layer, ...(s.triggers ?? []).flatMap(t => [t.type, t.command, t.event, t.cron])]
       .some(value => value?.toLowerCase().includes(needle))))
 
   return <details open={expanded} className="personal-section">
@@ -593,7 +546,6 @@ function Skills({catalog, expanded, select}: {catalog: Catalog; expanded: boolea
           <div className="personal-row personal-meta">
             <button type="button" className="plain-button" onClick={() => select(s)}>{tr('在对话中使用')}</button>
             {s.triggers?.map((t, i) => <code key={i}>{[t.type, t.command, t.event, t.cron].filter(Boolean).join(' ')}</code>)}
-            <code className="personal-end">{s.runtime.tier}</code>
           </div>
         </details>
       </li>)}
@@ -687,7 +639,6 @@ function DraftReview({path, title, busy, onReview}: {
 
 function Setup({config, refresh, busy, expanded}: Actions & {config: PersonalConfigResponse['config']; expanded: boolean}) {
   const cache = useQueryClient()
-  const providers = useQuery({queryKey: ['personal', 'providers'], queryFn: agentApi.providers, gcTime: 0})
   const [edits, setEdits] = useState<Partial<PersonalConfig>>({})
   const [ignored, setIgnored] = useState<string>()
   const [dir, setDir] = useState('')
@@ -741,33 +692,16 @@ function Setup({config, refresh, busy, expanded}: Actions & {config: PersonalCon
       </form>
     </details>
     <details open={expanded} className="personal-section">
-      <summary>{tr('模型与隐私')}</summary>
+      <summary>{tr('记忆库与隐私')}</summary>
       <form className="personal-stack" inert={save.isPending || init.isPending} onSubmit={e => {
         e.preventDefault()
         if (busy) return
-        // Leave untouched settings (in particular the vault-dependent tier) at their server defaults.
         save.mutate({...edits, ...(ignored !== undefined && {ignored_paths: ignored.split('\n').map(s => s.trim()).filter(Boolean)})})
       }}>
         <label>{tr('绑定已有记忆库')}
           <input className="personal-mono" value={values.memory_root} placeholder={tr('绝对路径，留空解除绑定')}
             onChange={e => update({memory_root: e.target.value})} />
         </label>
-        <div className="personal-row">
-          <label className="personal-check">{tr('默认层级')}
-            <select value={values.default_tier} onChange={e => update({default_tier: e.target.value as PersonalTier})}>
-              <option>fast</option><option>deep</option>
-            </select>
-          </label>
-        </div>
-        <p>{tr('fast 使用知识库的辅助模型，deep 使用下方的服务和模型。')}</p>
-        <div className="personal-pair">
-          <label>{tr('服务 ID')}<input className="personal-mono" list="personal-providers" value={values.provider ?? ''} placeholder="herdr:codex"
-            onChange={e => update({provider: e.target.value})} /></label>
-          <datalist id="personal-providers">{providers.data?.filter(p => p.available).map(p =>
-            <option key={p.id} value={p.id}>{p.name}</option>)}</datalist>
-          <label>{tr('模型 ID')}<input className="personal-mono" value={values.model ?? ''} placeholder={tr('使用默认模型')}
-            onChange={e => update({model: e.target.value})} /></label>
-        </div>
         <label>{tr('忽略路径（每行一个相对路径）')}
           <textarea className="personal-mono" rows={3} value={ignored ?? config.ignored_paths.join('\n')} placeholder={'local/\nprivate/'}
             onChange={e => { save.reset(); setIgnored(e.target.value) }} />

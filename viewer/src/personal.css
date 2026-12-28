@@ -4,65 +4,12 @@
 @import "./personal-sessions.css";
 @import "./personal-briefing.css";
 
-/* Keep the launcher clear of notes and the zoom controls. */
-.workspace-heading .personal-launch{margin-left:auto}
-.personal-launch span{display:none}
-.canvas-toolbar .personal-launch{
-  pointer-events:auto;display:flex;justify-content:center;align-items:center;gap:6px;
-  width:34px;height:34px;background:var(--raised);box-shadow:var(--float);border-radius:var(--r-md);color:var(--text);font-size:12.5px;
-}
-.canvas-toolbar .personal-launch:enabled:hover{background:var(--hover);color:var(--ink)}
-.canvas-toolbar button.personal-launch[aria-expanded=true]{
-  background:var(--selected);color:var(--ink);
-}
-@container canvas (width >= 880px){
-  .canvas-toolbar .personal-launch{width:auto;padding-inline:10px;font-weight:500}
-  .canvas-toolbar .personal-launch span{display:block}
-}
-@container map (width < 800px){
-  .canvas-toolbar .personal-launch{position:absolute;bottom:calc(100% + 8px);left:max(180px,50% - 18px)}
-}
-
-/* The canvas and its camera stay put underneath the non-modal conversation. */
-.app .layout:has(>.personal-panel){position:relative}
 .personal-panel{
   container:personal / inline-size;--thread-width:732px;
-  position:absolute;z-index:5;display:flex;min-height:0;min-width:0;
-  background:var(--paper);color:var(--ink);font-size:13px;
+  position:relative;display:flex;min-height:0;min-width:0;width:100%;
+  height:var(--personal-viewport,100%);top:var(--personal-offset,0px);
+  background:var(--surface-canvas);color:var(--ink);font-size:13px;
 }
-.personal-panel[data-mode=bubble]{
-  --clearance:64px;
-  --available:calc(var(--personal-viewport,100%) - var(--clearance) - 12px);
-  inset-inline:0;bottom:calc(100% - var(--personal-viewport,100%) - var(--personal-offset,0px) + var(--clearance));margin-inline:auto;
-  width:min(clamp(360px,var(--personal-width,608px),816px),100% - 16px);
-  height:var(--personal-height,auto);min-height:min(264px,var(--available));
-  max-height:min(var(--personal-height,clamp(336px,58%,544px)),var(--available));
-  flex-direction:column;border-radius:var(--r-lg);border:1px solid var(--line);box-shadow:var(--shadow-high);
-}
-.workspace:has(.workspace-statusbar)+.personal-panel{--clearance:calc(var(--canvas-toolbar-height) + 54px)}
-@media(width < 800px){
-  .personal-panel[data-mode=bubble]{--clearance:108px}
-  .workspace:has(.workspace-statusbar)+.personal-panel{--clearance:calc(var(--canvas-toolbar-height) + 98px)}
-}
-@media(height < 540px){
-  .layout .personal-panel[data-mode=bubble]{--clearance:12px}
-}
-.layout .personal-panel[data-keyboard]{--clearance:8px}
-@media(prefers-reduced-motion:no-preference){
-  .personal-panel[data-mode=bubble]{animation:personal-open .14s ease-out}
-  @keyframes personal-open{from{opacity:0;translate:0 4px}}
-}
-.personal-resize{position:absolute;z-index:1;touch-action:none}
-.personal-panel:has(.personal-commands) .personal-resize{visibility:hidden}
-.personal-resize[aria-orientation=horizontal]{inset:-5px 12px auto;height:12px;cursor:row-resize}
-.personal-resize[aria-orientation=vertical]{inset:12px auto 12px -5px;width:10px;cursor:col-resize}
-.personal-resize::before{content:"";position:absolute;border-radius:2px;transition:background .12s ease-out}
-.personal-resize[aria-orientation=horizontal]::before{
-  width:36px;height:3px;top:9px;left:calc(50% - 18px);background:var(--line);
-}
-.personal-resize[aria-orientation=vertical]::before{inset:0 4px}
-.personal-resize:is(:hover,:focus-visible,:active)::before{background:var(--accent)}
-.personal-resize:focus-visible{outline:none}
 :is(.personal-panel,.personal-settings) :is(code,pre,kbd,time,.personal-mono){
   font-family:var(--mono);font-variant-numeric:tabular-nums;
 }
@@ -72,15 +19,50 @@
   overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent;
 }
 
-.personal-chat{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0}
-.personal-top{
-  display:flex;align-items:center;flex:none;gap:4px;min-height:52px;padding:8px 12px;
-  border-bottom:1px solid var(--hairline);white-space:nowrap;color:var(--muted);
+.personal-panel .personal-transcript,
+.personal-panel .personal-entry,
+.personal-panel .personal-examples {
+  max-width: 820px;
+  margin-inline: auto;
+  width: 100%;
 }
-.personal-status{display:inline-flex;align-items:center;gap:4px;min-width:0;font-size:12px}
-.personal-heading:not(:has(.agent-avatar)) .personal-status::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--faint)}
-.personal-heading:not(:has(.agent-avatar)) .personal-status[data-online=true]::before{background:var(--success)}
-.personal-status span{overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.personal-panel .personal-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 20px 6px;
+  margin-top: auto;
+}
+.personal-panel .personal-examples button {
+  width: auto;
+  flex: 1 1 210px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 10px 12px;
+  min-height: 50px;
+  border-radius: var(--r-md);
+  background: var(--surface-subtle);
+  box-shadow: 0 0 0 0.5px var(--line);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+  transition: box-shadow var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+.personal-panel .personal-examples button:enabled:hover {
+  background: var(--surface-canvas);
+  box-shadow: var(--shadow-card-hover);
+}
+.personal-panel .personal-examples button > span {
+  white-space: normal;
+  line-height: 1.4;
+}
+.personal-panel .personal-examples small {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+.personal-chat{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0}
 .personal-panel .icon-button{width:32px;height:32px;border-radius:var(--r-sm)}
 .personal-panel .icon-button .icon{width:16px;height:16px}
 .personal-entry{
@@ -106,42 +88,43 @@
 
 .personal-examples button:enabled:hover,.personal-place:enabled:hover,.personal-excerpt:enabled:hover{color:var(--ink);background:var(--soft)}
 
-/* The same composer stays at the bottom for suggestions and the live thread. */
+/* Floating affectUI Clean Card Composer */
 .personal-composer{
-  position:relative;background:var(--raised);border:1px solid var(--entry-border);border-radius:var(--r-md);
-  transition:border-color var(--dur-fast) var(--ease-out),box-shadow var(--dur-fast) var(--ease-out);
+  position:relative;background:var(--paper);border:0;border-radius:14px;
+  box-shadow:var(--shadow-med);
+  transition:box-shadow var(--dur-fast) var(--ease-out),background-color var(--dur-fast) var(--ease-out);
 }
-.personal-composer:focus-within{box-shadow:var(--ring-focus)}
+.personal-composer:focus-within{
+  box-shadow:0 0 0 1px var(--accent), 0 8px 24px -8px light-dark(rgb(0 96 226 / 16%), rgb(0 0 0 / 55%));
+}
 .personal-composer textarea{
-  display:block;width:100%;min-height:52px;max-height:min(160px,20dvh);field-sizing:content;resize:none;scrollbar-width:thin;
-  border:0;background:transparent;color:var(--ink);padding:12px 12px 8px;font-size:14px;line-height:1.55;
+  display:block;width:100%;min-height:56px;max-height:min(176px,24dvh);field-sizing:content;resize:none;scrollbar-width:thin;
+  border:0;background:transparent;color:var(--ink);padding:14px 16px 8px;font-size:14px;line-height:1.55;
 }
 .personal-composer textarea:focus-visible{outline:none}
 .personal-toolbar{display:flex;align-items:center;gap:4px;padding:4px 8px 8px}
-.personal-toolbar :is(.personal-slash,.personal-pick-skill,.personal-session-picker),.personal-mode,.personal-restore{
+.personal-toolbar :is(.personal-slash,.personal-pick-skill,.personal-session-picker),.bot-engine,.personal-restore{
   display:inline-flex;align-items:center;justify-content:center;gap:4px;flex:none;
   padding:0 8px;min-height:28px;border:0;border-radius:var(--r-sm);color:var(--muted);font-size:13px;
   transition:background-color .12s ease-out;
 }
 .personal-toolbar button:is(.personal-slash,.personal-pick-skill,.personal-session-picker):is(:hover,[aria-expanded=true]),
-.personal-mode:hover,.personal-restore:hover{background:var(--soft);color:var(--ink)}
-.personal-mode{position:relative;margin-left:auto}
-.personal-mode[data-overridden=true]{color:var(--accent);background:var(--active)}
-.personal-mode select{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
-.personal-mode:focus-within{outline:1px solid var(--focus)}
-.personal-mode .icon,.personal-restore .icon{width:14px;height:14px}
+.bot-engine:hover,.personal-restore:hover{background:var(--soft);color:var(--ink)}
+.bot-engine{display:inline-flex;align-items:center;gap:5px;max-width:38%;min-width:0;margin-left:auto;color:var(--ink);background:none;padding:0 6px;height:26px;border-radius:7px}
+.bot-engine span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bot-engine .icon,.personal-restore .icon{width:14px;height:14px}
 .personal-attachments{display:flex;align-items:center;gap:4px;padding:8px 8px 0}
 .personal-attachments:empty{display:none}
 .personal-attachments:not(:empty)+textarea{padding-top:8px}
 .personal-restore{font-size:12px}
 @container personal (width < 400px){
-  .personal-toolbar :is(.personal-pick-skill,.personal-session-picker,.personal-mode){padding-inline:4px}
+  .personal-toolbar :is(.personal-pick-skill,.personal-session-picker,.bot-engine){padding-inline:4px}
   .personal-session-picker span+span{display:none}
   .personal-toolbar .personal-session-picker{width:28px}
 }
 @container personal (width < 332px){
-  .personal-toolbar :is(.personal-slash,.personal-pick-skill,.personal-session-picker,.personal-mode){padding-inline:2px}
-  .personal-toolbar .personal-mode .icon{display:none}
+  .personal-toolbar :is(.personal-slash,.personal-pick-skill,.personal-session-picker,.bot-engine){padding-inline:2px}
+  .personal-toolbar .bot-engine .icon{display:none}
 }
 .personal-context{
   display:flex;align-items:center;gap:4px;min-width:0;padding:2px 4px 2px 10px;white-space:nowrap;
@@ -152,7 +135,7 @@
 .personal-context button:hover{color:var(--ink)}
 .personal-context .icon{width:13px;height:13px}
 .personal-mic{flex:none;margin-left:auto;color:var(--muted)}
-.personal-mode+.personal-mic{margin-left:0}
+.bot-engine+.personal-mic{margin-left:0}
 .personal-dictation{min-height:48px;justify-content:space-between}
 .personal-dictation span{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:13px}
 .personal-dictation .icon{width:16px;height:16px}
@@ -177,8 +160,8 @@
 .personal-date::before,.personal-date::after{content:"";height:1px;flex:1;background:var(--hairline)}
 .personal-stopped{display:block;margin-top:4px;font-size:12px}
 .personal-user{
-  width:fit-content;min-width:0;padding:8px 12px;border-radius:var(--r-md);
-  margin-left:auto;max-width:86%;background:var(--soft);border:1px solid var(--hairline);border-bottom-right-radius:3px;
+  width:fit-content;min-width:0;padding:10px 14px;border-radius:14px;
+  margin-left:auto;max-width:86%;background:var(--paper);border:0;box-shadow:var(--shadow-card);border-bottom-right-radius:4px;
   font-size:13.5px;line-height:1.6;color:var(--ink);white-space:pre-wrap;
 }
 .personal-assistant{min-width:0}
@@ -269,7 +252,6 @@
 .personal-draft time{font-variant-numeric:tabular-nums}
 
 @media(max-width:719px) and (orientation:portrait),(max-width:599px){
-  .personal-top{padding:8px 8px 4px;min-height:52px}
   .personal-entry{padding:4px 12px max(12px,env(safe-area-inset-bottom))}
   .personal-transcript{padding:12px 16px;gap:12px}
   .personal-composer textarea{min-height:44px;max-height:min(104px,15dvh);padding-block:8px 4px}
@@ -277,7 +259,6 @@
 @media(pointer:coarse){.personal-composer textarea{font-size:16px}}
 @media(max-width:400px){.personal-pair{grid-template-columns:1fr}}
 @media(max-height:520px){
-  .personal-top{padding-block:4px;min-height:44px}
   .personal-entry{padding:4px 8px 8px}
   .personal-composer textarea{min-height:36px;padding-block:6px;max-height:18dvh}
 }
@@ -304,23 +285,8 @@
 .personal-command-hint,.personal-commands p{font-size:12px;padding:8px 12px 0;overflow-wrap:anywhere}
 .personal-commands p{padding-bottom:8px}
 
-/* The direct conversation route keeps the existing canvas mounted. */
-.layout[data-conversation]>.workspace{visibility:hidden;pointer-events:none}
-.personal-panel[data-mode=focus]{container-type:size;inset:var(--personal-offset,0px) 0 auto;width:100%;height:var(--personal-viewport,100%)}
-.personal-new{display:flex;gap:4px;align-items:center;height:30px;padding:0 8px;border-radius:var(--r-sm);font-size:13px}
-.personal-new .icon{width:15px;height:15px}
-.personal-new:enabled:hover{background:var(--soft);color:var(--ink)}
-.personal-panel[data-mode=focus] .personal-chat[data-empty=true] .personal-entry{margin-bottom:auto}
-.personal-heading,.personal-switch{display:flex;align-items:center;gap:8px;min-width:0}
-.personal-heading{flex:1;gap:12px}
-.personal-heading strong{color:var(--ink);font-weight:600;font-size:14px;letter-spacing:-.02em}
-.personal-switch{
-  border:1px solid var(--line);border-radius:var(--r-sm);height:30px;padding:0 10px;margin-right:4px;
-  color:var(--text);transition:background-color .12s ease-out;
-}
-.personal-switch:hover,.personal-review-actions button:enabled:hover{background:var(--soft);color:var(--ink)}
-.personal-switch .icon{width:15px;height:15px}
-.personal-entry,.personal-intro,.personal-examples,.personal-transcript{width:100%;max-width:var(--thread-width);margin-inline:auto}
+.personal-review-actions button:enabled:hover{background:var(--soft);color:var(--ink)}
+.personal-entry,.personal-examples,.personal-transcript{width:100%;max-width:var(--thread-width);margin-inline:auto}
 .personal-turn{display:flex;flex-direction:column;gap:16px;min-width:0}
 .personal-jump{
   position:sticky;bottom:8px;display:grid;place-items:center;width:30px;height:30px;margin:-30px auto 0;
@@ -329,10 +295,6 @@
 .personal-jump:disabled{visibility:hidden}
 .personal-jump .icon{transform:rotate(180deg);width:16px;height:16px}
 .personal-jump:enabled:hover{color:var(--ink);background:var(--soft)}
-.personal-intro{display:flex;align-items:baseline;gap:12px;flex:none;margin-top:auto;padding:8px 16px;color:var(--muted)}
-.personal-intro h1,.personal-intro span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.personal-intro h1{margin:0;color:var(--ink);font-size:16px;font-weight:600;line-height:1.5;letter-spacing:-.02em}
-.personal-intro span{font-size:13px}
 .personal-examples{padding:4px 16px;min-height:0;flex-shrink:1}
 .personal-examples button{
   display:flex;width:100%;align-items:center;gap:12px;text-align:left;color:var(--text);border-radius:var(--r-sm);
@@ -361,34 +323,24 @@
 .personal-agent-context .personal-link{min-width:0;display:flex}
 
 @container personal (width > 680px){
-  .personal-top{padding:8px 20px}
   .personal-entry{padding:12px 16px max(24px,env(safe-area-inset-bottom))}
   .personal-transcript{gap:24px;padding:24px 16px}
-  .personal-intro h1{font-size:18px}
   .personal-composer textarea{padding:16px;min-height:68px}
   .personal-toolbar{padding:4px 12px 12px}
   .personal-examples button{font-size:14px}
 }
 @container personal (width < 420px){
-  .personal-top{padding-inline:8px}
-  .personal-switch{gap:4px;padding-inline:8px;margin:0}
-  .personal-heading{gap:8px;overflow:hidden}
   .personal-examples{padding-inline:12px}
   .personal-examples button{gap:8px;padding-inline:4px}
   .personal-examples small{max-width:41%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
-  .personal-switch span,.personal-context>span,.personal-new span{display:none}
-  .personal-heading strong,.personal-status{overflow:hidden;text-overflow:ellipsis}
-  .personal-new,.personal-switch{min-width:28px;justify-content:center;padding:0}
-  .personal-status span{display:none}
+  .personal-context>span{display:none}
 }
 @container personal (height < 460px){
-  .personal-intro{padding-block:4px}
   .personal-entry{padding-block:4px 8px}
   .personal-composer textarea{min-height:38px;max-height:20cqh;padding:8px 12px 4px}
   .personal-toolbar{padding:0 8px 8px}
 }
 @container personal (height < 320px){
-  .personal-intro{display:none}
   .personal-examples{flex:1;padding-block:4px}
 }
 .personal-review .personal-review-menu{float:right;margin:-4px 0 0 8px;color:var(--muted);width:28px;height:28px}

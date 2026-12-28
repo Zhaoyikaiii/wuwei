@@ -42,9 +42,9 @@ func (l *Library) Personal(ctx context.Context, method, uri, body string) (Perso
 	return PersonalReply{Status: writer.status, Body: writer.String()}, nil
 }
 
-func WatchPersonal(ctx context.Context, l *Library, emit func(string) error) error {
+func WatchPersonal(ctx context.Context, l *Library, machine string, emit func(string) error) error {
 	h := &l.host
-	frame, updates, off, err := h.subscribePersonal()
+	frame, updates, off, err := h.subscribePersonalRoot(nil, machine)
 	if err != nil {
 		return err
 	}

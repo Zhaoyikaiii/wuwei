@@ -18,6 +18,7 @@ import {mobileExecutionKey, useExecution} from './PersonalExecution'
 import {matchesSession, sessionState} from './PersonalSessions'
 import {Modal} from './Search'
 import {useSessionDraft} from './WorkspaceDrafts'
+import {Avatar} from './ui'
 
 type Props = {
   startInTerminal?: boolean
@@ -231,14 +232,22 @@ export function MobileSession({session, selected, current, title, target, machin
   const showTerminal = () => setTerminal(true)
   const retry = delivery?.state === 'error' && !delivery.key
   const retryKeys = delivery?.state === 'error' && delivery.key?.context === keyContext && delivery.key.keys
+  const badgeTone = !available || ended ? 'neutral' : waiting ? 'warning' : working ? 'info' : status === 'error' ? 'danger' : 'success'
   return <Modal title={tr('会话详情')} close={close} className="mobile-detail mobile-session">
-    <header className="mobile-header">
+    <header className="mdeck-sheet-header mobile-header">
       <button type="button" className="mobile-back icon-button" aria-label={tr('返回')} onClick={close}><Icon name="left" /></button>
-      <div className="mobile-title">
-        <strong title={title}>{title}</strong>
-        <span className="mobile-state" data-status={!available || ended ? 'unknown' : waiting ? 'blocked' : working ? 'working' : status}
-          role="img" aria-label={statusText} title={statusText}><i /></span>
-        <code>{address} · <span>{machine}</span>{turn != null && ' · #' + turn}</code>
+      <div className="mobile-title" data-offline={!connected}>
+        <Avatar kind="agent" size={24} seed={t.address} name={title} working={working} />
+        <div className="mdeck-session-head">
+          <div className="mdeck-session-top">
+            <strong title={title}>{title}</strong>
+            <span className="mobile-state" data-status={!available || ended ? 'unknown' : waiting ? 'blocked' : working ? 'working' : status}
+              role="img" aria-label={statusText} title={statusText}>
+              <i className="mobile-state-dot" data-tone={badgeTone}/>{statusText}
+            </span>
+          </div>
+          <code>{address} · <span>{machine}</span>{turn != null && ' · #' + turn}</code>
+        </div>
       </div>
       <button type="button" className="icon-button" aria-label={tr('详情')} aria-expanded={details} onClick={() => setDetails(!details)}>
         <Icon name="more" />

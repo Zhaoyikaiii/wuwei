@@ -1,0 +1,240 @@
+// @vitest-environment jsdom
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, test, vi} from 'vitest'
+import {setLanguage} from '../src/i18n'
+import {AgentsWorkspace} from '../src/shell/AgentsWorkspace'
+import {restoreDismissedSessions} from '../src/shell/dismissedSessions'
+import {WorkspaceDrafts} from '../src/WorkspaceDrafts'
+import {inboxKey, type InboxRow} from '../src/inboxModel'
+import type {AgentController} from '../src/useAgentCards'
+import type {Board} from '../src/WalkLayer'
+import type {useHerdrInbox} from '../src/Inbox'
+
+let root: Root
+let client: QueryClient
+const killed: string[] = []
+const executionUrls: string[] = []
+const sentInputs: unknown[] = []
+const spawnTerminal = vi.fn(async () => ({
+  address: 't3', program: 'zsh', name: 'starting', state: 'live', pid: 1234,
+}))
+
+function makeRow(address: string, overrides: Partial<InboxRow> = {}): InboxRow {
+  const [machine] = address.includes('/') ? address.split('/') : ['']
+  return {
+    terminal: {
+      address,
+      machine,
+      name: address,
+      title: `Session ${address}`,
+      agent: 'agy',
+      program: 'agy',
+      cwd: '/data/workspace',
+      state: 'live',
+      status: 'done',
+      pid: 1001,
+      turn: 1,
+    },
+    created_ms: 1000,
+    current_vault: false,
+    status: 'done',
+    filter: 'all',
+    ...overrides,
+  }
+}
+
+function renderWorkspace(rows: InboxRow[], initialKey = '') {
+  const board = {
+    walk: {
+      root: '/vault',
+      group: {id: 'g1', name: 'Main'},
+      groups: [{id: 'g1', name: 'Main'}],
+      allGroups: [{id: 'g1', name: 'Main'}],
+      selectGroup: vi.fn(),
+    },
+  } as unknown as Board
+
+  const agents = {
+    cards: [],
+    activeId: null,
+    herdr: {
+      available: true,
+      machines: [
+        {name: 'workspace', state: 'connected', transport: 'ws', host: 'workspace'},
+        {name: 'windows', state: 'connected', transport: 'ws', host: 'windows'},
+      ],
+      terminals: [],
+    },
+    spawnTerminal,
+    killTerminal: vi.fn(async (address: string) => { killed.push(address) }),
+    refreshHerdr: vi.fn(async () => {}),
+    bindTerminal: vi.fn(async () => ({address: ''})),
+    openTerminalInPanel: vi.fn(async () => {}),
+  } as unknown as AgentController
+
+  const inbox = {
+    rows,
+    query: {refetch: vi.fn(async () => {})},
+  } as unknown as ReturnType<typeof useHerdrInbox>
+
+  return act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <WorkspaceDrafts>
+          <AgentsWorkspace
+            board={board}
+            agents={agents}
+            inbox={inbox}
+            initialKey={initialKey}
+            onOpenUsage={vi.fn()}
+            onOpenInboxDialog={vi.fn()}
+          />
+        </WorkspaceDrafts>
+      </QueryClientProvider>,
+    )
+  })
+}
+
+beforeEach(() => {
+  setLanguage('zh-CN')
+  localStorage.clear()
+  restoreDismissedSessions()
+  spawnTerminal.mockClear()
+  killed.length = 0
+  executionUrls.length = 0
+  sentInputs.length = 0
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('WUWEI_API_ORIGIN', '')
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }))
+  vi.stubGlobal('fetch', async (url: string, options: RequestInit = {}) => {
+    if (url.startsWith('/api/personal/execution?')) {
+      executionUrls.push(url)
+      return Response.json({
+        agent: {id: 'workspace/t1', machine: 'workspace', provider: 'agy', state: 'done'},
+        created_ms: 1000,
+        turn: 1,
+        observed_ms: 2500,
+        events: [{at: 1500, kind: 'status', state: 'done', title: '巡检完成', turn: 1}],
+        tools: [{
+          call_id: 'c1',
+          name: 'run_command',
+          state: 'completed',
+          summary: 'git status',
+          args: '{"CommandLine":"git status"}',
+          output: 'clean',
+          started_ms: 1200,
+          completed_ms: 1400,
+        }],
+        replies: [{at: 2000, text: '### 巡检结论\n\n一切正常，无需修改。'}],
+      })
+    }
+    if (url === '/api/agent/herdr/keys') {
+      sentInputs.push(JSON.parse(String(options.body)))
+      return Response.json({ok: true})
+    }
+    return Response.json({ok: true})
+  })
+  client = new QueryClient({defaultOptions: {queries: {retry: false}}})
+  root = createRoot(document.body.appendChild(document.createElement('div')))
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  client.clear()
+  document.body.replaceChildren()
+  vi.unstubAllGlobals()
+})
+
+test('single-row delete kills immediately without confirmation', async () => {
+  await renderWorkspace([makeRow('workspace/t1')])
+  const delBtn = document.querySelector<HTMLButtonElement>('button[aria-label="结束终端"]')!
+  expect(delBtn).toBeTruthy()
+  await act(async () => { delBtn.click() })
+  await act(async () => { await new Promise(r => setTimeout(r, 10)) })
+  expect(killed).toEqual(['workspace/t1'])
+  expect(document.body.textContent).not.toContain('确认结束')
+})
+
+test('batch delete selects cleanable sessions and kills them in one click without confirmation', async () => {
+  const rows = [
+    makeRow('workspace/t1', {status: 'done'}),
+    makeRow('workspace/t2', {status: 'idle'}),
+    makeRow('windows/t3', {status: 'working'}),
+  ]
+  await renderWorkspace(rows)
+
+  const batchToggle = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('批量删除'))!
+  await act(async () => { batchToggle.click() })
+
+  const quickBtn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('选已完成/空闲'))!
+  await act(async () => { quickBtn.click() })
+
+  const deleteSelected = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('删除所选 (2)'))!
+  expect(deleteSelected).toBeTruthy()
+  await act(async () => { deleteSelected.click() })
+  await act(async () => { await new Promise(r => setTimeout(r, 20)) })
+
+  expect(killed.sort()).toEqual(['workspace/t1', 'workspace/t2'])
+})
+
+test('SessionInspector defaults to messages view, fetches replies=1, renders agent reply, sends message, and kills without confirmation', async () => {
+  const row = makeRow('workspace/t1', {status: 'done'})
+  await renderWorkspace([row], inboxKey(row.terminal))
+  await act(async () => { await new Promise(r => setTimeout(r, 30)) })
+
+  expect(executionUrls.some(u => u.includes('replies=1'))).toBe(true)
+  expect(document.body.textContent).toContain('巡检结论')
+  expect(document.body.textContent).toContain('一切正常，无需修改。')
+  expect(document.body.textContent).toContain('git status')
+
+  const textarea = document.querySelector<HTMLTextAreaElement>('.si-compose textarea')!
+  expect(textarea).toBeTruthy()
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, '继续检查 PR')
+    textarea.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  await act(async () => {
+    textarea.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
+  })
+  await act(async () => { await new Promise(r => setTimeout(r, 20)) })
+
+  expect(sentInputs.length).toBe(1)
+  expect(document.body.textContent).toContain('继续检查 PR')
+
+  const headerKill = [...document.querySelectorAll<HTMLButtonElement>('.si-actions button')].find(b => b.textContent?.includes('结束终端'))!
+  await act(async () => { headerKill.click() })
+  await act(async () => { await new Promise(r => setTimeout(r, 20)) })
+  expect(killed).toEqual(['workspace/t1'])
+})
+
+test('new Agent uses the selected Agent model and immediately shows chat even while the CLI starts', async () => {
+  client.setQueryData(['personal', 'config'], {config: {machines: {local: {
+    bot: {provider: 'codex', model: 'bot-1'}, agent: {provider: 'claude', model: 'agent-1'},
+  }}}})
+  await renderWorkspace([], 'agent')
+  const text = document.querySelector<HTMLTextAreaElement>('.ai-launch textarea')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(text, '检查构建')
+    text.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  await act(async () => { document.querySelector<HTMLButtonElement>('.ai-launch .mw-primary')!.click() })
+  expect(spawnTerminal).toHaveBeenCalledWith({command: 'claude', args: ['--model', 'agent-1'], prompt: '检查构建'})
+  expect(document.querySelector('.si-log')?.textContent).toContain('检查构建')
+  expect(document.querySelector('.si-pty')).toBeNull()
+})
+
+test('offline sessions stay readable without polling or posting input', async () => {
+  const row = makeRow('workspace/t1', {machine_state: 'offline', message: '上次巡检记录'})
+  await renderWorkspace([row], inboxKey(row.terminal))
+  expect(document.querySelector('.si-log')?.textContent).toContain('上次巡检记录')
+  expect(document.querySelector('.si-name')?.textContent).toContain('离线')
+  expect(document.querySelector('[role="alert"]')).toBeNull()
+  expect(executionUrls).toEqual([])
+  expect(sentInputs).toEqual([])
+})

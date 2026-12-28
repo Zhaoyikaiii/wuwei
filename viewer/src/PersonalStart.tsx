@@ -1,3 +1,4 @@
+import {useBotMachine} from './machineBot'
 import {useContext} from 'react'
 import {PersonalSkills} from './PersonalSkills'
 import {useQuery} from '@tanstack/react-query'
@@ -16,9 +17,10 @@ const starters = ['查看 Herdr 工作区状态', '有哪些待处理草稿', '�
 const translated = new Map<string, typeof starters[number]>(starters.map(s => [s, s]))
 
 export function usePersonalOverview(vaultRoot: string | undefined, config?: PersonalConfig) {
+  const {host} = useBotMachine()
   return useQuery({
-    queryKey: ['personal', 'overview', vaultRoot, config?.memory_root, config?.ignored_paths],
-    queryFn: ({signal}) => getPersonalOverview(signal), enabled: !!config, retry: false, gcTime: 0, refetchInterval: 15000,
+    queryKey: ['personal', 'overview', host.id, vaultRoot, config?.memory_root, config?.ignored_paths],
+    queryFn: ({signal}) => getPersonalOverview(signal, host.id), enabled: !!config && host.online, retry: false, gcTime: 0, refetchInterval: 15000,
   }).data
 }
 

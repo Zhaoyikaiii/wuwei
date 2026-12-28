@@ -196,7 +196,7 @@ func TestDraftGoalAndDesktopBridge(t *testing.T) {
 		t.Fatal(res, err)
 	}
 	var frames []string
-	err = WatchPersonal(ctx, lib, func(frame string) error {
+	err = WatchPersonal(ctx, lib, "local", func(frame string) error {
 		frames = append(frames, frame)
 		if len(frames) == 1 {
 			rt := &lib.host.personalRuntime

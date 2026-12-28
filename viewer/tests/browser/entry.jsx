@@ -323,7 +323,7 @@ function kanbanFixture(responses, history, agent) {
     if (projects && path.split('?')[0] === '/api/personal/chat' && !init.method) {
       return Response.json(history)
     }
-    if (path === '/api/personal/chat' && init.method === 'POST') {
+    if (path.split('?')[0] === '/api/personal/chat' && init.method === 'POST') {
       const {request_id,agent_id,message,board_follow} = JSON.parse(init.body)
       const time = new Date().toISOString()
       const user = {role:'user',id:projects ? 'project-'+request_id : 'board-turn',request_id,agent_id,content:message,time,status:'running'}
@@ -428,7 +428,7 @@ if (location.hash === '#personal') {
         buckets:[{id:'short',window:'5h',remaining_percent:80},{id:'week',window:'weekly',remaining_percent:0}]},
       {provider:'gemini',name:'Gemini CLI',installed:true,status:'local_only',buckets:[{id:'day',window:'24h'}]},
     ]},
-    '/api/personal/config': {config:{ignored_paths:[],default_tier:'deep'}}, '/api/personal/skills': {skills:[]},
+    '/api/personal/config': {config:{ignored_paths:[]}}, '/api/personal/skills': {skills:[]},
     '/api/personal/agents': {agents:[agent]},
     '/api/personal/execution': {agent,turn:2,observed_ms:Date.now(),detail:'正在验证移动布局',
       events:[{kind:'status',state:'working',at:Date.now()}],controls:{version:'v1',pause:true,fork:'brief'}},

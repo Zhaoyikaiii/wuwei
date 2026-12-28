@@ -75,7 +75,7 @@ func parsePlannedSteps(raw string) ([]plannedStep, error) {
 	return steps, nil
 }
 
-func (h *libraryHost) personalPlan(w http.ResponseWriter, r *http.Request, _ personal.Config) {
+func (h *libraryHost) personalPlan(w http.ResponseWriter, r *http.Request, cfg personal.Config) {
 	var req struct {
 		Root string `json:"root"`
 		Goal string `json:"goal"`
@@ -93,10 +93,9 @@ func (h *libraryHost) personalPlan(w http.ResponseWriter, r *http.Request, _ per
 		apiError(w, 400, errors.New("请填写简短的目标"))
 		return
 	}
-	model := h.personalModel(root)
-	run, err := model.runner("fast", personal.Config{}, h.getAgentConfig)
+	run, err := h.runner(botMachine(r), cfg)
 	if err != nil {
-		apiError(w, 409, errors.New("请先配置辅助模型，或使用本地拆解"))
+		apiError(w, 409, err)
 		return
 	}
 	raw, err := run(ctx, "Split the user's goal into 2–8 concrete tasks in execution order, using the user's language. Return only a JSON array of objects with title and task string fields. Each task includes a deliverable and a verification step. No commands or actions. Goal follows.\n"+req.Goal, nil)

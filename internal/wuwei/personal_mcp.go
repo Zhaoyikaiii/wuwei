@@ -76,7 +76,7 @@ func (p *personalMCP) connect(ctx context.Context) error {
 		return err
 	}
 	p.seen = map[string]string{}
-	done := p.host.personalRuntime.beginTool(p.turn, "describe_schema")
+	done := p.turn.runtime(p.host).beginTool(p.turn, "describe_schema")
 	err = callPersonalTool(ctx, p.client, "describe_schema", schemaInput{}, &p.schema)
 	done(err)
 	return err
@@ -109,7 +109,7 @@ func (p *personalMCP) call(ctx context.Context, call personalToolCall) (_ any, e
 			}
 		}
 	}
-	done := p.host.personalRuntime.beginTool(p.turn, call.Name)
+	done := p.turn.runtime(p.host).beginTool(p.turn, call.Name)
 	defer func() { done(err) }()
 	response, err := p.client.CallTool(ctx, &mcp.CallToolParams{Name: call.Name, Arguments: args})
 	if err != nil {
@@ -188,7 +188,7 @@ func (p *personalMCP) steps(calls []personalToolCall, prompt *chatPrompt) error 
 		if call.Name == "describe_schema" && len(call.Args) == 0 {
 			continue
 		}
-		p.host.personalRuntime.phase(p.turn, "notes")
+		p.turn.runtime(p.host).phase(p.turn, "notes")
 		value, err := p.call(ctx, call)
 		step := personalToolResult{Name: call.Name, Result: value}
 		if err != nil {

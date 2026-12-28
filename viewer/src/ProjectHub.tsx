@@ -1,6 +1,7 @@
 import {useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
+import {Badge, SegmentedControl} from './ui'
 import {errorText, projectFeed, type BoardTracking} from './api'
 import {completion} from './briefing'
 import {useDesk} from './desk'
@@ -188,8 +189,20 @@ function Overview({inline,tab,show,rows,byPath,projects,loading,error,refresh,re
         <button type="button" className="icon-button" aria-label={tr('刷新项目')} title={tr('刷新项目')} disabled={busy || loading} onClick={refreshView}><Icon name="refresh" /></button>
         {!inline && <button type="button" className="icon-button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>}
       </header>
-      <nav aria-label={title}>{tabs.map(t=><button type="button" key={t} aria-pressed={t===tab} disabled={move.isPending}
-        onClick={()=>switchTab(t)}>{tr(t)}{t==='任务提醒' && count>0 ? ' '+count : ''}</button>)}</nav>
+      <nav aria-label={title}>
+        <SegmentedControl<ProjectTab>
+          size="sm"
+          variant="tray"
+          value={tab}
+          disabled={move.isPending}
+          onChange={switchTab}
+          options={tabs.map(t => ({
+            value: t,
+            label: tr(t),
+            count: t === '任务提醒' && count > 0 ? count : undefined,
+          }))}
+        />
+      </nav>
       <div className="project-content" key={tab}>
         {move.error && <p role="alert">{errorText(move.error)}</p>}
         {move.isSuccess && <p role="status">{move.variables.undo ? tr('已撤销移列') : tr('已更新任务状态')}
@@ -253,7 +266,13 @@ function ProjectRow({row,project,byPath,busy,inspect,handover,move}:{
   return <section className="project-row">
     <div className="project-inline">
       <button type="button" className="project-name" title={path} disabled={busy} onClick={()=>inspect(row)}>{title || path}</button>
-      <span data-warn={['异常退出','需要处理','等待授权'].includes(phase)}>{tr(phase)}</span>
+      <Badge
+        tone={['异常退出', '需要处理', '等待授权'].includes(phase) ? 'warning' : phase === '已完成' ? 'success' : phase === '进行中' ? 'info' : 'neutral'}
+        dot={['异常退出', '需要处理', '等待授权'].includes(phase)}
+        live={phase === '进行中'}
+      >
+        {tr(phase)}
+      </Badge>
       {!!targets?.length && content_hash && <select value="" aria-label={tr('更改状态 · {0}',title)} disabled={busy}
         onChange={e=>move({field:'status',moves:[{path,entity,from:value,to:e.target.value,expected_hash:content_hash}]})}>
         <option value="" disabled>{tr('移至')}</option>

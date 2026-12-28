@@ -31,7 +31,7 @@ func conversationCommand(message string) (chatAction, bool) {
 		}
 	case "/drafts", "/memory":
 		return chatAction{Kind: "drafts", Content: arg}, true
-	case "/workspaces":
+	case "/status", "/workspaces":
 		return chatAction{Kind: "workspaces"}, true
 	case "/approve", "/fact", "/decision", "/dismiss":
 		action := strings.ToLower(name[1:])
@@ -43,6 +43,8 @@ func conversationCommand(message string) (chatAction, bool) {
 	q := strings.ToLower(strings.Join(strings.Fields(message), ""))
 	read := strings.TrimRight(q, "？?。！!")
 	switch read {
+	case "机器状态", "这台机器的状态", "查看机器状态", "当前机器状态", "这台机器在做什么", "这台机器怎么样", "本机状态":
+		return chatAction{Kind: "workspaces"}, true
 	case "技能", "技能列表", "查看技能", "查看已安装技能", "列出技能", "有哪些技能", "有哪些可用技能", "我有哪些技能", "你有哪些技能", "可以用哪些技能", "有哪些skill", "有哪些skills", "showskills", "listskills":
 		return chatAction{Kind: "skills"}, true
 	}
@@ -133,7 +135,7 @@ func (t *personalTurn) commitReview(h *libraryHost, review personal.ChatReview) 
 	if review.For == "" {
 		return "请先发送「查看待处理草稿」，再按编号处理。", nil
 	}
-	messages, err := personal.LoadChat(t.dir, 0)
+	messages, err := personal.LoadChat(t.chatDir(), 0)
 	if err != nil {
 		return stale, nil
 	}

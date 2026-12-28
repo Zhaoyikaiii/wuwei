@@ -1,4 +1,5 @@
 import {build} from 'esbuild'
+import {createHash} from 'node:crypto'
 import {readFileSync, readdirSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {copyFile, mkdir} from 'node:fs/promises'
@@ -23,13 +24,22 @@ const result = await build({
     'process.env.NODE_ENV': '"production"',
     // An HTTPS client window also has a MyGo runtime, but no local bindings.
     ...(!desktop && {'globalThis.mygo': 'undefined'}),
-    WUWEI_API_ORIGIN: JSON.stringify(desktop ? '' : (process.env.WUWEI_API_ORIGIN?.replace(/\/$/, '') ?? 'http://127.0.0.1:4317')),
+    // Production serves /api beside the viewer. start.mjs supplies the separate development server.
+    WUWEI_API_ORIGIN: JSON.stringify(desktop ? '' : (process.env.WUWEI_API_ORIGIN?.replace(/\/$/, '') ?? '')),
   },
   metafile: true,
   legalComments: 'linked',
   logLevel: 'info',
 })
-await Promise.all([copyFile('index.html', join(dist, 'index.html')), copyFile('wuwei.svg', join(assets, 'wuwei.svg'))])
+await copyFile('wuwei.svg', join(assets, 'wuwei.svg'))
+const index = join(dist, 'index.html')
+if (desktop) {
+  await copyFile('index.html', index)
+} else {
+  const version = createHash('sha256').update(readFileSync(join(assets, 'app.js'))).digest('hex').slice(0, 12)
+  const html = readFileSync('index.html', 'utf8')
+  writeFileSync(index, html.replace('src="./assets/app.js"', `src="./assets/app.js?v=${version}"`))
+}
 
 const packages = new Set()
 for (const output of Object.values(result.metafile.outputs)) {

@@ -1,5 +1,6 @@
 //! Outbound v1 host relay. One writer owns the socket. Each request owns
 //! its cancellable future and, for attach, an independent Herdr viewer.
+mod bot;
 mod delivery;
 mod hooks;
 pub(crate) use hooks::Hook;
@@ -56,6 +57,7 @@ const METHODS: &[&str] = &[
     "herdr.keys",
     "herdr.attach",
     "herdr.spawn",
+    "host.bot",
     "herdr.kill",
     "herdr.interrupt",
     "herdr.label",
@@ -905,6 +907,7 @@ async fn handle(
             });
             return Ok(json!({"version":result?}));
         }
+        "host.bot" => return bot::run(params).await,
         "host.tools" => return tools(params).await,
         "host.directories" => return crate::directories::suggest(params).await,
         "host.files" => return helper(FILES, params, 30).await,

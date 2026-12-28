@@ -52,7 +52,7 @@ func TestPersonalMentionRosterAndCommands(t *testing.T) {
 			t.Fatal(status)
 		}
 		host.check(t, &hostv2.ListMachinesRequest{})
-		host.check(t, &hostv2.ListAgentsRequest{})
+		host.check(t, &hostv2.ListAgentsRequest{Machine: "local"})
 	}
 	askPersonal(t, call, "@t8 暂停")
 	host.check(t, &hostv2.InterruptAgentRequest{AgentId: "t8"})

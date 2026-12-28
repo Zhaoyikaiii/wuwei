@@ -2,6 +2,7 @@ package wuwei
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 	"unicode"
@@ -67,7 +68,7 @@ func (t *personalTurn) direct(h *libraryHost, a chatAction) (chatReply, []person
 		if view == "workspaces" {
 			view = "agents"
 		}
-		done := h.personalRuntime.beginTool(t, "host_"+a.Kind)
+		done := t.runtime(h).beginTool(t, "host_"+a.Kind)
 		if t.user.BoardMachine != "" || t.user.BoardCreated != 0 {
 			ctx, cancel := context.WithTimeout(t.ctx, 10*time.Second)
 			_, err := t.boardAgent(ctx, h)
@@ -77,7 +78,7 @@ func (t *personalTurn) direct(h *libraryHost, a chatAction) (chatReply, []person
 				return chatReply{hostSnapshot: true, hostFailed: true, Reply: err.Error()}, selected, nil
 			}
 		}
-		info, err := h.hostSnapshot(t.ctx, a.Kind, a.AgentID)
+		info, err := h.hostSnapshot(t.ctx, t.machine, a.Kind, a.AgentID)
 		done(err)
 		reply.hostSnapshot = true
 		if err != nil {
@@ -88,7 +89,10 @@ func (t *personalTurn) direct(h *libraryHost, a chatAction) (chatReply, []person
 			cards := view == "agents" || view == "progress"
 			reply.Reply = info.describe(view, cards)
 			if a.Kind == "workspaces" {
-				reply.Reply = info.workspaceStatus()
+				reply.Reply = fmt.Sprintf("**%s** · %s", mapLocal(t.machine), info.workspaceStatus())
+				if info.Resources != "" {
+					reply.Reply += "\n\n" + info.Resources
+				}
 				if a.AgentID != "" {
 					reply.Reply = "这个会话已不在 Herdr 的当前列表中。"
 					if len(info.Agents) > 0 {
@@ -129,12 +133,12 @@ func (t *personalTurn) applyActions(h *libraryHost, reply *chatReply) error {
 		ctx, cancel := context.WithTimeout(t.ctx, 30*time.Second)
 		reply.hostSnapshot = true
 		if op.Kind != "track" && op.Kind != "untrack" {
-			done := h.personalRuntime.beginTool(t, "host_"+op.Kind)
+			done := t.runtime(h).beginTool(t, "host_"+op.Kind)
 			if t.user.BoardMachine != "" || t.user.BoardCreated != 0 {
 				_, err = t.boardAgent(ctx, h)
 			}
 			if err == nil {
-				text, err = h.runHostAction(ctx, t.root, t.dispatchGroup, &op)
+				text, err = h.runHostAction(ctx, t, &op)
 			}
 			done(err)
 			if err == nil {
@@ -146,7 +150,7 @@ func (t *personalTurn) applyActions(h *libraryHost, reply *chatReply) error {
 				op.Kind = "track"
 				op.Content = clipPersonal(op.Content, 120)
 			}
-			done := h.personalRuntime.beginTool(t, "host_"+op.Kind)
+			done := t.runtime(h).beginTool(t, "host_"+op.Kind)
 			text, err = t.trackAgent(ctx, h, op)
 			done(err)
 			if err == nil {

@@ -155,14 +155,14 @@ func TestWorkspaceConversationWithoutModel(t *testing.T) {
 		t.Fatal(ask)
 	}
 	host.check(t, &hostv2.ListMachinesRequest{})
-	host.check(t, &hostv2.ListAgentsRequest{})
+	host.check(t, &hostv2.ListAgentsRequest{Machine: "local"})
 	var overview personalOverview
 	call("overview", nil, 200, &overview)
 	if !overview.Herdr || overview.Sessions != 1 || overview.Pending != nil {
 		t.Fatal(overview)
 	}
 	host.check(t, &hostv2.ListMachinesRequest{})
-	host.check(t, &hostv2.ListAgentsRequest{})
+	host.check(t, &hostv2.ListAgentsRequest{Machine: "local"})
 	var result struct{ Agents []personal.ChatAgent }
 	call("agents?id=one&id=term&id=three", nil, 200, &result)
 	host.check(t, &hostv2.ListAgentsRequest{IncludeUnmanaged: true, IncludeFinished: true})

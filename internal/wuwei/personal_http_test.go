@@ -3,7 +3,7 @@ package wuwei
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
+
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,9 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zalando/go-keyring"
 	"wuwei.local/app/internal/acp"
-	"wuwei.local/app/internal/auxiliary"
+
 	"wuwei.local/app/internal/personal"
 )
 
@@ -78,7 +77,7 @@ func TestPersonalHTTPConfigAndInit(t *testing.T) {
 		GitStatus   GitStatus `json:"git_status"`
 	}
 	call("config", nil, 200, &state)
-	if state.Initialized || state.Config.DefaultTier != "deep" || len(state.Config.IgnoredPaths) != 2 {
+	if state.Initialized || state.Config.Models("local").Bot.Provider != "codex" || len(state.Config.IgnoredPaths) != 2 {
 		t.Fatalf("defaults %+v", state)
 	}
 	call("context", nil, 200, nil)
@@ -86,7 +85,7 @@ func TestPersonalHTTPConfigAndInit(t *testing.T) {
 	call("config", map[string]any{"default_tier": "bogus"}, 400, nil)
 	call("config", map[string]any{"ignored_paths": []string{"../outside"}}, 400, nil)
 	call("config", map[string]any{"typo": true}, 400, nil)
-	call("config", map[string]any{"model": "custom", "auto_sync": true}, 200, nil)
+	call("config", map[string]any{"machines": map[string]personal.MachineModels{"node": {Bot: personal.Engine{Provider: "claude", Model: "custom"}, Agent: personal.Engine{Provider: "agy"}}}, "auto_sync": true}, 200, nil)
 	memory := t.TempDir()
 	call("init", map[string]any{"dir": memory}, 200, nil)
 	call("config", nil, 200, &state)
@@ -94,8 +93,8 @@ func TestPersonalHTTPConfigAndInit(t *testing.T) {
 		t.Fatal("bound without request")
 	}
 	call("init", map[string]any{"dir": memory, "bind": true}, 200, nil)
-	call("config", map[string]any{"default_tier": "fast"}, 200, &state)
-	if !state.Initialized || state.Config.MemoryRoot != memory || state.Config.DefaultTier != "fast" || state.GitStatus.IsRepo || !state.Config.AutoSync || state.Config.Model != "custom" {
+	call("config", map[string]any{"auto_sync": true}, 200, &state)
+	if !state.Initialized || state.Config.MemoryRoot != memory || state.GitStatus.IsRepo || !state.Config.AutoSync || state.Config.Models("node").Bot.Model != "custom" {
 		t.Fatalf("binding %+v", state)
 	}
 	if cfg, err := personal.LoadConfig(h.stateDir); err != nil || cfg.MemoryRoot != memory {
@@ -104,10 +103,10 @@ func TestPersonalHTTPConfigAndInit(t *testing.T) {
 	call("sync", struct{}{}, 409, nil)
 	call("run-skill", map[string]any{"skill_id": "no-such-skill"}, 404, nil)
 	call("run-skill", map[string]any{"skill_id": "daily-briefing", "tier": "other"}, 400, nil)
-	for id, tier := range map[string]string{"personal-memory": "fast", "daily-briefing": "deep"} {
+	for _, id := range []string{"personal-memory", "daily-briefing"} {
 		var result personalRunResult
-		call("run-skill", map[string]any{"skill_id": id}, 409, &result)
-		if result.Tier != tier || result.SkillID != id || result.Error == "" || result.DraftPath != "" {
+		call("run-skill?bot=offline", map[string]any{"skill_id": id}, 409, &result)
+		if result.SkillID != id || result.Error == "" || result.DraftPath != "" {
 			t.Fatalf("missing provider %+v", result)
 		}
 	}
@@ -165,33 +164,14 @@ func TestPersonalHTTPSkillsAndContext(t *testing.T) {
 	}
 }
 
-func TestPersonalHTTPFastPreview(t *testing.T) {
-	keyring.MockInit()
+func TestPersonalHTTPBotPreview(t *testing.T) {
 	h := testLibrary(t, nil, "", false)
 	call := personalTestAPI(t, h)
 	var prompt string
-	previous := http.DefaultTransport
-	t.Cleanup(func() { http.DefaultTransport = previous })
-	http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		defer r.Body.Close()
-		w := httptest.NewRecorder()
-		var req struct {
-			Model    string
-			Messages []struct{ Role, Content string }
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Model != "fast-test" || r.URL.Path != "/v1/chat/completions" || len(req.Messages) != 2 || r.Header.Get("Authorization") != "Bearer fake-key" {
-			return nil, fmt.Errorf("bad model request %+v %v", req, err)
-		}
-		prompt = req.Messages[1].Content
-		fmt.Fprint(w, `{"choices":[{"message":{"content":"# Draft\n\nA preference."}}]}`)
-		return w.Result(), nil
-	})
-	if _, err := auxiliary.NewAssistant(h.activeRoot).Save(h.activeRoot(), "https://model.test/v1", "fast-test", "fake-key"); err != nil {
-		t.Fatal(err)
-	}
+	chatModel(t, h, func(raw string) string { prompt = raw; return "# Draft\n\nA preference." })
 	memory := t.TempDir()
 	call("init", map[string]any{"dir": memory, "bind": true}, 200, nil)
-	if raw := call("config", map[string]any{"ignored_paths": []string{"profile/secret.md", "private/"}}, 200, nil); !strings.Contains(raw, `"default_tier":"fast"`) || strings.Contains(raw, "fake-key") {
+	if raw := call("config", map[string]any{"ignored_paths": []string{"profile/secret.md", "private/"}}, 200, nil); strings.Contains(raw, "default_tier") || strings.Contains(raw, "fake-key") {
 		t.Fatal(raw)
 	}
 	writeLibraryFile(t, memory, "profile/identity.md", "my profile")
@@ -213,7 +193,7 @@ func TestPersonalHTTPFastPreview(t *testing.T) {
 		}
 		var res personalRunResult
 		call("run-skill", req, 200, &res)
-		if res.Tier != "fast" || res.Output != "# Draft\n\nA preference." || (res.DraftPath != "") != tc.save || res.DraftError != "" {
+		if res.Output != "# Draft\n\nA preference." || (res.DraftPath != "") != tc.save || res.DraftError != "" {
 			t.Fatalf("result %+v", res)
 		}
 		if tc.save {
@@ -255,11 +235,11 @@ func TestPersonalHTTPDeepPreview(t *testing.T) {
 	}
 	memory := t.TempDir()
 	call("init", map[string]any{"dir": memory, "bind": true}, 200, nil)
-	call("config", map[string]any{"model": "sample-model"}, 200, nil)
+	call("config", map[string]any{"machines": map[string]personal.MachineModels{"local": {Bot: personal.Engine{Provider: "codex", Model: "sample-model"}, Agent: personal.Engine{Provider: "claude"}}}}, 200, nil)
 	var res personalRunResult
 	call("run-skill", map[string]any{"skill_id": "daily-briefing", "input": "today's plan"}, 200, &res)
 	// The local Herdr peer echoes only stdin.
-	if res.Tier != "deep" || !strings.Contains(res.Output, "today's plan") || !strings.Contains(res.Output, "每日简报") || res.DraftPath == "" || strings.Contains(res.Output, memory) {
+	if !strings.Contains(res.Output, "today's plan") || !strings.Contains(res.Output, "每日简报") || res.DraftPath == "" || strings.Contains(res.Output, memory) {
 		t.Fatalf("result %+v", res)
 	}
 }

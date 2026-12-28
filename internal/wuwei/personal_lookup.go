@@ -106,13 +106,13 @@ func (h *libraryHost) personalAgents(w http.ResponseWriter, r *http.Request, cfg
 	root := h.activeRoot()
 	turn := personalTurn{root: root, cfg: cfg, dir: h.personalChatDir(root), lookupAllowed: r.URL.Query().Get("links") == "1"}
 	info := &hostSummary{}
-	// The @ picker requests the live Herdr roster across all connected machines.
+	// Project assignment uses the whole roster. The bot picker supplies its machine.
 	// Existing history cards ask for specific IDs, including finished sessions.
 	herdr := r.URL.Query().Get("herdr") == "1"
 	roster := herdr && len(ids) == 0
 	found := map[string]*hostv2.AgentInstance{}
 	if roster || len(ids) > 2 {
-		list, err := c.ListAgents(ctx, &hostv2.ListAgentsRequest{IncludeUnmanaged: !herdr, IncludeFinished: !roster})
+		list, err := c.ListAgents(ctx, &hostv2.ListAgentsRequest{Machine: r.URL.Query().Get("bot"), IncludeUnmanaged: !herdr, IncludeFinished: !roster})
 		if err != nil {
 			apiError(w, http.StatusServiceUnavailable, errHostUnavailable)
 			return
@@ -406,8 +406,8 @@ func (t *personalTurn) lookup(h *libraryHost, plan personalLookup) (*personalEvi
 	out := &personalEvidence{}
 	if plan.Host != "" {
 		out.Checked = append(out.Checked, "host")
-		done := h.personalRuntime.beginTool(t, "host_"+plan.Host)
-		info, err := h.hostSnapshot(t.ctx, plan.Host, plan.AgentID)
+		done := t.runtime(h).beginTool(t, "host_"+plan.Host)
+		info, err := h.hostSnapshot(t.ctx, t.machine, plan.Host, plan.AgentID)
 		done(err)
 		if err != nil {
 			out.Unavailable = append(out.Unavailable, "host")
@@ -422,8 +422,8 @@ func (t *personalTurn) lookup(h *libraryHost, plan personalLookup) (*personalEvi
 		return out, nil
 	}
 	if plan.Tasks || plan.Query != "" || plan.Current || plan.Note != "" {
-		h.personalRuntime.phase(t, "notes")
-		done := h.personalRuntime.beginTool(t, "vault_lookup")
+		t.runtime(h).phase(t, "notes")
+		done := t.runtime(h).beginTool(t, "vault_lookup")
 		err := t.vaultEvidence(h, plan, out)
 		done(err)
 		if err != nil {
@@ -431,9 +431,9 @@ func (t *personalTurn) lookup(h *libraryHost, plan personalLookup) (*personalEvi
 		}
 	}
 	if plan.Memory != "" || plan.Decisions {
-		h.personalRuntime.phase(t, "memory")
+		t.runtime(h).phase(t, "memory")
 		out.Checked = append(out.Checked, "confirmed_memories")
-		done := h.personalRuntime.beginTool(t, "memory_recall")
+		done := t.runtime(h).beginTool(t, "memory_recall")
 		rows, limited, err := personal.Recall(t.ctx, t.cfg, plan.Memory, plan.Decisions)
 		done(err)
 		if err != nil || t.cfg.MemoryRoot == "" {

@@ -7,7 +7,7 @@ import {nodeColor, nodeColorIndex, nodeColors, typeColor} from '../src/globalTyp
 test('only known palette IDs are restored from local preferences', () => {
   for (const id of Object.keys(palettes)) assert.equal(parsePalette(id), id)
   for (const id of [undefined, '', 'system', 'dark', 'removed', '__proto__', 'constructor']) {
-    assert.equal(parsePalette(id), 'silver35')
+    assert.equal(parsePalette(id), 'affect')
   }
 })
 

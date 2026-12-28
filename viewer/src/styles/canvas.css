@@ -44,7 +44,7 @@
   --mini-right: 16px;
   --mini-width: 148px;
   position: absolute;
-  inset: calc(-1 * var(--bar-height)) 0 0;
+  inset: 0;
   overflow: clip;
   background-color: var(--graph);
 }
@@ -83,10 +83,10 @@
 .global-plot[data-reading=true] :is(.global-gl, .global-stage, .global-grid) { opacity: 0.22; }
 .global-plot[data-reading=true][data-hovered=true] :is(.global-gl, .global-stage) { opacity: 0.72; }
 
-/* Floating canvas dock & toolbar */
+/* Floating canvas dock & toolbar — affectUI Clean micro-hairline lift */
 .global-camera, .global-progress, .minimap, .note-outline, .walk-dock, .canvas-tools {
-  background: var(--raised);
-  box-shadow: 0 0 0 1px var(--line), var(--shadow-med);
+  background: var(--paper);
+  box-shadow: var(--shadow-med);
 }
 .canvas-toolbar, .global-progress, .minimap {
   position: absolute;
@@ -361,12 +361,12 @@
 
 .note-outline {
   position: absolute;
-  top: calc(var(--bar-height) + 12px);
+  top: 12px;
   right: 14px;
   z-index: 2;
   display: flex;
   flex-direction: column;
-  max-height: min(520px, calc(100% - var(--bar-height) - 140px));
+  max-height: min(520px, calc(100% - 140px));
   padding: 3px;
   border-radius: var(--r-md);
   color: var(--text);
@@ -441,8 +441,8 @@
   overflow: hidden;
   contain: layout paint style;
   color: var(--ink);
-  background: var(--paper);
-  box-shadow: 0 0 0 1px var(--line), var(--shadow-low);
+  background: var(--surface-canvas);
+  box-shadow: var(--shadow-card);
 }
 .walk-card[data-active=false]:not(.terminal-card, :focus-within, [data-dragging], :has(.source-editor, .inline-source, .diagram)) {
   content-visibility: auto;
@@ -450,7 +450,7 @@
 .walk-card[data-dragging=true] { will-change: transform; }
 .walk-card[data-active=true] {
   z-index: 1;
-  box-shadow: 0 0 0 1px var(--line-strong), var(--shadow-med);
+  box-shadow: var(--shadow-med);
 }
 .walk-card[data-tab-drop-target=true] { box-shadow: inset 0 0 0 1.5px var(--accent), var(--elev); }
 .walk-card[data-tab-drop-target=true] .card-tab-strip { background: var(--selected); }
@@ -477,7 +477,7 @@
   height: 36px;
   padding: 0 6px 0 12px;
   border-bottom: 1px solid var(--hairline);
-  background: var(--sidebar);
+  background: var(--surface-canvas);
   cursor: grab;
   touch-action: none;
 }
@@ -518,7 +518,7 @@
   height: 30px;
   padding-right: 4px;
   border-bottom: 1px solid var(--hairline);
-  background: var(--sidebar);
+  background: var(--surface-subtle);
 }
 .card-tab-strip .card-tabs {
   position: relative;

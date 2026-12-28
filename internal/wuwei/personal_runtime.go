@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -15,7 +16,58 @@ import (
 	"wuwei.local/app/internal/personal"
 )
 
-// The host owns one FIFO and one writer. The mutex orders disk commits,
+// Agent links belong to the vault. Only history, subscriptions and queues
+// belong to the pair (vault, machine).
+func botDir(dir, machine string) string {
+	if machine == "" || machine == "local" || dir == "" {
+		return dir
+	}
+	return filepath.Join(dir, "machines", fmt.Sprintf("%x", machine))
+}
+
+func (t *personalTurn) chatDir() string { return botDir(t.dir, t.machine) }
+func (t *personalTurn) runtime(h *libraryHost) *personalRuntime {
+	if t.rt != nil {
+		return t.rt
+	}
+	return &h.personalRuntime
+}
+
+func (h *libraryHost) botRuntime(name string) *personalRuntime {
+	if name == "local" {
+		return &h.personalRuntime
+	}
+	h.botMu.Lock()
+	defer h.botMu.Unlock()
+	if h.bots == nil {
+		h.bots = map[string]*personalRuntime{}
+	}
+	if h.bots[name] == nil {
+		h.bots[name] = &personalRuntime{}
+	}
+	return h.bots[name]
+}
+
+// Keep new subscriptions outside the vault switch until the new root is published.
+func (h *libraryHost) detachBots() func() {
+	h.botMu.Lock()
+	all := []*personalRuntime{&h.personalRuntime}
+	for _, rt := range h.bots {
+		all = append(all, rt)
+	}
+	for _, rt := range all {
+		rt.mu.Lock()
+		rt.detachLocked(h.ctx)
+	}
+	return func() {
+		for _, rt := range all {
+			rt.mu.Unlock()
+		}
+		h.botMu.Unlock()
+	}
+}
+
+// Each machine owns one FIFO and one writer. The mutex orders disk commits,
 // subscription snapshots and broadcasts. Neither model nor network I/O holds it.
 type personalRuntime struct {
 	mu            sync.Mutex
@@ -116,7 +168,7 @@ func (rt *personalRuntime) broadcastLocked(event string, data any) {
 }
 
 func (h *libraryHost) enqueuePersonal(t *personalTurn) (personalAccepted, error) {
-	rt := &h.personalRuntime
+	rt := t.runtime(h)
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if err := t.check(h); err != nil {
@@ -126,7 +178,7 @@ func (h *libraryHost) enqueuePersonal(t *personalTurn) (personalAccepted, error)
 		return personalAccepted{}, errChatSave
 	}
 	if !rt.loaded {
-		if _, err := rt.snapshotLocked(t.dir); err != nil {
+		if _, err := rt.snapshotLocked(t.chatDir()); err != nil {
 			return personalAccepted{}, err
 		}
 	}
@@ -134,7 +186,7 @@ func (h *libraryHost) enqueuePersonal(t *personalTurn) (personalAccepted, error)
 	if rt.active != nil {
 		t.user.Status = "queued"
 	}
-	messages, err := personal.AppendChatMessages(t.dir, t.user)
+	messages, err := personal.AppendChatMessages(t.chatDir(), t.user)
 	var duplicate *personal.DuplicateChatRequest
 	if errors.As(err, &duplicate) {
 		user := duplicate.User
@@ -158,15 +210,14 @@ func (h *libraryHost) enqueuePersonal(t *personalTurn) (personalAccepted, error)
 		rt.queue = append(rt.queue, t)
 		rt.broadcastLocked("state", rt.stateLocked())
 	}
-	h.startPersonalWorkerLocked()
+	h.startPersonalWorkerLocked(rt)
 	return personalAccepted{rt.stateLocked(), t.user.Status, t.user, messages}, nil
 }
 
-func (h *libraryHost) startPersonalWorkerLocked() {
-	rt := &h.personalRuntime
+func (h *libraryHost) startPersonalWorkerLocked(rt *personalRuntime) {
 	if rt.active != nil && rt.pending == nil && !rt.worker {
 		rt.worker = true
-		go h.runPersonalQueue()
+		go h.runPersonalQueue(rt)
 	}
 }
 
@@ -210,8 +261,7 @@ func (rt *personalRuntime) deltaLocked(text string) {
 	rt.broadcastLocked("delta", map[string]string{"turn_id": rt.active.user.ID, "delta": text})
 }
 
-func (h *libraryHost) runPersonalQueue() {
-	rt := &h.personalRuntime
+func (h *libraryHost) runPersonalQueue(rt *personalRuntime) {
 	for {
 		rt.mu.Lock()
 		t := rt.active
@@ -235,7 +285,7 @@ func (h *libraryHost) runPersonalQueue() {
 func (h *libraryHost) completePersonal(t *personalTurn, reply chatReply, skills []personal.TriggeredSkill, err error) error {
 	h.personalMu.Lock()
 	defer h.personalMu.Unlock()
-	rt := &h.personalRuntime
+	rt := t.runtime(h)
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	// Stop, clear or a vault switch may have already committed this turn.
@@ -328,7 +378,11 @@ func (rt *personalRuntime) finishLocked(parent context.Context, status string, m
 		if msg != nil {
 			msg.ID, msg.TurnID, msg.Role = rand.Text(), t.user.ID, "assistant"
 			msg.Tools = rt.finishedTools()
-			msg.Time, msg.Mode, msg.Tier = chatTime(), t.user.Mode, t.tier
+			msg.Time, msg.Mode, msg.BotMachine = chatTime(), t.user.Mode, t.machine
+			if !msg.HostSnapshot && t.run != nil {
+				engine := t.cfg.Models(t.machine).Bot
+				msg.BotEngine = &engine
+			}
 			commit.reply = []personal.ChatMessage{*msg}
 		}
 	} else {
@@ -344,7 +398,7 @@ func (rt *personalRuntime) finishLocked(parent context.Context, status string, m
 	} else if len(queue) > 0 {
 		commit.statuses[queue[0].user.ID] = "running"
 	}
-	messages, err := personal.UpdateChat(t.dir, commit.statuses, commit.reply...)
+	messages, err := personal.UpdateChat(t.chatDir(), commit.statuses, commit.reply...)
 	if err != nil {
 		rt.pending = commit
 		if rt.cancelActive != nil {
@@ -393,7 +447,7 @@ func (h *libraryHost) personalCancelQueued(w http.ResponseWriter, r *http.Reques
 	}
 	// Promotion to the active turn uses the same lock. A delayed cancel
 	// must never be interpreted as a stop, even for the same ID.
-	rt := &h.personalRuntime
+	rt := h.botRuntime(botMachine(r))
 	rt.mu.Lock()
 	i := slices.IndexFunc(rt.queue, func(t *personalTurn) bool { return t.user.ID == req.TurnID })
 	if i < 0 {
@@ -402,7 +456,7 @@ func (h *libraryHost) personalCancelQueued(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	t := rt.queue[i]
-	messages, err := personal.UpdateChat(t.dir, map[string]string{req.TurnID: "stopped"})
+	messages, err := personal.UpdateChat(t.chatDir(), map[string]string{req.TurnID: "stopped"})
 	if err != nil {
 		rt.mu.Unlock()
 		chatStorageError(w, err)
@@ -430,7 +484,7 @@ func (h *libraryHost) personalStop(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength != 0 && !agentBody.decode(w, r, &req) {
 		return
 	}
-	rt := &h.personalRuntime
+	rt := h.botRuntime(botMachine(r))
 	rt.mu.Lock()
 	if req.TurnID != nil && (rt.active == nil || rt.active.user.ID != *req.TurnID) {
 		rt.mu.Unlock()
@@ -439,7 +493,7 @@ func (h *libraryHost) personalStop(w http.ResponseWriter, r *http.Request) {
 	}
 	err := rt.finishLocked(h.ctx, "stopped", nil, req.ClearQueue)
 	if err == nil {
-		h.startPersonalWorkerLocked()
+		h.startPersonalWorkerLocked(rt)
 	}
 	rt.mu.Unlock()
 	if err != nil {
@@ -456,7 +510,7 @@ func (rt *personalRuntime) detachLocked(ctx context.Context) {
 		if rt.detached == nil {
 			rt.detached = make(map[string]*personalCommit)
 		}
-		rt.detached[rt.active.dir] = rt.pending
+		rt.detached[rt.active.chatDir()] = rt.pending
 		rt.resetLocked()
 	}
 	for ch := range rt.subscribers {
@@ -468,19 +522,18 @@ func (rt *personalRuntime) detachLocked(ctx context.Context) {
 
 // Both transports subscribe under the snapshot lock so the first update
 // cannot slip between reading the history and installing the subscriber.
-func (h *libraryHost) subscribePersonal() (string, <-chan string, func(), error) {
-	return h.subscribePersonalRoot(nil)
-}
-
-func (h *libraryHost) subscribePersonalRoot(expected *string) (string, <-chan string, func(), error) {
-	rt := &h.personalRuntime
+func (h *libraryHost) subscribePersonalRoot(expected *string, machine string) (string, <-chan string, func(), error) {
+	if !personal.ValidMachine(machine) {
+		return "", nil, nil, errors.New("无效的机器名")
+	}
+	rt := h.botRuntime(machine)
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	root, err := h.chatRoot(expected)
 	if err != nil {
 		return "", nil, nil, err
 	}
-	snapshot, err := rt.snapshotLocked(h.personalChatDir(root))
+	snapshot, err := rt.snapshotLocked(botDir(h.personalChatDir(root), machine))
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -502,7 +555,7 @@ func (h *libraryHost) personalEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
-	frame, updates, off, err := h.subscribePersonalRoot(chatQueryRoot(r))
+	frame, updates, off, err := h.subscribePersonalRoot(chatQueryRoot(r), botMachine(r))
 	if err != nil {
 		chatStorageError(w, err)
 		return

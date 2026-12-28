@@ -1,4 +1,4 @@
-runtime: {tier: deep, autonomy: preview}
+runtime: {autonomy: preview}
 collaboration:
   mode: research
   label: 研读与整理

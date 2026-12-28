@@ -41,6 +41,12 @@ const click = async (selector: string, text = '') => {
   await act(async () => button.click())
   await tick()
 }
+const selectMachine = async (label: string) => {
+  await click('.mdeck-machine-select .ui-selc__trigger')
+  const option = Array.from(document.querySelectorAll<HTMLElement>('.ui-selc__option')).find(o => o.textContent?.includes(label))!
+  await act(async () => option.click())
+  await tick()
+}
 const tick = (ms = 32) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 async function resize(narrow: boolean) {
   await act(async () => { media.matches = narrow; media.dispatchEvent(new Event('change')) })
@@ -132,11 +138,12 @@ test('narrow vault starts with all sessions, filters counts by machine, and keep
   expect(requests).not.toContain('/api/graph')
   expect(el('.mobile-tabs [aria-current]').textContent).toContain('会话')
   expect(el('.mobile-connection').textContent).toContain('3 台在线')
-  expect(buttons('.mobile-counts button').map(b => b.textContent)).toEqual(['2待处理','1运行中','2已完成','5全部'])
-  expect(el('.mobile-switch .mobile-badge').textContent).toBe('1')
-  await click('.mobile-counts button','待处理')
+  expect(buttons('.mdeck-filters button').map(b => b.textContent)).toEqual(['全部5','待处理2','运行中1','已完成2'])
+  expect(el('.mdeck-spotlight').textContent).toContain('需要你处理')
+  expect(el('.mobile-switch .ui-segc__count').textContent).toBe('1')
+  await click('.mdeck-filters button','待处理')
   expect(buttons('.mobile-row')).toHaveLength(2)
-  await click('.mobile-machines button','ykmac-mini')
+  await selectMachine('ykmac-mini')
   expect(buttons('.mobile-row')).toHaveLength(1)
   expect(el('.mobile-row').textContent).toContain('ykmac-mini/t34')
   expect(el('.mobile-row').textContent).not.toContain('ykmac-mini/ykmac-mini')
@@ -145,8 +152,21 @@ test('narrow vault starts with all sessions, filters counts by machine, and keep
   expect(el('.mobile-row').dataset.unread).toBe('true')
   expect(document.body.textContent).not.toContain('开启浏览器通知')
   await click('.mobile-switch button','全部标为已读')
-  expect(el('.mobile-switch .mobile-badge')).toBeNull()
+  expect(el('.mobile-switch .ui-segc__count')).toBeNull()
   expect(JSON.parse(localStorage.getItem('wuwei.inbox.v1./work')!).events[0].read).toBe(true)
+})
+
+test('mobile spotlight highlights blocked runs, folds extras, and never fires permission keys from home', async () => {
+  await render()
+  expect(el('.mdeck-spotlight').textContent).toContain('需要你处理')
+  expect(el('.mdeck-spotlight-fold').dataset.open).toBe('false')
+  await click('.mdeck-spotlight-more')
+  expect(el('.mdeck-spotlight-fold').dataset.open).toBe('true')
+  expect(buttons('.mdeck-spotlight-mini')).toHaveLength(1)
+  expect(inputRequest).not.toHaveBeenCalled()
+  await click('.mdeck-spotlight-actions button', '立即处理')
+  expect(el('.mobile-session')).not.toBeNull()
+  expect(inputRequest).not.toHaveBeenCalled()
 })
 
 async function launchField(selector: string, value: string) {
@@ -168,7 +188,7 @@ function newShell(machine = 'ykmac-mini') {
 
 test('directory hints wait for typing, descend on the selected host and never execute shell input', async () => {
   await render()
-  await click('.mobile-machines button','ykmac-mini')
+  await selectMachine('ykmac-mini')
   await click('.mobile-new')
   directoryRequest.mockResolvedValueOnce(Response.json({dir:'/Users/user/', names:['Work Space','work 中文'], more:true}))
     .mockResolvedValueOnce(Response.json({dir:'/Users/user/work 中文/', names:['src'], more:false}))
@@ -207,7 +227,7 @@ test('directory hints preserve Windows roots, block UNC lookups and cancel on de
     {name:'win',transport:'ws',os:'windows',state:'connected',connected_ms:2300},
   ]})
   await render()
-  await click('.mobile-machines button','win')
+  await selectMachine('win')
   await click('.mobile-new')
   directoryRequest.mockResolvedValueOnce(Response.json({dir:'D:\\',names:['Work'],more:false}))
   await launchField('label:nth-of-type(2) input','\\\\server\\folder')
@@ -238,7 +258,7 @@ test('directory hints preserve Windows roots, block UNC lookups and cancel on de
 
 test('directory errors allow retry, going up and manual absolute paths', async () => {
   await render()
-  await click('.mobile-machines button','ykmac-mini')
+  await selectMachine('ykmac-mini')
   await click('.mobile-new')
   directoryRequest.mockRejectedValueOnce(Error('unavailable'))
   await launchField('label:nth-of-type(2) input','/tmp/private/')
@@ -262,7 +282,7 @@ test('mobile starts a shell on the filtered machine, submits one line to its exa
     items.push(item)
     return item.terminal
   })
-  await click('.mobile-machines button','ykmac-mini')
+  await selectMachine('ykmac-mini')
   await click('.mobile-new')
   expect(el('.mobile-launch select').value).toBe('ykmac-mini')
   await click('.mobile-paths button', '/work/project')
@@ -283,8 +303,8 @@ test('mobile starts a shell on the filtered machine, submits one line to its exa
   await click('.mobile-compose button')
   expect(inputRequest).toHaveBeenLastCalledWith(expect.objectContaining({terminal:'ykmac-mini/t42', text:'pwd'}))
   await click('.mobile-back')
-  expect(el('.mobile-machines [aria-pressed=true]').textContent).toBe('ykmac-mini')
-  expect(el('.mobile-counts [aria-pressed=true]').textContent).toContain('全部')
+  expect(el('.mdeck-machine-select .ui-selc__value').textContent).toBe('ykmac-mini')
+  expect(el('.mdeck-filters [aria-checked=true]').textContent).toContain('全部')
 })
 
 test('mobile requires a destination, clears machine-specific input, and can open a server shell without typing', async () => {
@@ -316,7 +336,7 @@ test('mobile accepts Windows paths and never silently retargets a disconnected m
     {name:'win', transport:'ws', os:'windows', state:'connected'},
   ]})
   await render()
-  await click('.mobile-machines button','win')
+  await selectMachine('win')
   await click('.mobile-new')
   await launchField('label:nth-of-type(2) input', 'D:\\My Projects')
   await launchField('label:last-child input', 'dir')
@@ -360,7 +380,7 @@ test('mobile preserves an unacknowledged first command for manual retry on the s
     return item.terminal
   })
   inputRequest.mockRejectedValueOnce(new Error('disconnected'))
-  await click('.mobile-machines button','ykmac-mini')
+  await selectMachine('ykmac-mini')
   await click('.mobile-new')
   await launchField('label:last-child input','cd work')
   await click('.mobile-launch .primary-button')
@@ -373,7 +393,7 @@ test('mobile preserves an unacknowledged first command for manual retry on the s
 
 test('detail stops following a reused address and returns to the filtered list', async () => {
   await render()
-  await click('.mobile-machines button','ykmac-mini')
+  await selectMachine('ykmac-mini')
   await click('.mobile-row','Review release')
   const detail = el('.mobile-detail')
   expect(detail.textContent).not.toContain('/work/project')
@@ -392,7 +412,7 @@ test('detail stops following a reused address and returns to the filtered list',
   expect(requests.some(p => /agent\/(start|herdr\/(watch|keys))/.test(p))).toBe(false)
   await click('.mobile-back')
   expect(el('.mobile-detail')).toBeNull()
-  expect(el('.mobile-machines [aria-pressed=true]').textContent).toContain('ykmac-mini')
+  expect(el('.mdeck-machine-select .ui-selc__value').textContent).toContain('ykmac-mini')
 })
 
 test('task link embeds ProjectHub without moving focus, and opens task notes in the reader', async () => {
@@ -497,7 +517,7 @@ test('explicit inbox link opens notifications and prompts only by user action in
     constructor(...args: unknown[]) { notify(...args) }
   })
   await render('/?view=inbox')
-  expect(el('.mobile-switch [aria-pressed=true]').textContent).toContain('通知')
+  expect(el('.mobile-switch [aria-checked=true]').textContent).toContain('通知')
   expect(requestPermission).not.toHaveBeenCalled()
   await click('.mobile-actions button','开启浏览器通知')
   expect(requestPermission).toHaveBeenCalledOnce()
@@ -511,16 +531,18 @@ test('explicit inbox link opens notifications and prompts only by user action in
   expect(notify).toHaveBeenCalledOnce()
 })
 
-test('offline errors retry without dropping unread history', async () => {
+test('offline status allows retry without dropping unread history', async () => {
   await render()
   offline = true
   await click('.mobile-header [aria-label="刷新"]')
-  expect(el('.mobile-error').textContent).toContain('上次结果')
+  expect(el('.mobile-availability').textContent).toContain('上次结果')
   expect(el('.mobile-connection').textContent).toContain('已断开')
+  expect(document.querySelector('.mobile-error[role=alert]')).toBeNull()
+  expect(el('.mobile-row').dataset.offline).toBe('true')
   offline = false
-  await click('.mobile-error button')
-  expect(el('.mobile-error')).toBeNull()
-  expect(el('.mobile-switch .mobile-badge').textContent).toBe('1')
+  await click('.mobile-availability button')
+  expect(el('.mobile-availability')).toBeNull()
+  expect(el('.mobile-switch .ui-segc__count').textContent).toBe('1')
 })
 
 test('insecure pages omit the browser opt-in and keep diagnostics in the status view', async () => {
@@ -542,7 +564,7 @@ test('connection panel counts live sessions across machines and opens a filtered
   expect(buttons('.machine-open').map(b => b.textContent)).toEqual(['vm2 个活动终端', 'ykmac-mini1 个活动终端', 'yk-30 个活动终端'])
   await click('.machine-open', 'ykmac-mini')
   expect(el('.mobile-detail')).toBeNull()
-  expect(el('.mobile-machines [aria-pressed=true]').textContent).toContain('ykmac-mini')
+  expect(el('.mdeck-machine-select .ui-selc__value').textContent).toContain('ykmac-mini')
   expect(buttons('.mobile-row')).toHaveLength(1)
 })
 
@@ -1051,7 +1073,7 @@ test('Android uses the notification worker and taps open the feed from another t
     expect(el('.global-plot')).toBeTruthy()
     await act(async () => { worker.dispatchEvent(new MessageEvent('message',{data:'wuwei:open-inbox'})) })
     await tick()
-    expect(el('.mobile-switch [aria-pressed=true]').textContent).toContain('通知')
+    expect(el('.mobile-switch [aria-checked=true]').textContent).toContain('通知')
     expect(el('.mobile-row').textContent).toContain('codex')
   } finally { Reflect.deleteProperty(navigator, 'serviceWorker') }
 })
@@ -1399,7 +1421,7 @@ test.each(['disconnected','exited','replaced','offline','removed'])('%s disables
   expect(inputRequest).not.toHaveBeenCalled()
 })
 
-test('detailed calls show one compact row per ID and expand redacted input and results across polls', async () => {
+test('tool rows fold when completed and can reopen with redacted input and results', async () => {
   items[1].terminal.status = execution.agent.state = 'working'
   execution.observed_ms = 5500
   execution.events = [{at:2000,kind:'tool',state:'started',call_id:'a',title:'exec_command'}]
@@ -1459,6 +1481,8 @@ test('detailed calls show one compact row per ID and expand redacted input and r
   execution.tools[1] = {...execution.tools[1], state:'completed', completed_ms:6000, output:'file contents'}
   await tick(2600)
   await tick()
+  expect(el('.console-call:nth-child(2) .console-toggle').getAttribute('aria-expanded')).toBe('false')
+  await click('.console-toggle', 'src/App.tsx')
   expect(el('.console-call:nth-child(2) .console-detail')?.textContent).toContain('file contents')
   expect(inputRequest).not.toHaveBeenCalled()
 })
@@ -1688,7 +1712,8 @@ test('desktop HerdrActivity keeps its grouped timeline, original labels and dura
   expect(buttons('.execution-events li')).toHaveLength(4)
   expect(el('.execution-events').textContent).toContain('工作中')
   expect(el('.execution-events').textContent).toContain('exec 调用完成')
-  expect(el('.tool-toggle').textContent).toContain('run_commandgit status446 ms')
+  expect(el('.ui-tclc__head').textContent).toContain('run_command')
+  expect(el('.ui-tclc__head').textContent).toContain('git status')
   expect(el('.console-activity')).toBeNull()
   await click('.herdr-activity-toggle')
   expect(el('.execution-events')).toBeNull()

@@ -8,6 +8,7 @@ import {ConsoleCode, ConsoleMarkdown} from './ConsoleMarkdown'
 import {Icon} from './Icon'
 import {tr} from './i18n'
 import {SessionState, sessionState} from './PersonalSessions'
+import {ToolCallCard} from './ui'
 
 export function activityTime(ms: number) {
   return new Date(ms).toTimeString().slice(0, 8)
@@ -201,29 +202,24 @@ function ActivityGroup({events, tone, compact, toolsOnly, observed, children: su
 }
 
 function ToolRow({tool, elapsed}: {tool: PersonalToolCall; elapsed?: number}) {
-  const [open, setOpen] = useState(false)
-  const id = useId()
   const {name, state, summary, args, output, started_ms: started} = tool
-  const failed = state === 'failed'
-  const tone = failed ? 'error' : state === 'started' ? 'active' : state === 'stopped' ? 'stopped' : 'done'
-  const label = state === 'started' ? tr('运行中') : failed ? tr('失败') : state === 'stopped' ? tr('已停止') : tr('已完成')
-  const input = args || summary
+  const status = state === 'failed' ? 'error' : state === 'started' ? 'running' : 'success'
   const command = /^(Bash|exec|exec_command|run_command|shell)$/i.test(name)
-  return <li className="tool-row" data-tone={tone}>
-    <button type="button" className="tool-toggle" aria-expanded={open} aria-controls={open ? id : undefined}
-      aria-label={[label, name, summary, elapsed != null && duration(elapsed)].filter(Boolean).join(' · ')}
-      onClick={() => setOpen(v => !v)}>
-      <code title={name}>{name}</code>
-      <span title={summary}>{summary}</span>
-      {elapsed != null && <code>{duration(elapsed)}</code>}
-      <Icon name={open ? 'down' : 'right'} />
-    </button>
-    {open && <div id={id} className="tool-detail">
-      <div>{label}<time>{activityTime(started)}</time></div>
-      {input && <><div>{tr(command ? '命令' : '参数')}</div><pre>{input}</pre></>}
-      {output && <><div data-error={failed}>{tr(failed ? '错误' : '结果')}</div><pre data-error={failed}>{output}</pre></>}
-    </div>}
-  </li>
+  return (
+    <li className="tool-row" data-tone={state === 'failed' ? 'error' : state === 'started' ? 'active' : state === 'stopped' ? 'stopped' : 'done'}>
+      <ToolCallCard
+        name={name}
+        summary={summary}
+        icon={<Icon name={command ? 'terminal' : 'bolt'} />}
+        status={status}
+        args={args || undefined}
+        result={state === 'failed' ? undefined : output}
+        error={state === 'failed' ? (output || tr('{0} 调用失败', name)) : undefined}
+        startedAt={started || undefined}
+        duration={elapsed}
+      />
+    </li>
+  )
 }
 
 export function HerdrActivityParts({compact = false, toolsOnly, children: summary, observed}: {
@@ -460,14 +456,21 @@ function CopyTool({text}: {text: string}) {
 function ConsoleToolRow({tool, active, terminal}: {
   tool: ReturnType<typeof consoleTool>; active: boolean; terminal: () => void
 }) {
-  const [open, setOpen] = useState(false)
+  const [mode, setMode] = useState<'closed' | 'watching' | 'open' | 'folding'>('closed')
+  const open = mode === 'watching' || mode === 'open'
+  useEffect(() => {
+    const watching = mode === 'watching' && !active
+    if (!watching && mode !== 'folding') return
+    const timer = setTimeout(() => setMode(watching ? 'folding' : 'closed'), watching ? 180 : 210)
+    return () => clearTimeout(timer)
+  }, [mode, active])
   const id = useId()
   const {name, token, summary, sections, copy, output, failed, stopped, started, end} = tool
   const elapsed = end != null && end >= started ? shortDuration(end - started) : ''
   const error = failed && output?.trim().split(/\r?\n/, 1)[0]
   return <li className="console-call" data-tone={failed ? 'error' : active ? 'active' : 'done'}>
     <button type="button" className="console-toggle" aria-expanded={open} aria-controls={open ? id : undefined}
-      onClick={() => setOpen(v => !v)}>
+      onClick={() => setMode(open ? 'closed' : active ? 'watching' : 'open')}>
       <span className="console-token" title={name}>{token}</span>
       <span className="console-summary">{(open ? summary : tool.short) || name}</span>
       <span className="console-duration">
@@ -476,7 +479,8 @@ function ConsoleToolRow({tool, active, terminal}: {
       </span>
       {error && !open && <span className="console-error">{error}</span>}
     </button>
-    {open && <div className="console-detail" id={id}>
+    {mode !== 'closed' && <div className="console-tool-fold" inert={!open}>
+      <div><div className="console-detail" id={id}>
       <div className="console-meta">
         <time title={new Date(started).toLocaleString()}>{activityTime(started)}</time>
         <code>{name}</code>
@@ -489,6 +493,7 @@ function ConsoleToolRow({tool, active, terminal}: {
       {!sections.length && !output && <button className="console-terminal-link" type="button" onClick={terminal}>
         {tr('无详情记录 — 可切换到「终端」查看实时画面')} →
       </button>}
+      </div></div>
     </div>}
   </li>
 }

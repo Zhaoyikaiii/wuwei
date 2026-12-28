@@ -13,10 +13,12 @@ import {Modal} from './Search'
 import type {AgentController} from './useAgentCards'
 import type {MCPStatusController} from './useMCPStatus'
 import {useSessionDrafts} from './WorkspaceDrafts'
+import {agentLaunch, modelsFor} from './machineBot'
+import {MachineModelDialog, useMachineConfig} from './shell/MachineBar'
 
 type Props = {
   initial: string; group: string; agents: AgentController; mcp: MCPStatusController
-  inbox: ReturnType<typeof useHerdrInbox>; close: () => void; open: (row: InboxRow) => void
+  inbox: ReturnType<typeof useHerdrInbox>; close: () => void; open: (row: InboxRow, agent: boolean) => void
 }
 
 export function MobileNewSession({initial, group, agents, mcp, inbox, close, open}: Props) {
@@ -25,6 +27,10 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
   const [directory, setDirectory] = useState('')
   const [suggest, setSuggest] = useState(false)
   const [command, setCommand] = useState('')
+  const [agent, setAgent] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const config = useMachineConfig()
+  const engine = modelsFor(config.data?.config, machine || 'local').agent
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [created, setCreated] = useState<HerdrTerminal>()
@@ -37,7 +43,7 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
   const cwd = directory.trim()
   const windows = target?.os === 'windows'
   const invalid = cwd && target && !(windows ? /^(?:[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/i : /^\//).test(cwd)
-  const ready = !!target && !!groupId && !invalid && !busy && !mcp.error && agents.herdr?.available && (created || inbox.query.isSuccess)
+  const ready = (!agent || !!config.data) && !!target && !!groupId && !invalid && !busy && !mcp.error && agents.herdr?.available && (created || inbox.query.isSuccess)
   const paths = [...new Set(inbox.rows.flatMap(({terminal: t}) =>
     (t.machine || '') === machine && t.cwd ? [t.cwd] : []))].slice(0, 5)
 
@@ -48,10 +54,9 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
     setError('')
     let term = created
     try {
-      // Start a normal interactive shell. Directory changes and shell functions
-      // must affect the same PTY the user will keep typing into.
       if (!term) {
-        term = await agents.spawnTerminal({machine: machine || undefined, cwd: cwd || undefined})
+        term = await agents.spawnTerminal({machine: machine || undefined, cwd: cwd || undefined,
+          ...agent && agentLaunch(engine, command.trim())})
         setCreated(term)
       }
       const fresh = await inbox.query.refetch({throwOnError:true})
@@ -68,7 +73,9 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
         return
       }
       const [row] = inboxRows([item], groupId, [])
-      if (command.trim()) {
+      if (agent && command.trim()) {
+        drafts(mobileSessionKey(root, row)).update({sent: [{id:'initial', at: item.created_ms || Date.now(), text:command, pending:false}]})
+      } else if (command.trim()) {
         const draft = drafts(mobileSessionKey(root, row))
         // A delayed lookup or an unexpected prompt requires manual input.
         // Never automatically retry a command, even if its reply was lost.
@@ -82,7 +89,7 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
             : {text:command, delivery:{state:'error'}})
         }
       }
-      if (input.current) open(row)
+      if (input.current) open(row, agent)
     } catch (e) {
       setError(term ? tr('已创建 {0}，暂时无法确认终端身份。未发送命令。', term.address) : errorText(e))
     } finally {
@@ -92,12 +99,13 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
   }
 
   return <Modal title={tr('新建会话')} className="mobile-detail mobile-launch" close={() => { if (!busy) close() }}>
-    <header className="mobile-header">
+    <header className="mdeck-sheet-header mobile-header">
       <button type="button" className="mobile-back" disabled={busy} onClick={close}><Icon name="left" />{tr('返回')}</button>
       <strong>{tr('新建会话')}</strong>
       <span>{group}</span>
     </header>
     <div className="mobile-scroll">
+      <div className="mdeck-form-card">
       <fieldset disabled={busy || !!created}>
         <label>{tr('目标机器')}
           <select value={machine} onChange={event => {
@@ -109,6 +117,11 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
             {machine !== '*' && !target && <option value={machine} disabled>{machine || tr('服务端')} · {tr('已断开')}</option>}
           </select>
         </label>
+        <div className="mobile-kind" role="group" aria-label={tr('新建会话')}>
+          <button type="button" aria-pressed={!agent} onClick={() => {setAgent(false); setCommand('')}}>{tr('终端')}</button>
+          <button type="button" aria-pressed={agent} onClick={() => {setAgent(true); setCommand('')}}>Agent</button>
+          {target && <button type="button" onClick={() => setEditing(true)}>{tr('机器模型')}</button>}
+        </div>
         <label>{tr('工作目录（可选）')}
           <input ref={input} value={directory} disabled={!target} onFocus={() => setSuggest(true)}
             onChange={event => { setDirectory(event.target.value); setSuggest(true) }}
@@ -124,16 +137,18 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
           {paths.map(path => <button type="button" key={path} title={path} aria-pressed={path === cwd}
             onClick={() => { setDirectory(path === cwd ? '' : path); setSuggest(false) }}><code><bdi dir="ltr">{path}</bdi></code></button>)}
         </div>}
-        <label>{tr('首条命令（可选）')}
+        <label>{agent ? tr('输入消息') : tr('首条命令（可选）')}
           <input value={command} disabled={!target} onFocus={() => setSuggest(false)} onChange={event => setCommand(event.target.value)}
-            spellCheck={false} autoComplete="off" autoCapitalize="off" autoCorrect="off" placeholder={windows ? 'cd C:\\work' : 'cd ~/work'} />
+            spellCheck={false} autoComplete="off" autoCapitalize="off" autoCorrect="off" placeholder={agent ? tr('描述任务，或直接打开 Agent') : windows ? 'cd C:\\work' : 'cd ~/work'} />
         </label>
       </fieldset>
-      <p>{tr('新会话使用目标机器的 Shell。留空即可直接进入终端。')}</p>
+      </div>
+      <p>{agent ? [engine.provider, engine.model].filter(Boolean).join(' · ') : tr('新会话使用目标机器的 Shell。留空即可直接进入终端。')}</p>
       {(error || mcp.error || inbox.query.isError) && <p role="alert">{error || mcp.error || tr('无法读取 Herdr 终端')}</p>}
       <button type="button" className="primary-button" onClick={() => void create()} disabled={!ready}>
-        {busy ? tr('正在连接终端…') : created ? tr('重新查找会话') : command.trim() ? tr('创建并运行') : tr('打开终端')}
+        {busy ? tr('正在连接终端…') : created ? tr('重新查找会话') : agent ? tr('打开 Agent') : command.trim() ? tr('创建并运行') : tr('打开终端')}
       </button>
     </div>
+    {editing && <MachineModelDialog machine={{id: machine || 'local', online: !!target, device: target}} close={() => setEditing(false)}/>}
   </Modal>
 }

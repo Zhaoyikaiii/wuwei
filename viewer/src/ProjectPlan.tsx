@@ -1,5 +1,6 @@
 import {useLayoutEffect, useRef, useState} from 'react'
 import {stringify} from 'yaml'
+import {useBotMachine} from './machineBot'
 import {createDocument, errorText, planGoal, validateProjectPlan} from './api'
 import {useDesk} from './desk'
 import {tr} from './i18n'
@@ -43,6 +44,7 @@ export function ProjectPlan({project, created, busy, draft, update, discard}: Dr
   project: string; created: () => void; busy: boolean
 }) {
   const desk = useDesk()
+  const {host} = useBotMachine()
   const {goal,steps,issue} = draft
   const rule = desk.schema.entities?.find(e => e.entity === 'task')
   const folder = draft.folder ?? (templateFolder(rule?.match?.path).replace(/\/$/,'') ||
@@ -70,7 +72,7 @@ export function ProjectPlan({project, created, busy, draft, update, discard}: Dr
     setThinking(true)
     update({issue:''})
     try {
-      const result = await planGoal(desk.root,goal.trim(),request.signal)
+      const result = await planGoal(desk.root,goal.trim(),request.signal,host.id)
       if (!request.signal.aborted) update({steps:result.steps.map(s => ({...s,after:-1}))})
     } catch(e) { if (!request.signal.aborted) update({issue:errorText(e)}) }
     finally { setThinking(false) }
@@ -99,10 +101,10 @@ export function ProjectPlan({project, created, busy, draft, update, discard}: Dr
     <div className="project-inline">
       <button type="button" className="plain-button" disabled={pending || !goal.trim() || partial}
         onClick={() => update({issue:'',steps:splitGoal(goal)})}>{tr('本地拆解')}</button>
-      <button type="button" className="plain-button" disabled={pending || !goal.trim() || partial}
-        onClick={() => void model()}>{thinking ? tr('正在拆解…') : tr('用辅助模型拆解')}</button>
+      <button type="button" className="plain-button" disabled={!host.online || pending || !goal.trim() || partial}
+        onClick={() => void model()}>{thinking ? tr('正在拆解…') : tr('用 Bot 拆解')}</button>
     </div>
-    <small>{tr('仅「用辅助模型拆解」会发送目标文本。创建前可以修改每一步。')}</small>
+    <small>{tr('仅「用 Bot 拆解」会把目标文本发送给 {0}。创建前可以修改每一步。', host.id === 'local' ? tr('本机') : host.id)}</small>
     {!!steps.length && <label>{tr('任务目录')}<input value={folder} disabled={pending || partial} onChange={e => update({folder:e.target.value})} /></label>}
     {steps.map((s,i) => <div key={i} className="project-step">
       <div className="project-inline"><code>{i+1}</code>

@@ -1,0 +1,42 @@
+/*
+ * Wuwei UI Kit — powered by affectUI Clean (MIT, https://www.affectui.com)
+ * All 35 primitives are self-contained React 19 components themed via --aui-* tokens.
+ */
+export {Avatar, AvatarGroup, type AvatarGroupProps, type AvatarProps, type AvatarSize} from './avatar'
+export {Badge, type BadgeProps, type BadgeTone} from './badge'
+export {Breadcrumb, type BreadcrumbItem, type BreadcrumbProps} from './breadcrumb'
+export {Button, type ButtonProps} from './button'
+export {
+  Card, CardContent, CardFooter, CardHeader,
+  type CardContentProps, type CardFooterProps, type CardHeaderProps, type CardProps,
+} from './card'
+export {ChangeSummary, type ChangeSummaryProps, type MetricChange} from './change-summary'
+export {Checkbox, type CheckboxProps} from './checkbox'
+export {CodeBlock, type CodeBlockProps} from './code-block'
+export {DecisionInbox, type Decision, type DecisionInboxProps} from './DecisionInbox'
+export {AlertDialog, Dialog, type AlertDialogProps, type DialogProps} from './dialog'
+export {DropdownMenu, type DropdownMenuItem, type DropdownMenuProps, type DropdownMenuTriggerProps} from './dropdown-menu'
+export {EmptyState, type EmptyStateProps} from './empty-state'
+export {FilterMenu, type FilterGroup, type FilterMenuProps, type FilterOption, type FilterValue} from './filter-menu'
+export {FormField, type FormFieldControlProps, type FormFieldProps} from './form-field'
+export {HoverCard, type HoverCardProps} from './hover-card'
+export {IconButton, type IconButtonProps} from './icon-button'
+export {Kbd, type KbdPlatform, type KbdProps} from './kbd'
+export {MessageActions, type FeedbackKind, type MessageActionKey, type MessageActionsProps, type MessageText} from './message-actions'
+export {NotificationStack, type Notice, type NoticePattern, type NotificationStackProps} from './notification-stack'
+export {Popover, type PopoverProps} from './popover'
+export {ProgressTracker, type ProgressStep, type ProgressTrackerProps} from './progress-tracker'
+export {ScrollArea, type ScrollAreaProps} from './scroll-area'
+export {SegmentedControl, type SegmentOption, type SegmentedControlProps} from './segmented-control'
+export {Select, type SelectOption, type SelectProps} from './select'
+export {Separator, type SeparatorProps} from './separator'
+export {Loading, Skeleton, type LoadingProps, type SkeletonProps} from './skeleton'
+export {Spinner, type SpinnerProps} from './spinner'
+export {Switch, type SwitchProps} from './switch'
+export {TextArea, type TextAreaProps} from './text-area'
+export {TextField, type TextFieldProps} from './text-field'
+export {ThinkingLoader, type ThinkingLoaderProps} from './thinking-loader'
+export {ToggleGroup, type ToggleGroupItem, type ToggleGroupProps} from './toggle-group'
+export {ToolCallCard, ToolCallGroup, type ToolCallCardProps, type ToolCallGroupProps, type ToolCallStatus} from './tool-call-card'
+export {Tooltip, type TooltipProps} from './tooltip'
+export {TreeView, type TreeNode, type TreeViewProps} from './tree-view'

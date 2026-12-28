@@ -54,6 +54,10 @@ func (h *libraryHost) withPersonal(next func(http.ResponseWriter, *http.Request,
 			apiError(w, http.StatusInternalServerError, err)
 			return
 		}
+		if !personal.ValidMachine(botMachine(r)) {
+			apiError(w, http.StatusBadRequest, errors.New("无效的机器名"))
+			return
+		}
 		next(w, r, cfg)
 	}
 }
@@ -85,13 +89,12 @@ func (h *libraryHost) personalConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	model := h.personalModel(h.activeRoot())
 	st := personalGitStatus(r.Context(), cfg)
 	st.ChangeID = personalSyncID(st, cfg)
 	st.Files = slices.DeleteFunc(st.Files, func(f GitFileStatus) bool { return personal.IsIgnored(f.Path, cfg.IgnoredPaths) })
 	st.SuggestedMessage = gitCommitSubject(st.Files)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"config": cfg.WithDefaults(model.settings.Configured), "initialized": personal.Initialized(cfg.MemoryRoot), "git_status": st,
+		"config": cfg, "initialized": personal.Initialized(cfg.MemoryRoot), "git_status": st,
 	})
 }
 
@@ -130,14 +133,13 @@ func (h *libraryHost) personalInit(w http.ResponseWriter, r *http.Request) {
 
 func discoverPersonal(cfg personal.Config, root string) ([]personal.Skill, error) {
 	return personal.DiscoverSkills(personal.DiscoverOptions{
-		VaultRoot: root, MemoryRoot: cfg.MemoryRoot, IgnoredPaths: cfg.IgnoredPaths, DefaultTier: cfg.DefaultTier,
+		VaultRoot: root, MemoryRoot: cfg.MemoryRoot, IgnoredPaths: cfg.IgnoredPaths,
 	})
 }
 
 func (h *libraryHost) personalSkills(w http.ResponseWriter, r *http.Request, cfg personal.Config) {
 	root := h.activeRoot()
-	model := h.personalModel(root)
-	catalog, err := discoverPersonal(cfg.WithDefaults(model.settings.Configured), root)
+	catalog, err := discoverPersonal(cfg, root)
 	if err != nil {
 		apiError(w, http.StatusBadRequest, err)
 		return

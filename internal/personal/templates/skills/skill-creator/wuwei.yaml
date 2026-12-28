@@ -1,6 +1,6 @@
 triggers:
   - {type: slash, command: /new-skill}
-runtime: {tier: deep, autonomy: preview}
+runtime: {autonomy: preview}
 memory_scope: personal
 collaboration:
   mode: builder

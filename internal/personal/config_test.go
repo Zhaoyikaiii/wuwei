@@ -12,7 +12,7 @@ import (
 func TestConfigRoundTrip(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "state")
 	cfg, err := LoadConfig(state)
-	if err != nil || cfg.WithDefaults(true).DefaultTier != "fast" || cfg.WithDefaults(false).DefaultTier != "deep" ||
+	if err != nil || cfg.Models("node").Bot.Provider != "codex" ||
 		!slices.Equal(cfg.IgnoredPaths, []string{"local/", "private/"}) {
 		t.Fatalf("defaults %+v: %v", cfg, err)
 	}
@@ -21,7 +21,7 @@ func TestConfigRoundTrip(t *testing.T) {
 	if err != nil || next.IgnoredPaths[0] != "local/" {
 		t.Fatal("default slices shared")
 	}
-	cfg = Config{MemoryRoot: t.TempDir(), DefaultTier: "deep", Provider: "herdr:codex", Model: "demo", AutoSync: true, IgnoredPaths: []string{"profile/hide.md"}}
+	cfg = Config{MemoryRoot: t.TempDir(), Machines: map[string]MachineModels{"lab": {Bot: Engine{Provider: "codex", Model: "demo"}, Agent: Engine{Provider: "claude", Model: "work"}}}, AutoSync: true, IgnoredPaths: []string{"profile/hide.md"}}
 	if err := SaveConfig(state, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestConfigRoundTrip(t *testing.T) {
 		t.Fatalf("config permissions: %v %v", info, err)
 	}
 	for _, bad := range []Config{
-		{DefaultTier: "other"}, {MemoryRoot: "relative"}, {MemoryRoot: file}, {MemoryRoot: filepath.Join(state, "missing")},
+		{Machines: map[string]MachineModels{"node": {Bot: Engine{Provider: "other"}}}}, {MemoryRoot: "relative"}, {MemoryRoot: file}, {MemoryRoot: filepath.Join(state, "missing")},
 		{IgnoredPaths: []string{"../escape"}}, {IgnoredPaths: []string{"C:\\ignored"}}, {IgnoredPaths: []string{"/etc/"}}, {IgnoredPaths: []string{""}},
 	} {
 		if SaveConfig(state, bad) == nil {
@@ -39,7 +39,7 @@ func TestConfigRoundTrip(t *testing.T) {
 		}
 	}
 	got, err := LoadConfig(state)
-	if err != nil || !reflect.DeepEqual(got.WithDefaults(true), cfg) {
+	if err != nil || !reflect.DeepEqual(got, cfg) {
 		t.Fatalf("load: %+v %v", got, err)
 	}
 	put(t, state, configFile, "{")

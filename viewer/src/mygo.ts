@@ -1771,7 +1771,7 @@ export const Desktop = {
   tryDemo: bind<[], string>("Desktop.TryDemo", () => []),
   updateDevice: bind<[DeviceRequest], MCPStatusSnapshot>("Desktop.UpdateDevice", (req: DeviceRequest) => [req]),
   upgradeDevices: bind<[UpgradeRequest], MCPStatusSnapshot>("Desktop.UpgradeDevices", (req: UpgradeRequest) => [req]),
-  watchPersonal: bind<[string], void>("Desktop.WatchPersonal", (key: string) => [key]),
+  watchPersonal: bind<[string, string], void>("Desktop.WatchPersonal", (key: string, machine: string) => [key, machine]),
 } as const;
 
 export const Agent = {

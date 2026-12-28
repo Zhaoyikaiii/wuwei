@@ -2,7 +2,7 @@ triggers:
   - {type: slash, command: /drafts}
   - {type: slash, command: /remember}
   - {type: lifecycle, event: on_session_end}
-runtime: {tier: fast, autonomy: preview}
+runtime: {autonomy: preview}
 memory_scope: personal
 collaboration:
   mode: memory
