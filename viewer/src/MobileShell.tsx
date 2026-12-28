@@ -1,7 +1,7 @@
 import {Activity, useEffect, useMemo, useState, type ReactNode} from 'react'
 import {useQuery} from '@tanstack/react-query'
-import {queryVault, readVaultNote, type HerdrTerminal, type PersonalChatAgent} from './api'
-import {isLiveTerminal} from './agentLabels'
+import {queryVault, readVaultNote, type PersonalChatAgent} from './api'
+import {displayIdentity, isLiveTerminal, terminalName} from './agentLabels'
 import {Desk, useDesk} from './desk'
 import {groupLabel, type Group} from './groupState'
 import {machineLabel} from './HerdrHub'
@@ -24,7 +24,7 @@ import type {AgentController} from './useAgentCards'
 import type {MCPStatusController} from './useMCPStatus'
 import {readVisits, recordVisits, visitsKey} from './workspaceHistory'
 import {
-  Avatar, Badge, Button, EmptyState, IconButton, SegmentedControl, Select, TextField,
+  Button, EmptyState, IconButton, SegmentedControl, Select, TextField,
   type SelectOption,
 } from './ui'
 
@@ -75,14 +75,14 @@ type Props = {
   retryPull?: () => void
   onCanvas: () => void
 }
-const tabs = [['会话', 'terminal'], ['任务', 'list'], ['笔记', 'file']] as const
-type Tab = typeof tabs[number][0]
+const tabs = ['会话', '任务', '笔记'] as const
+type Tab = typeof tabs[number]
 const filters = [['all', '全部'], ['attention', '待处理'], ['working', '运行中'], ['done', '已完成']] as const
 type Filter = typeof filters[number][0]
 const labels: Record<InboxStatus, Message> = {
   blocked: '待处理', error: '待处理', working: '运行中', done: '已完成', finished: '已完成', idle: '空闲', unknown: '状态未知',
 }
-const nameOf = (t: HerdrTerminal) => t.title || t.name || t.program || t.agent || t.address
+
 const leaf = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
 const matchFilter = (row: InboxRow, id: Filter) => id === 'all' || row.filter === id || (id === 'done' && row.status === 'finished')
 const LOCAL_MACHINE_VALUE = '__local__'
@@ -98,7 +98,7 @@ function Detail({title, back, refresh, busy, children}: {
 }) {
   return <Modal title={title} close={back} className="mobile-detail">
     <header className="mdeck-sheet-header mobile-header">
-      <button type="button" className="mobile-back" onClick={back}><Icon name="left" />{tr('返回')}</button>
+      <button type="button" className="mobile-back" onClick={back}>{tr('返回')}</button>
       <strong>{title}</strong>
       <IconButton icon={<Icon name="refresh" />} label={tr('刷新')} disabled={busy} onClick={refresh} />
     </header>
@@ -107,14 +107,8 @@ function Detail({title, back, refresh, busy, children}: {
 }
 
 function State({status}: {status: InboxStatus}) {
-  const tone = status === 'blocked' ? 'warning'
-    : status === 'error' ? 'danger'
-    : status === 'working' ? 'running'
-    : status === 'done' || status === 'finished' ? 'success'
-    : 'neutral'
-  return <span className="mobile-state" data-status={status}>
-    <Badge state={tone}>{tr(labels[status])}</Badge>
-  </span>
+  if (status !== 'blocked' && status !== 'error') return null
+  return <span className="mobile-state" data-status={status}>{tr(labels[status])}</span>
 }
 
 function attentionLabel(status?: string) {
@@ -213,7 +207,6 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
   return <main className="mobile-shell mdeck-shell">
     <header className="mdeck-header mobile-header">
       <div className="mdeck-brand">
-        <Avatar name={vault} size={24} shape="square" />
         <strong className="mdeck-vault">{vault}</strong>
       </div>
       <button type="button" className="mdeck-fleet mobile-connection" aria-haspopup="dialog" data-warning={!!warning || offline}
@@ -223,11 +216,10 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
       <div className="mdeck-header-actions">
         {tab === '会话' && !history && <Button appearance="solid" className="mdeck-new mobile-new"
           aria-haspopup="dialog" aria-label={tr('新建会话')} onClick={() => startSession(machine)}>
-          <Icon name="plus" />
           {tr('新建')}
         </Button>}
         {tab !== '任务' && <IconButton icon={<Icon name="refresh" />} label={tr('刷新')} disabled={query.isFetching} onClick={refresh} />}
-        <IconButton className="mdeck-canvas mobile-canvas" variant="secondary" icon={<Icon name="map" />} label={tr('画布')} onClick={onCanvas} />
+        <IconButton className="mdeck-canvas mobile-canvas" icon={<Icon name="map" />} label={tr('画布')} onClick={onCanvas} />
       </div>
     </header>
 
@@ -296,7 +288,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
             if (row) select({row})
           }}>
             <div className="mdeck-run-top">
-              <strong>{e.title}</strong>
+              <strong>{displayIdentity(e.title)}</strong>
               <State status={e.status} />
             </div>
             <span className="mobile-meta">
@@ -313,19 +305,18 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
                 <i className="mdeck-spotlight-dot" data-error={leadAttention.status === 'error'} />
                 {tr('需要你处理')}
               </span>
-              <Badge state={leadAttention.status === 'error' ? 'danger' : 'warning'}>{attentionRows.length}</Badge>
+              <small>{attentionRows.length}</small>
             </div>
             {(() => {
               const t = leadAttention.terminal
-              const name = nameOf(t)
+              const name = terminalName(t)
               const host = machineLabel(t, local)
               const snippet = rowSnippet(leadAttention, name)
               return <div className="mdeck-spotlight-body">
                 <div className="mdeck-spotlight-row">
-                  <Avatar kind="agent" size={24} seed={inboxKey(t)} name={name} />
                   <div className="mdeck-spotlight-copy">
                     <strong>{name}</strong>
-                    <code>{t.address.includes('/') ? t.address : host + '/' + t.address}</code>
+                    <code>{displayIdentity(t.address.includes('/') ? t.address : host + '/' + t.address)}</code>
                   </div>
                 </div>
                 {snippet && <p className="mdeck-spotlight-msg">{snippet}</p>}
@@ -346,9 +337,8 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
             {restAttention.length > 0 && <div className="mdeck-spotlight-fold" data-open={spotlightExpanded}>
               <div className="mdeck-spotlight-fold-inner">
                 {restAttention.map(row => {
-                  const t = row.terminal, key = inboxKey(t), name = nameOf(t)
+                  const t = row.terminal, key = inboxKey(t), name = terminalName(t)
                   return <button type="button" className="mdeck-spotlight-mini" key={key} onClick={() => inspect(row)}>
-                    <Avatar kind="agent" size={20} seed={key} name={name} />
                     <span>{name}</span>
                     <code>{rowSnippet(row, name) || machineLabel(t, local)}</code>
                   </button>
@@ -368,20 +358,19 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
 
           <div className="mdeck-card-list">
             {visible.map(row => {
-              const t = row.terminal, key = inboxKey(t), name = nameOf(t), host = machineLabel(t, local)
+              const t = row.terminal, key = inboxKey(t), name = terminalName(t), host = machineLabel(t, local)
               const isOnline = online(t.machine || '')
               const since = times.get(key)
               const snippet = rowSnippet(row, name)
               return <button type="button" className="mdeck-run-card mobile-row" data-offline={!isOnline} data-status={isOnline ? row.status : undefined} key={key} onClick={() => inspect(row)}>
                 <div className="mdeck-run-main">
-                  <Avatar kind="agent" size={32} seed={key} name={name} />
                   <div className="mdeck-run-info">
                     <div className="mdeck-run-top">
                       <strong className="mdeck-run-title">{name}</strong>
                       {isOnline ? <State status={row.status} /> : <span>{tr('离线')}</span>}
                     </div>
                     <span className="mobile-meta">
-                      <code>{t.address.includes('/') ? t.address : host + '/' + t.address}</code>
+                      <code>{displayIdentity(t.address.includes('/') ? t.address : host + '/' + t.address)}</code>
                       {t.cwd && <code>{leaf(t.cwd)}</code>}
                       {t.turn != null ? <code className="mobile-turn">{tr('第 {0} 轮', t.turn)}</code> : row.status === 'working' && since &&
                         <code className="mobile-turn">{tr('已观察 {0} 秒', Math.max(0, Math.round((query.dataUpdatedAt - since) / 1000)))}</code>}
@@ -412,11 +401,10 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
 
     <div className="mdeck-dock">
       <nav className="mdeck-capsule mobile-tabs" aria-label={tr('手机视图')}>
-        {tabs.map(([id, icon]) => <button type="button" key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => {
+        {tabs.map(id => <button type="button" key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => {
           if (id === '任务') setOpenedTasks(true)
           setTab(id)
         }}>
-          <Icon name={icon} />
           <span>{tr(id)}</span>
           {id === '会话' && <DockBadge count={unread || count} />}
         </button>)}
@@ -425,7 +413,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
 
     {skills !== undefined && <Modal title={tr('Skill 管理')} close={() => setSkills(undefined)} className="mobile-detail mobile-skills">
       <header className="mdeck-sheet-header mobile-header">
-        <button type="button" className="mobile-back" onClick={() => setSkills(undefined)}><Icon name="left" />{tr('返回')}</button>
+        <button type="button" className="mobile-back" onClick={() => setSkills(undefined)}>{tr('返回')}</button>
         <strong>{tr('Skill 管理')}</strong>
       </header>
       <div className="mobile-scroll">
@@ -456,7 +444,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
       }} />}
 
     {selected && session && <MobileSession key={session} session={session} selected={selected.row} target={selected.target} startInTerminal={selected.terminal}
-      current={current} title={nameOf((current ?? selected.row).terminal)}
+      current={current} title={terminalName((current ?? selected.row).terminal)}
       connected={!!current && online(current.terminal.machine || '') && inboxMachine(current.terminal.machine, known, current.machine_state).online} refresh={refresh} inbox={inbox}
       machine={machineLabel(selected.row.terminal, local)} group={names.get(selected.row.terminal.group_id || '')} close={() => select(undefined)} />}
 

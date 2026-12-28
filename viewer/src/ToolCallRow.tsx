@@ -2,7 +2,7 @@ import {useEffect, useId, useRef, useState, type ReactNode} from 'react'
 import {copyText, type PersonalToolCall} from './api'
 import type {TimedTool} from './agentState'
 import {ConsoleCode} from './ConsoleMarkdown'
-import {Icon} from './Icon'
+import {displayIdentity} from './agentLabels'
 import {tr} from './i18n'
 
 function toolArgs(text: string): Record<string, unknown> {
@@ -145,7 +145,7 @@ function CopyTool({text}: {text: string}) {
     } catch { setFeedback('复制失败') }
   }
   return <button type="button" className="console-copy" onClick={e => void copy(e.currentTarget)} aria-live="polite">
-    <Icon name={feedback === '已复制' ? 'check' : 'copy'} />{tr(feedback ?? '复制')}
+    {tr(feedback ?? '复制')}
   </button>
 }
 
@@ -193,7 +193,7 @@ export function ToolCallRow({tool, active, terminal, retry, extra}: {
   const open = mode === 'watching' || mode === 'open'
   const trigger = useRef<HTMLButtonElement>(null)
   const id = useId()
-  const {name, token, summary, sections, copy, output, failed, stopped, started, end} = tool
+  const {name, summary, sections, copy, output, failed, stopped, started, end} = tool
   const status = failed ? tr('失败') : stopped ? tr('已停止') : active ? tr('执行中…') : tr('完成')
   const error = failed && output?.trim().split(/\r?\n/, 1)[0]
   useEffect(() => {
@@ -231,22 +231,19 @@ export function ToolCallRow({tool, active, terminal, retry, extra}: {
     <style href="wuwei-tool-call" precedence="default">{styles}</style>
     <button type="button" ref={trigger} className="console-toggle" aria-expanded={open} aria-controls={id}
       onClick={() => setMode(open ? 'folding' : active ? 'watching' : 'open')}>
-      <i className="call-dot" aria-label={status} role="img" title={status}/>
-      <span className="console-token" aria-hidden="true">{token}</span>
-      <code className="call-name" title={name}>{name}</code>
-      <span className="console-summary" title={summary}>{(open ? summary : tool.short) || name}</span>
-      {error && !open && <span className="console-error" title={error}>{error}</span>}
+      <span className="call-name" title={status}>{displayIdentity(name)}</span>
+      {summary && summary !== name && <span className="console-summary">{displayIdentity((open ? summary : tool.short) || '')}</span>}
+      {error && !open && <span className="console-error">{displayIdentity(error)}</span>}
       <span className="console-duration">
         {(failed || stopped) && <span>{status} </span>}
         {active ? <LiveDuration started={started}/> : started && end != null && end >= started ? elapsed(end - started) : ''}
       </span>
-      <Icon name={open ? 'down' : 'right'}/>
     </button>
     <div className="console-tool-fold" id={id} inert={!open}>
       <div>{mode !== 'closed' && <div className="console-detail">
         <div className="call-actions">
           {started > 0 && <time title={new Date(started).toLocaleString()}>{new Date(started).toTimeString().slice(0, 8)}</time>}
-          <code>{name}</code>
+          <code>{displayIdentity(name)}</code>
           {copy && <CopyTool text={copy}/>}
           {failed && retry && <button type="button" disabled={sending || receipt === tr('已发送')}
             title={tr('请当前 Agent 重试这一步')} onClick={() => void requestRetry()}>{tr('重试')}</button>}
@@ -266,32 +263,29 @@ export function ToolCallRow({tool, active, terminal, retry, extra}: {
 }
 
 const styles = `
-.console-call{--ui-call-dot:var(--aui-success);min-width:0;container-type:inline-size;box-shadow:var(--aui-shadow-divider);color:var(--aui-text)}
-.console-call[data-tone=error]{--ui-call-dot:var(--aui-danger)}
-.console-call[data-tone=active]{--ui-call-dot:var(--aui-warning)}
-.console-call[data-tone=stopped]{--ui-call-dot:var(--aui-muted)}
-.console-call .console-toggle{display:flex;align-items:center;gap:8px;padding:0 8px;width:100%;height:34px;text-align:left;background:transparent;color:inherit;font:13px/1.4 var(--aui-font);border:0;border-radius:var(--aui-radius);font-variant-numeric:tabular-nums}
-.console-call .console-toggle:is(:hover,[aria-expanded=true]),.console-detail button:hover{background:var(--aui-subtle)}
+.console-call{min-width:0;container-type:inline-size;color:var(--aui-muted)}
+.console-call+.console-call{margin-top:var(--aui-row-gap)}
+.console-call .console-toggle{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:0;text-align:left;background:transparent;color:inherit;font:13px/1.5 var(--aui-font);border:0;border-radius:var(--aui-radius);font-variant-numeric:tabular-nums}
+.console-call .console-toggle:is(:hover,[aria-expanded=true]){color:var(--aui-ink)}
+.console-detail button:hover{background:var(--aui-subtle)}
 .console-call button:focus-visible{outline:2px solid var(--aui-focus);outline-offset:-2px}
-.call-dot{flex:none;width:6px;height:6px;background:var(--ui-call-dot);border-radius:var(--aui-radius-round)}
-.console-call .icon{width:13px;height:13px;flex:none;color:var(--aui-caption)}
-.console-token,.console-duration,.call-actions,.call-name{font:12px/1.4 var(--aui-font-mono);font-variant-numeric:tabular-nums;color:var(--aui-secondary);white-space:nowrap}
-.console-duration{margin-left:auto;min-width:7ch;text-align:right;flex:none}
-.console-token{min-width:2ch;text-align:center;font-weight:600}
+.console-duration,.call-actions{font:12px/1.5 var(--aui-font-mono);font-variant-numeric:tabular-nums;color:var(--aui-muted);white-space:nowrap}
+.console-duration{flex:none}
+.console-duration:not(:empty)::before{content:"· "}
 .console-call .call-name,.console-summary,.console-error,.call-actions code{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.console-call .call-name{max-width:32%;font-weight:500;color:var(--aui-ink)}
-.console-summary{flex:1 1 32%;color:var(--aui-secondary)}
-.console-error{flex:0 1 32%;font-size:12.5px;color:var(--aui-caption)}
+.console-call .call-name{flex-shrink:0;max-width:55%}
+.console-summary{max-width:44ch}
+.console-error{flex:0 1 32%;font-size:12.5px}
 .console-tool-fold{display:grid;grid-template-rows:1fr;transition:grid-template-rows 200ms var(--aui-ease)}
 .console-tool-fold[inert]{grid-template-rows:0fr}
 .console-tool-fold>div{min-height:0;overflow:hidden}
-.console-detail{padding:4px 12px 8px;color:var(--aui-secondary);font:12.5px/20px var(--aui-font);user-select:text}
-.console-detail pre{margin:4px 0 8px;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;padding:8px;background:var(--aui-subtle);border-radius:var(--aui-radius);font:12px/1.55 var(--aui-font-mono);color:var(--aui-text);max-height:min(288px,36dvh);overscroll-behavior:contain}
+.console-detail{padding:12px 0 var(--aui-inset);color:var(--aui-muted);font:12.5px/20px var(--aui-font);user-select:text}
+.console-detail pre{margin:4px 0 8px;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;padding:var(--aui-inset);background:var(--aui-subtle);border-radius:var(--aui-radius);font:12px/1.55 var(--aui-font-mono);color:var(--aui-text);max-height:min(288px,36dvh);overscroll-behavior:contain}
 .call-actions,.console-detail button{display:flex;gap:8px;align-items:center}
 .console-detail button{height:32px;padding:0 8px;border-radius:var(--aui-radius);flex:none;font:12.5px var(--aui-font);color:var(--aui-ink)}
 .console-copy{margin-left:auto}
 .console-selection{position:fixed;inset:0 auto auto 0;opacity:0;pointer-events:none}
-@container(max-width:460px){.console-call .console-token,.console-call .console-error{display:none}.console-call .console-toggle{gap:5px;padding:0 4px}}
-@container(max-width:290px){.console-call .console-toggle>.icon,.call-actions code{display:none}.console-call .console-duration{font-size:11.5px}}
+@container(max-width:460px){.console-call .console-error{display:none}.console-call .console-toggle{gap:5px;padding:0 4px}}
+@container(max-width:290px){.call-actions code{display:none}.console-call .console-duration{font-size:11.5px}}
 @media(prefers-reduced-motion:reduce){.console-tool-fold{transition:none}}
 `

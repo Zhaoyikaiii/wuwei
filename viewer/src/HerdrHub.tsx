@@ -6,7 +6,7 @@ import {errorText, type HerdrMachine, type HerdrTerminal} from './api'
 import {Icon} from './Icon'
 import {Modal} from './Search'
 import {TerminalMenu, type MenuPoint, type TerminalAction} from './TerminalMenu'
-import {groupTerminals, isLiveTerminal, terminalLabels, terminalOrder} from './agentLabels'
+import {displayIdentity, terminalName, groupTerminals, isLiveTerminal, terminalLabels, terminalOrder} from './agentLabels'
 import {matchTerminal} from './inboxModel'
 import {focusCanvasTerminalById} from './HerdrScreen'
 import {useExternalTerminals, type AgentController} from './useAgentCards'
@@ -51,7 +51,7 @@ function TerminalRow({term, title, status, active, current, disabled, sourceGrou
   actions: TerminalAction[]
 }) {
   const [menu, setMenu] = useState<MenuPoint | null>(null)
-  const name = term.title || term.name || term.program || term.address
+  const name = terminalName(term)
   return (
     <>
       <button type="button" className="herdr-term-row" data-return-target={current} disabled={disabled}
@@ -62,7 +62,7 @@ function TerminalRow({term, title, status, active, current, disabled, sourceGrou
           e.dataTransfer.effectAllowed = 'move'
         }}
         aria-haspopup="menu" aria-expanded={!!menu} aria-label={tr('打开终端') + ' · ' + title}
-        title={[title, term.program, term.cwd, tr('可拖至工作组标签迁移 · 右键查看更多操作')].filter(Boolean).join('\n')}
+        title={displayIdentity([title, term.cwd].filter(Boolean).join('\n'))}
         onClick={open}
         onContextMenu={e => {
           e.preventDefault()
@@ -79,9 +79,8 @@ function TerminalRow({term, title, status, active, current, disabled, sourceGrou
         }}>
         <i className="herdr-status-dot" data-status={status} />
         <strong>{name}</strong>
-        {sourceGroupName && <span className="herdr-group-badge">{sourceGroupName}</span>}
+        {sourceGroupName && <small>{displayIdentity(sourceGroupName)}</small>}
         {active && <Icon name="layers" />}
-        {name !== term.address && <code className="herdr-addr">{term.address}</code>}
       </button>
       {menu && <TerminalMenu nested point={menu} dismiss={setMenu} actions={actions} />}
     </>
@@ -265,10 +264,10 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
     if (session) {
       actions.splice(1, 0, {label: tr('断开连接'), hint: tr('断开连接，保留 Herdr 终端'), run: () => controller.close(session.id)})
     }
-    const title = [term.title || term.name || term.program, sourceGroupName && tr('所属：{0}', sourceGroupName), !term.machine && machineLabel(term, localMachine?.name),
-      term.address, labels[group], active && tr('在画布')].filter(Boolean).join(' · ')
+    const title = [terminalName(term), sourceGroupName && tr('所属：{0}', sourceGroupName), !term.machine && machineLabel(term, localMachine?.name),
+      labels[group], active && tr('在画布')].filter(Boolean).join(' · ')
     return (
-      <TerminalRow key={term.address + ':' + term.pid} term={term} title={title} status={group} active={active}
+      <TerminalRow key={term.address + ':' + term.pid} term={term} title={displayIdentity(title)} status={group} active={active}
         current={session?.id === controller.activeId} disabled={busy} sourceGroupName={sourceGroupName}
         open={() => (scope === 'external' ? void handleBindExternal(term, true) : void controller.openTerminalInPanel(term))} actions={actions} />
     )
@@ -282,7 +281,7 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
           <strong>{tr('未检测到 Herdr (hc)')}</strong>
           <p>{tr('启动服务端 Herdr，或在客户端运行 wuwei-hostd install。')}</p>
           <button type="button" className="plain-button" onClick={() => void controller.refreshHerdr()}>
-            <Icon name="refresh" />{tr('重新检测')}
+            {tr('重新检测')}
           </button>
         </div>
       </section>
@@ -313,7 +312,7 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
               setSpawnCmd(profile && profile.command !== 'shell' ? profile.command : '')
               setShowSpawn((v) => !v)
             }}>
-              <Icon name="plus" /><span>{tr('新建')}</span>
+              <span>{tr('新建')}</span>
             </button>
             <button type="button" className="icon-button" title={tr('刷新列表')} aria-label={tr('刷新列表')} onClick={() => {
               void controller.refreshHerdr()
@@ -368,7 +367,7 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
                 </option>
               ))}
             </select>
-            <input placeholder={targetMachine ? 'agy / codex / claude / gemini' : tr('命令或模板（留空启动默认 Shell）')} value={spawnCmd} onChange={(e) => setSpawnCmd(e.target.value)} />
+            <input placeholder={targetMachine ? 'codex' : tr('命令或模板')} value={spawnCmd} onChange={(e) => setSpawnCmd(e.target.value)} />
           </div>
           <div className="herdr-preset-chips">
             <button type="button" className="herdr-action-chip" data-active={!spawnCmd} onClick={() => setSpawnCmd('')}>{tr('默认 Shell')}</button>
@@ -381,7 +380,7 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
                 onClick={() => setSpawnCmd(name)}>{name}</button>
             ))}
           </div>
-          <input placeholder={spawnMachine && spawnMachine !== '__local__' ? tr('远端目录（留空使用远端主目录）') : tr('工作目录（留空使用当前知识库目录）')}
+          <input placeholder={tr('默认目录')}
             value={spawnCwd} onChange={(e) => setSpawnCwd(e.target.value)} />
           <div className="herdr-form-actions">
             {args && <small className="terminal-yolo-mark" title={args[0]}>YOLO</small>}
@@ -400,8 +399,8 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
           <ul>
             {confirmation.terms.map(term => (
               <li key={term.address}>
-                <strong>{term.title || term.name || term.program || term.address}</strong>
-                <code>{machineLabel(term, localMachine?.name)} · {term.address}</code>
+                <strong>{terminalName(term)}</strong>
+                <code>{machineLabel(term, localMachine?.name)} · {displayIdentity(term.address)}</code>
               </li>
             ))}
           </ul>
@@ -436,7 +435,7 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
               <div className="herdr-group-head">
                 {idle && !needle ? (
                   <button type="button" aria-expanded={idleExpanded} onClick={() => setIdleExpanded(v => !v)}>
-                    <Icon name={idleExpanded ? 'down' : 'right'} />{labels[group]} <small>{items.length}</small>
+                    {labels[group]} <small>{items.length}</small>
                   </button>
                 ) : <span>{labels[group]} <small>{items.length}</small></span>}
                 {idle && scope === 'workspace' && (

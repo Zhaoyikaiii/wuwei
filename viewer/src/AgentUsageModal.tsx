@@ -135,7 +135,6 @@ export function AgentUsageModal({walk, close, onOpenWorkspaceAgent}: {walk: Walk
             </button>
           )}
           <button type="button" className="plain-button" disabled={isFetching} onClick={() => void refetch()} title={tr('刷新各 Agent 额度 (r)')}>
-            <Icon name="refresh" />
             {isFetching ? tr('查询中…') : tr('刷新')}
           </button>
           <button type="button" className="icon-button" aria-label={tr('关闭用量面板')} onClick={close}>

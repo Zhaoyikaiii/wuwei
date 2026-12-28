@@ -83,6 +83,7 @@ async function renderPanel(activeNote = 'Notes/Plan.md', selection = 'Important'
 }
 
 beforeEach(async () => {
+  HTMLElement.prototype.hidePopover = vi.fn()
   setLanguage('zh-CN')
   calls.length = 0
   history = {messages: [], state: 'idle', active_turn_id: '', queued_count: 0, streaming_text: '', activity: ''}
@@ -206,7 +207,7 @@ async function renderBoardDraft(hasPendingNote: (path: string) => boolean) {
 test('a board question is scoped to the saved card, never the canvas selection', async () => {
   const pending = vi.fn().mockReturnValueOnce(true).mockReturnValue(false)
   await renderBoardDraft(pending)
-  expect(view().querySelector('.personal-context')?.textContent).toBe('看板笔记 · ship.md')
+  expect(view().querySelector('.personal-context')?.textContent).toBe('ship.md')
   await click('发送')
   expect(pending).toHaveBeenCalledWith('tasks/ship.md')
   expect(write('chat')).toBeUndefined()
@@ -263,13 +264,13 @@ test('reopening a moved board task preserves the text and asks for status sync a
 test('opens a neutral conversation with a composer and live, read-only suggestions', async () => {
   expect(view().matches('aside.personal-panel')).toBe(true)
   expect(view().querySelector('.bot-intro strong')?.textContent).toBe('本机')
-  expect(input().placeholder).toContain('/ 指令，$ 技能')
+  expect(input().placeholder).toBe('发消息...')
   expect(document.activeElement).toBe(input())
   expect(view().querySelector('[role=tab], [role=tablist], .personal-skills, .personal-settings')).toBeNull()
   expect(control('选择 Herdr 会话')).toBeDefined()
   expect(control('语音输入')).toBeDefined()
   expect(view().querySelector('.personal-session-bar')).toBeNull()
-  expect(view().querySelector('.personal-context')?.textContent).toBe('当前笔记 · Plan.md')
+  expect(view().querySelector('.personal-context')?.textContent).toBe('Plan.md')
   expect(view().querySelector('.bot-tools [role=status]')?.getAttribute('data-connection')).toBe('online')
   expect(view().querySelector('aside, nav')).toBeNull()
   expect(view().querySelector('.personal-top, .personal-resize, .agent-avatar')).toBeNull()
@@ -706,7 +707,7 @@ test('localizes the empty state, composer and settings independently of the memo
   setLanguage('en')
   await renderPanel()
   expect(control('Suggested prompts')).toBeDefined()
-  expect(control('Enter a message').getAttribute('placeholder')).toContain('/ commands, $ skills')
+  expect(control('Enter a message').getAttribute('placeholder')).toBe('Message...')
   await click('Memory & settings')
   config.memory_root = ''
   await click('Refresh')
@@ -826,9 +827,9 @@ test('shows host-supplied sources and allows opting out without an active note',
 })
 
 test('renders task and agent cards, live steps and checklists, and opens a task note', async () => {
-  const openNote = vi.fn(), openGroup = vi.fn()
+  const openNote = vi.fn()
   await act(async () => root.render(<QueryClientProvider client={client}>
-    <PersonalAgentPanel activeNote="" groupId="" selection="" close={close} openNote={openNote} openGroup={openGroup} />
+    <PersonalAgentPanel activeNote="" groupId="" selection="" close={close} openNote={openNote} />
   </QueryClientProvider>))
   await settle()
   // Reopening mid-turn: the state carries every phase entered so far.
@@ -846,21 +847,40 @@ test('renders task and agent cards, live steps and checklists, and opens a task 
   expect(view().querySelector('.personal-steps')).toBeNull()
   const groups = [...view().querySelectorAll('.personal-card-group h4')].map(h => h.textContent)
   expect(groups).toEqual(['进行中1', '待办1'])
+  expect(view().querySelector('.personal-agent')).toBeNull()
+  await click(view().querySelector<HTMLElement>('.session-disclosure')!)
   await settle()
   // The saved snapshot said working. The live refresh reports the finished turn.
   expect(calls.some(c => c.path === '/api/personal/agents?id=devbox%2Ft8&links=1')).toBe(true)
-  expect(view().querySelector('.personal-agent')?.textContent).toContain('本轮完成')
+  expect(view().querySelector('.personal-agent')?.getAttribute('data-tone')).toBe('done')
   expect(view().querySelector('.personal-agent')?.textContent).toContain('Run tests')
   expect(view().querySelector('.personal-address')).toBeNull()
-  expect(view().querySelector('[role=progressbar]')?.getAttribute('aria-valuenow')).toBe('100')
+  expect(view().querySelector('[role=progressbar]')).toBeNull()
   expect(view().querySelectorAll('.personal-markdown input[type=checkbox]')).toHaveLength(2)
   await click(view().querySelector<HTMLElement>('button[title="打开 tasks/ship.md"]')!)
   expect(openNote).toHaveBeenCalledWith('tasks/ship.md')
-  expect(view().querySelector('.personal-agent-context')?.textContent).toContain('工作区Build工作组Review工作目录viewer关联笔记Dev/Tests.md')
-  await click('Review')
-  expect(openGroup).toHaveBeenCalledWith('g')
-  await click('Dev/Tests.md')
-  expect(openNote).toHaveBeenCalledWith('Dev/Tests.md')
+})
+
+test('Herdr tool output is one line and a truncated snapshot defers the complete roster until expansion', async () => {
+  const time = new Date().toISOString()
+  const path = '/api/personal/agents?herdr=1&links=1&bot=local'
+  const id = '0d09a8b1-3884-4b57-9f19-123456789abc'
+  const agents = [{id, title: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', machine:'local', state:'working', herdr:true}]
+  const content = '**local** · Herdr 有 43 个会话，1 个工作中。优先显示前 12 个会话。'
+  await act(async () => PersonalEvents.latest.emit('message', {id:'summary', role:'assistant', time, status:'done', content, agents,
+    tools: [{name: 'workspace.query', started_ms: 100, completed_ms: 220, state:'completed'}]}))
+  const group = view().querySelector<HTMLElement>('.personal-assistant')!
+  const button = group.querySelector<HTMLButtonElement>('.session-disclosure')!
+  expect(group.textContent).toBe('工具调用 · Herdr (1 工作中 / 43 会话)›')
+  expect(group.querySelector('ul, footer, .personal-markdown, .personal-agent')).toBeNull()
+  expect(calls.some(c => c.path === path)).toBe(false)
+  await click(button)
+  await settle()
+  expect(calls.some(c => c.path === path)).toBe(true)
+  expect(group.textContent).toContain('界面回归')
+  expect(group.textContent).not.toContain(id)
+  await click(button)
+  expect(group.querySelector('ul')).toBeNull()
 })
 
 test('past topics and direct receipts do not poll old agent cards', async () => {
@@ -875,7 +895,8 @@ test('past topics and direct receipts do not poll old agent cards', async () => 
   ]
   await act(async () => PersonalEvents.latest.emit('snapshot', {...history, messages}))
   await settle()
-  expect(view().querySelectorAll('.personal-agent')).toHaveLength(2)
+  expect(view().querySelectorAll('.session-disclosure')).toHaveLength(2)
+  expect(view().querySelector('.personal-agent')).toBeNull()
   expect(view().querySelector('.personal-assistant footer')?.textContent).not.toContain('analysis-1')
   expect(calls.some(c => c.path.startsWith('/api/personal/agents?id='))).toBe(false)
   expect(calls.some(c => c.path.startsWith('/api/personal/execution?id=t8'))).toBe(true)
@@ -995,9 +1016,14 @@ test('a Herdr session reply keeps its session cards on the canvas and short repl
       agents: [{id: 'mac/t1', name: 't1', state: 'working', kind: 'codex', machine: 'mac', herdr: true, created_ms: 1}],
     })
   })
+  const disclosure = view().querySelector<HTMLElement>('.session-disclosure')!
+  expect(disclosure.getAttribute('aria-expanded')).toBe('false')
+  await click(disclosure)
   await click('放到画布')
   const card = document.querySelector<HTMLElement>('.walk-plane .personal-reply')!
-  expect(card.textContent).toContain('Herdr 有 1 个会话。')
+  expect(card.textContent).toContain('1 工作中 / 1 会话')
+  expect(card.querySelector('.personal-agent')).toBeNull()
+  await click(card.querySelector<HTMLElement>('.session-disclosure')!)
   expect(card.textContent).toContain('t1')
   expect(parseFloat(card.style.height)).toBeGreaterThan(144)
   await click('关闭卡片')

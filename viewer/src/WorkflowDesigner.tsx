@@ -16,7 +16,7 @@ import {useWorkflowApprovalRecords, useWorkflowRoot, useWorkflowSnapshot} from '
 import {WorkflowRunsView} from './WorkflowRunsView'
 import {
   buildTraces, buildWorkflowAIPrompt, clampWindowFrame, copyPositions, defaultWindowFrame, describeCron, describeRun, dragWindowFrame, duplicateFlow,
-  formatUpcomingRun, freshID, hasTrigger, ids, liveRunIndicator, placeBlock, readDraft, removeNode, resizeWindowFrame, start, toFlow, writeDraft,
+  formatUpcomingRun, freshID, hasTrigger, ids, placeBlock, readDraft, removeNode, resizeWindowFrame, start, toFlow, writeDraft,
   type Block, type Draft, type Flow, type Position, type ResizeEdge, type WindowFrame, type WorkflowTrace, type WorkflowFocusRequest,
 } from './workflows'
 import type {ScheduledJob, WorkflowPlan, WorkflowRecord, WorkflowSimulation, WorkflowView} from './mygo'
@@ -121,7 +121,10 @@ function Trace({trace, newest, locate}: {trace: WorkflowTrace; newest: boolean; 
   useEffect(() => {
     if (trace.running > 0) setOpen(true)
   }, [trace.running])
-  const labels: Record<string, string> = {running: tr('执行中'), paused: tr('执行已暂停'), applied: tr('已完成'), planned: tr('计划执行'), hint: tr('提示'), failed: tr('失败'), blocked: tr('已阻止')}
+  const issues = [
+    trace.failed > 0 && tr('失败') + ' ' + trace.failed,
+    trace.blocked > 0 && tr('已阻止') + ' ' + trace.blocked,
+  ].filter(Boolean).join(' · ')
   const triggerText = trace.trigger === 'created'
     ? tr('新建时')
     : trace.trigger.startsWith('manual:') ? tr('手动立即执行')
@@ -135,9 +138,7 @@ function Trace({trace, newest, locate}: {trace: WorkflowTrace; newest: boolean; 
       <span className="wf-trace-meta">
         {triggerText && <span>{triggerText}</span>}
         <span>{tr('{0} 步', trace.total)}</span>
-        {trace.running > 0 && <span data-status="running"><i className="wf-live-dot" data-status="running" />{labels.running}</span>}
-        {trace.failed > 0 && <span data-status="failed">{labels.failed} {trace.failed}</span>}
-        {trace.blocked > 0 && <span data-status="blocked">{labels.blocked} {trace.blocked}</span>}
+        {issues ? <span className="wf-trace-issues">{issues}</span> : trace.running > 0 && tr('执行中')}
       </span>
     </summary>
     {open && <TraceWaterfall roots={trace.roots} locate={locate}/>}
@@ -177,12 +178,12 @@ function Simulation({flow, plan, run, runNow, dirty, busy, reset, locate}: {
       <div className={isSchedule ? 'wf-field-grid' : undefined}>
         <button className="primary-button wf-run-btn" disabled={busy || (!isSchedule && t.type !== 'created' && !to)}
           onClick={() => run(isSchedule ? {type: 'schedule', workflow_id: flow.id} : {...t, path, from, to})}>
-          <Icon name="play" />{isSchedule ? tr('模拟预览') : tr('运行测试')}
+          {isSchedule ? tr('模拟预览') : tr('运行测试')}
         </button>
         {isSchedule && (
           <button className="plain-button wf-run-btn" disabled={busy || dirty} title={dirty ? tr('请先保存后再立即执行') : tr('立即派发执行该定时工作流')}
             onClick={runNow}>
-            <Icon name="bolt" />{tr('立即执行')}
+            {tr('立即执行')}
           </button>
         )}
       </div>
@@ -254,7 +255,6 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
   const scheduled = view?.scheduled ?? []
   const workflowNames = useMemo(() => new Map(draft.workflows.map(w => [w.id, w.name || w.id])), [draft.workflows])
   const workflowRecords = useMemo(() => new Map(draft.workflows.filter(w => w.record?.note).map(w => [w.id, w.record!.note!])), [draft.workflows])
-  const liveStatus = useMemo(() => liveRunIndicator(view?.recent ?? []), [view?.recent])
   const latestRecord = runs[0]?.main
   const latestOutcome = latestRecord?.acknowledged ? null : runs[0]?.outcome
 
@@ -630,7 +630,6 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
   return <>
     {minimized && <div className="wf-minimized">
       <button className="wf-minimized-open" onClick={onFocus} title={tr('展开工作流设计器')}>
-        <Icon name="workflow" />
         <span>{flow?.name || tr('工作流设计器')}</span>
         {dirty && <i className="wf-mini-dot" aria-label={tr('未保存')} />}
       </button>
@@ -674,27 +673,25 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
           {viewMode === 'canvas' && <button className="icon-button" aria-pressed={leftOpen} title={leftOpen ? tr('收起左侧列表') : tr('展开左侧列表')} aria-label={tr('切换左侧列表')}
             onClick={() => setLeftOpen(v => !v)}><Icon name="menu" /></button>}
           <h2>{tr('工作流设计器')}</h2>
-          {dirty ? <span className="wf-status-pill" data-state="dirty">{tr('未保存')}</span>
-            : synced ? <span className="wf-status-pill" data-state="saved"><Icon name="refresh" />{tr('已从磁盘同步')}</span>
-            : saved ? <span className="wf-status-pill" data-state="saved"><Icon name="check" />{tr('已保存')}</span> : null}
+          {dirty && <small>{tr('未保存')}</small>}
+          <span role="status">{!dirty && (synced ? tr('已从磁盘同步') : saved ? tr('已保存') : '')}</span>
         </div>
         <div className="wf-mode-switch" role="tablist" aria-label={tr('编辑模式')}>
           <button role="tab" aria-label={tr('画布')} aria-selected={viewMode === 'canvas'} disabled={!view || busy} onClick={() => switchMode('canvas')}>
-            <Icon name="workflow" /><span>{tr('画布')}</span>
+            <span>{tr('画布')}</span>
           </button>
           <button role="tab" aria-label={tr('运行')} aria-selected={viewMode === 'runs'} disabled={!view || busy} onClick={() => switchMode('runs')}>
-            {liveStatus ? <i className="wf-live-dot" data-status={liveStatus} /> : <Icon name="list" />}
             <span>{tr('运行')}</span>
             {alertCount > 0 && <small className="wf-mode-count" title={tr('提醒、警告和异常')}>{alertCount}</small>}
           </button>
           <button role="tab" aria-label="YAML" aria-selected={viewMode === 'yaml'} disabled={!view || busy} onClick={() => switchMode('yaml')}>
-            <Icon name="code" /><span>YAML</span>
+            <span>YAML</span>
           </button>
         </div>
         <div className="wf-head-actions">
           <button className="plain-button wf-ai-btn" aria-pressed={viewMode === 'canvas' && rightOpen && panel === 'ai'}
             aria-label={tr('AI 设计')} title={tr('打开设计器内置 AI 对话')} onClick={toggleAIChat}>
-            <Icon name="message" /><span>{tr('AI 设计')}</span>
+            <span>{tr('AI 设计')}</span>
           </button>
           <button className="icon-button" title={copiedPrompt ? tr('已复制 AI 设计提示词') : tr('复制 AI 设计提示词')} aria-label={tr('复制 AI 设计提示词')}
             onClick={() => void copyAIPrompt()}><Icon name={copiedPrompt ? 'check' : 'copy'} /></button>
@@ -706,7 +703,7 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
               onClick={() => setRightOpen(v => !v)}><Icon name="panelRight" /></button>
           </>}
           <i className="divider" />
-          <button className="primary-button" aria-label={tr('保存')} disabled={!view || busy || !dirty} onClick={save}><Icon name="check" /><span>{tr('保存')}</span></button>
+          <button className="primary-button" aria-label={tr('保存')} disabled={!view || busy || !dirty} onClick={save}><span>{tr('保存')}</span></button>
           <button className="icon-button" title={tr('最小化窗口')} aria-label={tr('最小化窗口')} onClick={onMinimize}><Icon name="minus" /></button>
           <button className="icon-button" title={maximized ? tr('还原窗口大小') : tr('最大化窗口')} aria-label={maximized ? tr('还原窗口大小') : tr('最大化窗口')}
             onClick={() => setMaximized(v => !v)}><Icon name={maximized ? 'shrink' : 'expand'} /></button>
@@ -813,7 +810,7 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
                 <b>{tr('创建第一个工作流')}</b>
                 <p>{tr('选择一个实体变化，连接要自动执行的动作。')}</p>
                 <div className="wf-empty-actions">
-                  <button className="primary-button" onClick={create}><Icon name="plus" />{tr('新建工作流')}</button>
+                  <button className="primary-button" onClick={create}>{tr('新建工作流')}</button>
                   <button className="plain-button wf-ai-btn" onClick={() => { setRightOpen(true); setPanel('ai') }}>{tr('用 AI 对话生成')}</button>
                 </div>
               </div>
@@ -821,8 +818,7 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
             {latestRecord && latestOutcome && (
               <button type="button" className="wf-canvas-live" data-verdict={latestOutcome.verdict}
                 onClick={() => switchMode('runs')}>
-                <i className="wf-live-dot" data-status={latestOutcome.verdict} />
-                <span className="wf-outcome-badge" data-verdict={latestOutcome.verdict}>{latestOutcome.badge}</span>
+                {latestOutcome.verdict !== 'ok' && <small>{latestOutcome.badge}</small>}
                 <span className="wf-canvas-live-text">{latestOutcome.headline}</span>
                 <span className="wf-canvas-live-cta">{tr('展开运行视图')} <Icon name="right" /></span>
               </button>

@@ -63,7 +63,7 @@ export function Field({name, value, change, entity = '', notePath = '', required
   return (
     <input aria-label={name} type={rule?.type === 'date' ? 'date' : 'text'}
       inputMode={numeric ? (rule?.type === 'integer' ? 'numeric' : 'decimal') : undefined}
-      placeholder={listField ? tr('用逗号分隔') : rule?.type === 'datetime' ? '2026-01-01T00:00:00Z' : ''}
+      placeholder={listField ? tr('用逗号分隔') : rule?.type === 'datetime' ? 'YYYY-MM-DDThh:mm' : ''}
       required={required} ref={input} defaultValue={text}
       onBlur={() => { if (numeric && input.current) input.current.value = text }}
       onChange={(e) => {

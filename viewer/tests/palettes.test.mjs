@@ -68,9 +68,14 @@ test('every palette defines readable foregrounds for light and dark surfaces', (
       const base = css.match(new RegExp('\\[data-theme="' + mode + '"\\]\\s*\\{([^}]+)\\}'))[1]
       const colors = Object.fromEntries([...base.matchAll(/--aui-(\w+):\s*([^;]+);/g)].map(m => [m[1], m[2]]))
       for (const token of tokens) colors[token[1]] = token[index]
-      for (const bg of ['surface', 'sidebar', 'overlay', 'graph']) {
+      assert.equal(colors.surface, colors.graph, id + ' uses one page color')
+      const channel = mode === 'light' ? '0' : '255'
+      for (const [key, alpha] of [['ink',0.88],['muted',0.48],['placeholder',0.28],['subtle',0.025]]) {
+        assert.ok(base.includes('--aui-' + key + ': rgba(' + [channel, channel, channel, alpha].join(', ') + ')'))
+      }
+      for (const bg of ['surface', 'graph']) {
         const surface = luminance(colors[bg])
-        const foregrounds = bg === 'graph' ? ['text'] : ['ink', 'text', 'secondary', 'caption', 'accent', 'keyword', 'string', 'number']
+        const foregrounds = bg === 'graph' ? ['text'] : ['ink', 'text', 'accent', 'keyword', 'string', 'number']
         for (const fg of foregrounds) {
           const text = luminance(colors[fg], colors[bg])
           const ratio = (Math.max(text, surface) + 0.05) / (Math.min(text, surface) + 0.05)

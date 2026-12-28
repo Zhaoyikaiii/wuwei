@@ -1,7 +1,7 @@
 .session-actions{
   display:grid;flex:none;gap:8px;min-width:0;padding:0 16px 12px;color:var(--aui-text);font-size:13px;
 }
-.session-actions p{overflow-wrap:anywhere;user-select:text;color:var(--aui-secondary);line-height:1.6}
+.session-actions p{overflow-wrap:anywhere;user-select:text;color:var(--aui-muted);line-height:1.6}
 .session-actions [role=alert]{color:var(--aui-danger)}
 .session-actions :is(select,textarea){
   display:block;width:100%;min-width:0;background:var(--aui-surface);color:var(--aui-ink);

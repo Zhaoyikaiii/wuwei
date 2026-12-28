@@ -109,7 +109,7 @@ function ModelForm({root, settings, onSave}: {root: string; settings: ModelSetti
     {settings.locked && <div className="inline-error" role="alert">{tr('无法解密此库的旧配置。移除后可重新设置。')}</div>}
     {!settings.locked && <>
       <label>{tr('服务地址（Base URL）')}
-        <input type="url" required spellCheck={false} value={base} placeholder={defaults.base_url}
+        <input type="url" required spellCheck={false} value={base} placeholder="https://…"
           disabled={busy} onChange={e => {
             // 切换服务时，未保存的密钥也不能跟着发给新地址。
             key.current!.value = ''
@@ -305,7 +305,7 @@ function ResultActions({result, label, compare, toggle, annotate, append, replac
     <button className="plain-button" onClick={async () => {
       try { await copyText(result); setCopied(result) }
       catch (e) { onError(errorText(e)) }
-    }}><Icon name={copied === result ? 'check' : 'copy'} />{copied === result ? tr('已复制') : tr('复制')}</button>
+    }}>{copied === result ? tr('已复制') : tr('复制')}</button>
   </div>
 }
 
@@ -449,7 +449,7 @@ function TextBubble({root, source, close, replace}: TextBubbleProps) {
           </select></label>
           <p id={warning}>{tr('MyMemory 可能长期保存选文，仅用于公开文本。')}</p>
         </div>}
-        <textarea rows={3} autoFocus={!source} aria-label={tr('待处理文本')} placeholder={tr('选中文字后打开，或直接在此输入')} value={text}
+        <textarea rows={3} autoFocus={!source} aria-label={tr('待处理文本')} placeholder={tr('输入原文')} value={text}
           readOnly={busy} onChange={e => { reset(); setText(e.target.value) }} />
         {canFallback && <label className="auxiliary-backup">
           <input type="checkbox" checked={fallback} disabled={busy} onChange={e => setFallback(e.target.checked)} />

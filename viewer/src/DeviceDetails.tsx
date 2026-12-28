@@ -97,7 +97,7 @@ export function VersionSettings({snapshot, target}: {snapshot: MCPStatusSnapshot
       <p>{tr('目标版本对所有人可见。保存后可单独或批量更新在线设备。')}</p>
       <div>
         <input aria-label={tr('hostd 目标版本')} value={draft ?? target} maxLength={128} required
-          disabled={update.isPending} autoCapitalize="off" spellCheck={false} placeholder={snapshot.bundled_version}
+          disabled={update.isPending} autoCapitalize="off" spellCheck={false} placeholder="v1.0"
           onChange={e => {setDraft(e.target.value); update.reset()}} />
         <button type="submit" className="plain-button" disabled={!version || version === target || update.isPending}>{tr('保存')}</button>
       </div>

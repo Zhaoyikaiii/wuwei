@@ -2,7 +2,6 @@ import {createContext, useContext, useState} from 'react'
 import type {UseQueryResult} from '@tanstack/react-query'
 import type {PersonalSkill} from './api'
 import {tr} from './i18n'
-import {Icon} from './Icon'
 
 type SkillContext = {
   catalog: UseQueryResult<{skills: PersonalSkill[]}>
@@ -55,7 +54,7 @@ export function SkillTag({id, name}: {id: string; name?: string}) {
   const skill = context?.catalog.data?.skills?.find(s => s.id === id)
   return <button className="personal-used-skill" disabled={!skill}
     title={skill ? tr('再次使用 {0}', name || id) : id} onClick={() => skill && context?.choose(skill)}>
-    <Icon name="workflow" />{name || id}
+    {name || id}
   </button>
 }
 

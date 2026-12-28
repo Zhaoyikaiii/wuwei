@@ -168,9 +168,8 @@ function Span({record:r, depth, duration, bar, expanded, toggle, current, focus,
 }
 
 const styles = `
-.trace-waterfall{--ui-trace-bar:var(--aui-secondary);container-type:inline-size;min-width:0;color:var(--aui-ink);font:13px var(--aui-font);display:grid;grid-template-columns:minmax(0,1fr) auto auto}
+.trace-waterfall{--ui-trace-bar:var(--aui-muted);container-type:inline-size;min-width:0;color:var(--aui-ink);font:13px var(--aui-font);display:grid;grid-template-columns:minmax(0,1fr) auto auto}
 .trace-branch,.trace-main{grid-column:1/-1;display:grid;grid-template-columns:subgrid;min-width:0;align-items:center}
-.trace-branch{border-bottom:1px solid var(--aui-border)}
 .trace-main .trace-toggle{grid-column:2;width:32px}
 .trace-main button:not(.trace-line,.trace-toggle){grid-column:3}
 .trace-path{display:flex;align-items:center;gap:4px;min-width:0}
@@ -186,7 +185,7 @@ const styles = `
 .trace-track{position:relative;height:8px;overflow:hidden;background:var(--aui-subtle);border-radius:var(--aui-radius-sm)}
 .trace-track i{position:absolute;height:100%;min-width:2px;background:var(--ui-trace-bar);border-radius:inherit}
 .trace-branch[data-state=running] .trace-track i{background:var(--aui-ink)}
-.trace-state,.trace-duration,.trace-path{color:var(--aui-secondary);text-align:right;font-size:12.5px}
+.trace-state,.trace-duration,.trace-path{color:var(--aui-muted);text-align:right;font-size:12.5px}
 .trace-duration,.trace-path code{font:11.5px var(--aui-font-mono);font-variant-numeric:tabular-nums}
 .trace-main .icon{width:13px;height:13px}
 .trace-fold{grid-column:1/-1;display:grid;grid-template-rows:1fr;transition:grid-template-rows 200ms var(--aui-ease)}

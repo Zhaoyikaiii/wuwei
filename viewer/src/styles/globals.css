@@ -1,8 +1,8 @@
 :root {
-  font: 400 calc(13px * var(--mygo-text-scale, 1)) / 1.5 var(--aui-font);
+  font: 400 calc(14px * var(--mygo-text-scale, 1)) / 1.6 var(--aui-font);
   font-variant-numeric: tabular-nums;
   color: var(--aui-ink);
-  background: var(--aui-sidebar);
+  background: var(--aui-surface);
   accent-color: var(--aui-accent);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizelegibility;
@@ -19,4 +19,15 @@ code, kbd, pre, samp, time {
     transition: none !important;
     scroll-behavior: auto !important;
   }
+}
+
+:where(strong, b, h1, h2, h3, h4, h5, h6) { font-weight: 500; }
+
+/* Reserve space so a row never shifts when an action receives focus. */
+@media (hover: hover) and (pointer: fine) {
+  .row-actions {
+    opacity: 0;
+    transition: opacity var(--aui-dur-fast) var(--aui-ease);
+  }
+  :is(:hover, :focus-within) > .row-actions, .row-actions:focus-visible { opacity: 1; }
 }

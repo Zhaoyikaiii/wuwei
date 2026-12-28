@@ -202,7 +202,9 @@ test('requires stable numeric classes across stylesheets and JSX without chargin
   const {diagnostics, summary} = lint(files)
   assert.deepEqual(diagnostics.map(d => d.value), ['.stats', '.item-count', '.tokenUsage'])
   assert.deepEqual(summary, {filesScanned: 3, filesWithViolations: 2, total: 3,
-    byRule: {'SLOP-DEP-01': 0, 'SLOP-TOKEN-02': 0, 'SLOP-DENSITY-03': 0, 'SLOP-LAYOUT-04': 3}})
+    byRule: {'SLOP-DEP-01': 0, 'SLOP-TOKEN-02': 0, 'SLOP-DENSITY-03': 0, 'SLOP-LAYOUT-04': 3,
+      'SLOP-BOX-05': 0, 'SLOP-CHROME-06': 0, 'SLOP-COPY-07': 0, 'SLOP-ICON-08': 0,
+      'SLOP-ID-09': 0, 'SLOP-PLACEHOLDER-10': 0, 'SLOP-DIVIDER-11': 0}})
 })
 
 test('CLI is deterministic, fails on violations and never ignores input errors in report-only mode', t => {
@@ -225,4 +227,74 @@ test('CLI is deterministic, fails on violations and never ignores input errors i
   const broken = run('--report-only', '.')
   assert.equal(broken.status, 2)
   assert.match(broken.stderr, /broken\.ts/)
+})
+
+test('structural checks resolve external, embedded, inline and utility paint across wrappers', () => {
+  const files = [
+    ['page.tsx', `const v = <article className="panel"><div><section className="item" /></div>
+      <pre className="item"/><input className="item"/><textarea className="item"/></article>
+      const w = <div style={{backgroundColor: 'var(--aui-subtle)'}}><div style={{border:'1px solid var(--aui-border)'}}/></div>
+      const u = <div className="bg-card"><div className="border"/></div>
+      const a = <Card><Card/></Card>
+      const styles = ".panel {background: var(--aui-surface)}"`],
+    ['page.css', '.panel .item {border:1px solid var(--aui-border)}'],
+  ]
+  const d = lint(files).diagnostics
+  assert.deepEqual(d.map(v => v.rule), Array(4).fill('SLOP-BOX-05'))
+  clean('const v = <section className="outer"><section className="inner"/></section>; const css=".outer:hover{background:var(--aui-subtle)}.inner{border:0}"')
+})
+
+test('chrome checks count simultaneous markers, including wrapped markers and normal translations', () => {
+  const d = scan(`const x = <header><Badge>Blocked</Badge><div><Chip>Retry</Chip></div></header>
+    const y = <li><StatusBadge>{tr('已同步')}</StatusBadge></li>
+    const z = <Badge state="success">Ready</Badge>`)
+  assert.deepEqual(d.map(x => x.kind), ['status-stack','normal-status','normal-status','normal-status'])
+  clean('const a = <ul><li>{error ? <Badge>Error</Badge> : <Chip>Blocked</Chip>}</li><li><Badge>Retry</Badge></li></ul>')
+})
+
+test('copy and icon checks distinguish labels and non-rendered attributes', () => {
+  const d = scan(`const x = <Page subtitle="Manage your projects"><p>Overview of tasks</p>
+    <p>{tr("Monitor and configure permissions")}</p>
+    <Button><Icon name="add"/>Add</Button><li><FileIcon/><span>{name}</span></li></Page>`)
+  assert.deepEqual(d.map(v => v.kind), ['filler','filler','filler','leading-icon','leading-icon'])
+  clean('const x = <div><button aria-label="Open"><Icon/></button><p>Failed to save file</p><button>Open<Icon/></button></div>')
+})
+
+test('display identity and placeholder checks leave identifiers, handlers and accessible names intact', () => {
+  const id = '0d09a8b1-0000-1111-aaaa-123456789abc'
+  const d = scan(String.raw`const v = <main key="${id}"><span>${id}</span><p>C:\Program Files\PowerShell\7\pwsh.exe</p>
+    <div>{entry.uuid}</div><input placeholder="一二三四五六七八九十十一十二十三四"/>
+    <textarea placeholder={ok ? '1234567890123456' : tr('12345678901234567')}/></main>`)
+  assert.deepEqual(d.map(v => v.kind), ['raw-identity','raw-identity','raw-field','long-placeholder','long-placeholder'])
+  clean(`const v = <button onClick={()=>send('${id}')} aria-label="This is an accessible name">{shortName(entry.uuid)}</button>`)
+})
+
+test('consecutive bars include shorthand, inline style, utilities and rules from another file', () => {
+  const d = scan(`const ui = <main><header className="border-b"/><div style={{borderTop:'1px solid var(--aui-border)'}}/>
+    <footer className="bar"/></main>; const css=".bar{border-block-start:1px solid var(--aui-border)}"`)
+  assert.deepEqual(d.map(v => v.rule), ['SLOP-DIVIDER-11','SLOP-DIVIDER-11'])
+  clean('const v = <div><header className="border-b"/><article>Body</article><footer className="border-t"/></div>')
+})
+
+test('the CLI scan covers nested lockfile installs and aliases', () => {
+  const packages = {'node_modules/vendor/node_modules/@radix-ui/react-popover': {},
+    'node_modules/alias': {name: 'cmdk'}, 'node_modules/ok': {name: 'cmdk-local'}}
+  const d = lint([['viewer/package-lock.json', JSON.stringify({packages})]]).diagnostics
+  assert.deepEqual(findings(d), [['dependency', '@radix-ui/react-popover'], ['dependency', 'cmdk']])
+})
+
+test('checks local labels, nested status text and translated hints in JSX', () => {
+  const d = lint([
+    ['viewer/src/example.jsx', "const hint = tr('搜索'); const a = <main><Input placeholder={hint} />" +
+      '<header><div className="title"><Chip>Blocked</Chip></div><Badge><span>Ready</span></Badge></header>' +
+      '<p title={session?.id}>program</p><textarea placeholder={"12345678" + "123456789"}/></main>'],
+    ['viewer/src/locales/en.ts', 'export const english = {"搜索":"Find all of your notes"}'],
+  ]).diagnostics
+  assert.deepEqual(d.map(v => v.kind), ['long-placeholder', 'status-stack', 'normal-status', 'raw-field', 'long-placeholder'])
+})
+
+test('raw session fields are detected inside translated labels and interpolated output', () => {
+  const d = scan("const x = <div title={tr('Open {0}', card.terminal)}>{`Host ${session.id}`}" +
+    '<span>/Applications/iTerm.app/Contents/MacOS/iTerm2</span></div>')
+  assert.deepEqual(d.map(v => v.kind), ['raw-field', 'raw-field', 'raw-identity'])
 })

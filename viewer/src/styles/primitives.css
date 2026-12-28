@@ -30,8 +30,8 @@ hr { height: 1px; border: 0; background: var(--aui-border); }
     opacity var(--aui-dur-fast) var(--aui-ease);
 }
 :where(button:disabled) { cursor: default; opacity: 0.44; }
-:where(button:enabled:hover) { background: var(--aui-hover); }
-:where(button:enabled:active) { background: var(--aui-selected); }
+:where(button:enabled:hover) { background: var(--aui-subtle); }
+:where(button:enabled:active) { background: var(--aui-subtle); }
 
 :where(
   button:focus-visible,
@@ -52,10 +52,10 @@ hr { height: 1px; border: 0; background: var(--aui-border); }
 
 kbd {
   font-size: 11px;
-  color: var(--aui-secondary);
+  color: var(--aui-muted);
 }
 
-kbd, time, .sidebar-paging, .sidebar-group-title b, .index-root, .global-camera .zoom-value, .wf-zoom-pct, .wf-sched-next, .wf-runs-stage-dur, .wf-run-item-mid small, .wf-list-item small, .wf-review-filters small, .sidebar-notes small, .card-chars {
+kbd, time, .sidebar-view-time, .sidebar-paging, .sidebar-group-title b, .index-root, .global-camera .zoom-value, .wf-zoom-pct, .wf-sched-next, .wf-runs-stage-dur, .wf-run-item-mid small, .wf-list-item small, .wf-review-filters small, .sidebar-notes small, .card-chars {
   font-family: var(--aui-font-mono);
   font-variant-numeric: tabular-nums;
 }
@@ -80,11 +80,11 @@ textarea::placeholder { color: var(--aui-placeholder); }
   flex: none;
   width: var(--h-sm);
   height: var(--h-sm);
-  color: var(--aui-secondary);
+  color: var(--aui-muted);
 }
-.icon-button:enabled:hover { color: var(--aui-ink); background: var(--aui-hover); }
-.icon-button:enabled:active { background: var(--aui-selected); }
-.icon-button[aria-expanded=true]:not(.collapse) { background: var(--aui-selected); color: var(--aui-ink); }
+.icon-button:enabled:hover { color: var(--aui-ink); background: var(--aui-subtle); }
+.icon-button:enabled:active { background: var(--aui-subtle); }
+.icon-button[aria-expanded=true]:not(.collapse) { background: var(--aui-subtle); color: var(--aui-ink); }
 
 /* Shared flex row helpers */
 .app, .layout {
@@ -108,7 +108,7 @@ textarea::placeholder { color: var(--aui-placeholder); }
 .empty-inline,
 .search-message,
 .inline-error {
-  color: var(--aui-secondary);
+  color: var(--aui-muted);
   font-size: 12.5px;
   overflow-wrap: anywhere;
 }
@@ -124,7 +124,7 @@ textarea::placeholder { color: var(--aui-placeholder); }
   text-overflow: ellipsis;
 }
 
-/* Buttons — affectUI Clean monochrome ink chip + hairline-shadow secondary */
+/* Buttons */
 .plain-button,
 .primary-button {
   display: inline-flex;
@@ -140,23 +140,10 @@ textarea::placeholder { color: var(--aui-placeholder); }
   line-height: 1;
 }
 
-.plain-button {
-  border: 0;
-  background: var(--aui-surface);
+.plain-button { background: transparent; color: var(--aui-ink); }
+.plain-button:enabled:is(:hover, :focus-visible), .primary-button {
+  background: var(--aui-subtle);
   color: var(--aui-ink);
-  box-shadow: var(--aui-shadow-card);
-}
-.plain-button:enabled:hover {
-  background: var(--aui-overlay);
-  box-shadow: var(--aui-shadow-hover);
-}
-.plain-button:enabled:active { background: var(--aui-subtle); }
-
-.primary-button {
-  background: var(--aui-primary);
-  color: var(--aui-on-primary);
-  border: 0;
-  box-shadow: var(--aui-shadow-card);
 }
 .primary-button:enabled:hover {
   opacity: 0.88;
@@ -173,7 +160,7 @@ textarea::placeholder { color: var(--aui-placeholder); }
   gap: 4px;
   border-radius: var(--aui-radius-sm);
 }
-.text-button:enabled:hover { background: var(--aui-hover); }
+.text-button:enabled:hover { background: var(--aui-subtle); }
 
 .flex-row { gap: 6px; }
 .flex-row button { flex: none; }
@@ -196,7 +183,7 @@ textarea::placeholder { color: var(--aui-placeholder); }
   z-index: 50;
   width: 184px;
   padding: 4px;
-  background: var(--aui-overlay);
+  background: var(--aui-surface);
   box-shadow: var(--aui-shadow-popover);
   border-radius: var(--aui-radius-lg);
 }
@@ -213,7 +200,7 @@ textarea::placeholder { color: var(--aui-placeholder); }
   width: min(204px, calc(100vw - 16px));
   max-height: calc(100dvh - 16px);
   overflow: auto;
-  border: 1px solid var(--aui-border);
+
 }
 .terminal-context-menu button {
   display: flex;
@@ -221,16 +208,16 @@ textarea::placeholder { color: var(--aui-placeholder); }
   gap: 8px;
   color: var(--aui-ink);
 }
-.terminal-context-menu button:is(:hover, :focus-visible) { background: var(--aui-hover); }
+.terminal-context-menu button:is(:hover, :focus-visible) { background: var(--aui-subtle); }
 .terminal-context-menu button.danger { color: var(--aui-danger); }
-.terminal-context-menu .icon { width: 14px; height: 14px; color: var(--aui-secondary); flex: none; }
+.terminal-context-menu .icon { width: 14px; height: 14px; color: var(--aui-muted); flex: none; }
 .terminal-context-menu button.danger .icon { color: var(--aui-danger); }
 .terminal-context-menu button[data-divider=true] { margin-top: 8px; position: relative; }
 .terminal-context-menu button[data-divider=true]::before {
   content: "";
   position: absolute;
   inset: -4px 4px auto;
-  border-top: 1px solid var(--aui-border);
+
 }
 .terminal-context-menu button small {
   display: block;
@@ -247,7 +234,7 @@ textarea::placeholder { color: var(--aui-placeholder); }
   width: min(264px, calc(100cqw - 18px));
   border-radius: var(--aui-radius-lg);
   box-shadow: var(--aui-shadow-popover);
-  background: var(--aui-overlay);
+  background: var(--aui-surface);
   padding: 10px 12px;
   max-height: calc(100dvh - 72px);
   overflow: auto;
@@ -266,7 +253,7 @@ textarea::placeholder { color: var(--aui-placeholder); }
   margin-bottom: 4px;
   color: var(--aui-ink);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .popover hr { margin: 6px 0; }
 .popover select {
@@ -284,7 +271,7 @@ textarea::placeholder { color: var(--aui-placeholder); }
   border: 1px solid var(--aui-border-strong);
   border-radius: var(--aui-radius-sm);
   padding: 0 8px;
-  color: var(--aui-secondary);
+  color: var(--aui-muted);
   margin: 6px 0;
   background: var(--aui-surface);
 }
@@ -310,7 +297,7 @@ textarea::placeholder { color: var(--aui-placeholder); }
   max-height: 84dvh;
   overflow: auto;
   border: 0;
-  background: var(--aui-overlay);
+  background: var(--aui-surface);
   color: var(--aui-ink);
   box-shadow: var(--aui-shadow-popover);
   border-radius: var(--aui-radius-lg);
@@ -328,7 +315,7 @@ textarea::placeholder { color: var(--aui-placeholder); }
 .modal-head > div { gap: 8px; }
 .modal-head h2 {
   font-size: 14.5px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: -0.02em;
 }
 .modal-actions {
@@ -347,7 +334,7 @@ textarea::placeholder { color: var(--aui-placeholder); }
   max-width: 85%;
   gap: 8px;
   padding: 6px 8px 6px 12px;
-  background: var(--aui-overlay);
+  background: var(--aui-surface);
   box-shadow: var(--aui-shadow-popover);
   border-radius: var(--aui-radius-lg);
   font-size: 12.5px;
@@ -355,22 +342,20 @@ textarea::placeholder { color: var(--aui-placeholder); }
 }
 
 /* Platform & reading typography adjustments */
-:root[data-palette=silver35] .card-content .reading { line-height: var(--reading-leading, 1.82); }
 :root[data-platform=win32] .walk-card :is(.card-handle, .card-tab-strip, .card-content) {
   font-family: "Segoe UI Variable Text", "Segoe UI", "Noto Sans SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
 }
 :root[data-platform=win32] .walk-card :is(.card-handle, .reading) :is(h2, h3, [data-heading="1"], [data-heading="2"]):lang(zh) {
   letter-spacing: normal;
 }
-:root[data-platform=win32] .walk-card .reading :is(strong, th) { font-weight: 600; }
-:root[data-mygo-window-inactive] { --aui-selected: var(--aui-hover); }
+:root[data-platform=win32] .walk-card .reading :is(strong, th) { font-weight: 500; }
 :root[data-platform]:not([data-platform=web]) .workspace-heading { --app-region: drag; }
 .workspace-heading :is(button, select, input, .group-tabs, .group-jump, .popover) { --app-region: no-drag; }
 
 @media (prefers-contrast: more) {
   :root {
-    --aui-border: var(--aui-secondary);
-    --aui-selected: color-mix(in srgb, var(--aui-ink) 16%, transparent);
+    --aui-border: var(--aui-muted);
+    --aui-subtle: color-mix(in srgb, var(--aui-ink) 16%, transparent);
   }
 }
 @media (prefers-reduced-motion: no-preference) {

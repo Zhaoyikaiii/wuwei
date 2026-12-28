@@ -1,6 +1,6 @@
 import {useQueryClient} from '@tanstack/react-query'
 import {updateMark} from './Annotations'
-import {providerDetail, providerName} from './agentLabels'
+import {providerDetail, providerName, terminalName, displayIdentity} from './agentLabels'
 import {AgentModelPicker} from './AgentModelPicker'
 import {tr} from './i18n.ts'
 import {useEffect, useMemo, useRef, useState} from 'react'
@@ -96,7 +96,7 @@ function MessageItem({msg, vaultRoot, cards, sourcePath, providerLabel, openNote
         const paths = extractNotePaths(tool, cards)
         return paths.length ? <div className="agent-tool-notes">{paths.map(path =>
           <button key={path} type="button" className="agent-note-chip" onClick={() => openNote(path)} title={tr('在画布打开 {0}', path)}>
-            <Icon name="file"/><span>{cards.get(path)?.title || path}</span>
+            <span>{cards.get(path)?.title || path}</span>
           </button>)}</div> : null
       }}/>
       {doc ? <div className="agent-markdown"><Reading doc={doc} open={openNote} /></div> : !msg.done && !msg.error ? <div className="agent-typing">{tr('正在处理…')}</div> : null}
@@ -110,15 +110,15 @@ function MessageItem({msg, vaultRoot, cards, sourcePath, providerLabel, openNote
           }}>{replyState === 'saved' ? tr('已存入批注') : tr('存入批注')}</button>}
           {msg.savedPath ? (
             <button type="button" className="agent-msg-btn saved" title={tr('在画布打开 {0}', msg.savedPath)} onClick={() => openNote(msg.savedPath!)}>
-              <Icon name="check" /><span>{tr('已存为笔记 · {0}', cards.get(msg.savedPath)?.title || msg.savedPath.split('/').pop())}</span>
+              <span>{tr('已存为笔记 · {0}', cards.get(msg.savedPath)?.title || msg.savedPath.split('/').pop())}</span>
             </button>
           ) : (
             <button type="button" className="agent-msg-btn primary" title={sourcePath ? tr('保存为知识库笔记，可选与「{0}」建立关联', cards.get(sourcePath)?.title || sourcePath) : tr('保存为知识库笔记')} onClick={() => onSaveNote(msg)}>
-              <Icon name="file" /><span>{sourcePath ? tr('存为关联笔记') : tr('存为知识库笔记')}</span>
+              <span>{sourcePath ? tr('存为关联笔记') : tr('存为知识库笔记')}</span>
             </button>
           )}
           <button type="button" className="agent-msg-btn" title={tr('复制 {0} 回复原文', providerLabel)} onClick={() => { void copyText(msg.text); setCopied(true); setTimeout(() => setCopied(false), 1500) }}>
-            <Icon name={copied ? 'check' : 'copy'} /><span>{copied ? tr('已复制') : tr('复制')}</span>
+            <span>{copied ? tr('已复制') : tr('复制')}</span>
           </button>
         </div>
       )}
@@ -151,10 +151,7 @@ export function AgentCard({card, liveTerm, active, vaultRoot, controller, cards,
 
   const viewing = !!card.terminal && !!card.sessionId && !!card.generation
   const source = card.sendContext && contextPath ? (cards.get(contextPath)?.title || contextPath) : ''
-  const placeholder = viewing ? tr('发送到 {0}…', card.terminal)
-    : !card.sendContext ? tr('提问')
-    : card.selection ? tr('这段选文的依据是什么？')
-    : source ? tr('这篇笔记有哪些待办事项？') : tr('哪些笔记还没有建立关联？')
+  const placeholder = tr('发消息...')
   const prompts = source ? notePrompts() : vaultPrompts()
   const locked = busy || card.policyPending || card.status === 'connecting'
   useEffect(() => {
@@ -185,7 +182,7 @@ export function AgentCard({card, liveTerm, active, vaultRoot, controller, cards,
             <select className="herdr-attach-select" aria-label={tr('接入 Herdr 终端')} disabled={locked} value="" onFocus={() => void controller.refreshHerdr()}
               onChange={(e) => { const t = terminals.find((x) => x.address === e.target.value); if (t) void controller.attachTerminal(card.id, t) }}>
               <option value="">{tr('接入 Herdr 终端 ({0})…', terminals.length)}</option>
-              {terminals.map((t) => <option key={t.address} value={t.address}>{t.in_vault ? '★ ' : ''}{[t.address, t.title || t.agent, t.cwd].filter(Boolean).join(' · ')}</option>)}
+              {terminals.map((t) => <option key={t.address} value={t.address}>{terminalName(t)} · {displayIdentity(t.machine || t.address)}</option>)}
             </select>
           )}
         </div>
@@ -247,7 +244,7 @@ export function AgentCard({card, liveTerm, active, vaultRoot, controller, cards,
               <input type="checkbox" checked={card.sendContext} onChange={(e) => controller.change(card.id, {sendContext: e.target.checked})} />
               <span>{card.sourcePath ? tr('引用笔记') : tr('画布上下文')}</span>
             </label>
-            {source && contextPath && <button type="button" className="agent-source" title={contextPath} onClick={() => openNote(contextPath)}><Icon name="file" /><span>{source}</span></button>}
+            {source && contextPath && <button type="button" className="agent-source" title={contextPath} onClick={() => openNote(contextPath)}><span>{source}</span></button>}
             {card.sendContext && !card.sourcePath && openNotes.length > 1 && <span>{tr('{0} 篇', Math.min(openNotes.length, 12))}</span>}
           </div>
           <textarea ref={inputRef} rows={2} aria-label={tr('提问')} placeholder={placeholder}

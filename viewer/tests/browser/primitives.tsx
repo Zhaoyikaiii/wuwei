@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {Badge, Button, Composer, DropdownMenu, Popover, SegmentedControl, SplitPane, TextField} from '../../src/ui'
+import {Button, Composer, DropdownMenu, Popover, SegmentedControl, SplitPane, TextField} from '../../src/ui'
 import '../../src/style.css'
 
 const views = [
@@ -20,11 +20,7 @@ function Controls() {
       <div style={{display: 'grid', padding: 12, gap: 12}}>
         <TextField aria-label="Filter" placeholder="Filter notes" value={filter} onEdit={setFilter}
           clearLabel="Clear" error={filter === '!' ? 'Invalid filter' : undefined} />
-        <div>
-          <Badge state="running" active>Agent</Badge>
-          <Badge state="running">Queued</Badge>
-          {detail && <Badge state="running" active>Current</Badge>}
-        </div>
+        {detail && <span role="status">Blocked</span>}
         <Button onClick={() => setDetail(!detail)}>Details</Button>
       </div>
       <div style={{display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, padding: 12}}>

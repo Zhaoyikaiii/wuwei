@@ -1,7 +1,6 @@
 import {useEffect, useRef, useState} from 'react'
 import {createPortal} from 'react-dom'
 import {AgentCard} from './AgentCard'
-import {ConversationAvatar} from './AgentAvatar'
 import type {AgentController} from './useAgentCards'
 import type {Board} from './WalkLayer'
 import {tr} from './i18n'
@@ -75,7 +74,6 @@ export function ReadingAssistant({board, controller}: {board: Board; controller:
           }
         }} />}
       <header>
-        <ConversationAvatar card={current} />
         <strong>{tr('阅读助手')}</strong>
         {conversations.length > 1 && <select aria-label={tr('切换对话')} value={current.id} onChange={e => showBubble(e.currentTarget.value)}>
           {conversations.map((c, index) => <option key={c.id} value={c.id}>

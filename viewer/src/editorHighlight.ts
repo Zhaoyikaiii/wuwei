@@ -12,7 +12,7 @@ export const editorHighlight = syntaxHighlighting(HighlightStyle.define([
   {tag: [tags.string, tags.special(tags.string), tags.monospace], color: 'var(--aui-string)'},
   {tag: tags.number, color: 'var(--aui-number)'},
   {tag: [tags.bool, tags.null, tags.atom, tags.keyword, tags.labelName], color: 'var(--aui-keyword)'},
-  {tag: tags.comment, color: 'var(--aui-secondary)', fontStyle: 'italic'},
-  {tag: [tags.meta, tags.punctuation, tags.processingInstruction], color: 'var(--aui-secondary)'},
+  {tag: tags.comment, color: 'var(--aui-muted)', fontStyle: 'italic'},
+  {tag: [tags.meta, tags.punctuation, tags.processingInstruction], color: 'var(--aui-muted)'},
   {tag: [tags.invalid, tags.deleted], color: 'var(--aui-danger)'},
 ]))

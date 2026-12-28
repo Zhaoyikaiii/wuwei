@@ -104,6 +104,7 @@ function renderWorkspace(rows: InboxRow[], initialKey = '') {
 }
 
 beforeEach(() => {
+  HTMLElement.prototype.hidePopover = vi.fn()
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   setLanguage('zh-CN')
   localStorage.clear()

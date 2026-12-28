@@ -271,7 +271,7 @@ export function WorkspaceNotePicker({
           type="text"
           value={query}
           aria-label={tr('筛选工作区笔记')}
-          placeholder={tr('按 / 筛选当前工作区的笔记…')}
+          placeholder={tr('筛选笔记')}
           autoComplete="off"
           spellCheck={false}
           onChange={e => setQuery(e.currentTarget.value)}
@@ -354,9 +354,7 @@ export function WorkspaceNotePicker({
         </div>
 
         <aside className="rel-picker-preview" aria-label={tr('工作区笔记预览')}>
-          {!selected ? (
-            <p className="rel-picker-empty">{tr('选择左侧笔记即可预览内容，回车聚焦或按 d 移除。')}</p>
-          ) : (
+          {selected && (
             <>
               <div className="rel-preview-head">
                 <div className="rel-preview-edge">

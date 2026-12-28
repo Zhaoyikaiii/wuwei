@@ -152,7 +152,7 @@ export function Select({
       window.removeEventListener("scroll", update, true);
       if (el && "hidePopover" in el && el.matches(":popover-open")) el.hidePopover();
     };
-  }, [open]);  
+  }, [open]);
 
   // A press anywhere else closes it, without taking the focus back
   useEffect(() => {
@@ -164,7 +164,7 @@ export function Select({
     };
     document.addEventListener("pointerdown", down, true);
     return () => document.removeEventListener("pointerdown", down, true);
-  }, [open]);  
+  }, [open]);
 
   // The highlight glides to the active option, and the list scrolls it into view
   useLayoutEffect(() => {
@@ -377,7 +377,7 @@ const css = /* css */ `
   --ui-selc-glow: var(--aui-subtle);
   --ui-selc-readonly: var(--aui-subtle);
   --ui-selc-shadow: var(--aui-shadow-popover);
-  --ui-selc-shadow-hover: var(--aui-shadow-hover);
+  --ui-selc-shadow-hover: none;
   --ui-selc-shadow-open: var(--aui-shadow-focus);
   --ui-selc-shadow-menu: var(--aui-shadow-popover);
   --ui-selc-danger: var(--aui-danger);

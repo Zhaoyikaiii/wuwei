@@ -1,3 +1,4 @@
+import {displayIdentity} from './agentLabels'
 import {UsageMeter} from './UsageMeter'
 import {useState} from 'react'
 import {readStorage} from './api'
@@ -118,7 +119,7 @@ export function DeviceFleet({devices, clients, now}: {devices:DeviceProfile[]; c
           {list.slice(0,all ? undefined : 5).map(({device,process:p}) =>
             <li key={device.device_id + '/' + p.pid + '/' + p.started_sec}>
               <div className="fleet-label"><strong>{p.kind} · {device.label || device.name}</strong>
-                <code>PID {p.pid}{p.terminal && ' · ' + p.terminal}</code>
+                <code>PID {p.pid}{p.terminal && ' · ' + displayIdentity(p.terminal)}</code>
               </div>
               <div className="fleet-number"><code>CPU {p.cpu.toFixed(1)}%</code><code>{deviceBytes(p.memory)}</code></div>
             </li>)}

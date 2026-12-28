@@ -5,7 +5,7 @@ import {agentApi, onHerdrEvent, readStorage, type HerdrTerminal} from './api'
 import {canLink, sameCandidate, inboxMachine} from './inboxModel'
 import {machineAccent} from './HerdrHub'
 import {platform} from './machineModel'
-import {herdrSummary, isLiveTerminal, terminalLabels} from './agentLabels'
+import {terminalName, herdrSummary, isLiveTerminal, terminalLabels} from './agentLabels'
 import {groupLabel} from './groupState'
 import {tr} from './i18n.ts'
 import {canVisit, inboxRows, matchTerminal, emptyInbox, inboxKey, markInboxRead, observeInbox, type InboxEvent, type InboxLog, type InboxFilter, type InboxRow} from './inboxModel'
@@ -287,7 +287,7 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
     </header>
     <div className="inbox-search">
       <Icon name="search" />
-      <input autoFocus type="search" placeholder={placeholder} aria-label={placeholder}
+      <input autoFocus type="search" placeholder={showHistory ? tr('搜索通知') : tr('搜索终端')} aria-label={placeholder}
         value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => {
           if (e.nativeEvent.isComposing) return
           if (e.key === 'ArrowDown') {
@@ -361,7 +361,7 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
       {!showHistory && visible.map(row => {
         const t = row.terminal, jump = reachable(row) && canVisit(row, groups)
         const origin = info(t.machine)
-        const name = t.title || t.name || t.agent || t.program || t.address
+        const name = terminalName(t)
         const detail = [scope(row), t.agent || t.program].filter(Boolean).join(' · ')
         const bind = reachable(row) && canLink(row, names)
         const archived = row.current_vault && t.group_id && names.has(t.group_id) && !groups.has(t.group_id)

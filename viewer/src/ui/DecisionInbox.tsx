@@ -15,22 +15,6 @@ export interface DecisionInboxProps {
 }
 type Outcome = {decision: Decision; index?: number; approved: boolean; at?: number; resolved?: boolean}
 
-function Mark({approved}: {approved: boolean}) {
-  return <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none"
-    stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" data-approved={approved}>
-    <path d={approved ? 'M2.5 8.5 6 12 13.5 4' : 'M4 4 12 12M12 4 4 12'}/>
-  </svg>
-}
-
-// Only classify explicit actions. A free-form question is not evidence of low risk.
-function riskLevel(d: Decision) {
-  if (d.risk) return d.risk
-  const action = d.title + ' ' + d.detail
-  if (/\b(delete|remove|rm|sudo|push|publish|deploy|trust|drop)\b|删除|发布|部署|信任/i.test(action)) return 'high'
-  if (/\b(write|edit|patch|overwrite|update)\b|修改|写入|覆盖/i.test(action)) return 'write'
-  return undefined
-}
-
 export function DecisionInbox({decisions, onDecide, disabled}: DecisionInboxProps) {
   const [records, setRecords] = useState(new Map<string, Outcome>())
   const [failed, setFailed] = useState('')
@@ -91,13 +75,11 @@ function ApprovalRow({decision: d, outcome, disabled, failed, decide}: {
   decision: Decision; outcome?: Outcome; disabled?: boolean; failed: boolean; decide: (approved: boolean) => void
 }) {
   const row = useRef<HTMLDivElement>(null)
-  const risk = riskLevel(d)
-  const label = risk === 'high' ? tr('高风险') : risk === 'write' ? tr('写入') : risk === 'read' ? tr('只读') : tr('风险待核')
   const result = outcome?.approved ? tr('已批准') : tr('已拒绝')
   const resolved = !!outcome?.resolved
   const date = outcome?.at != null ? new Date(outcome.at) : undefined
   return <div ref={row} className="decision-row" role="group" aria-label={d.title}
-    data-state={resolved ? 'resolved' : outcome ? 'confirming' : 'pending'}
+    data-approved={resolved ? outcome?.approved : undefined} data-state={resolved ? 'resolved' : outcome ? 'confirming' : 'pending'}
     tabIndex={outcome || disabled ? -1 : 0} onKeyDown={e => {
       if (outcome || disabled || e.nativeEvent.isComposing || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return
       if (e.target !== e.currentTarget && !['y','n'].includes(e.key)) return
@@ -109,10 +91,8 @@ function ApprovalRow({decision: d, outcome, disabled, failed, decide}: {
         decide(e.key === 'Enter' || e.key === 'y')
       }
     }}>
-    {resolved && <Mark approved={!!outcome?.approved}/>}
     <div className="decision-copy">
       <span title={d.title + '\n' + d.detail}>
-        {!resolved && <small data-risk={risk}>{label}</small>}
         {d.title}
       </span>
       <div className="decision-fold" inert={resolved}><div>
@@ -134,7 +114,7 @@ function ApprovalRow({decision: d, outcome, disabled, failed, decide}: {
         return <button key={key} type="button" disabled={disabled || (approve && d.canApprove === false)}
           aria-label={text} title={text+' ('+key+')'} aria-keyshortcuts={key}
           onClick={() => {row.current?.focus({preventScroll:true}); decide(approve)}}>
-          <Mark approved={approve}/><span>{text}</span><kbd>{key}</kbd>
+          {text}
         </button>
       })}
     </div>
@@ -142,39 +122,32 @@ function ApprovalRow({decision: d, outcome, disabled, failed, decide}: {
 }
 
 const styles = `
-.decision-inbox{--ui-decision-fill:var(--aui-subtle);min-width:0;container-type:inline-size;border:1px solid var(--aui-border);border-radius:var(--aui-radius-lg);overflow:hidden;font:12.5px/1.4 var(--aui-font);font-variant-numeric:tabular-nums;color:var(--aui-ink);max-height:40dvh;overflow-y:auto}
-.decision-row{display:flex;align-items:center;gap:8px;padding:0 10px;transition:background-color 200ms var(--aui-ease)}
-.decision-row+.decision-row{border-top:1px solid var(--aui-border)}
-.decision-copy{min-width:0;flex:1}
-.decision-copy>span,.decision-copy summary{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.decision-copy>span{line-height:34px;font-weight:500}
-.decision-copy small{font:12px var(--aui-font);margin-right:8px;color:var(--aui-secondary)}
-.decision-copy small:before{content:"";display:inline-block;width:6px;height:6px;margin:0 4px 2px 0;border-radius:var(--aui-radius-round);background:var(--aui-warning)}
-.decision-copy [data-risk=high]:before{background:var(--aui-danger)}
-.decision-copy [data-risk=read]:before{background:var(--aui-success)}
-.decision-fold{display:grid;grid-template-rows:1fr;transition:grid-template-rows 200ms var(--aui-ease)}
+.decision-inbox{min-width:0;container-type:inline-size;display:grid;gap:var(--aui-row-gap);font:14px/1.6 var(--aui-font);font-variant-numeric:tabular-nums;color:var(--aui-ink);max-height:40dvh;overflow-y:auto}
+.decision-row{display:flex;align-items:center;gap:12px;padding:var(--aui-inset);background:var(--aui-subtle);border-radius:var(--aui-radius-lg);transition:background-color 200ms var(--aui-ease)}
+.decision-copy{min-width:0;flex:1;display:flex;align-items:baseline;gap:8px}
+.decision-copy>span{font-weight:500;overflow-wrap:anywhere}
+.decision-copy:has(details[open]){display:block}
+.decision-fold{flex:1;min-width:0;display:grid;grid-template-rows:1fr;transition:grid-template-rows 200ms var(--aui-ease)}
 .decision-fold>div{min-width:0;min-height:0;overflow:hidden}
-.decision-copy details{margin:0 0 6px;padding:0;border:0}
-.decision-copy summary,.decision-copy pre,.decision-buttons time,.decision-buttons kbd{font:11.5px/20px var(--aui-font-mono);font-variant-numeric:tabular-nums;color:var(--aui-secondary)}
-.decision-copy summary{cursor:pointer}
-.decision-copy summary:before{content:"▸ ";color:var(--aui-caption)}
-.decision-copy details[open] summary:before{content:"▾ "}
-.decision-copy pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;max-height:160px;overflow:auto;margin:4px 0}
+.decision-copy details{margin:0;padding:0;border:0}
+.decision-copy summary,.decision-copy pre,.decision-buttons time{font:12px/20px var(--aui-font-mono);font-variant-numeric:tabular-nums;color:var(--aui-muted)}
+.decision-copy summary{display:block;cursor:pointer;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.decision-copy summary:hover{color:var(--aui-ink)}
+.decision-copy pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;max-height:160px;overflow:auto;margin:8px 0}
 .decision-copy [data-delta="+"]{color:var(--aui-success)}
 .decision-copy [data-delta="-"]{color:var(--aui-danger)}
-.decision-buttons{display:flex;align-items:center;gap:6px;white-space:nowrap}
-.decision-buttons button{display:flex;gap:6px;align-items:center;justify-content:center;border:0;height:32px;padding:0 10px;border-radius:var(--aui-radius);background:var(--ui-decision-fill);color:var(--aui-ink);font:inherit;cursor:pointer}
-.decision-buttons button:first-child{background:var(--aui-primary);color:var(--aui-on-primary)}
-.decision-buttons kbd{color:inherit;opacity:.8}
-.decision-buttons button:enabled:hover{opacity:.8}
-.decision-buttons svg{display:none}
-.decision-row[data-state=resolved]{color:var(--aui-secondary);background:var(--ui-decision-fill)}
+.decision-buttons{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.decision-buttons button{height:36px;padding:0 10px;border-radius:var(--aui-radius);background:transparent;color:var(--aui-ink);font:inherit;cursor:pointer}
+.decision-buttons button:first-child{font-weight:500}
+.decision-buttons button:enabled:hover{background:var(--aui-surface)}
+.decision-row[data-state=resolved]{color:var(--aui-muted);background:transparent;padding-block:6px}
 .decision-row[data-state=resolved] .decision-fold{grid-template-rows:0fr}
 .decision-row[data-state=resolved] .decision-copy>span{font-weight:400}
-.decision-row>svg{flex:none;color:var(--aui-danger)}
-.decision-row>svg[data-approved=true]{color:var(--aui-success)}
 .decision-inbox :focus-visible{outline:2px solid var(--aui-focus);outline-offset:-2px}
-@container(max-width:420px){.decision-buttons kbd{display:none}}
-@container(max-width:340px){.decision-buttons button{width:32px;padding:0}.decision-buttons svg{display:block}.decision-buttons button span{display:none}.decision-row{padding-inline:6px;gap:5px}}
+@container(max-width:520px){
+  .decision-copy{display:block;width:100%}
+  .decision-row{flex-direction:column;align-items:flex-start;gap:8px}
+  .decision-buttons{align-self:flex-end}
+}
 @media(prefers-reduced-motion:reduce){.decision-fold,.decision-row{transition:none}}
 `

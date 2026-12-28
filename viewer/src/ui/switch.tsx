@@ -78,7 +78,7 @@ const css = /* css */ `
   --ui-swc-on: var(--aui-primary);
   --ui-swc-on-hover: var(--aui-ink);
   --ui-swc-thumb: light-dark(var(--aui-surface), var(--aui-primary));
-  --ui-swc-thumb-shadow: var(--aui-shadow-card);
+  --ui-swc-thumb-shadow: none;
   --ui-swc-focus: var(--aui-focus);
   --ui-swc-ease: var(--aui-ease);
 

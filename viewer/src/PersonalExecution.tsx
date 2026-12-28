@@ -6,6 +6,7 @@ import {useQuery} from '@tanstack/react-query'
 import {getPersonalExecution, type PersonalChatAgent, type PersonalChatMessage, type PersonalExecution} from './api'
 import {activityTime, executionStep, HerdrActivity} from './HerdrActivity'
 import {Icon} from './Icon'
+import {displayIdentity, sessionName} from './agentLabels'
 import {tr} from './i18n'
 import {matchesSession, PersonalSessions, SessionState, sessionRef, sessionContext, visibleAddress} from './PersonalSessions'
 
@@ -107,14 +108,14 @@ function ExecutionDetail({query, follow}: {query: ExecQuery; follow?: (id: strin
   </div>
   if (!data) return notice
   const {agent, turn, observed_ms: observed} = data
-  const title = [agent.title, sessionContext(agent)].filter(Boolean).join(' · ') || tr('执行动态')
+  const title = [sessionName(agent.title, agent.provider), sessionContext(agent)].filter(Boolean).join(' · ') || tr('执行动态')
   return <div className="execution-detail">
     {isError ? notice : <div className="execution-head">
       <strong title={title}>{title}</strong>
       <span className="execution-refresh">{tr('上次刷新')}<time dateTime={new Date(observed).toISOString()}>{activityTime(observed)}</time></span>
     </div>}
     <div className="execution-identity">
-      <code title={agent.id}>{agent.id}</code>
+      <code>{visibleAddress(agent.id)}</code>
       {!isError && !!turn && <span>{tr('第 {0} 轮', turn)}</span>}
       {!isError && <SessionState agent={agent} />}
     </div>
@@ -175,20 +176,20 @@ export function ExecutionBar({bar, input, show, disabled}: ExecutionProps) {
   const blocked = agent.state === 'finished' || agent.state === 'removed'
   const line = delivery === 'queued' ? tr('任务排队中，尚未送达') : delivery === 'running' ? tr('正在发送到 Herdr…')
     : replaced ? tr('会话状态已变化，请取消后重新选择。') : query.isError ? tr('无法刷新会话状态') : snapshot ? executionStep(snapshot) : tr('正在读取执行状态…')
-  const description = [agent.title || selected?.title, sessionContext(agent)].filter(Boolean).join(' · ')
+  const description = [sessionName(agent.title, selected?.title, agent.provider), sessionContext(agent)].filter(Boolean).join(' · ')
   return <>
     <div className="personal-session-bar execution-bar" data-target={!!selected}>
-      <button type="button" className="personal-session-focus" aria-label={selected ? tr('更换会话 {0}', id) : tr('发给会话 {0}', id)}
-        title={[id, description].filter(Boolean).join(' · ')} disabled={disabled || (!selected && blocked)}
+      <button type="button" className="personal-session-focus" aria-label={selected ? tr('更换会话 {0}', visibleAddress(id)) : tr('发给会话 {0}', visibleAddress(id))}
+        title={description} disabled={disabled || (!selected && blocked)}
         aria-haspopup={selected ? 'listbox' : undefined}
         onClick={() => selected ? show() : choose({...agent, created_ms: snapshot?.created_ms ?? agent.created_ms})}>
-        <span>{selected ? tr('发给') : tr('跟进')}</span><code title={id}>{visibleAddress(id)}</code>
+        <span>{selected ? tr('发给') : tr('跟进')}</span><code>{visibleAddress(id)}</code>
         {selected && <Icon name="down" />}<small>{description}</small>
       </button>
       <button type="button" ref={trigger} className="execution-line" aria-label={tr('查看执行详情')} aria-expanded={expanded === id} disabled={replaced}
         title={line || tr('查看执行详情')} onClick={() => setExpanded(expanded === id ? '' : id)}
         onKeyDown={e => {if (e.key === 'Escape' && expanded) {e.stopPropagation(); hide()}}}>
-        {line && <span className="execution-step">{line}</span>}
+        {line && <span className="execution-step">{displayIdentity(line)}</span>}
         {!!snapshot?.turn && <code>{tr('第 {0} 轮', snapshot.turn)}</code>}
         <span className="personal-session-live" role="status" aria-live="polite">
           {delivery === 'queued' ? tr('排队中') : delivery === 'running' ? tr('发送中…')

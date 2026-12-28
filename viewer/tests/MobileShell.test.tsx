@@ -60,6 +60,7 @@ async function render(url = '/') {
 }
 
 beforeEach(() => {
+  HTMLElement.prototype.hidePopover = vi.fn()
   vi.useFakeTimers()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('WUWEI_API_ORIGIN', '')
@@ -299,7 +300,7 @@ test('mobile starts a shell on the filtered machine, submits one line to its exa
     instance:{pid:42,created_ms:4000,group_id:'default',vault:'/work'}})
   expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').textContent).toBe('终端')
   await draft('pwd')
-  await click('.mobile-compose button')
+  await click('.mobile-compose .ui-compose-send')
   expect(inputRequest).toHaveBeenLastCalledWith(expect.objectContaining({terminal:'ykmac-mini/t42', text:'pwd'}))
   await click('.mobile-back')
   expect(el('.mdeck-machine-select .ui-selc__value').textContent).toBe('ykmac-mini')
@@ -558,7 +559,7 @@ test('insecure pages omit the browser opt-in and keep diagnostics in the status 
 test('connection panel counts live sessions across machines and opens a filtered inbox', async () => {
   await render('/?view=mobile')
   await click('.mobile-connection')
-  expect(el('.machine-totals').textContent).toContain('3 个活动终端')
+  expect(el('.machine-totals')).toBeNull()
   expect(el('.machine-list').textContent).toContain('WSL · x64')
   expect(buttons('.machine-open').map(b => b.textContent)).toEqual(['vm2 个活动终端', 'ykmac-mini1 个活动终端', 'yk-30 个活动终端'])
   await click('.machine-open', 'ykmac-mini')
@@ -576,7 +577,7 @@ test('losing a socket excludes stale sessions and reconnecting restores the same
     offline:[{name:'ykmac-mini',transport:'ws',state:'disconnected',last_seen_ms:4000,hostd_version:'0.1.0'}]})
   await tick()
   expect(el('.mobile-connection').textContent).toContain('2 台在线')
-  expect(el('.machine-totals').textContent).toContain('2 个活动终端')
+  expect(el('.machine-open:disabled')).not.toBeNull()
   expect(el('.machine-row[data-offline] .machine-open').textContent).toContain('ykmac-miniWS · 已断开')
   expect(el('.machine-row[data-offline] .machine-open').disabled).toBe(true)
   expect(el('.machine-row[data-offline] .machine-meta').textContent).not.toContain('MCP')
@@ -589,7 +590,7 @@ test('losing a socket excludes stale sessions and reconnecting restores the same
   expect(el('.machine-row[data-offline]')).toBeNull()
   expect(buttons('.machine-row')).toHaveLength(3)
   expect(el('.mobile-connection').textContent).toContain('3 台在线')
-  expect(el('.machine-totals').textContent).toContain('3 个活动终端')
+  expect(el('.machine-totals')).toBeNull()
 })
 
 test('direct pairing uses the ZIP trust root and hides consumed codes on mobile', async () => {
@@ -602,7 +603,7 @@ test('direct pairing uses the ZIP trust root and hides consumed codes on mobile'
   const issue = vi.spyOn(agentApi,'pairDevice').mockResolvedValue({name:'desk',code,expires_ms:Date.now()+300000})
   await render('/?view=mobile')
   await click('.mobile-connection')
-  await click('.machine-totals button','设备管理')
+  await click('.machine-list > button','设备管理')
   await click('.device-manager button','添加设备')
   expect(el('.device-form a').getAttribute('href')).toBe('/api/hostd/download/windows-x64')
   const input = el('.device-inputs input')
@@ -643,7 +644,7 @@ test('a collector shows the queue and degraded services without offering executi
   expect(row.textContent).toContain('诊断与日志')
   expect(row.textContent).not.toContain('重启 hostd')
   expect(row.querySelector('.machine-new,.machine-skill,.machine-meta button')).toBeNull()
-  await click('.machine-totals button','设备管理')
+  await click('.machine-list > button','设备管理')
   const status = el('.managed-device').textContent
   expect(status).toContain('Herdr 暂时无法连接')
   expect(status).toContain('Hook 未监听')
@@ -673,7 +674,7 @@ test('agent activity and alerts load immediately, history only on demand, includ
     alerts:[{kind:'dropped',value:2,time_ms:now-7200000}]})
   await render('/?view=mobile')
   await click('.mobile-connection')
-  await click('.machine-totals button','设备管理')
+  await click('.machine-list > button','设备管理')
   expect(el('.managed-device .device-warning').textContent).toContain('96.0%')
   await click('.managed-device summary','Agent 进程')
   const text = el('.device-activity').textContent
@@ -724,7 +725,7 @@ test('live fleet totals and per-model estimates follow device filtering and neve
   const rules = vi.spyOn(agentApi,'setMonitorRules')
   await render('/?view=mobile')
   await click('.mobile-connection')
-  await click('.machine-totals button','设备管理')
+  await click('.machine-list > button','设备管理')
   await click('.fleet-panel summary','Agent 总览')
   expect(el('.fleet-total').textContent).toContain('200,000 Token')
   expect(el('.fleet-total').textContent).toContain('未估算')
@@ -776,7 +777,7 @@ test('monitor rules save on the server, system notices require consent and dedup
   }
   await render('/?view=mobile')
   await click('.mobile-connection')
-  await click('.machine-totals button','设备管理')
+  await click('.machine-list > button','设备管理')
   await click('.monitor-panel summary')
   expect(el('.monitor-panel').textContent).toContain('设备离线')
   expect(el('.monitor-panel [role=alert]').textContent).toContain('无法读取告警规则')
@@ -818,7 +819,7 @@ test('detailed project and usage sampling requires a separate choice at pairing'
   vi.spyOn(agentApi,'pairDevice').mockResolvedValue({name:'probe',code,expires_ms:Date.now()+300000})
   await render('/?view=mobile')
   await click('.mobile-connection')
-  await click('.machine-totals button','设备管理')
+  await click('.machine-list > button','设备管理')
   await click('.device-manager button','添加设备')
   const scope = document.querySelector<HTMLOptionElement>('.device-form option[value="details"]')!.closest('select')!
   expect(scope.value).toBe('basic')
@@ -841,7 +842,7 @@ test('pairing a compatible build defaults to execution and can opt in to collect
   vi.spyOn(agentApi,'pairDevice').mockResolvedValue({name:'probe',code,expires_ms:Date.now()+300000})
   await render('/?view=mobile')
   await click('.mobile-connection')
-  await click('.machine-totals button','设备管理')
+  await click('.machine-list > button','设备管理')
   await click('.device-manager button','添加设备')
   const mode = document.querySelector<HTMLOptionElement>('.device-form option[value="collect"]')!.closest('select')!
   expect(mode.value).toBe('execute')
@@ -864,7 +865,7 @@ test('device profile actions require confirmation and use the immutable ID', asy
   const change = vi.spyOn(agentApi,'updateDevice').mockResolvedValue({available:true,clients:[],devices:[]})
   await render('/?view=mobile')
   await click('.mobile-connection')
-  await click('.machine-totals button','设备管理')
+  await click('.machine-list > button','设备管理')
   expect(el('.managed-device').textContent).toContain('开发机')
   await click('.managed-device button','编辑')
   await click('.device-form button','禁用设备')
@@ -1108,12 +1109,12 @@ test.each([true,false])('an in-flight session send survives resize and dismissal
   await draft('Keep the receipt')
   let finish!: (response:Response)=>void
   inputRequest.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-  await click('.mobile-compose button')
+  await click('.mobile-compose .ui-compose-send')
   await resize(false)
   expect(el('.mobile-session')).toBeNull()
   await resize(true)
   await click('.mobile-row','Review release')
-  expect(el('.mobile-compose button').disabled).toBe(true)
+  expect(el('.mobile-compose .ui-compose-send').disabled).toBe(true)
   expect(el('.console-receipt').textContent).toContain('发送中')
   await click('.mobile-back')
   await act(async () => finish(Response.json({ok})))
@@ -1139,7 +1140,7 @@ test('cross-path session shows live activity, assistant replies and accepts foll
   expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').textContent).toBe('动态')
   expect(el('.mobile-detail').textContent).not.toContain('请在原知识库')
   expect(el('.console-event').textContent).toBe('Preparing')
-  expect(el('.console-call[data-tone=active] .console-token').textContent).toBe('R')
+  expect(el('.console-call[data-tone=active] .call-name').textContent).toBe('Read')
   expect(el('.console-duration').textContent).toBe('…')
   expect(inputRequest).not.toHaveBeenCalled()
   await click('.mobile-detail [aria-label="详情"]')
@@ -1154,7 +1155,7 @@ test('cross-path session shows live activity, assistant replies and accepts foll
     instance:{pid:34,created_ms:1000,group_id:'default',status:'working',turn:3,vault:'/Users/yk/work/TheForest',message:'Running checks'},
   })
   expect(el('.mobile-message[data-user=true]').textContent).toContain('发送中…')
-  expect(el('.mobile-compose button').disabled).toBe(true)
+  expect(el('.mobile-compose .ui-compose-send').disabled).toBe(true)
   await act(async () => finish(Response.json({ok:true})))
   await tick()
   expect(el('.mobile-message[data-user=true] .console-meta').textContent).toContain('you')
@@ -1166,7 +1167,7 @@ test('cross-path session shows live activity, assistant replies and accepts foll
   execution.detail = 'Review completed'
   await tick(2600)
   await tick()
-  expect(el('.console-summary').textContent).toBe('Read')
+  expect(el('.call-name').textContent).toBe('Read')
   expect(el('.console-duration').textContent).toBe('400ms')
   expect(el('.mobile-message[data-user=false] .console-meta').textContent).toContain('agent')
   expect(el('.mobile-thread').textContent).toContain('Checked the release notes')
@@ -1205,7 +1206,7 @@ test('permission keys require an exact shared turn, process and prompt across st
   await click('.mobile-row','Review release')
   expect(el(allow).disabled).toBe(true)
   await draft('y')
-  expect(el('.mobile-compose button').disabled).toBe(true)
+  expect(el('.mobile-compose .ui-compose-send').disabled).toBe(true)
   await click(allow)
   execution.turn = 4
   items[1].message = execution.detail
@@ -1237,7 +1238,8 @@ test.each(['question','auth','blocked','waiting','attention'])('%s never offers 
   items[1].kind = execution.agent.state = state
   await render()
   await click('.mobile-row','Review release')
-  expect(buttons('.mobile-keys button:enabled').map(b=>b.textContent)).toEqual(['⏎ enter','esc','^C'])
+  expect(buttons('.mobile-keys > button')).toHaveLength(0)
+  expect(buttons('.mobile-compose [role=menuitem]:enabled').map(b=>b.textContent)).toEqual(['Enter','Esc','Ctrl+C'])
   expect(inputRequest).not.toHaveBeenCalled()
 })
 
@@ -1294,14 +1296,14 @@ test('quick keys and cancel send only the requested keys and keep the draft', as
   await render()
   await click('.mobile-row','Review release')
   await draft('draft')
-  expect(buttons('.mobile-keys>button').map(b => b.textContent)).toEqual(['⏎ enter','esc','^C','y','n'])
+  expect(buttons('.mobile-keys>button').map(b => b.textContent)).toEqual(['批准','拒绝'])
   await click('.mobile-keys [aria-label="允许 (y)"]')
   await click('.mobile-keys [aria-label="拒绝 (n)"]')
-  for (const key of ['enter','esc']) await click('.mobile-keys>button', key)
+  for (const key of ['Enter','Esc']) await click('.mobile-compose [role=menuitem]', key)
   items[1].terminal.status = execution.agent.state = 'working'
   await click('.mobile-detail [aria-label="刷新"]')
-  expect(buttons('.mobile-keys>button').map(b => b.textContent)).toEqual(['⏎ enter','esc','^C'])
-  await click('.mobile-keys button','^C')
+  expect(buttons('.mobile-keys>button')).toHaveLength(0)
+  await click('.mobile-compose [role=menuitem]','Ctrl+C')
   expect(inputRequest.mock.calls.map(([body]) => body)).toEqual(
     [['y','enter'],['n','enter'],['enter'],['esc'],['ctrl+c']].map(keys =>
       expect.objectContaining({terminal:'ykmac-mini/t34',instance:expect.objectContaining({pid:34}),keys})))
@@ -1415,7 +1417,7 @@ test.each(['disconnected','exited','replaced','offline','removed'])('%s disables
   await click('.mobile-detail [aria-label="刷新"]')
   expect(composer().disabled).toBe(true)
   expect(composer().value).toBe('do not deliver')
-  expect(el('.mobile-compose button').disabled).toBe(true)
+  expect(el('.mobile-compose .ui-compose-send').disabled).toBe(true)
   expect(buttons('.mobile-keys button').every(button => button.disabled)).toBe(true)
   expect(inputRequest).not.toHaveBeenCalled()
 })
@@ -1445,7 +1447,7 @@ test('tool rows fold when completed and can reopen with redacted input and resul
   const first = el('.console-toggle')
   expect(first.getAttribute('aria-expanded')).toBe('false')
   expect(getComputedStyle(first).fontVariantNumeric).toBe('tabular-nums')
-  expect(buttons('.console-token').map(b => b.textContent)).toEqual(['$', 'R', '?', 'E'])
+  expect(buttons('.call-name').map(b => b.textContent)).toEqual(['exec_command', 'Read', 'Grep', 'apply_patch'])
   expect(first.querySelector('.call-name')?.textContent).toBe('exec_command')
   expect(first.textContent).toContain('go test ./...1.2s')
   expect(el('.console-call[data-tone=active]').textContent).toContain('src/App.tsx…')
@@ -1544,7 +1546,7 @@ test('agy shows only the current command as active, with terse file, web and tas
   ]
   await render()
   await click('.mobile-row','Review release')
-  expect(buttons('.console-token').map(b => b.textContent)).toEqual(['R','W','web','task','$'])
+  expect(buttons('.call-name').map(b => b.textContent)).toEqual(['view_file','write_to_file','web_search','manage_task','run_command'])
   expect(buttons('.console-duration').map(b => b.textContent)).toEqual(['','14.0s','40.5s','','…'])
   expect(buttons('.console-call[data-tone=active]')).toHaveLength(1)
   expect(el('.console-call[data-tone=active] .console-summary').textContent).toBe('git status --short')
@@ -1671,8 +1673,8 @@ test.each([false,true])('console keeps long paths compact and falls back to sele
   expect(getComputedStyle(el('.console-summary')).whiteSpace).toBe('nowrap')
   expect(el('.console-detail pre').textContent).toBe(path)
   for (const button of buttons('.mobile-session button:enabled')) {
-    expect(parseInt(getComputedStyle(button).minHeight)).toBeGreaterThanOrEqual(40)
-    expect(parseInt(getComputedStyle(button).minWidth)).toBeGreaterThanOrEqual(40)
+    expect(parseInt(getComputedStyle(button).minHeight), button.outerHTML).toBeGreaterThanOrEqual(40)
+    expect(parseInt(getComputedStyle(button).minWidth), button.outerHTML).toBeGreaterThanOrEqual(40)
   }
   const copy = vi.fn(() => {
     const field = document.querySelector<HTMLTextAreaElement>('.mobile-session .console-selection')!

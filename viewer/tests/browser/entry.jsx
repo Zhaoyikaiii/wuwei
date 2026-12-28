@@ -7,6 +7,7 @@ import GlobalCanvas from '../../src/GlobalCanvas'
 import {Desk} from '../../src/desk'
 import {WorkspaceHistory} from '../../src/HistoryDialog'
 import {usePortableWorkspace} from '../../src/usePortableWorkspace'
+import {defaults} from '../../src/writingPreferences'
 import {useWalk} from '../../src/useWalk'
 import {Search} from '../../src/Search'
 import {registerPdf, requestWorkspacePdf} from '../../src/workspaceSearch'
@@ -22,7 +23,7 @@ import {AuxiliarySettings, TextActions} from '../../src/AuxiliaryModel'
 import '../../src/style.css'
 
 // Keep the real editor, selection handlers and styles. Only the vault is in memory.
-const desk = {root: 'demo', groupId: location.hash.slice(1), nodes: [], info: {aliases: {}, tags: [], views:[], relations:[]}, prefs: {}, schema: {}}
+const desk = {root: 'demo', groupId: location.hash.slice(1), nodes: [], info: {aliases: {}, tags: [], views:[], relations:[]}, prefs: defaults, schema: {}}
 let doc = {path: 'demo.md', title: 'Example', links: [], content: window.name}
 window.getText = () => doc.content
 const session = {
@@ -41,7 +42,7 @@ function Example() {
       <TextActions root={desk.root} panel={panel} />
     </div>
     <div ref={panel} tabIndex="0" className="card-body-scroll note-scroll" style={{height:520,overflowY:'auto'}}>
-      <CanvasReading groupId={desk.groupId} current={current} session={session} visible cursor={cursor} count={0} />
+      <CanvasReading groupId={desk.groupId} current={current} session={session} visible cursor={cursor} cards={new Map()} paths={{outgoing:[], incoming:[]}} />
     </div>
   </article>
 }
@@ -114,11 +115,15 @@ function TestCanvas() {
   const walk = useWalk(desk.groupId)
   const note = {path:'demo.md',title:'Reading',node_type:'note'}
   const [draft] = useState(() => {
-    const value = {doc:{...doc,content:location.hash === '#selection' ? window.name : 'Scroll this note.\n\n'.repeat(100)}}
+    const value = {doc:{...doc,content:['#selection', '#reading'].includes(location.hash) ? window.name : 'Scroll this note.\n\n'.repeat(100)}}
     return {...session, load(){}, check(){}, snapshot:()=>value}
   })
   const cards = new Map([[note.path,note]])
   const links = {incoming:new Map(),outgoing:new Map()}
+  if (location.hash === '#reading') {
+    cards.set('other.md', {path:'other.md', title:'Another note', node_type:'note'})
+    links.incoming.set(note.path, ['other.md'])
+  }
   const agents = location.hash === '#selection' ? {cards:[], shareNote:(_, anchor) => { window.sharedCode = anchor.quote }} : undefined
   return <Desk.Provider value={{...desk,root:walk.root,groupId:walk.group.id,drafts:{get:()=>draft},openSettings}}>
     <div style={{position:'relative',height:'calc(100dvh - 26px)'}}>
@@ -464,6 +469,10 @@ if (location.hash === '#personal') {
   localStorage.setItem('wuwei.walk.v1.selection', JSON.stringify({items:[
     {path:'book.pdf',x:-452,y:-200,w:440,h:400}, {path:'demo.md',x:12,y:-200,w:440,h:400},
   ],hops:[{from:'book.pdf',to:'demo.md'}],history:['demo.md'],index:0}))
+  app = <TestCanvas />
+} else if (location.hash === '#reading') {
+  localStorage.setItem('wuwei.walk.v1.reading',JSON.stringify({items:[{path:'demo.md',x:-424,y:-326,w:848,h:652}],
+    hops:[],history:['demo.md'],index:0}))
   app = <TestCanvas />
 } else if (location.hash === '#scroll') {
   localStorage.setItem('wuwei.walk.v1.scroll',JSON.stringify({items:[{path:'demo.md',x:-220,y:-200,w:440,h:400}],

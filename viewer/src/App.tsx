@@ -18,7 +18,7 @@ import {
 } from './commands'
 import {useCallback, useDeferredValue, useEffect, useEffectEvent, useMemo, useRef, useState} from 'react'
 import GlobalCanvas from './GlobalCanvas'
-import {resizeFocusedNote, toggleFullscreenNote, toggleFullscreenTerminal} from './WalkLayer'
+import {WalkDock, resizeFocusedNote, toggleFullscreenNote, toggleFullscreenTerminal} from './WalkLayer'
 import {tileCanvas} from './TileControls'
 import {useWalk} from './useWalk'
 import type {Placement} from './walkState'
@@ -46,7 +46,7 @@ import {pdfPath} from './pdf'
 import {usePdfIndex} from './usePdfIndex'
 import {useBackgroundReview} from './VaultTools'
 import {GitDiffModal} from './GitDiffModal'
-import {buildBreadcrumbSegments, joinVaultPath} from './diffView'
+import {joinVaultPath} from './diffView'
 import {focusActiveTerminal, focusCanvasFromTerminal, focusCanvasTerminalById, focusLeftSidebar} from './HerdrScreen'
 import {pickSpatialCard, type SpatialDirection} from './cardSpatial'
 import {tabPeers} from './walkState'
@@ -66,7 +66,6 @@ import {KanbanTasks} from './KanbanTask'
 import {PersonalCanvas, usePersonalCanvas} from './PersonalCanvas'
 import {selectedText} from './AuxiliaryModel'
 import {useAgentCards} from './useAgentCards'
-import {isLiveTerminal} from './agentLabels'
 import {useCanvasTerminals} from './useCanvasTerminals'
 import {useMCPStatus} from './useMCPStatus'
 import {useAutoMCPRepair} from './mcpRepair'
@@ -79,11 +78,9 @@ import {Button, IconButton, Spinner} from './ui'
 import {NavSidebar} from './shell/NavSidebar'
 import {CommandCenterView} from './shell/CommandCenterView'
 import {AgentsWorkspace} from './shell/AgentsWorkspace'
-import {useDismissedSessions} from './shell/dismissedSessions'
 import type {HerdrTerminal} from './api'
 import {KnowledgeWorkspace} from './shell/KnowledgeWorkspace'
 import {WelcomeView} from './shell/WelcomeView'
-import {StatusBar} from './shell/StatusBar'
 
 const empty: GlobalData = {nodes: [], edges: []}
 const resetFilters = {query: '', kind: '', relation: '', connected: false}
@@ -1045,25 +1042,15 @@ function Workspace() {
   const vaultControls = {choose: changeLibrary, busy: switchBusy, recent, removeRecent}
   const vaultError = libraryError || (recentError ? errorText(recentError) : '')
   const shortcutOf = (id: CommandId) => resolveShortcut(id, keybindings)
-  const paletteCombo = shortcutOf('palette.open')
   const boardCombo = shortcutOf('views.board')
   const filterCombo = shortcutOf('canvas.filter')
-  const revealCombo = shortcutOf('note.revealInFinder')
-  const copyRelCombo = shortcutOf('note.copyRelPath')
 
   const breadcrumbPath = pdfPath(walk.active || center || folder || '')
-  const breadcrumbIsFolder = !walk.active && !center && !!folder
-  const [breadcrumbCopied, setBreadcrumbCopied] = useState(false)
-  const breadcrumbCopyTimer = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(breadcrumbCopyTimer.current), [])
 
   const copyCurrentPath = useCallback((relative: boolean) => {
     if (!desk.root) return
     const target = relative ? (breadcrumbPath || '.') : joinVaultPath(desk.root, breadcrumbPath)
     void copyText(target).then(() => {
-      setBreadcrumbCopied(true)
-      window.clearTimeout(breadcrumbCopyTimer.current)
-      breadcrumbCopyTimer.current = window.setTimeout(() => setBreadcrumbCopied(false), 1200)
       desk.setIssue(relative ? tr('已复制相对路径：{0}', target) : tr('已复制路径：{0}', target))
     }).catch(e => desk.setIssue(tr('复制路径失败 · {0}', errorText(e))))
   }, [desk, breadcrumbPath])
@@ -1091,7 +1078,7 @@ function Workspace() {
       const def = defMap.get(id)!
       return {
         id, commandId: id, category: def.category, title: def.title(), description: def.description?.(),
-        keywords: def.keywords, icon: def.icon, shortcut: resolveShortcut(id, keybindings), run, ...extra,
+        keywords: def.keywords, shortcut: resolveShortcut(id, keybindings), run, ...extra,
       }
     }
     const activeOpenNote = walk.visible.find(c => c.path === walk.active)?.path || walk.visible[0]?.path || ''
@@ -1150,7 +1137,7 @@ function Workspace() {
       make('workflow.runs', () => openWorkflowDesigner({panel: 'activity'}), {disabled: !desk.root}),
       make('sidebar.schema', () => openSchema(), {disabled: !desk.root}),
       make('sidebar.views', () => { setMode('canvas'); setCanvasExplorer(!canvasExplorer) }, {disabled: !desk.root}),
-      make('sidebar.terminal', () => setMode('agents'), {disabled: !desk.root, badge: terminals.summary || undefined, badgeTone: terminals.running ? 'running' : terminals.pending ? 'warn' : 'neutral'}),
+      make('sidebar.terminal', () => setMode('agents'), {disabled: !desk.root, context: terminals.summary || undefined}),
       make('terminal.toggle', () => void toggleWorkspaceTerminal(), {disabled: !desk.root}),
       make('terminal.open', () => void openShellTerminal(), {disabled: !desk.root}),
       make('terminal.toCanvas', () => void placeTerminalOnCanvas(), {disabled: !desk.root}),
@@ -1165,7 +1152,7 @@ function Workspace() {
       make('canvas.tile', runTileCommand, {disabled: !desk.root || (!walk.visible.length && !canvasTerminals.visible.length && !panel?.rect)}),
       make('canvas.dockAll', () => { walk.minimizeAll(); canvasTerminals.minimizeAll(); panel?.minimize() }, {disabled: !desk.root || (!walk.visible.length && !canvasTerminals.visible.length && !panel?.rect)}),
       make('canvas.restoreAll', () => { walk.restoreAll(); canvasTerminals.restoreAll(); if (panel?.docked) panel.restore() }, {disabled: !desk.root || (!walk.docked.length && !canvasTerminals.docked.length && !panel?.docked)}),
-      make('canvas.graph', () => { setMode('canvas'); setCanvasOption('graph', !graph) }, {disabled: !desk.root, badge: graph ? tr('已开启') : tr('已关闭')}),
+      make('canvas.graph', () => { setMode('canvas'); setCanvasOption('graph', !graph) }, {disabled: !desk.root, context: graph ? tr('已开启') : tr('已关闭')}),
       make('canvas.filter', () => { setMode('canvas'); setMenu('filter') }, {disabled: !desk.root}),
       make('note.create', () => desk.file('create', folder), {disabled: !desk.root}),
       make('note.copyPath', () => copyCurrentPath(false), {disabled: !desk.root}),
@@ -1194,7 +1181,7 @@ function Workspace() {
       make('vault.reindex', () => void submitIndex('reindex'), {disabled: !desk.root || submitting}),
       make('settings.keybindings', () => openSettings('shortcuts')),
       make('sidebar.settings', () => setMode('settings')),
-      make('theme.toggle', toggleThemeMode, {badge: theme === 'dark' ? tr('深色') : theme === 'light' ? tr('浅色') : tr('跟随系统')}),
+      make('theme.toggle', toggleThemeMode, {context: theme === 'dark' ? tr('深色') : theme === 'light' ? tr('浅色') : tr('跟随系统')}),
       make('help.shortcuts', () => setDialog('help')),
     ]
 
@@ -1205,8 +1192,8 @@ function Workspace() {
         items.push({
           id: `group.switch:${g.id}`, category: 'workspace', title: tr('切换工作组：{0}', label),
           description: tr('{0} 张卡片', g.walk.items.length), keywords: ['group', 'workspace', 'switch', label],
-          icon: 'groups', shortcut: idx < 9 ? `Alt+Digit${idx + 1}` : undefined,
-          badge: current ? tr('当前') : undefined, badgeTone: current ? 'accent' : 'neutral',
+          shortcut: idx < 9 ? `Alt+Digit${idx + 1}` : undefined,
+          context: current ? tr('当前') : undefined,
           run: () => { selectGroup(g.id); setMode('canvas') },
         })
       })
@@ -1218,7 +1205,7 @@ function Workspace() {
         const name = p.split(/[\\/]/).filter(Boolean).at(-1) || p
         items.push({
           id: `vault.open:${p}`, category: 'workspace', title: tr('切换知识库：{0}', name), description: p,
-          keywords: ['vault', 'workspace', 'switch', name, p], icon: 'folderOpen',
+          keywords: ['vault', 'workspace', 'switch', name, p],
           run: () => void changeLibrary(() => Desktop.openRecent(p)),
         })
       }
@@ -1226,7 +1213,7 @@ function Workspace() {
 
     return items
   }, [
-    keybindings, desk, cards, addCard, terminals.summary, terminals.running, terminals.pending,
+    keybindings, desk, cards, addCard, terminals.summary,
     runTileCommand, walk, canvasTerminals, panel, openDefaultBoard, graph, folder, submitting, theme, toggleThemeMode,
     groups, group.id, selectGroup, cycleGroup, moveFocusedToAdjacentGroup, recent, openWorkflowDesigner, openSettings,
     setCanvasOption, search, openHistory, openPersonal, noteFind, openNoteFind, stepNoteFind, dispatchNoteMotion,
@@ -1283,11 +1270,6 @@ function Workspace() {
     if (!desk.root) return ''
     return desk.root.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || desk.root
   }, [status?.name, desk.root])
-  const breadcrumbs = useMemo(
-    () => (desk.root ? buildBreadcrumbSegments(vaultLabel, breadcrumbPath, breadcrumbIsFolder) : []),
-    [desk.root, vaultLabel, breadcrumbPath, breadcrumbIsFolder],
-  )
-
   const gitBarQuery = useQuery<GitStatus>({
     queryKey: ['git-status-bar', desk.root, revision],
     networkMode: 'always',
@@ -1312,7 +1294,6 @@ function Workspace() {
 
   const board = {walk, cards, kanban: panel, links, revision, search, local, create: (point?: {x: number; y: number}) => desk.newNote(folder, {point}), organize, agents, terminals: canvasTerminals, moveTerminalToGroup, replies}
 
-  const dismissedSessions = useDismissedSessions()
   const openInboxSession = useCallback((row: {terminal: HerdrTerminal; current_vault?: boolean}) => {
     setSelectedAgentKey(inboxKey(row.terminal))
     setMode('agents')
@@ -1322,14 +1303,6 @@ function Workspace() {
     setMode('agents')
   }
 
-  const runningAgentsCount = useMemo(
-    () => inbox.rows.filter(r => isLiveTerminal(r.terminal) && !dismissedSessions.has(inboxKey(r.terminal)) && r.status === 'working').length,
-    [inbox.rows, dismissedSessions],
-  )
-  const attentionAgentsCount = useMemo(
-    () => inbox.rows.filter(r => isLiveTerminal(r.terminal) && !dismissedSessions.has(inboxKey(r.terminal)) && r.filter === 'attention').length,
-    [inbox.rows, dismissedSessions],
-  )
   const openNoteOnCanvas = useCallback((path: string) => {
     setMenu(null)
     closeDrawer()
@@ -1345,11 +1318,6 @@ function Workspace() {
           vaultRoot={walk.root}
           activeNote={activeNote}
           groupId={group.id}
-          openGroup={id => {
-            if (!groups.some(g => g.id === id)) return
-            selectGroup(id)
-            setMode('canvas')
-          }}
           selection={personalSelection}
           clearSelection={() => setPersonalSelection('')}
           drafts={draftsFor(botId)}
@@ -1421,31 +1389,9 @@ function Workspace() {
           onToggleTheme={toggleThemeMode}
           onMobile={canvas ? switchView : undefined}
           isDark={isDark}
-          paletteCombo={paletteCombo}
-          leaderKey={leaderKey}
-          counts={{
-            attention: attentionAgentsCount,
-            running: runningAgentsCount,
-            tasks: 0,
-            canvasCards: walk.items.length,
-            workflowsRunning: activeRuns.length > 0,
-            indexIssue: !!indexIssue,
-            indexBusy,
-          }}
-          system={{
-            mcpTone: mcpStatus.summary.tone,
-            mcpLabel: mcpStatus.snapshot ? mcpStatus.summary.label : undefined,
-            mcpTooltip: mcpStatus.summary.tooltip,
-            onOpenMcp: () => openSettings('mcp'),
-            gitBranch: gitBar?.is_repo ? gitBar.branch : undefined,
-            gitDirty: gitBar?.files?.length,
-            gitAhead: gitBar?.ahead,
-            gitBehind: gitBar?.behind,
-            gitBusy: gitSync.busy,
-            gitError: !!gitSync.outcome?.error,
-            onOpenGit: () => setDialog('git'),
-            onOpenGitDiff: () => setDialog('gitDiff'),
-          }}
+          indexIssue={!!indexIssue}
+          connection={mcpStatus.snapshot || mcpStatus.summary.tone === 'error' ? mcpStatus.summary.label : undefined}
+          onOpenMcp={() => openSettings('mcp')}
         />
 
         <div className="app-shell">
@@ -1465,7 +1411,6 @@ function Workspace() {
                   </div>
                   <div className="stage-actions">
                     <Button appearance="quiet" onClick={() => setDialog('help')}>
-                      <Icon name="help" />
                       {tr('快捷键说明')}
                     </Button>
                   </div>
@@ -1556,7 +1501,6 @@ function Workspace() {
                 <header className="workspace-heading">
                   <IconButton
                     size="sm"
-                    variant="ghost"
                     label={canvasExplorer ? tr('收起目录栏') : tr('展开目录栏')}
                     pressed={canvasExplorer}
                     onClick={() => setCanvasExplorer(!canvasExplorer)}
@@ -1582,7 +1526,6 @@ function Workspace() {
                   <div className="stage-actions">
                     <IconButton
                       size="sm"
-                      variant="ghost"
                       label={graph ? tr('关闭脑图') : tr('开启脑图')}
                       pressed={graph}
                       onClick={() => setCanvasOption('graph', !graph)}
@@ -1597,11 +1540,11 @@ function Workspace() {
                         setCanvasDrawer(!canvasDrawer)
                       }}
                     >
-                      <Icon name="message" />
                       {tr('助手')}
                     </Button>
                   </div>
                 </header>
+                {!!(walk.docked.length || canvasTerminals.docked.length || panel?.docked) && <WalkDock board={board} />}
 
                 <div className="workspace-body">
                   {canvasExplorer && (
@@ -1641,10 +1584,10 @@ function Workspace() {
                       <div className="scope-tools">
                         {(center || folder) && (
                           <button className="scope-pill" title={tr('上一步')} onClick={() => center ? back() : chooseFolder('')}>
-                            <Icon name="left" /><span>{scopeTitle}</span>
+                            <span>{scopeTitle}</span>
                           </button>
                         )}
-                        {center && <button className="scope-pill" onClick={() => chooseFolder('')}><Icon name="network" />{tr('返回全局')}</button>}
+                        {center && <button className="scope-pill" onClick={() => chooseFolder('')}>{tr('返回全局')}</button>}
                         {hasFilter && (
                           <button className="scope-pill" title={tr('清除筛选')} aria-label={tr('清除筛选')} onClick={clear}>
                             <span>{!visible.nodes.length && tr('无匹配 · ')}{[query, kind && nodeTypeLabel(kind), relation, connected && !relation && tr('隐藏孤立节点')].filter(Boolean).join(' · ')}</span>
@@ -1716,42 +1659,6 @@ function Workspace() {
             )}
           </div>
 
-          {!!desk.root && (mode === 'canvas' || mode === 'knowledge') && (
-            <StatusBar
-              root={desk.root}
-              breadcrumbs={breadcrumbs}
-              breadcrumbPath={breadcrumbPath}
-              breadcrumbCopied={breadcrumbCopied}
-              onSelectBreadcrumb={seg => {
-                if (seg.isRoot) { chooseFolder(''); setMode('knowledge') }
-                else if (seg.isFile) { setMode('canvas'); walk.locate(seg.path) }
-                else { chooseFolder(seg.path); setMode('knowledge') }
-              }}
-              onCopyPath={() => copyCurrentPath(true)}
-              onRevealPath={revealCurrentPath}
-              copyRelCombo={copyRelCombo}
-              revealCombo={revealCombo}
-              keybindings={keybindings}
-              leaderKey={leaderKey}
-              mcpStatus={mcpStatus}
-              onOpenMcpSettings={() => openSettings('mcp')}
-              onOpenAgents={() => setMode('agents')}
-              runningAgents={runningAgentsCount}
-              attentionAgents={attentionAgentsCount}
-              gitBar={gitBar}
-              gitSync={gitSync}
-              portableOpenError={portable.openError}
-              portableFileError={portable.file.error}
-              portablePullFetching={portable.pull.isFetching}
-              portablePullError={portable.pull.error}
-              gitBarError={gitBarQuery.error}
-              onRefetchPortable={() => void portable.file.refetch()}
-              onOpenPortableHistory={() => openHistory('portable')}
-              onRetryPull={() => void (gitBarQuery.error ? gitBarQuery.refetch() : portable.pull.refetch())}
-              onOpenGit={() => setDialog('git')}
-              onOpenGitDiff={() => setDialog('gitDiff')}
-            />
-          )}
         </div>
 
         {whichKeyHints.length > 0 && (
@@ -1929,7 +1836,7 @@ function Workspace() {
         {desk.issue && (
           <div className="workspace-message" role="alert">
             <span>{desk.issue}</span>
-            <IconButton size="sm" variant="ghost" label={tr('关闭提示')} onClick={() => desk.setIssue('')} icon={<Icon name="close" />} />
+            <IconButton size="sm" label={tr('关闭提示')} onClick={() => desk.setIssue('')} icon={<Icon name="close" />} />
           </div>
         )}
       </div>

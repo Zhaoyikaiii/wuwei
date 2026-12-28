@@ -9,7 +9,7 @@ import {errorText, native, post, readStorage, saveSharedView, viewPaths, type Se
 import {categoryLabel, filterCommands, formatCombo, type CommandItem} from './commands'
 import {useView} from './store'
 import {buildFileViewTabs, initialFileViewIndex, quickOpen, selectFileViewMatches, stepFileViewIndex} from './quickOpen'
-import {format, nodeColor, nodeTypeLabel, type GlobalNode} from './globalTypes'
+import {format, nodeTypeLabel, type GlobalNode} from './globalTypes'
 import {Icon} from './Icon'
 import {useDesk} from './desk'
 import {
@@ -64,7 +64,7 @@ function useQueryResults(requestBody: QueryRequest, ready: boolean, revision: nu
 const QuickViewChips = ({views, activeView, onSelect, className = ''}: {views: SchemaView[]; activeView: string; onSelect: (v: SchemaView) => void; className?: string}) =>
   !views.length ? null : (
     <div className={'quick-views-bar ' + className} role="group" aria-label={tr('快捷视图')}>
-      {views.map((v) => <button type="button" key={v.name} className="quick-view-chip" aria-pressed={activeView === v.name} title={v.description || v.name} onClick={() => onSelect(v)}><Icon name="funnel" /><span>{v.name}</span></button>)}
+      {views.map((v) => <button type="button" key={v.name} className="quick-view-chip" aria-pressed={activeView === v.name} title={v.description || v.name} onClick={() => onSelect(v)}><span>{v.name}</span></button>)}
     </div>
   )
 
@@ -99,7 +99,7 @@ function WhereBuilder({schema, entity, where, propertyOptions, showTypes = false
               <select aria-label={tr('属性值')} value={cond.value} onChange={(e) => update(idx, {...cond, value: e.target.value})}><option value="true">true</option><option value="false">false</option></select>
             ) : (
               <input aria-label={tr('属性值')} type={prop?.type === 'date' ? 'date' : 'text'} inputMode={prop?.type === 'integer' ? 'numeric' : prop?.type === 'number' ? 'decimal' : undefined}
-                placeholder={prop?.type === 'datetime' ? '2026-01-01T00:00:00Z' : tr('值…')} value={cond.value} onChange={(e) => update(idx, {...cond, value: e.target.value})} />
+                placeholder={prop?.type === 'datetime' ? 'YYYY-MM-DDThh:mm' : tr('值…')} value={cond.value} onChange={(e) => update(idx, {...cond, value: e.target.value})} />
             )}
             <button type="button" className="icon-button" aria-label={tr('移除条件')} onClick={() => onChange(where.filter((_, i) => i !== idx))}><Icon name="close" /></button>
           </div>
@@ -201,7 +201,6 @@ export function CardRelationQuery({note, cards, revision, open}: {note: GlobalNo
                   return (
                     <li key={item.path}>
                       <button className="card-rel-result" title={type + ' · ' + item.path} aria-label={title + '，' + type + '，' + item.path} onClick={() => open(item.path)}>
-                        {linked ? <i className="note-dot" aria-hidden="true" style={{backgroundColor: nodeColor(linked)}} /> : <Icon name="file" />}
                         <span className="card-rel-meta">
                           <span className="edge-title">{title}{item.depth > 0 && <em className="card-rel-depth">{tr('第 {0} 层', item.depth)}</em>}</span>
                           {(trail || item.snippet) && <small className="card-rel-sub">{trail || item.snippet}</small>}
@@ -387,11 +386,11 @@ export function Search({
   type PaletteEntry =
     | {type: 'workspace'; key: string; hit: WorkspaceHit}
     | {type: 'command'; key: string; cmd: CommandItem}
-    | {type: 'file'; key: string; node: GlobalNode; isOpen: boolean}
+    | {type: 'file'; key: string; node: GlobalNode}
     | {type: 'note'; key: string; item: SearchItem; isShortcut: boolean}
   const entries: PaletteEntry[] = []
   if (fileOnly) {
-    for (const m of namedMatches) entries.push({type:'file', key:'file:' + m.node.path, node:m.node, isOpen:m.isOpen})
+    for (const m of namedMatches) entries.push({type:'file', key:'file:' + m.node.path, node:m.node})
   } else {
     if (scope === 'all') for (const cmd of matchedCommands) entries.push({type:'command', key:'cmd:' + cmd.id, cmd})
     const notes = workspaceOnly ? [] : noteItems.map((item, idx) => ({
@@ -406,15 +405,8 @@ export function Search({
   }
   const textModes = searchModes()
   const currentTextMode = textModes.find((m) => m.id === textMode)!
-  const hint = commandOnly
-    ? tr('模糊搜索快捷命令（界面、工作区、工作流…）')
-    : fileOnly
-      ? (activeFileView ? tr('在「{0}」中按名称或路径筛选…', activeFileView.name) : tr('按笔记名称或路径模糊查找…'))
-      : kind === 'relation'
-        ? tr('可选：在关联结果中继续按关键词过滤')
-        : useRegex
-          ? tr('输入正则表达式')
-          : tr('搜索笔记或输入命令（> 仅搜命令）')
+  const hint = commandOnly ? tr('快捷命令') : fileOnly ? tr('筛选笔记') :
+    kind === 'relation' ? tr('关键词过滤') : useRegex ? tr('正则表达式') : tr('搜索笔记')
   const help = kind === 'relation' ? tr('先选择起点笔记和关系（例如：从某项目出发 → 所有下级 → 目标实体 task + status ≠ done）。') : useRegex ? tr('使用 Go 正则表达式逐行匹配原文。') : fallback ? tr('向量索引尚未就绪，当前使用全文搜索。') : currentTextMode.help
 
   const runEntry = (entry: PaletteEntry) => {
@@ -531,7 +523,6 @@ export function Search({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => { setFileViewIdx(i); input.current?.focus() }}
               >
-                <Icon name={isAll ? 'file' : 'funnel'} />
                 <span>{label}</span>
               </button>
             )
@@ -555,12 +546,11 @@ export function Search({
         <div className="search-filters">
           <div className="query-clause">
             <span className="query-label">{tr('从')}</span>
-            <input placeholder={rootAnchor ? tr('留空默认从根出发（{0}），或输入起点笔记…', rootAnchor) : tr('选择起点笔记（如 projects/README.md）')} aria-label={tr('起点笔记')} list="known-notes" value={anchor} onChange={(e) => patch({anchor: e.target.value, nodeType: '', where: []})} />
+            <input placeholder={tr('起点笔记')} aria-label={tr('起点笔记')} list="known-notes" value={anchor} onChange={(e) => patch({anchor: e.target.value, nodeType: '', where: []})} />
             <datalist id="known-notes">{nodes.map((n) => <option key={n.path} value={n.path}>{n.title}</option>)}</datalist>
-            {!anchor.trim() && rootAnchor && <span className="query-badge">{tr('默认根')}</span>}
             {anchor.trim() && rootAnchor && anchor.trim() !== rootAnchor && <button type="button" className="plain-button" onClick={() => patch({anchor: '', nodeType: '', where: []})}>{tr('回到根')}</button>}
             {activeNote && effectiveAnchor !== activeNote && <button type="button" className="plain-button" onClick={() => patch({anchor: activeNote, nodeType: '', where: []})}>{tr('当前卡片')}</button>}
-            {anchorEntity && <span className="query-badge">{nodeTypeLabel(anchorEntity)}</span>}
+            {anchorEntity && <small className="query-muted">{nodeTypeLabel(anchorEntity)}</small>}
           </div>
           <div className="query-clause"><span className="query-label">{tr('沿着')}</span><select aria-label={tr('关联关系')} value={activePreset} onChange={(e) => patch({preset: e.target.value, nodeType: '', where: []})}>{presets.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select></div>
           <div className="query-clause">
@@ -624,7 +614,6 @@ export function Search({
                   return <button className="search-result" key={entry.key} id={listId + '-' + i} type="button" tabIndex={-1}
                     role="option" aria-selected={i === active} onMouseDown={e => e.preventDefault()}
                     onMouseMove={() => setActive(i)} onClick={() => runEntry(entry)}>
-                    <Icon name={hit.kind === 'mark' ? 'marks' : hit.kind === 'terminal' ? 'terminal' : 'file'} />
                     <span>
                       <strong>{highlight(hit.title)}<em>{scopes[hit.kind]}</em></strong>
                       <small>{highlight(hit.detail)}{hit.kind === 'pdf' && hit.page ? ' · ' + tr('第 {0} 页', hit.page) : ''}</small>
@@ -639,12 +628,10 @@ export function Search({
                   return (
                     <button className="search-result command-result" key={entry.key} id={listId + '-' + i} type="button" tabIndex={-1} role="option" aria-selected={i === active}
                       onMouseDown={(e) => e.preventDefault()} onMouseMove={() => setActive(i)} onClick={() => runEntry(entry)}>
-                      <Icon name={cmd.icon} />
                       <span>
                         <strong>
                           {highlight(cmd.title)}
-                          <em>{categoryLabel(cmd.category)}</em>
-                          {cmd.badge && <em className="cmd-badge" data-tone={cmd.badgeTone || 'neutral'}>{cmd.badge}</em>}
+                          <em>{cmd.context || categoryLabel(cmd.category)}</em>
                         </strong>
                         {cmd.description && <small>{highlight(cmd.description)}</small>}
                       </span>
@@ -654,16 +641,14 @@ export function Search({
                   )
                 }
                 if (entry.type === 'file') {
-                  const {node, isOpen} = entry
+                  const {node} = entry
                   return (
                     <button className="search-result file-result" key={entry.key} id={listId + '-' + i} type="button" tabIndex={-1} role="option" aria-selected={i === active}
                       onMouseDown={(e) => e.preventDefault()} onMouseMove={() => setActive(i)} onClick={() => runEntry(entry)}>
-                      <i className="note-dot file-result-dot" aria-hidden="true" style={{backgroundColor: nodeColor(node)}} />
                       <span>
                         <strong>
                           {highlight(node.title || node.path)}
                           <em>{nodeTypeLabel(node.node_type || 'note')}</em>
-                          {isOpen && <em className="cmd-badge" data-tone="accent">{tr('已打开')}</em>}
                         </strong>
                         <small title={node.path}>{highlight(node.path)}</small>
                       </span>
@@ -675,7 +660,6 @@ export function Search({
                 return (
                   <button className="search-result" key={entry.key} id={listId + '-' + i} type="button" tabIndex={-1} role="option" aria-selected={i === active}
                     onMouseDown={(e) => e.preventDefault()} onMouseMove={() => setActive(i)} onClick={() => runEntry(entry)}>
-                    <Icon name="file" />
                     <span>
                       <strong>{highlight(item.title || item.path)}{isShortcut && <em>{tr('快速打开')}</em>}{item.depth > 0 && <em>{tr('第 {0} 层', item.depth)}</em>}</strong>
                       <small title={item.path}>{highlight(item.path)}{item.line ? tr(' · 第 {0} 行', item.line) : ''}{item.ancestors?.length ? ' · ' + item.ancestors.map((a) => a.title || a.path).join(' ← ') : ''}</small>

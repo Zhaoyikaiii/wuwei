@@ -1,6 +1,7 @@
 import {createContext, useContext} from 'react'
 import {useQuery} from '@tanstack/react-query'
 import {getHerdrSessions, type PersonalChatAgent, type PersonalExecution} from './api'
+import {displayIdentity, sessionName} from './agentLabels'
 import {tr} from './i18n'
 
 type SessionContext = {
@@ -47,7 +48,7 @@ function machine(agent: PersonalChatAgent) {
 export function sessionContext(agent: PersonalChatAgent) {
   const name = machine(agent)
   const location = agent.id.startsWith(name + '/') ? '' : name
-  return [...new Set([agent.provider, agent.workspace || agent.directory, agent.group_name, location].filter(Boolean))].join(' · ')
+  return [...new Set([agent.provider, agent.workspace || agent.directory, agent.group_name, location].filter(Boolean).map(value => displayIdentity(value!)))].join(' · ')
 }
 
 export function useSessionList(enabled: boolean, query: string, bot?: string) {
@@ -74,8 +75,8 @@ export function SessionTitle({agent}: {agent: PersonalChatAgent}) {
   const state = sessionState(agent.state)
   return <>
     <span className="personal-skill-info">
-      <span><strong>{agent.title || agent.workspace || agent.directory || agent.provider || agent.id}</strong>
-        <code title={agent.id}>@{visibleAddress(agent.id)}</code></span>
+      <span><strong>{sessionName(agent.title, agent.workspace, agent.directory, agent.provider, agent.id)}</strong>
+        <code>@{visibleAddress(agent.id)}</code></span>
       <small>{sessionContext(agent)}</small>
     </span>
     <SessionState agent={agent} state={state} />
@@ -89,6 +90,7 @@ export function SessionState({agent, state = sessionState(agent.state)}: {agent:
 }
 
 export function visibleAddress(id: string) {
+  id = displayIdentity(id)
   return id.length > 16 ? id.slice(0, 7) + '…' + id.slice(-5) : id
 }
 
@@ -98,6 +100,6 @@ export function sessionRef(id: string): PersonalChatAgent {
 
 export function SessionTag({id}: {id: string}) {
   const sessions = useContext(PersonalSessions)
-  return <button type="button" className="personal-used-skill" title={tr('发给会话 {0}', id)}
-    onClick={() => sessions?.choose(sessionRef(id))}>@{id}</button>
+  return <button type="button" className="personal-used-skill" title={tr('发给会话 {0}', visibleAddress(id))}
+    onClick={() => sessions?.choose(sessionRef(id))}>@{visibleAddress(id)}</button>
 }

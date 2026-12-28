@@ -1,9 +1,9 @@
 import {useMemo, useState} from 'react'
-import {Badge, Button, EmptyState, IconButton, SegmentedControl, SplitPane, TextField, TreeView, type TreeNode} from '../ui'
+import {Button, EmptyState, IconButton, SegmentedControl, SplitPane, TextField, TreeView, type TreeNode} from '../ui'
 import {Icon} from '../Icon'
 import {tr} from '../i18n.ts'
 import {SchemaOverview} from '../SchemaOverview'
-import {nodeColor, nodeTypeLabel, type GlobalData} from '../globalTypes'
+import {nodeTypeLabel, type GlobalData} from '../globalTypes'
 import type {SchemaView} from '../vault'
 
 type KnowledgeTab = 'explorer' | 'schema'
@@ -54,8 +54,6 @@ function buildFolderTree(data: GlobalData, folders: string[]): TreeNode[] {
       .map(child => ({
         id: child.path,
         label: child.name,
-        icon: <Icon name="folder" />,
-        openIcon: <Icon name="folderOpen" />,
         meta: child.count || undefined,
         children: child.children.size ? toNodes(child) : undefined,
       }))
@@ -63,7 +61,6 @@ function buildFolderTree(data: GlobalData, folders: string[]): TreeNode[] {
     {
       id: '',
       label: tr('全部笔记'),
-      icon: <Icon name="layers" />,
       meta: data.nodes.length,
       children: root.children.size ? toNodes(root) : undefined,
     },
@@ -122,11 +119,9 @@ export function KnowledgeWorkspace({
         </div>
         <div className="stage-actions">
           <Button appearance="solid" onClick={onNewNote}>
-            <Icon name="plus" />
             {tr('新建笔记')}
           </Button>
           <Button onClick={onOpenCanvas}>
-            <Icon name="network" />
             {tr('在画布打开')}
           </Button>
         </div>
@@ -145,11 +140,10 @@ export function KnowledgeWorkspace({
                   {views.map(v => (
                     <div key={v.name} className="know-view">
                       <button type="button" onClick={() => onEditView(v)}>
-                        <Icon name={v.layout === 'kanban' ? 'kanban' : 'funnel'} />
                         <span>{v.name}</span>
                       </button>
                       {v.layout === 'kanban' && (
-                        <IconButton size="sm" variant="ghost" label={tr('打开看板')} onClick={() => onBoard(v)} icon={<Icon name="kanban" />} />
+                        <IconButton className="row-actions" size="sm" label={tr('打开看板')} onClick={() => onBoard(v)} icon={<Icon name="kanban" />} />
                       )}
                     </div>
                   ))}
@@ -180,25 +174,20 @@ export function KnowledgeWorkspace({
                   />
                 </div>
                 {kind && (
-                  <Badge state="info">{nodeTypeLabel(kind)}</Badge>
+                  <span>{nodeTypeLabel(kind)}</span>
                 )}
-                <Badge>{filteredNotes.length}</Badge>
+                <small>{filteredNotes.length}</small>
               </div>
 
               <div className="know-doc-list">
                 {filteredNotes.length > 0 ? filteredNotes.slice(0, 300).map(node => (
                   <div key={node.path} className="know-doc-row">
                     <button type="button" className="know-doc-open" onClick={() => onOpenNote(node.path)}>
-                      <i className="note-dot" style={{background: nodeColor(node)}} />
                       <span className="know-doc-title">{node.title || node.path}</span>
-                      {node.node_type && node.node_type !== 'note' && (
-                        <Badge>{nodeTypeLabel(node.node_type)}</Badge>
-                      )}
                       <span className="know-doc-path">{node.path}</span>
                     </button>
-                    <IconButton
+                    <IconButton className="row-actions"
                       size="sm"
-                      variant="ghost"
                       label={tr('查看局部关系')}
                       onClick={() => onFocusLocal(node.path)}
                       icon={<Icon name="focus" />}

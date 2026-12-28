@@ -135,7 +135,7 @@ function OutlinePanel({article, headings, title, showDocument, jumpTo}: Props & 
       onBlurCapture={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) { hovered.current = false; scheduleHide() } }}
       onKeyDown={(e) => { if (e.key === 'Escape' && expanded) { e.preventDefault(); setExpanded(false); toggle.current?.focus() } }}>
       <button className="outline-toggle" ref={toggle} title={action + ' · ' + title} aria-label={action} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        <Icon name="list" />{expanded && <><span>{tr('本文目录')}</span><small>{headings.length}</small><Icon name="down" /></>}
+        {!expanded ? <Icon name="list" /> : <><span>{tr('本文目录')}</span><small>{headings.length}</small><Icon name="down" /></>}
       </button>
       {expanded && (
         <ol className="outline-sections" ref={list}>

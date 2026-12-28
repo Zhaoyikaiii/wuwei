@@ -165,7 +165,6 @@ export function SchemaGraph({overview, selection, onSelect}: {
         <div className="schema-inferred-banner" data-interactive="true">
           <span>{tr('尚未配置 schema.yaml · 以下按顶层目录与实际引用生成结构图')}</span>
           <button type="button" className="plain-button" onClick={() => void copyPrompt()}>
-            <Icon name={copied ? 'check' : 'copy'} />
             <span>{copied ? tr('已复制 AI 提示词') : tr('复制 AI 生成 Schema 提示词')}</span>
           </button>
         </div>
@@ -247,7 +246,7 @@ export function SchemaGraph({overview, selection, onSelect}: {
           const selected = selection?.kind === 'entity' && selection.id === node.id
           const highlighted = connectedNodes ? connectedNodes.has(node.id) : false
           const dimmed = connectedNodes ? !highlighted : false
-          const color = node.wildcard ? 'var(--aui-secondary)' : typeColor(node.id)
+          const color = node.wildcard ? 'var(--aui-muted)' : typeColor(node.id)
           return (
             <article
               key={node.id}

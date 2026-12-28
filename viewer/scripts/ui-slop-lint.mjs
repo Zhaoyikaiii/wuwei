@@ -2,7 +2,8 @@ import {readFileSync, readdirSync, statSync, writeFileSync} from 'node:fs'
 import {basename, join, relative, resolve, sep} from 'node:path'
 import {parseArgs} from 'node:util'
 import ts from 'typescript'
-import {DEP, TOKEN, DENSITY, LAYOUT, numericClasses} from './ui-slop/rules.mjs'
+import {DEP, TOKEN, DENSITY, LAYOUT, BOX, CHROME, COPY, ICON, ID, PLACEHOLDER, DIVIDER, numericClasses} from './ui-slop/rules.mjs'
+import {structure} from './ui-slop/structure.mjs'
 import {stylesheet} from './ui-slop/styles.mjs'
 import {manifest, typescript} from './ui-slop/typescript.mjs'
 
@@ -17,12 +18,12 @@ function* sources(targets) {
       for (const item of readdirSync(path, {withFileTypes: true})) {
         if (!generated.has(item.name) && !item.isSymbolicLink()) add(join(path, item.name))
       }
-    } else if (basename(path) === 'package.json' || /\.(?:tsx?|css)$/.test(path)) {
+    } else if (/^package(?:-lock)?\.json$/.test(basename(path)) || /\.(?:tsx?|jsx|css)$/.test(path)) {
       paths.add(path)
     }
   }
   for (const target of targets.length ? targets : [join(root, 'viewer')]) add(resolve(target))
-  if (!paths.size) throw Error('No .tsx, .ts, .css or package.json files to scan.')
+  if (!paths.size) throw Error('No TypeScript, JSX, CSS or npm manifests to scan.')
   for (const path of [...paths].sort()) {
     yield [relative(root, path).split(sep).join('/'), readFileSync(path, 'utf8')]
   }
@@ -31,7 +32,9 @@ function* sources(targets) {
 export function lint(files) {
   const diagnostics = []
   const numeric = numericClasses()
-  const byRule = {[DEP]: 0, [TOKEN]: 0, [DENSITY]: 0, [LAYOUT]: 0}
+  const ui = structure()
+  const byRule = Object.fromEntries([DEP, TOKEN, DENSITY, LAYOUT, BOX, CHROME, COPY, ICON, ID, PLACEHOLDER, DIVIDER]
+    .map(rule => [rule, 0]))
   let filesScanned = 0
   for (const [file, text] of files) {
     filesScanned++
@@ -41,9 +44,9 @@ export function lint(files) {
       diagnostics.push({file, line: line + 1, column: character + 1, rule, kind, value, fix})
       byRule[rule]++
     }
-    const ctx = {file, report, numeric}
+    const ctx = {file, report, numeric, ui}
     try {
-      if (basename(file) === 'package.json') manifest(text, ctx)
+      if (/^package(?:-lock)?\.json$/.test(basename(file))) manifest(text, ctx)
       else if (file.endsWith('.css')) stylesheet(text, 0, ctx)
       else typescript(text, ctx)
     } catch (e) {
@@ -51,6 +54,7 @@ export function lint(files) {
     }
   }
   numeric.finish()
+  ui.finish()
   diagnostics.sort((a, b) => compare(a.file, b.file) || a.line - b.line || a.column - b.column ||
     compare(a.rule, b.rule) || compare(a.kind, b.kind))
   const filesWithViolations = new Set(diagnostics.map(d => d.file)).size

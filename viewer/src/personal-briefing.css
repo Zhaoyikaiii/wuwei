@@ -3,7 +3,7 @@
 }
 .personal-brief{
   width:100%;max-width:var(--thread-width);margin-inline:auto;flex:none;height:34px;
-  padding-inline:16px;color:var(--aui-secondary);font-size:12px;font-variant-numeric:tabular-nums;
+  padding-inline:16px;color:var(--aui-muted);font-size:12px;font-variant-numeric:tabular-nums;
 }
 .personal-brief strong{font-size:13px;font-weight:500;color:var(--aui-text)}
 .personal-brief :is(strong,.icon),.briefing-list :is(small,.icon){flex:none}
@@ -20,33 +20,33 @@
   .personal-brief .brief-summary{display:none}
   .personal-brief .brief-first{display:block}
 }
-.personal-brief .icon,.briefing-list .icon{width:14px;height:14px;color:var(--aui-secondary)}
+.personal-brief .icon,.briefing-list .icon{width:14px;height:14px;color:var(--aui-muted)}
 .personal-brief:hover,.briefing-task:enabled:hover{background:var(--aui-subtle);color:var(--aui-ink)}
 .personal-panel[data-keyboard] .personal-brief{display:none}
 .modal.personal-briefing[open]{
   display:flex;flex-direction:column;width:min(476px,100vw - 24px);max-width:none;max-height:80dvh;
   padding:0;overflow:hidden;font-size:13px;
 }
-.personal-briefing header{flex:none;padding:8px 12px 8px 16px;border-bottom:1px solid var(--aui-border)}
-.personal-briefing h2{margin:0 auto 0 0;font-size:14px;font-weight:600;letter-spacing:-.015em;white-space:nowrap}
+.personal-briefing header{flex:none;padding:8px 12px 8px 16px;}
+.personal-briefing h2{margin:0 auto 0 0;font-size:14px;font-weight: 500;letter-spacing:-.015em;white-space:nowrap}
 .personal-briefing :is(code,time),.kb-inspection [role=alert] code{font:12px/1.5 var(--aui-font-mono);font-variant-numeric:tabular-nums}
-.personal-briefing :is(code,time,small){color:var(--aui-secondary)}
+.personal-briefing :is(code,time,small){color:var(--aui-muted)}
 .personal-briefing header time{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .personal-briefing header .icon-button{flex:none;width:28px;height:28px}
-.personal-briefing p{margin:0;padding:12px 16px;color:var(--aui-secondary);overflow-wrap:anywhere}
+.personal-briefing p{margin:0;padding:12px 16px;color:var(--aui-muted);overflow-wrap:anywhere}
 .personal-briefing [role=alert]{color:var(--aui-danger)}
 .personal-briefing .text-button{margin-left:auto;flex:none}
 .briefing-filter{flex:none;display:flex;align-items:center;gap:4px;padding:8px 16px 0}
 .briefing-filter button{
   flex:none;height:28px;border-radius:var(--aui-radius);padding:0 8px;font-size:12px;
-  font-variant-numeric:tabular-nums;color:var(--aui-secondary);
+  font-variant-numeric:tabular-nums;color:var(--aui-muted);
 }
 .briefing-filter button:is(:hover,[aria-pressed=true]){background:var(--aui-subtle);color:var(--aui-ink)}
-.briefing-filter button[aria-pressed=true]{font-weight:600}
+.briefing-filter button[aria-pressed=true]{font-weight: 500}
 .briefing-filter small{margin-left:auto;font-size:12px}
 .briefing-list .briefing-change{display:block;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
 .briefing-list{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:4px 8px 12px}
-.briefing-list h3{margin:12px 8px 4px;color:var(--aui-secondary);font-size:12px;font-weight:500}
+.briefing-list h3{margin:12px 8px 4px;color:var(--aui-muted);font-size:12px;font-weight:500}
 .briefing-list h3 code{margin-left:4px}
 .briefing-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .briefing-row [role=alert]{flex-basis:100%;font-size:12px;padding:0 8px 8px}

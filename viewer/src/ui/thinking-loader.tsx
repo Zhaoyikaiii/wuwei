@@ -212,7 +212,7 @@ const css = /* css */ `
   --ui-tlc-text: var(--aui-muted);
   --ui-tlc-accent: var(--aui-accent);
   --ui-tlc-bg: var(--aui-surface);
-  --ui-tlc-shadow: var(--aui-shadow-card);
+  --ui-tlc-shadow: none;
   --ui-tlc-shine: var(--aui-on-primary);
   --ui-tlc-ease: var(--aui-ease);
   --ui-tlc-h: 32px;

@@ -1,4 +1,4 @@
-export const defaults = {folder: 'Attachments', font: 16, family: '', leading: 182, width: 760, delay: 900}
+export const defaults = {folder: 'Attachments', font: 16, family: '', leading: 175, width: 720, delay: 900}
 export type Preferences = typeof defaults
 export const writingLimits = {
   font: [12, 32],

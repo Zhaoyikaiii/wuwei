@@ -1,9 +1,9 @@
+import {displayIdentity, sessionName} from './agentLabels'
 import {resumeAgent} from './workspaceTerminal'
 import {tr} from './i18n.ts'
 import {useMemo, useRef, useState, type MouseEvent} from 'react'
 import {TerminalMenu, type MenuPoint} from './TerminalMenu'
 import {HerdrScreen} from './HerdrScreen'
-import {machineAccent} from './HerdrHub'
 import {Icon} from './Icon'
 import type {HerdrTerminal} from './api'
 import {useDesk} from './desk'
@@ -66,9 +66,8 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
   } : undefined), [onMoveToGroup, onAttachToTabGroup])
   const frame = useCardDrag(cardRef, card, noteLimits(card.w, card.h), onMove, undefined, drop)
   const lockLabel = card.lockedSize && tr('已锁定平铺尺寸（{0}×{1}），点击取消锁定', card.w, card.h)
-  const color = machineAccent(card.machine, !card.machine)
   const status = liveTerm?.status || (card.status === 'ready' ? 'idle' : card.status)
-  const title = liveTerm?.title || liveTerm?.name || card.title || card.terminal
+  const title = sessionName(liveTerm?.title, liveTerm?.name, card.title, liveTerm?.program, card.terminal)
   const cwd = liveTerm?.cwd || card.cwd
 
   const openContextMenu = (e: MouseEvent) => {
@@ -87,12 +86,11 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
       onFocusCapture={() => { if (!active) onActivate() }}>
       <div className="card-handle terminal-handle" onPointerDown={(e) => frame.down(e)} {...frame.bind}
         onDoubleClick={(e) => { if (!(e.target as Element).closest('button')) onToggleFullscreen() }}>
-        <span className="herdr-machine-tag" style={{'--ui-machine-color': color} as React.CSSProperties}>
+        <span className="herdr-machine-tag">
           {card.machine || tr('本机')}
         </span>
         <i className="herdr-status-dot" data-status={status} title={status} />
-        <h2 title={[title, card.terminal, cwd].filter(Boolean).join(' · ')}>{title}</h2>
-        <code className="herdr-addr">{card.terminal}</code>
+        <h2 title={displayIdentity([title, cwd].filter(Boolean).join(' · '))}>{title}</h2>
         {lockLabel && <button className="icon-button card-size-lock" aria-pressed="true" aria-label={lockLabel} title={lockLabel}
           onClick={() => onMove(card, false)}><Icon name="lock" /></button>}
         <button type="button" className="icon-button" title={tr('隐藏终端（收到 Dock，保持后台连接）')} aria-label={tr('隐藏终端')} onClick={onMinimize}>
@@ -114,11 +112,11 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
 
       {overview ? (
         <div className="terminal-overview" onClick={onActivate}>
-          <span className="herdr-machine-tag" style={{'--ui-machine-color': color} as React.CSSProperties}>
+          <span className="herdr-machine-tag">
             {card.machine || tr('本机')}
           </span>
           <strong>{title}</strong>
-          <code>{card.terminal}</code>
+          <code>{displayIdentity(card.terminal)}</code>
           {cwd && <p>{cwd}</p>}
         </div>
       ) : card.status === 'ready' && card.generation ? (
@@ -131,7 +129,7 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
           {card.status !== 'connecting' && <RebuildTerminal card={card} reconnect={onReconnect} />}
           {card.status !== 'connecting' && (
             <button type="button" className="plain-button" onClick={() => onReconnect()}>
-              <Icon name="refresh" />{tr('重新连接')}
+              {tr('重新连接')}
             </button>
           )}
         </div>

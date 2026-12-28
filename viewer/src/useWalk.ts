@@ -12,6 +12,13 @@ import {activate, canvasLayout, change, closeCard, closeUnpinned, detachTab, dup
 export type {Card} from './walkState'
 export type {Group, Scope} from './groupState'
 
+// Reserve 64px on either side of a 720px reading column when the canvas has room.
+function noteSize(plot: Element | null) {
+  const width = plot?.clientWidth || window.innerWidth
+  const height = plot?.clientHeight || window.innerHeight
+  return {w: Math.max(282, Math.min(848, width - 48)), h: Math.max(270, Math.min(960, height - 148))}
+}
+
 const store = () => (native ? localStorage : sessionStorage)
 const keyOf = (root: string) => 'wuwei.walk.v2.' + root
 const newId = () => crypto.randomUUID?.() ?? Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)
@@ -109,7 +116,7 @@ export function useWalk(root: string) {
     const update = (apply: (s: GroupState) => GroupState) => setState(groups.groupUpdate(root, selected, apply))
     const walk = (apply: (s: WalkState) => WalkState) => update((p) => groups.updateWalk(p, apply))
     const reveal = (path: string, {from, point, reverse}: Placement, anchor?: Point) => {
-      const w = Math.max(282, Math.min(396, window.innerWidth - 32)), h = Math.max(270, Math.min(470, window.innerHeight - 190))
+      const {w, h} = noteSize(plot.current)
       const view = placementViewport(plot.current, viewportCenter.current)
       walk((prev) => openCard(prev, path, from, (list, src) => {
         if (point) return {x: point.x - w / 2, y: point.y - h / 2, w, h}
@@ -190,7 +197,7 @@ export function useWalk(root: string) {
       createGroup: (name: string, color: number, paths: string[], copy: boolean, sourceId: string) =>
         update((p) => groups.createGroup(p, newId(), name, color, paths, copy, sourceId)),
       applyWorkspaceAction: (req: WorkspaceActionRequest) => {
-        const w = Math.max(282, Math.min(396, window.innerWidth - 32)), h = Math.max(270, Math.min(470, window.innerHeight - 190))
+        const {w, h} = noteSize(plot.current)
         const id = newId()
         syncNow.current = true
         setState((prev) => (prev.root === root ? groups.applyWorkspaceAction(prev, id, req, {w, h}) : prev))

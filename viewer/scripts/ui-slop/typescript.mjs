@@ -23,6 +23,16 @@ export function manifest(text, {file, report}) {
   }
   for (const prop of source.statements[0].expression.properties) {
     if (fields.test(prop.name.text)) check(prop.initializer)
+    if (prop.name.text === 'packages' && ts.isObjectLiteralExpression(prop.initializer)) {
+      for (const entry of prop.initializer.properties) {
+        const path = entry.name.text
+        if (!path || !ts.isObjectLiteralExpression(entry.initializer)) continue
+        const installed = path.split('node_modules/').at(-1)
+        dependency(installed, entry.name.getStart(source) + 1 + path.length - installed.length, report)
+        const name = entry.initializer.properties.find(p => p.name.text === 'name')?.initializer
+        if (name && ts.isStringLiteral(name) && name.text !== installed) check(name)
+      }
+    }
   }
 }
 
@@ -128,4 +138,5 @@ export function typescript(text, ctx) {
     ts.forEachChild(node, visit)
   }
   visit(source)
+  ctx.ui.source(source, ctx.report)
 }

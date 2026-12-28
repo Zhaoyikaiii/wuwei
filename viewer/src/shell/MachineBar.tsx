@@ -23,27 +23,20 @@ export function hostLabel(host: BotHost) {
   return host.id === 'local' ? host.device?.host || tr('本机') : host.id
 }
 
-export function BotAvatar({host}: {host: BotHost}) {
-  return <span className="mw-avatar" data-offline={!host.online} aria-hidden="true">
-    {hostLabel(host).slice(0, 1).toUpperCase()}<i/>
-  </span>
-}
-
 export function MachineBar({children, title}: {title: string; children?: ReactNode}) {
   const {host, hosts, select} = useBotMachine()
   const [models, showModels] = useState(false)
   return <header className="mw-bar">
     <strong>{title}</strong>
     <label className="mw-switch">
-      <BotAvatar host={host}/>
       <span>{hostLabel(host)}</span><Glyph name="down"/>
       <select aria-label={tr('目标机器')} value={host.id} onChange={e => select(e.target.value)}>
-        {hosts.map(h => <option key={h.id} value={h.id}>{hostLabel(h)} · {h.online ? tr('在线') : tr('离线')}</option>)}
+        {hosts.map(h => <option key={h.id} value={h.id}>{hostLabel(h)}{!h.online && ' · ' + tr('离线')}</option>)}
       </select>
     </label>
-    <span className="mw-presence" role="status">{host.online ? tr('在线') : tr('离线')}</span>
+    {!host.online && <span className="mw-presence" role="status">{tr('离线')}</span>}
     <div className="mw-tools">
-      <button type="button" title={tr('机器模型')} aria-label={tr('机器模型')} onClick={() => showModels(true)}><Glyph name="models"/><span>{tr('模型')}</span></button>
+      <button type="button" title={tr('机器模型')} aria-label={tr('机器模型')} onClick={() => showModels(true)}><span>{tr('模型')}</span></button>
       {children}
     </div>
     {models && <MachineModelDialog key={host.id} close={() => showModels(false)}/>}
@@ -98,17 +91,17 @@ export function MachineModelDialog({close, machine}: {close: () => void; machine
 }
 
 const dialogStyles = `
-.mw-models{width:min(460px,94vw);container-type:inline-size;border-radius:var(--aui-radius-lg);font:12.5px/1.5 var(--aui-font);color:var(--aui-ink);background:var(--aui-overlay);padding:0}
-.mw-models form{padding:14px 16px}
+.mw-models{width:min(460px,94vw);container-type:inline-size;border-radius:var(--aui-radius-lg);font:14px/1.55 var(--aui-font);color:var(--aui-ink);background:var(--aui-surface);padding:0}
+.mw-models form{padding:var(--aui-gutter)}
 .mw-models :is(header,footer){display:flex;align-items:center;justify-content:space-between;gap:10px}
 .mw-models strong{font-size:13.5px;font-weight:500;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.mw-models :is(small,p){color:var(--aui-secondary);font-size:12px}
+.mw-models :is(small,p){color:var(--aui-muted);font-size:12px}
 .mw-models p{margin:5px 0 14px}
 .mw-models form>div{display:grid;grid-template-columns:92px 110px 1fr;gap:8px;align-items:center;margin-block:8px}
 .mw-models :is(select,input){font:inherit;min-width:0;width:100%;height:32px;padding:0 8px;border-radius:var(--aui-radius);border:1px solid var(--aui-border);color:inherit;background:var(--aui-subtle)}
 .mw-models input{font:11.5px var(--aui-font-mono)}
 .mw-models footer{margin-top:16px}
-.mw-models button{height:26px;display:inline-flex;align-items:center;border:0;padding:0 6px;background:transparent;color:inherit;border-radius:var(--aui-radius);font:inherit;white-space:nowrap}
+.mw-models button{height:34px;display:inline-flex;align-items:center;border:0;padding:0 6px;background:transparent;color:inherit;border-radius:var(--aui-radius);font:inherit;white-space:nowrap}
 .mw-models footer button{padding:0 10px;background:var(--aui-primary);color:var(--aui-on-primary)}
 .mw-models :focus-visible{outline:1.5px solid currentColor;outline-offset:-2px}
 @container(max-width:390px){.mw-models form>div{grid-template-columns:108px 1fr}.mw-models form>div>span{grid-column:1/-1}}
@@ -121,32 +114,26 @@ export function MachineWorkspace({children, label}: {children: ReactNode; label:
 const workspaceStyles = `
 .mw{
   container-type:inline-size;min-height:0;min-width:0;flex:1;display:flex;flex-direction:column;overflow:hidden;
-  background:var(--aui-surface);color:var(--aui-ink);font:12.5px/1.5 var(--aui-font);font-variant-numeric:tabular-nums}
+  background:var(--aui-surface);color:var(--aui-ink);font:14px/1.55 var(--aui-font);font-variant-numeric:tabular-nums}
 .mw :where(strong,h1,h2,h3){font-size:13.5px;font-weight:500}
-.mw :where(button){color:inherit;background:none;border:none;font:inherit;display:inline-flex;align-items:center;gap:6px;justify-content:center;height:26px;padding:0 10px;border-radius:var(--aui-radius);white-space:nowrap}
+.mw :where(button){color:inherit;background:none;border:none;font:inherit;display:inline-flex;align-items:center;gap:6px;justify-content:center;height:34px;padding:0 10px;border-radius:var(--aui-radius);white-space:nowrap}
 .mw :where(button):enabled:hover{background:var(--aui-subtle)}
 .mw :where(button):disabled{opacity:.45}
 .mw :focus-visible,.mw-switch:focus-within{outline:1.5px solid currentColor;outline-offset:-2px}
-.mw .mw-primary{background:var(--aui-primary);color:var(--aui-on-primary)}
-.mw .mw-primary:enabled:hover{background:var(--aui-primary);opacity:.85}
+.mw .mw-primary{color:var(--aui-ink);font-weight:500}
 .mw-bar,.mw-tools,.mw-switch{display:flex;align-items:center;gap:8px;min-width:0}
-.mw-bar{padding:0 16px;min-height:50px;border-bottom:1px solid var(--aui-border)}
-.mw-bar>strong{white-space:nowrap}
-.mw-bar>strong:after{content:"/";margin-left:12px;color:var(--aui-caption);font-weight:400}
+.mw-bar{padding:14px var(--aui-gutter);flex-wrap:wrap;min-height:64px}
+.mw-bar>strong{white-space:nowrap;font-size:16px;margin-right:12px}
 .mw-switch{height:34px;position:relative;white-space:nowrap;border-radius:var(--aui-radius);padding:0 6px;cursor:pointer}
 .mw-switch:hover{background:var(--aui-subtle)}
-.mw-switch>span:nth-child(2){min-width:0;overflow:hidden;text-overflow:ellipsis;max-width:200px;font-weight:500}
+.mw-switch>span{min-width:0;overflow:hidden;text-overflow:ellipsis;max-width:200px;font-weight:500}
 .mw-switch select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .mw-switch svg,.mw-presence,.mw-tools{color:var(--aui-muted);flex:none}
 .mw-tools{margin-left:auto;gap:3px}
-.mw-avatar{position:relative;display:inline-grid;place-items:center;width:23px;height:23px;flex:none;background:var(--aui-primary);color:var(--aui-on-primary);border-radius:var(--aui-radius);font:500 12.5px var(--aui-font)}
-.mw-avatar i,.mw-dot{display:inline-block;width:6px;height:6px;border-radius:var(--aui-radius-round);background:var(--aui-success);flex:none}
-.mw-avatar i{position:absolute;bottom:-1px;right:-1px;outline:2px solid var(--aui-surface)}
-.mw-avatar[data-offline=true]{filter:grayscale(1);color:var(--aui-muted);background:var(--aui-border)}
-.mw-avatar[data-offline=true] i,.mw-dot[data-tone=neutral]{background:var(--aui-caption)}
+ .mw-dot{display:inline-block;width:6px;height:6px;border-radius:var(--aui-radius-round);background:var(--aui-muted);flex:none}
 .mw-dot[data-tone=warning]{background:var(--aui-warning)}
 .mw-dot[data-tone=info]{background:var(--aui-muted)}
 .mw-dot[data-tone=danger]{background:var(--aui-danger)}
-@container(max-width:680px){.mw-tools button>span{display:none}.mw-tools button{padding:0 7px}.mw-bar{padding:0 9px;gap:4px}}
+@container(max-width:680px){.mw-tools{flex-wrap:wrap}.mw-tools button{padding:0 7px}.mw-bar{padding:10px 12px;gap:4px}}
 @container(max-width:445px){.mw-bar>strong{display:none}.mw-switch{padding:0 3px;gap:4px}}
 `

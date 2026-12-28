@@ -1,7 +1,6 @@
 import {useQuery, useQueryClient} from '@tanstack/react-query'
 import {useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode} from 'react'
 import {errorText, workflowApi} from './api'
-import {Icon} from './Icon'
 import {tr} from './i18n.ts'
 import type {ScheduledJob, WorkflowRecord, WorkflowView} from './mygo'
 import {DecisionInbox, type Decision} from './ui/DecisionInbox'
@@ -119,7 +118,7 @@ export function WorkflowScheduleButton({root, view, job, disabled, dirty, onSave
     disabled={disabled || dirty || saving} title={dirty ? tr('请先保存工作流再切换计划') : label + ' · ' + hint}
     aria-label={label}
     onClick={() => void toggle()}>
-    <Icon name={job.enabled ? 'clockPause' : 'clockStart'} /><span>{label}</span>
+    <span>{label}</span>
   </button>
 }
 
@@ -154,6 +153,6 @@ export function WorkflowPauseButton({root, record, onSaved, onError, fallback = 
   if (!record.terminal || !record.id || !record.causation_id || record.finished_at || (!paused && record.status !== 'running')) return fallback
   return <button type="button" className="plain-button wf-sched-run wf-execution-toggle"
     disabled={busy} title={label + ' · ' + tr('只影响本次执行')} aria-label={label} onClick={() => void toggle()}>
-    <Icon name={paused ? 'play' : 'pause'} /><span>{label}</span>
+    <span>{label}</span>
   </button>
 }

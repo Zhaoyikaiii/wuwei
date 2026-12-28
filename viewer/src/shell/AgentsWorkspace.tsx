@@ -3,7 +3,7 @@ import type {WorkflowRecord} from '../mygo'
 import {useWorkflowApprovalRecords, WorkflowDecisions} from '../WorkflowControls'
 import {InboxApprovals} from '../AgentPermissions'
 import {errorText, type HerdrTerminal} from '../api'
-import {isLiveTerminal} from '../agentLabels'
+import {displayIdentity, isLiveTerminal, terminalName} from '../agentLabels'
 import {tr} from '../i18n'
 import type {Board} from '../WalkLayer'
 import type {useHerdrInbox} from '../Inbox'
@@ -93,7 +93,7 @@ export function AgentsWorkspace({board, agents, inbox, workflows, refreshWorkflo
   return <MachineWorkspace label={tr('Agent 收件箱')}>
     <style>{styles}</style>
     {issue && <p role="alert">{issue}</p>}
-    {selected && <div className="ai-back"><button type="button" onClick={() => open()}><Glyph name="back"/>{tr('Agent 收件箱')}</button></div>}
+    {selected && <div className="ai-back"><button type="button" onClick={() => open()}>{tr('Agent 收件箱')}</button></div>}
     {selected === 'agent' || selected === 'terminal' ? <Launcher kind={selected} agents={agents} inbox={inbox} open={open} change={setSelected}/> :
       row ? <SessionInspector key={selected} row={row} initialTab={opened?.tab} board={board} agents={agents} onRefresh={refresh}
         onDismiss={() => {dismissed.dismiss(selected); open()}} onRemove={() => remove([row])}/> :
@@ -101,11 +101,11 @@ export function AgentsWorkspace({board, agents, inbox, workflows, refreshWorkflo
         <header className="ai-heading">
           <strong>{tr('Agent 收件箱')}</strong>
           <div className="ai-toggle">
-            <button type="button" aria-pressed={!list} title={tr('看板')} aria-label={tr('看板')} onClick={() => setList(false)}><Glyph name="board"/><span>{tr('看板')}</span></button>
-            <button type="button" aria-pressed={list} title={tr('列表')} aria-label={tr('列表')} onClick={() => setList(true)}><Glyph name="list"/><span>{tr('列表')}</span></button>
+            <button type="button" aria-pressed={!list} title={tr('看板')} aria-label={tr('看板')} onClick={() => setList(false)}><span>{tr('看板')}</span></button>
+            <button type="button" aria-pressed={list} title={tr('列表')} aria-label={tr('列表')} onClick={() => setList(true)}><span>{tr('列表')}</span></button>
           </div>
-          <button type="button" aria-label={tr('新建终端')} title={tr('新建终端')} onClick={() => launch('terminal')}><Glyph name="terminal"/><span>{tr('终端')}</span></button>
-          <button type="button" className="mw-primary" aria-label={tr('新建 Agent')} title={tr('新建 Agent')} onClick={() => launch('agent')}><Glyph name="plus"/><span>Agent</span></button>
+          <button type="button" aria-label={tr('新建终端')} title={tr('新建终端')} onClick={() => launch('terminal')}><span>{tr('终端')}</span></button>
+          <button type="button" className="mw-primary" aria-label={tr('新建 Agent')} title={tr('新建 Agent')} onClick={() => launch('agent')}><span>Agent</span></button>
         </header>
         <div className="ai-filters">
           <select aria-label={tr('目标机器')} value={machine} onChange={e => {setMachine(e.target.value); setBatch(undefined)}}>
@@ -136,8 +136,8 @@ export function AgentsWorkspace({board, agents, inbox, workflows, refreshWorkflo
                 const t = r.terminal
                 const status = sessionBadge(r)
                 const offline = sessionOffline(r, hosts)
-                const title = t.title || t.name || t.agent || t.program || t.address
-                const summary = r.message || t.cwd || t.address
+                const title = terminalName(t)
+                const summary = displayIdentity(r.message || t.cwd || '')
                 return <div className="ai-row" key={key}>
                   {batch && <input type="checkbox" disabled={offline} aria-label={title} checked={batch.has(key)} onChange={() => {
                     const next = new Set(batch)
@@ -148,12 +148,13 @@ export function AgentsWorkspace({board, agents, inbox, workflows, refreshWorkflo
                   <button type="button" className="ai-open" onClick={() => open(r)}>
                     <strong title={title}>{title}</strong>
                     <span title={summary}>{summary}</span>
-                    <small><i className="mw-dot" data-tone={offline ? 'neutral' : status.tone}/>
-                      {offline ? tr('离线') : status.label}<code>{[t.machine || tr('本机'), t.agent || t.program].filter(Boolean).join(' · ')}</code>
+                    <small>
+                      {(offline || index === 0) && (offline ? tr('离线') : status.label)}
+                      <code>{t.machine || tr('本机')}</code>
                     </small>
                     {index === 1 && !i && !list && !batch && !offline && <RunningSteps row={r}/>}
                   </button>
-                  {!batch && <button type="button" className="ai-remove" disabled={busy || offline} onClick={() => void remove([r])}
+                  {!batch && <button type="button" className="ai-remove row-actions" disabled={busy || offline} onClick={() => void remove([r])}
                     title={isLiveTerminal(t) ? tr('结束终端') : tr('忽略')} aria-label={isLiveTerminal(t) ? tr('结束终端') : tr('忽略')}><Glyph name="close"/></button>}
                 </div>
               })}
@@ -213,11 +214,11 @@ function Launcher({kind, agents, inbox, open, change}: Pick<AgentsWorkspaceProps
     <MachineBar title={tr('新建会话')}/>
     <form className="ai-launch" onSubmit={e => {e.preventDefault(); void start()}}>
       <div className="ai-toggle">
-        <button type="button" disabled={busy} aria-pressed={agent} onClick={() => change('agent')}><Glyph name="chat"/>Agent</button>
-        <button type="button" disabled={busy} aria-pressed={!agent} onClick={() => change('terminal')}><Glyph name="terminal"/>{tr('终端')}</button>
+        <button type="button" disabled={busy} aria-pressed={agent} onClick={() => change('agent')}>Agent</button>
+        <button type="button" disabled={busy} aria-pressed={!agent} onClick={() => change('terminal')}>{tr('终端')}</button>
       </div>
       <div className="ai-compose">
-        {agent && <textarea rows={3} value={tasks[host.id] || ''} placeholder={tr('描述任务，或直接打开 Agent')} aria-label={tr('输入消息')}
+        {agent && <textarea rows={3} value={tasks[host.id] || ''} placeholder={tr('任务（可选）')} aria-label={tr('输入消息')}
           onChange={e => setTasks({...tasks, [host.id]: e.target.value})}
           onKeyDown={e => {if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {e.preventDefault(); void start()}}}/>}
         <label><Glyph name="folder"/><input value={dir} spellCheck={false} placeholder={tr('留空使用机器默认目录')}
@@ -233,47 +234,46 @@ function Launcher({kind, agents, inbox, open, change}: Pick<AgentsWorkspaceProps
 
 const styles = `
 .ai-heading,.ai-filters,.ai-back,.ai-toggle,.ai-lane>header,.ai-row,.ai-open small,.ai-compose :is(footer,label){display:flex;align-items:center;gap:6px;min-width:0}
-.ai-heading{padding:12px 16px 7px}
+.ai-heading{padding:14px var(--aui-gutter);flex-wrap:wrap}
 .ai-heading>strong{margin-right:auto;white-space:nowrap}
-.ai-toggle{width:max-content;gap:2px;padding:3px;border-radius:var(--aui-radius-lg);background:var(--aui-subtle)}
+.ai-toggle{width:max-content;gap:6px}
 .ai-toggle button{color:var(--aui-muted)}
-.ai-toggle button[aria-pressed=true]{background:var(--aui-subtle);color:var(--aui-ink);box-shadow:var(--aui-shadow-card)}
+.ai-toggle button[aria-pressed=true]{background:var(--aui-subtle);color:var(--aui-ink);box-shadow: none}
 .ai-filters{padding:4px 16px 10px;color:var(--aui-muted);flex-wrap:wrap}
 .ai-filters :is(select,input){height:30px;max-width:160px;background:none;color:inherit;border:none;border-radius:var(--aui-radius);font:inherit;padding:0 6px;min-width:0}
 .ai-filters input{flex:1;max-width:none;min-width:90px}
 .ai-filters select:hover,.ai-filters input:focus{background:var(--aui-subtle)}
 .ai-back{padding:5px 10px;color:var(--aui-muted)}
-.ai-board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;padding:0 8px 8px;gap:6px;overflow:auto}
-.ai-lane{min-width:0;background:var(--aui-subtle);border-radius:var(--aui-radius-lg)}
+.ai-board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;padding:var(--aui-gutter);gap:var(--aui-section-gap);overflow:auto}
+.ai-lane{min-width:0}
 .ai-lane>header{justify-content:space-between;padding:0 11px;height:34px;color:var(--aui-muted);font-weight:500}
-.ai-row{position:relative;padding-left:11px;background:var(--aui-surface);border:1px solid var(--aui-border);border-radius:var(--aui-radius-lg)}
-.ai-row+.ai-row{margin-top:4px}
+.ai-row{position:relative;padding-left:11px;border-radius:var(--aui-radius)}
+.ai-row+.ai-row{margin-top:var(--aui-row-gap)}
 .ai-row:hover,.ai-row:focus-within{background:var(--aui-subtle)}
-.ai-row .ai-open{display:grid;grid-template-columns:minmax(0,1fr);width:100%;min-width:0;text-align:left;gap:3px;align-items:start;padding:5px 11px 5px 0;height:auto}
+.ai-row .ai-open{display:grid;grid-template-columns:minmax(0,1fr);width:100%;min-width:0;text-align:left;gap:3px;align-items:start;padding:12px 11px 12px 0;height:auto}
 .ai-row .ai-open:hover{background:none}
 .ai-open :is(strong,span,code),.ai-compose code{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ai-open strong{font-weight:500;font-size:13px;padding-right:22px}
 .ai-open span{color:var(--aui-muted);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
 .ai-open small{font-size:12px;color:var(--aui-muted)}
 .ai-open code,.ai-compose code{margin-left:auto;color:var(--aui-muted);font:11.5px var(--aui-font-mono);font-variant-numeric:tabular-nums}
-.ai-open .ai-steps{display:grid;gap:3px;border-top:1px solid var(--aui-border);margin-top:4px;padding-top:6px}
+.ai-open .ai-steps{display:grid;gap:3px;margin-top:4px;padding-top:6px}
 .ai-steps small{align-items:baseline;min-height:22px}
 .ai-steps small:before{content:"";height:4px;width:4px;flex:none;align-self:center;border-radius:var(--aui-radius-round);background:currentColor;opacity:.5}
 .ai-steps small:last-child,.ai-steps small:last-child span{color:var(--aui-ink)}
 .ai-steps time{font:11.5px var(--aui-font-mono);font-variant-numeric:tabular-nums;margin-left:auto;color:var(--aui-muted)}
-.ai-row .ai-remove{position:absolute;top:6px;right:4px;padding:0 6px;color:var(--aui-muted);opacity:0}
+.ai-row .ai-remove{position:absolute;top:6px;right:4px;padding:0 6px;color:var(--aui-muted)}
 .ai-row:hover .ai-remove,.ai-row:focus-within .ai-remove{opacity:1}
-.ai-board[data-list=true]{display:flex;flex-direction:column;align-items:stretch}
-.ai-board[data-list=true] .ai-row{border:0;border-bottom:1px solid var(--aui-border);border-radius:0;margin:0}
-.ai-board[data-list=true] .ai-open{grid-template-columns:1fr 1.5fr 1fr;height:34px;align-items:center;padding:0 34px 0 0}
+.ai-board[data-list=true]{display:flex;flex-direction:column;align-items:stretch;width:min(100%,var(--aui-flow));margin-inline:auto}
+.ai-board[data-list=true] .ai-open{grid-template-columns:1fr 1.5fr 1fr;height:44px;align-items:center;padding:0 34px 0 0}
 .ai-board[data-list=true] .ai-open span{display:block;white-space:nowrap}
 .ai-launch{width:min(100% - 32px,600px);margin:auto;min-height:0;overflow:auto}
-.ai-compose{margin:10px 0;border-radius:var(--aui-radius-lg);overflow:hidden;border:1px solid var(--aui-border-strong);background:var(--aui-subtle)}
+.ai-compose{margin:10px 0;border-radius:var(--aui-radius-lg);overflow:hidden;border:1px solid var(--aui-input-edge)}
 .ai-compose textarea,.ai-compose input{font:inherit;color:inherit;width:100%;padding:12px;border:0;background:none;min-width:0;resize:none}
 .ai-compose input{padding:0;height:32px;font:11.5px var(--aui-font-mono)}
 .ai-compose label{padding:0 12px;color:var(--aui-muted)}
-.ai-compose footer{border-top:1px solid var(--aui-border);background:var(--aui-subtle);padding:6px 9px 6px 12px}
+.ai-compose footer{padding:6px 9px 6px 12px}
 .ai-compose code{margin:0 auto 0 0}
-@container(max-width:740px){.ai-board{display:flex;flex-direction:column;align-items:stretch}.ai-heading button>span,.ai-board[data-list=true] .ai-open span{display:none}.ai-board[data-list=true] .ai-open{grid-template-columns:1fr 1fr}.ai-heading button{padding:0 6px}.ai-heading,.ai-filters{padding-inline:8px}}
+@container(max-width:740px){.ai-board{display:flex;flex-direction:column;align-items:stretch}.ai-board[data-list=true] .ai-open span{display:none}.ai-board[data-list=true] .ai-open{grid-template-columns:1fr 1fr}.ai-heading button{padding:0 6px}.ai-heading,.ai-filters{padding-inline:8px}}
 @container(max-width:390px){.ai-heading{gap:2px}.ai-board[data-list=true] .ai-open code{display:none}.ai-filters button{padding:0 5px}}
 `

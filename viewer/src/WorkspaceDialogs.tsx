@@ -384,7 +384,7 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpStatus, inbox, open
               <button key={item.id} type="button" role="tab" aria-selected={active === item.id}
                 className="settings-tab" data-tab={item.id} title={item.label} aria-label={item.label}
                 aria-controls="settings-content" tabIndex={active === item.id ? 0 : -1} onClick={() => setTab(item.id)}>
-                <Icon name={item.icon} /><span>{item.label}</span>
+                <span>{item.label}</span>
               </button>
             ))}
           </div>
@@ -548,7 +548,7 @@ function IndexControls({status, data, submitting, indexBusy, issue, submit}: Ind
     <>
       <div className="index-row">
         <div><h3>{tr('笔记与链接')}</h3><p>{status?.indexing ? tr('正在更新索引…') : tr('{0} 篇笔记 · {1} 条链接', format(data.nodes.length), format(data.edges.length))}</p></div>
-        <button type="button" className="plain-button" disabled={!status?.root || submitting || indexBusy} onClick={() => submit('reindex')}><Icon name="refresh" />{tr('刷新索引')}</button>
+        <button type="button" className="plain-button" disabled={!status?.root || submitting || indexBusy} onClick={() => submit('reindex')}>{tr('刷新索引')}</button>
       </div>
       <div className="index-row">
         <div><h3>{tr('语义搜索')}</h3><p>{!vectors ? tr('正在读取状态…') : !vectors.enabled ? tr('尚未配置向量模型') : vectors.busy ? tr('正在建立向量索引…') : !vectors.indexed ? tr('模型已配置，尚未建立向量索引') : tr('{0} / {1} 已索引', format(vectors.indexed), format(vectors.total))}</p></div>

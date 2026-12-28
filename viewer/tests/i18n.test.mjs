@@ -2,8 +2,20 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {english, singular} from '../src/locales/en.ts'
 import {parseLanguage, resolveLanguage, setLanguage, tr} from '../src/i18n.ts'
-import {herdrSummary, providerDetail, proxySummary} from '../src/agentLabels.ts'
+import {displayIdentity, sessionName, terminalName, herdrSummary, providerDetail, proxySummary} from '../src/agentLabels.ts'
 import {shortcutKeys} from '../src/shortcuts.ts'
+
+test('session labels omit UUIDs and executable prefixes without changing addresses', () => {
+  const address = '0d09a8b1-3884-4b57-9f19-123456789abc'
+  const program = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'
+  assert.equal(terminalName({address, name: address, program}), 'pwsh')
+  assert.equal(sessionName(address, '/Users/dev/viewer'), 'viewer')
+  assert.equal(displayIdentity('worker ' + address), 'worker 0d09a8…9abc')
+  assert.equal(displayIdentity('/usr/local/bin/zsh'), 'zsh')
+  assert.equal(displayIdentity('/Applications/iTerm.app/Contents/MacOS/iTerm2'), 'iTerm2')
+  assert.equal(displayIdentity(program), 'pwsh')
+  assert.equal(displayIdentity('C:\\cmd.exe'), 'cmd')
+})
 
 test('system language selects Simplified Chinese for Chinese locales and English otherwise', () => {
   assert.equal(parseLanguage('unexpected'), 'system')

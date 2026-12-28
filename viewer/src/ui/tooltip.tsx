@@ -130,7 +130,7 @@ export function Tooltip({
         group.warmUntil = Date.now() + SKIP;
       }
     };
-  }, [open]);  
+  }, [open]);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
 

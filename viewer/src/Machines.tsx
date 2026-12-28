@@ -59,11 +59,11 @@ export function MachineList({herdr, mcp, inbox, sessions, startSession, configur
         <i className="mcp-dot" data-tone={active ? 'ok' : 'off'} />
         <code>{alias ? alias + ' · ' + name : name}</code>
         <span>{active && m?.collect_only ? tr('仅采集') : active && !canRun ? tr('Herdr 暂时无法连接') :
-          available ? tr('{0} 个活动终端', counts.machines.get(id) || 0) : status}</span>
+          available ? tr('{0} 个活动终端', counts.machines.get(id) || 0) : !active && status}</span>
         {available && <Icon name="right" />}
       </button>
       {canRun && startSession && <button type="button" className="machine-new" aria-label={tr('在 {0} 新建会话', name)}
-        aria-haspopup="dialog" onClick={() => startSession(id)}><Icon name="plus" />{tr('新建会话')}</button>}
+        aria-haspopup="dialog" onClick={() => startSession(id)}>{tr('新建会话')}</button>}
       <div className="machine-meta">
         <span>{info || (isServer ? 'Wuwei' : m?.host || 'WebSocket')}</span>
         {missing && !busy && m?.last_seen_ms && <ForgetDevice key={m.last_seen_ms} name={name} lastSeen={m.last_seen_ms} />}
@@ -85,13 +85,10 @@ export function MachineList({herdr, mcp, inbox, sessions, startSession, configur
   }
   if (manage) return <DeviceManager mcp={mcp} close={() => setManage(false)} />
   return <div className="machine-list">
-    <div className="machine-totals">
-      {counts && <><strong>{tr('{0} 个活动终端', counts.live)}</strong><span>{tr('当前知识库 {0} 个', counts.current)}</span></>}
-      <button type="button" className="plain-button" onClick={() => setManage(true)}>{tr('设备管理')}<Icon name="right" /></button>
-    </div>
+    <button type="button" className="plain-button" onClick={() => setManage(true)}>{tr('设备管理')}</button>
     {error && <p role="alert">{error}</p>}
     {inbox?.query.isError && <p role="alert">{tr('无法读取 Herdr 终端')}</p>}
-    <div className="machine-group"><strong>{tr('服务端')}</strong><span>{tr('知识库在此写入')}</span></div>
+    <div className="machine-group"><strong>{tr('服务端')}</strong></div>
     {row(server, true)}
     <div className="machine-group"><strong>{tr('WS 客户端')}</strong>
       {snapshot && <span>{tr('{0} 台在线', clients.length)}{offline.length > 0 && ' · ' + tr('{0} 台离线', offline.length)}</span>}</div>
@@ -119,7 +116,7 @@ export function MachineSettings({root, refreshHerdr, ...props}: Props & {root: s
     <div className="machine-heading">
       <h3>{tr('服务端与客户端')}</h3>
       <button type="button" className="text-button" onClick={() => refresh.mutate()} disabled={refresh.isPending || mcp.isFetching}>
-        <Icon name="refresh" />{tr('刷新')}
+        {tr('刷新')}
       </button>
     </div>
     <MachineList {...props} herdr={root ? props.herdr : empty.data} />

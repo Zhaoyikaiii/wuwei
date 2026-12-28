@@ -275,9 +275,8 @@ export function WorkflowCanvas({flow, change, select, selected, add, plan, warn}
 
     <div className="wf-canvas-bar" onPointerDown={e => e.stopPropagation()}>
       <button className="wf-canvas-title" data-active={!selected} onClick={() => select(null)} title={tr('工作流设置')}>
-        <Icon name="settings" />
         <b>{flow.name || flow.id || tr('新工作流')}</b>
-        {flow.mode === 'preview' && <span className="wf-pill-tag">{tr('仅预览')}</span>}
+        {flow.mode === 'preview' && <span className="wf-preview">{tr('仅预览')}</span>}
       </button>
       <label className="wf-switch" title={flow.trigger.type === 'schedule' ? tr('按计划自动触发') : tr('启用')}>
         <input type="checkbox" checked={flow.enabled !== false} onChange={e => change({...flow, enabled: e.target.checked})} />
@@ -353,7 +352,6 @@ export function WorkflowCanvas({flow, change, select, selected, add, plan, warn}
             <div className="wf-node-head">
               <span className="wf-node-badge"><Icon name={customIcon || blockIcon[kind]} /></span>
               <span className="wf-node-kind">{id === 'trigger' && flow.trigger.type === 'schedule' ? tr('定时执行') : blockLabel(kind)}</span>
-              {fired.has(id) && <span className="wf-node-state ok" title={tr('已执行')}><Icon name="check" /></span>}
               {failed.has(id) && <span className="wf-node-state err" title={tr('失败')}><Icon name="alert" /></span>}
               {!fired.has(id) && !failed.has(id) && nodeErrs?.length && (
                 <span className="wf-node-state warn" title={nodeErrs.join(' · ')}><Icon name="alert" /></span>
@@ -390,7 +388,7 @@ export function WorkflowCanvas({flow, change, select, selected, add, plan, warn}
       <b>{tr('从触发器开始')}</b>
       <p>{tr('点击或拖入左侧组件，然后从输出端口拖到输入端口。')}</p>
       <button className="primary-button" onPointerDown={e => e.stopPropagation()} onClick={() => add('trigger')}>
-        <Icon name="bolt" />{tr('添加触发器')}
+        {tr('添加触发器')}
       </button>
     </div>}
 
@@ -401,7 +399,7 @@ export function WorkflowCanvas({flow, change, select, selected, add, plan, warn}
       <button title={tr('适应画布')} aria-label={tr('适应画布')} onClick={() => fit()}><Icon name="fit" /></button>
       <i className="divider" />
       <button onClick={() => { const nextPos = layout(flow); change({...flow, ui: {positions: nextPos, edges}}); fit(nextPos) }}>
-        <Icon name="workflow" />{tr('自动布局')}
+        {tr('自动布局')}
       </button>
     </div>
   </div>

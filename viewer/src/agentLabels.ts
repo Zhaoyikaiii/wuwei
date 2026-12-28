@@ -12,6 +12,31 @@ export function herdrSummary(info?: HerdrInfo | null) {
   return tr('{0} · {1} 台机器 · 当前工作区 {2} 个会话', info.core_name || 'Herdr', info.machines.length, info.terminals?.length ?? 0)
 }
 
+// Identity belongs in API calls. A session label must also work for Windows processes on Unix.
+const uuid = /[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}/gi
+export function displayIdentity(value: string) {
+  return value.replace(uuid, id => id.slice(0, 6) + '…' + id.slice(-4))
+    .replace(/(?:[a-z]:[\\/]|\\\\)(?:[^<>:"\r\n]*?[\\/])?([^\\/:"\r\n]+?)\.(?:exe|cmd|bat|com)\b/gi, '$1')
+    .replace(/(^|[\s"'])\/(?:[\w./-]+\/)?s?bin\/([\w.-]+)/g, '$1$2')
+    .replace(/\/Applications\/[^<>\n]+?\.app\/Contents\/MacOS\/([\w.-]+)/g, '$1')
+}
+
+export function sessionName(...options: (string | undefined)[]) {
+  for (const option of options) {
+    if (!option) continue
+    const text = option.replace(uuid, '').trim().replace(/^["']|["']$/g, '')
+    if (!text) continue
+    const file = displayIdentity(text).replace(/[\\/]+$/, '').split(/[\\/]/).at(-1)
+    const label = file?.replace(/\.(?:exe|cmd|bat|com)$/i, '').trim()
+    if (label) return label
+  }
+  return tr('会话')
+}
+
+export function terminalName(t: HerdrTerminal) {
+  return sessionName(t.title, t.name, t.program, t.agent, t.cwd, t.address)
+}
+
 type TerminalCard = Pick<AgentCardState, 'terminal' | 'status' | 'permissions' | 'turnId'>
 export const terminalOrder = ['blocked', 'working', 'error', 'unknown', 'idle'] as const
 type TerminalGroup = typeof terminalOrder[number]
@@ -31,7 +56,7 @@ function terminalGroup(status: string | undefined, waiting: boolean, running: bo
 }
 
 export function terminalHeading(card: TerminalCard & Pick<AgentCardState, 'agentName'>, live?: HerdrTerminal) {
-  const name = live?.title || live?.name || card.agentName || live?.program || card.terminal
+  const name = sessionName(live?.title, live?.name, card.agentName, live?.program, card.terminal)
   const group = terminalGroup(live?.status, card.status === 'blocked' || !!card.permissions.length,
     card.status === 'running' || !!card.turnId)
   const state = card.status === 'disconnected' || live?.state === 'finished' ? 'disconnected'

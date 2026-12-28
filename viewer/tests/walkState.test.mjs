@@ -273,28 +273,28 @@ test('a pinned sidebar reserves space for new notes at the current zoom', () => 
 test('opening notes places new cards in the current view and clears camera requests', t => {
   globalThis.window = {innerWidth: 1400, innerHeight: 800}
   t.after(() => { delete globalThis.window })
-  // 平移并缩放后，视口中心是 (1200, -600)，卡片尺寸为 396 × 470。
+  // 平移并缩放后，视口中心是 (1200, -600)，卡片尺寸为 848 × 652。
   const camera = Object.freeze({x: -600, y: 300, zoom: 0.5})
   const cases = [
-    ['sidebar or search', w => w.open('A'), 1002, -835],
-    ['explicit placement with a reading area', w => { w.open('B'); w.toggleTabHost('B'); w.created('A', {point: {x: 800, y: -300}}) }, 602, -535],
-    ['create', w => w.created('A', {}), 1002, -835],
-    ['double click', w => w.created('A', {point: {x: 800, y: -300}}), 602, -535],
-    ['all other cards docked', w => { w.open('B'); w.minimizeAll(); w.open('A') }, 1002, -835],
-    ['wikilink', w => { w.open('B'); w.open('A', 'B') }, 1470, -835],
-    ['first graph node', w => w.open('A', undefined, {x: 600, y: -700}), 665, -935],
-    ['graph node with another card', w => { w.open('B'); w.open('A', undefined, {x: 1500, y: -400}) }, 1565, -635],
-    ['graph node blocked on the right', w => { w.open('B'); w.open('A', undefined, {x: 950, y: -600}) }, 489, -835],
+    ['sidebar or search', w => w.open('A'), 776, -926],
+    ['explicit placement with a reading area', w => { w.open('B'); w.toggleTabHost('B'); w.created('A', {point: {x: 800, y: -300}}) }, 376, -626],
+    ['create', w => w.created('A', {}), 776, -926],
+    ['double click', w => w.created('A', {point: {x: 800, y: -300}}), 376, -626],
+    ['all other cards docked', w => { w.open('B'); w.minimizeAll(); w.open('A') }, 776, -926],
+    ['wikilink', w => { w.open('B'); w.open('A', 'B') }, 1696, -926],
+    ['first graph node', w => w.open('A', undefined, {x: 600, y: -700}), 665, -1026],
+    ['graph node with another card', w => { w.open('B'); w.open('A', undefined, {x: 1650, y: -400}) }, 1715, -726],
+    ['graph node blocked on the right', w => { w.open('B'); w.open('A', undefined, {x: 750, y: -600}) }, -163, -926],
     // 视口右沿在 2600，右侧放不下时换到节点左侧。
-    ['graph node near the right edge', w => w.open('A', undefined, {x: 2500, y: -600}), 2039, -835],
-    ['open from Dock', w => { w.open('A'); w.minimize('A'); w.open('A') }, 1002, -835],
-    ['reopen after locate', w => { w.open('A'); w.locate('A'); w.open('A') }, 1002, -835],
-    ['reopen after restore all', w => { w.open('A'); w.minimizeAll(); w.restoreAll(); w.open('A') }, 1002, -835],
+    ['graph node near the right edge', w => w.open('A', undefined, {x: 2500, y: -600}), 1587, -926],
+    ['open from Dock', w => { w.open('A'); w.minimize('A'); w.open('A') }, 776, -926],
+    ['reopen after locate', w => { w.open('A'); w.locate('A'); w.open('A') }, 776, -926],
+    ['reopen after restore all', w => { w.open('A'); w.minimizeAll(); w.restoreAll(); w.open('A') }, 776, -926],
   ]
   for (const [name, commands, x, y] of cases) {
     const walk = runWalk(camera, commands)
     assert.equal(walk.active, 'A', name)
-    assert.deepEqual(walk.visible.at(-1), {path: 'A', x, y, w: 396, h: 470}, name)
+    assert.deepEqual(walk.visible.at(-1), {path: 'A', x, y, w: 848, h: 652}, name)
     assert.equal(walk.jump, null, name)
     for (const action of ['jump', 'resize']) assert.equal(walkCamera(null, walk, action), undefined, name)
   }
@@ -308,9 +308,9 @@ test('explicit reading and framing actions target the selected card or all visib
     parentElement: {querySelector: () => null, getBoundingClientRect: () => ({top: 0})},
     querySelector: () => null, closest: () => null,
   }
-  // 两张卡片中心在 ±770。单卡上沿留 20px，适应全部时留 72px 并缩至一半。
+  // 两张卡片中心在 ±770。单卡上沿留 20px，适应全部时留 72px，按两张笔记的总宽度缩放。
   const left = {x: 770, y: -27, zoom: 1}, right = {x: -770, y: -27, zoom: 1}
-  const all = {x: 0, y: -1, zoom: 0.5}
+  const all = {x: 0, y: -1, zoom: (1000 - 32) / (2 * 770 + 848)}
   const cases = [
     ['F', 'locate', null, right],
     ['100%', 'reset', null, right],

@@ -45,10 +45,6 @@ function ReadableResultCard({text, outcome, hideBanner}: {text: string; outcome:
   return <div className="wf-result-card" data-verdict={outcome.verdict}>
     {!hideBanner && (
       <div className="wf-result-banner" data-verdict={outcome.verdict}>
-        <span className="wf-result-badge" data-verdict={outcome.verdict}>
-          <Icon name={outcome.verdict === 'ok' ? 'check' : 'alert'} />
-          <span>{outcome.badge}</span>
-        </span>
         <p className="wf-result-headline">{outcome.headline}</p>
       </div>
     )}
@@ -113,9 +109,6 @@ function AgentTraceTree({nodes, outcome, running, hideResultBanner}: {nodes: Age
     })}
     {running && outcome.verdict === 'running' && (
       <li className="wf-atree-item" data-kind="running">
-        <span className="wf-atree-rail" aria-hidden="true">
-          <span className="wf-atree-node"><i className="wf-live-dot" data-status="running" /></span>
-        </span>
         <div className="wf-atree-leaf wf-atree-pending">{tr('正在执行下一步…')}</div>
       </li>
     )}
@@ -469,13 +462,13 @@ export function WorkflowRunsView({
                     <WorkflowPauseButton root={root} record={latestRec} onSaved={onRunUpdated} onError={onError}
                       fallback={<button type="button" className="plain-button wf-sched-run"
                         onClick={() => showFilter('all', latestRec.causation_id || runs.find(r => r.records.includes(latestRec))?.trace.causation_id)}>
-                        <Icon name="eye" />{tr('查看详情')}
+                        {tr('查看详情')}
                       </button>} />
                   ) : (
                     <button type="button" className="plain-button wf-sched-run" disabled={busy || dirty}
                       title={dirty ? tr('请先保存后再立即执行') : tr('立即派发执行该定时工作流')}
                       onClick={() => onRunJob(job.workflow_id)}>
-                      <Icon name="play" />{tr('开始执行')}
+                      {tr('开始执行')}
                     </button>
                   )}
                 </div>
@@ -508,7 +501,7 @@ export function WorkflowRunsView({
               disabled={savingResolution} onClick={() => setChecked(new Set())}>{tr('清空选择')}</button>}
             <button type="button" className="primary-button" disabled={!selected.length || savingResolution}
               onClick={() => void saveResolution(selected, true, true)}>
-              <Icon name="check" />{tr('批量解决')}
+              {tr('批量解决')}
             </button>
           </div>}
           {undoIds.length > 0 && !selected.length && <div className="wf-bulk-row wf-bulk-result" role="status">
@@ -536,15 +529,14 @@ export function WorkflowRunsView({
                 <button type="button" className="wf-run-item" data-verdict={outcome.verdict} data-active={isSelected} aria-current={isSelected}
                   onClick={() => { setSelectedId(trace.causation_id); if (!isSelected) setOpenChat('') }}>
                   <div className="wf-run-item-top">
-                    <i className="wf-live-dot" data-status={outcome.verdict} />
                     <b>{wfName}</b>
                     <time>{time.toLocaleString([], {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false})}</time>
                   </div>
                   <div className="wf-run-item-mid">
-                    <span className="wf-outcome-badge" data-verdict={outcome.verdict}>{outcome.badge}</span>
+                    {outcome.verdict !== 'ok' && <small>{outcome.badge}</small>}
                     {dur && <small>{dur}</small>}
                     {trace.trigger && <small>{triggerLabel(trace.trigger)}</small>}
-                    {main?.note_path && <span className="wf-run-note-tag" title={main.note_path}><Icon name="file" />{tr('已归档')}</span>}
+                    {main?.note_path && <span className="wf-run-note-tag" title={main.note_path}>{tr('已归档')}</span>}
                   </div>
                   {outcome?.headline && <p className="wf-run-item-headline">{outcome.headline}</p>}
                 </button>
@@ -562,9 +554,8 @@ export function WorkflowRunsView({
         <header className="wf-runs-stage-head">
           <div className="wf-runs-stage-title">
             <div className="wf-runs-stage-row">
-              <i className="wf-live-dot" data-status={primaryOutcome.verdict} />
               <h3>{workflowNames.get(primaryRecord.workflow_id) || primaryRecord.workflow_id}</h3>
-              {active.rank > 0 && <span className="wf-outcome-badge" data-verdict={primaryOutcome.verdict}>{primaryOutcome.badge}</span>}
+              {active.alert && <small>{primaryOutcome.badge}</small>}
               {durLabel && <span className="wf-runs-stage-dur">{durLabel}</span>}
             </div>
             <div className="wf-runs-stage-meta">
@@ -575,7 +566,7 @@ export function WorkflowRunsView({
                 <><i>·</i>
                 <button type="button" className="text-button" title={workflowRecords.get(primaryRecord.workflow_id)}
                   onClick={() => onOpenNote(workflowRecords.get(primaryRecord.workflow_id)!)}>
-                  <Icon name="link" />{tr('关联实体')}
+                  {tr('关联实体')}
                 </button></>
               )}
               <button type="button" className="text-button" onClick={() => onEditWorkflow(primaryRecord.workflow_id)}>
@@ -588,7 +579,7 @@ export function WorkflowRunsView({
             {primaryRecord.note_path && onOpenNote && (
               <button type="button" className="plain-button wf-note-link-btn" title={primaryRecord.note_path}
                 onClick={() => onOpenNote(primaryRecord.note_path!)}>
-                <Icon name="file" /><span>{tr('打开记录笔记')}</span>
+                <span>{tr('打开记录笔记')}</span>
               </button>
             )}
             {primaryRecord.action.type === 'agent_prompt' && (
@@ -599,19 +590,19 @@ export function WorkflowRunsView({
             )}
             {primaryRecord.output && (
               <button type="button" className="plain-button" onClick={() => void copyTrace()}>
-                <Icon name={copied ? 'check' : 'copy'} /><span>{copied ? tr('已复制') : tr('复制')}</span>
+                <span>{copied ? tr('已复制') : tr('复制')}</span>
               </button>
             )}
             {primaryRecord.terminal && (
               <button type="button" className="plain-button"
                 onClick={() => void agentApi.focusHerdr(primaryRecord.terminal!, 'focus').catch(() => {})}>
-                <Icon name="terminal" /><span>{tr('打开终端')}</span>
+                <span>{tr('打开终端')}</span>
               </button>
             )}
             <WorkflowPauseButton root={root} record={primaryRecord} onSaved={onRunUpdated} onError={onError} />
             {isPrimaryLive && primaryRecord.terminal && (
               <button type="button" className="plain-button wf-trace-stop" disabled={stopping} onClick={() => void stopTerminal()}>
-                <Icon name="stop" /><span>{tr('停止')}</span>
+                <span>{tr('停止')}</span>
               </button>
             )}
           </div>
@@ -621,10 +612,6 @@ export function WorkflowRunsView({
           {!active.rank && <section className="wf-stage-summary" data-verdict={primaryOutcome.verdict}>
             <div className="wf-stage-summary-text">
               <div className="wf-stage-summary-head">
-                <span className="wf-outcome-badge" data-verdict={primaryOutcome.verdict}>
-                  <Icon name={active.alert ? 'alert' : 'check'} />
-                  {primaryOutcome.badge}
-                </span>
                 {primaryOutcome.stepsCount > 0 && <small>{tr('共执行 {0} 步', primaryOutcome.stepsCount)}</small>}
               </div>
               <p>{primaryOutcome.headline}</p>
@@ -643,14 +630,14 @@ export function WorkflowRunsView({
               </div>}
               <button disabled={!history.ready} type="button" className="plain-button wf-suggest-btn" aria-expanded={!!suggested}
                 onClick={() => showSuggestions(true)}>
-                <Icon name="workflow" />{tr('AI 建议方向')}
+                {tr('AI 建议方向')}
               </button>
               <button disabled={!history.ready} type="button" className="plain-button wf-ai-btn" onClick={() => openThread()}>
                 {tr('自定义跟进')}
               </button>
               {(active.alert || resolved) && <button type="button" disabled={savingResolution}
                 className={resolved ? 'plain-button' : 'primary-button'} onClick={() => void setResolved(active, !resolved)}>
-                {!resolved && <Icon name="check" />}{resolved ? tr('撤销解决') : tr('已解决')}
+                {resolved ? tr('撤销解决') : tr('已解决')}
               </button>}
             </div>}
           </section>}
@@ -672,7 +659,7 @@ export function WorkflowRunsView({
           <p>{tr('从时间轴展开步骤，查看工具调用、结果和终端输出。')}</p>
           {scheduled[0] && (
             <button type="button" className="primary-button" disabled={busy || dirty} onClick={() => onRunJob(scheduled[0].workflow_id)}>
-              <Icon name="play" />{tr('立即执行')} {scheduled[0].name || scheduled[0].workflow_id}
+              {tr('立即执行')} {scheduled[0].name || scheduled[0].workflow_id}
             </button>
           )}
         </div>

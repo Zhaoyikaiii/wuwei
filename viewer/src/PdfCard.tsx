@@ -421,7 +421,7 @@ function PdfReader({positionKey, groupId, path, viewKey = path, duplicate, page:
       {view.count > 0 && <div className="pdf-controls">
         {receiver && <button className="pdf-receiving" aria-label={tr('停止连续摘录')}
           title={tr('第 {0} 行后 · 点击停止连续摘录',receiver.point.line) + ' (Esc)'}
-          onClick={() => excerpts.receive()}><Icon name="quote" />
+          onClick={() => excerpts.receive()}>
           <span>{receiver.path.split('/').at(-1)!.replace(/\.md$/i,'')}</span><Icon name="close" /></button>}
         <button className="icon-button" disabled={!reader} aria-expanded={directoryOpen}
           title={tr('章节目录')} aria-label={tr('PDF 目录')}

@@ -296,7 +296,7 @@ export function RelationPicker({initialPath, nodes, edges, openPaths, onOpen, cl
           type="text"
           value={query}
           aria-label={tr('筛选关联笔记或关系名')}
-          placeholder={tr('按 / 筛选笔记名、路径或关系类型…')}
+          placeholder={tr('筛选关联')}
           autoComplete="off"
           spellCheck={false}
           onChange={e => setQuery(e.currentTarget.value)}
@@ -382,9 +382,7 @@ export function RelationPicker({initialPath, nodes, edges, openPaths, onOpen, cl
         </div>
 
         <aside className="rel-picker-preview" aria-label={tr('关联笔记预览')}>
-          {!selected ? (
-            <p className="rel-picker-empty">{tr('选择左侧关联笔记即可实时预览内容。')}</p>
-          ) : (
+          {selected && (
             <>
               <div className="rel-preview-head">
                 <div className="rel-preview-edge">

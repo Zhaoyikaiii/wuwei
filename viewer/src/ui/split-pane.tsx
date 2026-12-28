@@ -74,7 +74,7 @@ export function SplitPane({'aria-label': label, children, initialPercent = 32, m
 
 const css = `
 .ui-split {
-  --ui-split-line: var(--aui-border);
+  --ui-split-line: transparent;
   container: ui-split / inline-size;
   flex: 1; width: 100%; height: 100%; min-width: 0; min-height: 0;
 }

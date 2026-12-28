@@ -51,11 +51,13 @@ test('keeps live tool progress across queue updates and replaces it with the per
     <PersonalAgentPanel activeNote="" groupId="" selection="" close={vi.fn()} />
   </QueryClientProvider>))
   await emit('snapshot', {...state, messages: [user], streaming_text: '', tools: [first]})
-  expect(toggle().textContent).toContain('正在调用 vault_lookup')
-  expect(toggle().getAttribute('aria-expanded')).toBe('false')
-  await act(async () => toggle().click())
+  const single = document.querySelector<HTMLButtonElement>('.personal-tool-trace .console-toggle')!
+  expect(toggle()).toBeNull()
+  expect(single.textContent).toContain('vault_lookup')
+  expect(single.getAttribute('aria-expanded')).toBe('false')
+  await act(async () => single.click())
   await emit('state', {...state, queued_count: 1})
-  expect(rows()[0]).toContain('开始调用 vault_lookup')
+  expect(single.getAttribute('aria-expanded')).toBe('true')
   const tools = [
     {...first, state: 'completed', completed_ms: 1000},
     {...first, state: 'failed', completed_ms: 2100},
@@ -63,6 +65,7 @@ test('keeps live tool progress across queue updates and replaces it with the per
   ]
   await emit('state', {...state, tools})
   expect(toggle().textContent).toContain('工具调用 3 次')
+  await act(async () => toggle().click())
   expect(rows()[0]).toContain('vault_lookup 调用完成0 ms')
   expect(rows()[1]).toContain('vault_lookup 调用失败1.1 s')
   expect(rows()[2]).toContain('read_note · 已停止100 ms')

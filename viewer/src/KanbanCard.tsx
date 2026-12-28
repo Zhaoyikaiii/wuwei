@@ -478,7 +478,7 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
             if (valid && e.dataTransfer.getData(dragType) === dragging.path) void move(dragging, value)
             else resetDrag()
           }}>
-          {!compact && <header><i /><strong title={value}>{lane.title}</strong><small>{lane.count}</small>
+          {!compact && <header><strong title={value}>{lane.title}</strong><small>{lane.count}</small>
             {lane.action}
           </header>}
           {/* Browsers can tab to a scrollable stack even when its children are outside the tab order. */}

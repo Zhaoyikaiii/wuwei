@@ -3,7 +3,6 @@ import {agentApi, errorText, inboxSnapshot, type HerdrTerminal} from './api'
 import {isLiveTerminal} from './agentLabels'
 import {useDesk} from './desk'
 import {DirectoryHints} from './DirectoryHints'
-import {Icon} from './Icon'
 import {tr} from './i18n'
 import type {useHerdrInbox} from './Inbox'
 import {inboxRows, mobileSessionKey, type InboxRow} from './inboxModel'
@@ -100,7 +99,7 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
 
   return <Modal title={tr('新建会话')} className="mobile-detail mobile-launch" close={() => { if (!busy) close() }}>
     <header className="mdeck-sheet-header mobile-header">
-      <button type="button" className="mobile-back" disabled={busy} onClick={close}><Icon name="left" />{tr('返回')}</button>
+      <button type="button" className="mobile-back" disabled={busy} onClick={close}>{tr('返回')}</button>
       <strong>{tr('新建会话')}</strong>
       <span>{group}</span>
     </header>
@@ -126,7 +125,7 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
           <input ref={input} value={directory} disabled={!target} onFocus={() => setSuggest(true)}
             onChange={event => { setDirectory(event.target.value); setSuggest(true) }}
             aria-invalid={!!invalid && !suggest} spellCheck={false} autoComplete="off" autoCapitalize="off" autoCorrect="off"
-            placeholder={machine === '' ? root : tr('留空使用机器默认目录')} />
+            placeholder={tr('默认目录')} />
         </label>
         {suggest && target && !busy && !created && <DirectoryHints key={machine} machine={target} value={directory}
           choose={setDirectory} close={() => setSuggest(false)} />}
@@ -139,7 +138,7 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
         </div>}
         <label>{agent ? tr('输入消息') : tr('首条命令（可选）')}
           <input value={command} disabled={!target} onFocus={() => setSuggest(false)} onChange={event => setCommand(event.target.value)}
-            spellCheck={false} autoComplete="off" autoCapitalize="off" autoCorrect="off" placeholder={agent ? tr('描述任务，或直接打开 Agent') : windows ? 'cd C:\\work' : 'cd ~/work'} />
+            spellCheck={false} autoComplete="off" autoCapitalize="off" autoCorrect="off" placeholder={agent ? tr('任务（可选）') : windows ? 'cd C:\\work' : 'cd ~/work'} />
         </label>
       </fieldset>
       </div>

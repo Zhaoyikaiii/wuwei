@@ -2,6 +2,7 @@ import {useMemo, useState, type ReactNode} from 'react'
 import {type PersonalExecution, type PersonalExecutionEvent, type PersonalToolCall} from './api'
 import {ConsoleMarkdown} from './ConsoleMarkdown'
 import {Icon} from './Icon'
+import {displayIdentity} from './agentLabels'
 import {tr} from './i18n'
 import {SessionState, sessionState} from './PersonalSessions'
 import {consoleTool, ToolCallRow} from './ToolCallRow'
@@ -124,7 +125,7 @@ export function HerdrActivity({data, since}: {data: PersonalExecution; since?: n
   return <>
     <ActivityGroup events={events} compact={compact} live={['working','running'].includes(agent.state)}>
       {compact && <><SessionState agent={agent} />{!!turn && <code>{tr('第 {0} 轮', turn)}</code>}</>}
-      {summary && <span className="tool-latest">{summary}</span>}
+      {summary && <span className="tool-latest">{displayIdentity(summary)}</span>}
     </ActivityGroup>
     {notice && <p className="execution-empty">{notice}</p>}
   </>
@@ -135,9 +136,12 @@ export function PersonalToolTrace({tools, live}: {tools: PersonalToolCall[]; liv
   const issue = tools.find(t => t.state === 'failed' || t.state === 'stopped')
   const detail = running ? tr('正在调用 {0}', running.name) : issue ? toolLabel(issue.name, issue.state) : ''
   if (!tools.length) return null
+  if (tools.length === 1) return <ol className="agent-tools personal-tool-trace" aria-label={tr('执行记录')}>
+    <ToolCallRow tool={consoleTool(tools[0])} active={!!running} />
+  </ol>
   return <div className="execution-receipt personal-tool-trace">
     <ActivityGroup events={tools} compact toolsOnly live={live}>
-      {detail && <span>{detail}</span>}
+      {detail && <span>{displayIdentity(detail)}</span>}
     </ActivityGroup>
   </div>
 }
@@ -158,14 +162,14 @@ function ActivityGroup({events, compact, toolsOnly, live, children}: {
         if (part.kind !== 'call') {
           const row = part.event
           const label = [eventLabel(row), row.title, row.percent ? row.percent + '%' : ''].filter(Boolean).join(' · ')
-          return <ActivityRow key={part.id} at={row.at} label={label} tone={sessionState(row.state).tone} />
+          return <ActivityRow key={part.id} at={row.at} label={displayIdentity(label)} tone={sessionState(row.state).tone} />
         }
         const {tool} = part
         const end = tool.completed_ms
         const elapsed = end != null && end >= tool.started_ms ? end - tool.started_ms : undefined
         if (tool.summary || tool.args || tool.output) return <ToolCallRow key={part.id} tool={consoleTool(tool)}
           active={!!live && tool.state === 'started'} />
-        return <ActivityRow key={part.id} at={tool.started_ms} label={toolLabel(tool.name, tool.state)}
+        return <ActivityRow key={part.id} at={tool.started_ms} label={toolLabel(displayIdentity(tool.name), tool.state)}
           tone={tool.state === 'failed' ? 'error' : tool.state === 'started' ? 'active' : 'done'} elapsed={elapsed} />
       })}
     </ol>}
@@ -302,7 +306,7 @@ function ConsoleEvent({row}: {row: PersonalExecutionEvent}) {
     {row.title ? <>
       <button className="icon-button" type="button" aria-label={open ? tr('收起详情') : tr('查看详情')}
         aria-expanded={open} onClick={() => setOpen(!open)}><Icon name={open ? 'down' : 'right'}/></button>
-      <ConsoleMarkdown text={row.title} />
+      <ConsoleMarkdown text={displayIdentity(row.title)} />
     </> : eventLabel(row)}
     {!!row.percent && <code> {row.percent}%</code>}
   </li>

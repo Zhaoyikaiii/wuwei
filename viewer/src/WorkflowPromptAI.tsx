@@ -94,7 +94,7 @@ export function WorkflowPromptAI({chat, apply}: {
           ? <span role="status">{tr('这版移除了变量 {0}', revision.removed.join(' '))}</span>
           : <span>{tr('可继续修改')}</span>}
           <button type="button" className="primary-button"
-          onClick={() => apply(revision.prompt)}><Icon name="check" />{tr('应用修改')}</button></>}
+          onClick={() => apply(revision.prompt)}>{tr('应用修改')}</button></>}
     </div>}
     {error && <p role="alert">{error}</p>}
     {providers?.length === 0 && <div className="wf-prompt-decision">
@@ -103,7 +103,7 @@ export function WorkflowPromptAI({chat, apply}: {
     </div>}
     <div className="wf-prompt-compose">
       <textarea ref={composer} aria-label={tr('提示词修改要求')} rows={2} value={input}
-        placeholder={continuing ? tr('继续调整这版提示词…') : tr('告诉 AI 怎么改，例如精简步骤，最后用表格汇总…')}
+        placeholder={continuing ? tr('继续调整这版提示词…') : tr('修改要求')}
         onChange={e => setInput(e.target.value)}
         onKeyDown={e => {
           if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return

@@ -5,7 +5,7 @@ import {cardCamera, readingArea} from './boardViewport'
 import {useDesk} from './desk'
 import {tr} from './i18n'
 import {Icon} from './Icon'
-import {PersonalActivity} from './PersonalActivity'
+import {PersonalActivity, workspaceResult} from './PersonalActivity'
 import {Markdown, OpenNote} from './PersonalCards'
 import type {Walk} from './useWalk'
 import {CardResizeHandles, useCardDrag} from './WalkLayer'
@@ -133,7 +133,7 @@ function ReplyCard({reply, raise, remove, saved}: {reply: Reply; raise: (rect?: 
       <button className="icon-button close-card" aria-label={tr('关闭卡片')} title={tr('关闭卡片')} onClick={remove}><Icon name="close" /></button>
     </div>
     <div className="personal-reply-body" tabIndex={0}>
-      <Markdown text={message.content} />
+      {!workspaceResult(message) && <Markdown text={message.content} />}
       <PersonalActivity message={message} />
     </div>
     <CardResizeHandles frame={frame} />

@@ -23,20 +23,19 @@ export function Button({appearance = 'outline', pending, type = 'button', classN
 
 const css = `
 .ui-btn {
-  --ui-btn-bg: var(--aui-surface);
+  --ui-btn-bg: transparent;
   --ui-btn-ink: var(--aui-ink);
-  --ui-btn-edge: var(--aui-border-strong);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   min-inline-size: 32px;
   max-inline-size: 100%;
-  min-block-size: 32px;
+  min-block-size: 36px;
   padding: 4px 10px;
   font: 500 13px/1.35 var(--aui-font);
   font-variant-numeric: tabular-nums;
-  border: 1px solid var(--ui-btn-edge);
+  border: 0;
   border-radius: var(--aui-radius);
   color: var(--ui-btn-ink);
   background: var(--ui-btn-bg);
@@ -44,14 +43,13 @@ const css = `
   transition: background-color 120ms var(--aui-ease), opacity 120ms var(--aui-ease);
 }
 .ui-btn[data-appearance=solid] {
-  --ui-btn-bg: var(--aui-primary);
-  --ui-btn-ink: var(--aui-on-primary);
-  --ui-btn-edge: transparent;
+  --ui-btn-bg: var(--aui-subtle);
 }
-.ui-btn[data-appearance=quiet] { --ui-btn-bg: transparent; --ui-btn-edge: transparent; }
+.ui-btn[data-appearance=quiet] { --ui-btn-ink: var(--aui-muted); }
 .ui-btn > svg { flex: none; width: 15px; height: 15px; }
 .ui-btn:where(:enabled):not([aria-disabled=true]):hover {
-  background: color-mix(in srgb, var(--ui-btn-ink) 7%, var(--ui-btn-bg));
+  background: var(--aui-subtle);
+  color: var(--aui-ink);
 }
 .ui-btn:enabled:active { opacity: 0.76; }
 .ui-btn:focus-visible { outline: 2px solid var(--aui-focus); outline-offset: 1px; }

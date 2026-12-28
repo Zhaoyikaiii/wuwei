@@ -119,9 +119,9 @@ function TransitionFlow({transitions}: {transitions?: Record<string, string[]>})
     <div className="schema-transitions">
       {entries.map(([from, nexts]) => (
         <div className="schema-transition-row" key={from}>
-          <span className="schema-chip">{from}</span>
+          <span className="schema-value">{from}</span>
           <span className="schema-transition-arrow" aria-hidden="true">→</span>
-          {nexts.length ? nexts.map(to => <span className="schema-chip" key={to}>{to}</span>)
+          {nexts.length ? nexts.map(to => <span className="schema-value" key={to}>{to}</span>)
             : <span className="schema-muted">{tr('终态（不可再切换）')}</span>}
         </div>
       ))}
@@ -143,7 +143,7 @@ function PropertySpec({prop}: {prop: SchemaPropertyInfo}) {
       </div>
       {!!prop.values?.length && (
         <div className="schema-enum-list">
-          {prop.values.map((v) => <span className="schema-chip" key={v}>{v}</span>)}
+          {prop.values.map((v) => <span className="schema-value" key={v}>{v}</span>)}
         </div>
       )}
       <TransitionFlow transitions={prop.transitions} />
@@ -162,7 +162,7 @@ function EntityRuleDetails({rule, index}: {rule: SchemaEntityInfo; index: number
       {rule.description && <p className="schema-entity-desc">{rule.description}</p>}
       {!!rule.conditions.length && (
         <div className="schema-cond-list">
-          {rule.conditions.map((c, ci) => <span className="schema-chip" key={ci}>{c}</span>)}
+          {rule.conditions.map((c, ci) => <span className="schema-value" key={ci}>{c}</span>)}
         </div>
       )}
       {!!rule.required_keys?.length && (
@@ -268,7 +268,6 @@ export function SchemaOverview({explainPath = '', close, filterEntity, filterFol
     return map
   }, [overview])
 
-  const localCount = overview ? Math.max(0, overview.files.length - (overview.has_root_schema ? 1 : 0)) : 0
   const hasSchemaStructure = !!overview && (overview.entities.length > 0 || overview.relations.length > 0)
   const selectedEntity = selection?.kind === 'entity' ? selection.id : null
   const selectedIsFolder = selection?.kind === 'entity' && !!selection.isFolder
@@ -300,18 +299,7 @@ export function SchemaOverview({explainPath = '', close, filterEntity, filterFol
     <section className="schema-workspace" aria-label={tr('知识库结构')}>
       <header className="schema-workspace-head">
         <div className="schema-workspace-title">
-          <Icon name="layers" />
           <h2>{tr('知识库结构（Schema）')}</h2>
-          {overview && (
-            <div className="schema-head-stats">
-              <span>{tr('{0} 实体', format(groups.size || Object.keys(overview.entity_counts).length))}</span>
-              <span>{tr('{0} 声明关系', format(overview.relations.length))}</span>
-              <span>{tr('{0} 快捷视图', format(overview.views.length))}</span>
-              <span className="schema-enforce-pill" data-enforce={overview.enforce_lint}>
-                {overview.enforce_lint ? tr('严格护栏') : tr('宽松提示')}
-              </span>
-            </div>
-          )}
         </div>
         <div className="schema-workspace-actions">
           {overview && (
@@ -363,7 +351,7 @@ export function SchemaOverview({explainPath = '', close, filterEntity, filterFol
                       )}
                     </p>
                     {!!explain.matched_conditions?.length && (
-                      <div className="schema-cond-list">{explain.matched_conditions.map((c, i) => <span className="schema-chip" key={i}>{c}</span>)}</div>
+                      <div className="schema-cond-list">{explain.matched_conditions.map((c, i) => <span className="schema-value" key={i}>{c}</span>)}</div>
                     )}
                     <NamingSpec naming={explain.naming} pathsSince={explain.paths_since} />
                     <LayoutSpec layout={explain.layout} entryFilename={explain.naming?.filename} />
@@ -387,7 +375,7 @@ export function SchemaOverview({explainPath = '', close, filterEntity, filterFol
                   <div className="schema-inspector-content">
                     <div className="schema-inspector-head">
                       <div className="schema-inspector-title">
-                        {selection.isFolder ? <Icon name="folder" /> : <i className="note-dot" style={{background: selection.id === WILDCARD_ID ? 'var(--aui-secondary)' : typeColor(selection.id)}} />}
+                        {selection.isFolder ? <Icon name="folder" /> : <i className="note-dot" style={{background: selection.id === WILDCARD_ID ? 'var(--aui-muted)' : typeColor(selection.id)}} />}
                         <h3>{formatEndpoint(selection.id, !!selection.isFolder)}</h3>
                         {selection.id !== WILDCARD_ID && (
                           <small>{tr('{0} 篇', format(selection.isFolder ? (overview.folder_counts?.[selection.id] || 0) : (overview.entity_counts[selection.id] || 0)))}</small>
@@ -510,19 +498,12 @@ export function SchemaOverview({explainPath = '', close, filterEntity, filterFol
                       {selection.edge.isHierarchy && <span className="schema-tag accent">{tr('层级关系')}</span>}
                       {selection.edge.acyclic && <span className="schema-tag">{tr('无环约束')}</span>}
                       {selection.edge.isSupersession && <span className="schema-tag accent">{tr('替代旧版')}</span>}
-                      {selection.edge.exclusiveGroup && <span className="schema-chip">{tr('互斥组：{0}', selection.edge.exclusiveGroup)}</span>}
-                      {selection.edge.treeScope && <span className="schema-chip">scope: {selection.edge.treeScope}</span>}
+                      {selection.edge.exclusiveGroup && <span className="schema-value">{tr('互斥组：{0}', selection.edge.exclusiveGroup)}</span>}
+                      {selection.edge.treeScope && <span className="schema-value">scope: {selection.edge.treeScope}</span>}
                     </div>
                   </div>
                 ) : (
                   <div className="schema-inspector-content">
-                    <div className="schema-summary-grid">
-                      <div className="schema-stat"><strong>{format(overview.files.length)}</strong><span>{tr('配置文件')}{localCount > 0 ? tr('（含 {0} 局部）', localCount) : overview.has_root_schema ? tr('（单根文件）') : tr('（默认）')}</span></div>
-                      <div className="schema-stat"><strong>{format(overview.total_notes)}</strong><span>{tr('索引笔记')}</span></div>
-                      <div className="schema-stat"><strong>{format(overview.relations.length)}</strong><span>{tr('声明关系')}</span></div>
-                      <div className="schema-stat"><strong>{format(overview.properties.length)}</strong><span>{tr('共享属性')}</span></div>
-                    </div>
-                    <p className="schema-hint">{tr('点击左侧图谱中的任意实体节点或关系连线，即可查看其命名规则、目录结构、必填字段与约束。')}</p>
                     <ConstraintList constraints={overview.constraints} title={tr('全局与目录约束')} />
                   </div>
                 )}
@@ -532,14 +513,7 @@ export function SchemaOverview({explainPath = '', close, filterEntity, filterFol
 
           {tab !== 'graph' && (
             <div className="schema-body schema-tab-scroll">
-              {tab === 'diagnostics' ? <section className="vault-tools"><VaultDiagnostics /></section> :
-              <div className="schema-summary-grid">
-                <div className="schema-stat"><strong>{format(overview.files.length)}</strong><span>{tr('配置文件')}{localCount > 0 ? tr('（含 {0} 局部）', localCount) : overview.has_root_schema ? tr('（单根文件）') : tr('（默认）')}</span></div>
-                <div className="schema-stat"><strong>{format(groups.size)}</strong><span>{tr('实体类型（{0} 条规则）', format(overview.entities.length))}</span></div>
-                <div className="schema-stat"><strong>{format(overview.relations.length)}</strong><span>{tr('声明关系')}</span></div>
-                <div className="schema-stat"><strong>{format(overview.views.length)}</strong><span>{tr('快捷视图')}</span></div>
-                <div className="schema-stat" data-enforce={overview.enforce_lint}><strong>{overview.enforce_lint ? tr('严格护栏') : tr('宽松提示')}</strong><span>lint.enforce: {String(overview.enforce_lint)}</span></div>
-              </div>}
+              {tab === 'diagnostics' && <section className="vault-tools"><VaultDiagnostics /></section>}
 
               {tab === 'entities' && (
                 <div className="schema-section">
@@ -581,12 +555,12 @@ export function SchemaOverview({explainPath = '', close, filterEntity, filterFol
                           <div className="schema-entity-head">
                             <strong><code>{r.name}</code></strong>
                             <div className="schema-cond-list">
-                              {!!overview.relation_counts?.[r.name] && <span className="schema-chip">{tr('{0} 条', format(overview.relation_counts[r.name]))}</span>}
+                              {!!overview.relation_counts?.[r.name] && <span className="schema-value">{tr('{0} 条', format(overview.relation_counts[r.name]))}</span>}
                               {r.is_hierarchy && <span className="schema-tag">{tr('层级')}</span>}
                               {r.acyclic && <span className="schema-tag">{tr('无环')}</span>}
                               {r.is_supersession && <span className="schema-tag accent">{tr('替代旧版')}</span>}
-                              {r.exclusive_group && <span className="schema-chip">{tr('互斥组：{0}', r.exclusive_group)}</span>}
-                              {r.tree_scope && <span className="schema-chip">scope: {r.tree_scope}</span>}
+                              {r.exclusive_group && <span className="schema-value">{tr('互斥组：{0}', r.exclusive_group)}</span>}
+                              {r.tree_scope && <span className="schema-value">scope: {r.tree_scope}</span>}
                             </div>
                           </div>
                           {r.description && <p className="schema-entity-desc">{r.description}</p>}
@@ -614,7 +588,7 @@ export function SchemaOverview({explainPath = '', close, filterEntity, filterFol
                       <h3>{tr('层级提取规则（{0}）', overview.hierarchies.length)}</h3>
                       <div className="schema-cond-list">
                         {overview.hierarchies.map((h) => (
-                          <span className="schema-chip" key={h.name}>
+                          <span className="schema-value" key={h.name}>
                             {h.name} · {h.source === 'filesystem_path' ? tr('目录路径') : tr('缩进大纲')}
                             {!h.enabled && tr('（已停用）')}
                             {h.only_in_entities?.length ? ` (${h.only_in_entities.join(', ')})` : ''}
@@ -644,11 +618,10 @@ export function SchemaOverview({explainPath = '', close, filterEntity, filterFol
                             <div className="schema-entity-head">
                               <button type="button" aria-expanded={expanded} className="schema-view-toggle"
                                 onClick={() => setSelectedView(expanded ? '' : v.name)} title={v.name}>
-                                <Icon name={expanded ? 'down' : 'right'}/>
                                 <strong>{v.name}</strong>
                                 <span>{v.description || v.q || v.folder || v.entity}</span>
                               </button>
-                              <div className="flex-row">
+                              <div className={confirming ? 'flex-row' : 'flex-row row-actions'}>
                                 <button type="button" className="plain-button" disabled={remove.isPending} onClick={() => { close(); runView(v) }}>{tr('立即查询')}</button>
                                 {confirming ? (
                                   <>
@@ -663,14 +636,14 @@ export function SchemaOverview({explainPath = '', close, filterEntity, filterFol
                             <div className="schema-view-details" inert={!expanded}><div>
                               {v.description && <p className="schema-entity-desc">{v.description}</p>}
                               <div className="schema-cond-list">
-                                {v.q && <span className="schema-chip">{tr('关键词「{0}」', v.q)}</span>}
-                                {v.anchor && <span className="schema-chip">{tr('起点：{0}', v.anchor)}</span>}
-                                {v.direction && <span className="schema-chip">{tr('方向：{0}', v.direction)}</span>}
-                                {v.relation && <span className="schema-chip">{tr('关系：{0}', v.relation)}</span>}
-                                {v.entity && <span className="schema-chip">{tr('实体：{0}', v.entity)}</span>}
-                                {v.folder && <span className="schema-chip">{tr('目录：{0}', v.folder)}</span>}
+                                {v.q && <span className="schema-value">{tr('关键词「{0}」', v.q)}</span>}
+                                {v.anchor && <span className="schema-value">{tr('起点：{0}', v.anchor)}</span>}
+                                {v.direction && <span className="schema-value">{tr('方向：{0}', v.direction)}</span>}
+                                {v.relation && <span className="schema-value">{tr('关系：{0}', v.relation)}</span>}
+                                {v.entity && <span className="schema-value">{tr('实体：{0}', v.entity)}</span>}
+                                {v.folder && <span className="schema-value">{tr('目录：{0}', v.folder)}</span>}
                                 {Object.entries(v.where || {}).map(([k, val]) => (
-                                  <span className="schema-chip" key={k}>{k}: {typeof val === 'object' ? JSON.stringify(val) : String(val)}</span>
+                                  <span className="schema-value" key={k}>{k}: {typeof val === 'object' ? JSON.stringify(val) : String(val)}</span>
                                 ))}
                               </div>
                             </div></div>

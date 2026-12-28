@@ -1,48 +1,61 @@
 ---
-description: UI Aesthetic & Anti-AI-Slop Design System Rules
+description: Wuwei UI design and Anti-Slop rules
 globs: ["**/*.tsx", "**/*.ts", "**/*.css", "**/*.html", "viewer/package.json"]
 ---
 
 # Wuwei UI design contract
 
-Use desktop productivity tools as the density reference. Prioritize legible content, a consistent left edge and quiet separation between regions. These requirements apply to CSS, styles embedded in React components, inline styles, SVG and UI constants in TypeScript.
+Start with the content. Keep one clear reading order, quiet text navigation and generous whitespace. Remove dashboard statistics, duplicate counts, decorative cards and explanatory filler.
 
 ## Review workflow
 
-1. Before designing or changing UI, fetch the [live affectUI index](https://www.affectui.com/llms.txt) for the current task. Open the closest sample it links for each pattern. Use the samples to check layout, hierarchy, density, interaction states and motion. Wuwei rules take precedence.
-2. Keep a component and its styles together in a single `.tsx` file. Scope selectors and `--ui-<prefix>-<name>` variables to that component. Use the same short prefix throughout. Global design tokens belong in [tokens.css](viewer/src/styles/tokens.css).
-3. Compare the finished UI with those samples in light and dark themes, narrow containers and reduced motion. Exercise keyboard navigation, focus return, empty, pending, error and resolved states where applicable.
-4. Run `node viewer/scripts/ui-slop-lint.mjs` at the repository root. Resolve each new diagnostic using its `file`, `line`, `column` and `fix`. Review the visual and keyboard behavior even when the scan is clean.
+1. Fetch [Panelo's library](https://www.paneloui.com/components) and the [live affectUI index](https://www.affectui.com/llms.txt) before UI work. Open matching samples for each pattern. Follow Panelo's spacing and quiet hover treatment and affectUI's keyboard, disclosure and progress behavior. Follow Wuwei's rules where examples differ.
+2. Keep each new React component and scoped styles in one TSX file. Use a consistent short prefix. Shared design values live in [tokens.css](viewer/src/styles/tokens.css).
+3. Compare light and dark themes, narrow containers, keyboard focus and reduced motion against the samples. Exercise empty, pending, failed and resolved states.
+4. Run `node viewer/scripts/ui-slop-lint.mjs`, `npm --prefix viewer test` and `npm --prefix viewer run test:browser`. All eleven checks block in pre-commit and CI. No exclusions, compatibility wrappers or baseline allowlists.
 
 ## SLOP-DEP-01 · Component ownership
 
-Use React, native controls and browser APIs. Do not import, re-export or declare `@radix-ui/*`, the `radix-ui` umbrella, `vaul`, `cmdk` or `class-variance-authority`. This includes aliases, type imports, dynamic imports and subpaths. Implement any needed behavior locally in one dependency-free component. Avoid shadcn scaffolding and class merging packages such as `tailwind-merge`. Review the lockfile for indirect dependencies when adding packages.
+Use native controls and browser APIs. Never import, re-export or declare `@radix-ui/*`, `radix-ui`, `vaul`, `cmdk`, `class-variance-authority` or `tailwind-merge`. Inspect transitive dependencies and aliases in the lockfile. Avoid shadcn scaffolding and utility sprawl.
 
-## SLOP-TOKEN-02 · Color and surface tokens
+## SLOP-TOKEN-02 · Surfaces and type
 
-- Reference colors, radii, whole shadows and easing curves through `var(--aui-…)` or `var(--ui-<prefix>-…)`. Define literal design values only in global token declarations in `viewer/src/styles/tokens.css`. No legacy aliases, bare values inside `var()` fallbacks, default Tailwind palettes or gradient utilities. Supply an explicit easing token for each transition or animation.
-- Keep 95% of the interface neutral. Use a recessed canvas or sidebar, a clear workspace and a lightly elevated popover layer. Use subtle neutral fills for selection. Reserve green, amber and red for 6–14px status marks, icons and diff deltas. Avoid pure black and white pairs.
-- Provide both `.dark` and `[data-theme="dark"]` ancestor selectors. Preserve system colors in forced-color mode. Use `transparent`, `currentColor`, `inherit`, zero or `none` for transparent paint, inherited values and resets.
-- No purple, indigo, pink or cyan gradients, aurora blobs, neon glows, rainbow badges or decorative icons on every heading. Never use sparkle, robot, rocket or brain imagery.
+Use `var(--aui-…)` or `var(--ui-<prefix>-…)` for color, radius, shadow and easing. Define literals only in global token declarations. No raw fallbacks, legacy aliases, Tailwind palettes, gradients, glows, colored status blocks or decorative emoji. Use transparent, currentColor, inherit, zero or none for resets and preserve forced colors. Support both .dark and [data-theme="dark"] ancestors.
 
-## SLOP-DENSITY-03 · Hierarchy and geometry
+Use a single page color and a 2.5% neutral wash for hover or floating surfaces, inverted in dark mode. Keep persistent selection visible through type. Use regular 400 and medium 500 with neutral ink at 88%, secondary information at 48% and weak hints at 28%. Keep essential text readable. Reserve semantic color for exceptional marks and diff deltas.
 
-- Use alignment, whitespace on a 4px/8px scale and 1px hairlines at 8% neutral contrast. Limit elevation to a subtle 0 1px 2px shadow. No large shadows, backdrop blur, oversized radii, oversized padding or hover scaling.
-- Keep interactive rows and pills 32–36px high, radii 8–10px, UI text 12.5–13.5px and monospace metadata 11.5–12px. Use weights 400, 500 and 600 and three contrast levels for primary, secondary and muted text. Set heading tracking between `-0.025em` and `-0.015em`, use balanced wrapping where appropriate and align controls on a shared grid.
-- Use [Dialog](https://www.affectui.com/components/dialog) for a blocking task or irreversible decision. Keep short edits by their trigger with [Popover](https://www.affectui.com/components/popover). Use a menu for actions. Restore focus on close.
-- Use [Card](https://www.affectui.com/components/card) for a self-contained entity. Keep long lists as rows separated by hairlines. Ban nested cards, single-status cards with headers and footers, and marketing hero layouts in workspaces.
+## SLOP-DENSITY-03 · Air and hierarchy
 
-## SLOP-LAYOUT-04 · Responsive behavior and numeric stability
+Center conversations, workflows and settings at up to 880px. Limit note text to 720px. Use 20, 28 or 40px of interior space, 32–48px between sections, 6–10px between rows and at least 28px between Kanban lanes. Let labels and details wrap. Leave board columns transparent. Use 8–10px radii for controls and 12–14px for overlays. No heavy shadows, backdrop blur, overshoot, hover scale or marketing panels. Keep routine edits inline and use dialogs for blocking decisions.
 
-- Set `container-type: inline-size` on the owner and query the available space with `@container`. Never use viewport width queries for component layout, including range syntax. Keep preference, pointer and accessibility queries in `@media`.
-- Give numeric elements descriptive classes such as `run-timer`, `request-count`, `token-usage` or `metric-value`. Declare `font-variant-numeric: tabular-nums` or `font-family: var(--aui-font-mono)` directly on the numeric class. Cover timers, timestamps, metrics, counts, percentages, latency, token usage, costs and coordinates. Use the mono token for IDs, paths and keybindings.
+## SLOP-LAYOUT-04 · Responsive behavior
+
+Use container-type inline-size and @container for width changes. Keep preference, pointer and accessibility queries in @media. Give timers, timestamps, metrics, counts, percentages, usage, costs and coordinates semantic classes with font-variant-numeric tabular-nums or the global mono font directly on the class.
+
+## SLOP-BOX-05 · Flat structure
+
+Use space to group information. Never put bordered cards inside a bordered or filled panel. Reserve internal borders for text inputs and code. Remove list dividers, table grids, stat card grids and panel stacks. Reveal secondary actions on row hover, focus within and non-hover devices.
+
+## SLOP-CHROME-06 · Exceptions only
+
+Limit ordinary rows and headers to one quiet text marker or dot for an exception or blocker. Omit normal states such as Healthy, Ready and Synced. Use plain text for names, types and necessary values.
+
+## SLOP-COPY-07 · Useful words
+
+Remove generic “Manage your…” and “Overview of…” copy in both languages, including translated subtitle and description props. State errors, consequences, permissions and useful empty states directly.
+
+## SLOP-ICON-08 · Labels first
+
+Use plain text for navigation, labeled actions and secondary items. Reserve icons for named icon-only controls and meaningful disclosure affordances. Never use sparkle, robot, rocket or brain imagery.
 
 ## Motion and accessibility
 
-Follow [Decision Inbox](https://www.affectui.com/components/decision-inbox) and [Tool Call Card](https://www.affectui.com/components/tool-call-card) for Confirm & Fold. Collapse resolved approvals, decisions and completed steps into one readable summary. Animate details with `grid-template-rows` between `0fr` and `1fr` over 180–240ms using `var(--aui-ease)`. Use 100–150ms for hover transitions. No bouncy overshoot. Respect `@media (prefers-reduced-motion: reduce)`.
+Follow [Decision Inbox](https://www.affectui.com/components/decision-inbox) and [Tool Call Card](https://www.affectui.com/components/tool-call-card). Show tool names and real elapsed time as muted text. Reveal arguments and results on demand. Use a faint approval row with the question and two text actions. Fold receipts and completed details via grid-template-rows from 1fr to 0fr over 180–240ms with var(--aui-ease). Reverse on expansion. Use 100–150ms hover transitions. Respect prefers-reduced-motion.
 
-Use semantic buttons, visible keyboard focus, Escape to close, arrow keys for menus, `aria-expanded` on disclosure controls and `aria-live="polite"` for status changes. Keep focus inside modal dialogs until dismissal.
+Use semantic buttons, visible keyboard focus, Escape, arrow navigation in menus, aria-expanded and polite live regions. Restore focus on close and contain focus in modal dialogs.
 
-## Enforcement
+## SLOP-ID-09, SLOP-PLACEHOLDER-10 and SLOP-DIVIDER-11
 
-The [phase-one audit](docs/ui-slop-audit.md) records the baseline and limits of static analysis. The CLI emits deterministic JSON and exits 1 for violations. The staged hook and CI currently pass `--report-only` for the full baseline. Errors reading or parsing inputs still fail the check. Remove that flag in both places after cleanup. Never suppress findings with file exclusions, inline exceptions, compatibility layers or a frozen allowlist.
+Show short process or directory names in session lists and detail headings. Keep raw IDs and executable paths out of visible labels. Limit input and textarea placeholders to 16 characters in every language. Never stack horizontal divider bars or fixed docks. Keep the connection summary once at the foot of navigation.
+
+Use 36–40px navigation rows and 24px group gaps. Center note text within 720px with 48–64px gutters where space permits and line height 1.75. Show plain relations after the text. Use a single two-row composer with 16px by 20px padding, 12px corners, an add menu, model and send. Collapse Herdr lists by default.

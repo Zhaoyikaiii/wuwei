@@ -1,10 +1,9 @@
 import {useCallback, useEffect, useMemo, useState} from 'react'
 import {agentApi, errorText, inboxSnapshot, permissionSnapshot, readStorage} from '../api'
-import {isLiveTerminal} from '../agentLabels'
+import {displayIdentity, isLiveTerminal, terminalName} from '../agentLabels'
 import {ConsoleMarkdown} from '../ConsoleMarkdown'
 import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, toolsNotice} from '../HerdrActivity'
 import {HerdrScreen} from '../HerdrScreen'
-import {Glyph} from './MachineBar'
 import {sessionOffline, useBotMachine} from '../machineBot'
 import {getLocale, tr} from '../i18n.ts'
 import {checkedPrices, estimatedUSD, priceKey} from '../fleetModel'
@@ -17,7 +16,7 @@ import type {AgentController} from '../useAgentCards'
 import type {Board} from '../WalkLayer'
 import {groupLabel} from '../groupState'
 import {useSessionDraft} from '../WorkspaceDrafts'
-import {Badge, Composer, DecisionInbox} from '../ui'
+import {Composer, TerminalKeys, DecisionInbox, DropdownMenu} from '../ui'
 import {useFollowOutput} from '../useFollowOutput'
 
 type InspectorTab = 'activity' | 'terminal'
@@ -73,7 +72,7 @@ export function SessionInspector({row, initialTab, board, agents, onRefresh, onD
   const allGroupNames = useMemo(() => new Map(board.walk.allGroups.map(g => [g.id, groupLabel(g)])), [board.walk.allGroups])
 
   const badge = sessionBadge(row)
-  const title = t.title || t.name || t.agent || t.program || t.address
+  const title = terminalName(t)
   const machineLabel = t.machine ? tr('客户端 · {0}', t.machine) : tr('服务端')
   const linkable = live && canLink(row, allGroupNames)
   const visitableOtherGroup = live && canVisit(row, groups) && t.group_id !== board.walk.group.id
@@ -194,28 +193,29 @@ export function SessionInspector({row, initialTab, board, agents, onRefresh, onD
   const terminal = tab === 'terminal' && live && !ended && !offline
   const decision = {
     id: JSON.stringify([sessionKey, snapshot?.instance]),
-    title: t.title || t.name || tr('需要授权'),
-    detail: prompt || t.address,
+    title: prompt ? title : tr('需要授权'),
+    detail: prompt || title,
   }
   return <div className="session-inspector">
     <style>{styles}</style>
     <header className="si-head">
       <div className="si-name">
         <strong title={title}>{title}</strong>
-        <Badge state={offline ? 'neutral' : badge.live ? 'running' : badge.tone} active>
-          {offline ? tr('离线') : badge.label}
-        </Badge>
-        <code title={t.cwd}>{[machineLabel, t.cwd || t.address].join('  /  ')}</code>
+        {(offline || !live || row.filter === 'attention') && <small>{offline ? tr('离线') : badge.label}</small>}
+        <code>{[machineLabel, t.cwd && displayIdentity(t.cwd)].filter(Boolean).join(' / ')}</code>
       </div>
       <div className="si-actions">
         <div className="ai-toggle">
-          <button type="button" aria-pressed={!terminal} onClick={() => setTab('activity')}><Glyph name="chat"/>{tr('消息')}</button>
-          <button type="button" aria-pressed={terminal} disabled={!live || ended || offline} onClick={() => setTab('terminal')}><Glyph name="terminal"/>{tr('终端')}</button>
+          <button type="button" aria-pressed={!terminal} onClick={() => setTab('activity')}>{tr('消息')}</button>
+          <button type="button" aria-pressed={terminal} disabled={!live || ended || offline} onClick={() => setTab('terminal')}>{tr('终端')}</button>
         </div>
-        {linkable && <button type="button" disabled={linking || offline} onClick={() => void handleLink()}>{tr('关联到当前组')}</button>}
-        {visitableOtherGroup && <button type="button" onClick={() => board.walk.selectGroup(t.group_id!)}>{tr('切换到所属组')}</button>}
-        {onDismiss && <button type="button" onClick={onDismiss}>{tr('忽略')}</button>}
-        {onRemove && <button type="button" disabled={removing || offline} onClick={() => void handleRemove()}>{live ? tr('结束终端') : tr('移除记录')}</button>}
+        {(linkable || visitableOtherGroup || onDismiss || onRemove) && <DropdownMenu label={tr('详情')}
+          button={{children: '…'}} actions={[
+            ...(linkable ? [{label: tr('关联到当前组'), disabled: linking || offline, run: () => void handleLink()}] : []),
+            ...(visitableOtherGroup ? [{label: tr('切换到所属组'), run: () => board.walk.selectGroup(t.group_id!)}] : []),
+            ...(onDismiss ? [{label: tr('忽略'), run: onDismiss}] : []),
+            ...(onRemove ? [{label: live ? tr('结束终端') : tr('移除记录'), disabled: removing || offline, run: () => void handleRemove()}] : []),
+          ]}/>}
       </div>
     </header>
     {usage?.tokens != null && <div className="si-usage">
@@ -240,7 +240,7 @@ export function SessionInspector({row, initialTab, board, agents, onRefresh, onD
               {item.kind === 'user' ? <div className="si-user">{item.text}</div> : <ConsoleMarkdown text={item.text}/>}
             </article>)}
           {fallbackMessage && !data?.replies?.length && <ConsoleMarkdown text={fallbackMessage}/>}
-          {detail && <ConsoleMarkdown text={detail}/>}
+          {detail && <ConsoleMarkdown text={displayIdentity(detail)}/>}
           {!offline && toolsIssue && <p>{toolsIssue}</p>}
           {!hasTimelineContent && <p>{offline ? tr('离线') : exec.isPending ? tr('正在读取执行状态…') : tr('等待第一条消息')}</p>}
           {ended && <p role="status">{tr('终端已断开')}</p>}
@@ -254,12 +254,10 @@ export function SessionInspector({row, initialTab, board, agents, onRefresh, onD
       {!offline && receipt?.error && <span role="alert">{receipt.text}</span>}
       {live && !ended && !(terminal && canAttach) && <Composer className="si-compose"
         aria-label={tr('输入消息')} sendLabel={tr('发送')} value={input} pending={sending}
-        placeholder={terminal ? tr('输入命令') : tr('给 Agent 发消息')} blocked={permission || !snapshot}
-        onEdit={text => updateDraft({text})} onSend={submitText} tools={<>
-          {['esc','ctrl+c','enter'].map(key => <button key={key} type="button" disabled={!snapshot || sending}
-            onClick={() => void send({keys:[key]})}>{key === 'esc' ? 'Esc' : key === 'enter' ? 'Enter' : 'Ctrl+C'}</button>)}
-          <span>{offline ? tr('连接恢复后可发送草稿') : t.agent || t.program}</span>
-        </>} />}
+        placeholder={terminal ? tr('输入命令') : tr('发消息...')} blocked={permission || !snapshot}
+        onEdit={text => updateDraft({text})} onSend={submitText} tools={
+          <TerminalKeys locked={!snapshot || sending} blocked={!snapshot || sending} send={key => void send({keys: [key]})} />
+        } />}
     </div>
   </div>
 }
@@ -300,18 +298,18 @@ const styles = `
 .session-inspector,.si-pty,.si-log,.si-bottom{display:flex;flex-direction:column;min-width:0;min-height:0}
 .session-inspector,.si-pty,.si-scroll{flex:1;min-height:0}
 .si-head,.si-name,.si-actions,.si-meta{display:flex;align-items:center;gap:6px;min-width:0;color:var(--aui-muted)}
-.si-head{padding:0 16px 10px;gap:10px;justify-content:space-between;border-bottom:1px solid var(--aui-border);flex-wrap:wrap}
+.si-head{padding:8px var(--aui-gutter) 12px;gap:10px;justify-content:space-between;flex-wrap:wrap}
 .si-name{flex:1;flex-wrap:wrap;gap:3px 10px}
 .si-name strong,.si-name code,.si-compose footer span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .si-name strong{font-size:13.5px;font-weight:500;color:var(--aui-ink);max-width:100%}
 .si-name code{width:100%;font:11.5px var(--aui-font-mono)}
 .si-actions{flex-wrap:wrap;gap:3px}
 .si-actions button{padding-inline:7px}
-.si-usage{display:flex;align-items:center;height:32px;flex:none;gap:8px;padding:0 12px;font:11.5px var(--aui-font-mono);font-variant-numeric:tabular-nums;color:var(--aui-secondary);border-bottom:1px solid var(--aui-border);white-space:nowrap}
+.si-usage{display:flex;width:min(var(--aui-flow),100% - 40px);margin-inline:auto;overflow:auto;align-items:center;height:32px;flex:none;gap:8px;padding:0 12px;font:11.5px var(--aui-font-mono);font-variant-numeric:tabular-nums;color:var(--aui-muted);white-space:nowrap}
 .si-usage code{min-width:0;max-width:35%;overflow:hidden;text-overflow:ellipsis}
 .si-scroll{overflow:auto;overscroll-behavior:contain}
-.si-log,.si-bottom{width:calc(100% - 24px);margin:0 auto;gap:6px}
-.si-log{padding:8px 0;user-select:text;font:12.5px/1.65 var(--aui-font);overflow-wrap:anywhere}
+.si-log,.si-bottom{width:min(var(--aui-flow),100% - 40px);margin:0 auto;gap:var(--aui-inset)}
+.si-log{padding:var(--aui-space) 0;gap:var(--aui-section-gap);user-select:text;font:15px/var(--aui-leading) var(--aui-font);overflow-wrap:anywhere}
 .si-meta{font-size:11.5px;font-variant-numeric:tabular-nums;margin-bottom:4px}
 .si-meta time{font-family:var(--aui-font-mono)}
 .si-log article[data-role=user]{align-self:flex-end;max-width:86%}
@@ -321,7 +319,7 @@ const styles = `
 .si-log :is(code,pre){font-size:11.5px;overflow:auto;border:none;box-shadow:none}
 .si-log .console-activity{margin:0}
 .si-log>p{color:var(--aui-muted)}
-.si-jump{position:sticky;bottom:8px;align-self:center;background:var(--aui-overlay)}
+.si-jump{position:sticky;bottom:8px;align-self:center;background:var(--aui-surface)}
 .si-bottom:not(:empty){padding:8px 0 14px;max-height:55%;overflow:auto}
 .si-compose footer button[type=button]{padding:0 6px;font:11.5px var(--aui-font-mono)}
 .si-compose footer span{margin-left:auto;padding-right:6px}

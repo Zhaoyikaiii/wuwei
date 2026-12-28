@@ -2,7 +2,7 @@ import {useCallback, useEffect, useEffectEvent, useMemo, useRef, useState} from 
 import {createPortal} from 'react-dom'
 import {defaultHerdrAgent, herdrAgentId, herdrAgents} from './agentModels'
 import {providerDisplayName} from './AgentCard'
-import {providerDetail, providerName} from './agentLabels'
+import {providerDetail, providerName, terminalName, displayIdentity} from './agentLabels'
 import {applyAgentEvent, beginAgentTurn, canFailOver, type AgentCardState, type AgentMessage} from './agentState'
 import {agentApi, copyText, errorText, onAgentEvent, onHerdrEvent, type AgentProvider, type HerdrInfo, type HerdrTerminal} from './api'
 import {useDesk} from './desk'
@@ -56,7 +56,7 @@ function WorkflowMsg({msg, providerLabel, retry}: {msg: AgentMessage; providerLa
     {msg.done && msg.text.trim() && <div className="agent-msg-actions">
       <button type="button" className="agent-msg-btn" title={tr('复制 {0} 回复原文', providerLabel)}
         onClick={() => void copy()}>
-        <Icon name={copied ? 'check' : 'copy'} /><span>{copied ? tr('已复制') : tr('复制')}</span>
+        <span>{copied ? tr('已复制') : tr('复制')}</span>
       </button>
     </div>}
   </div>
@@ -369,17 +369,17 @@ export function WorkflowAIChat({active, flow, error, dirty, followUp, pick, idea
       <div className="wf-ai-subbar-actions">
         {reviewing && (card.messages.length > 0 || branchTurns.length > 0) && <button type="button" className="plain-button wf-follow-toggle"
           disabled={locked || isBlocked} aria-pressed={mapOpen} onClick={() => setMapOpen(!mapOpen)}>
-          <Icon name={mapOpen ? 'left' : 'workflow'} />{mapOpen ? tr('返回对话') : tr('跟进脑图')}
+          {mapOpen ? tr('返回对话') : tr('跟进脑图')}
         </button>}
         {!reviewing && herdr?.available && terminals.length > 0 && !card.terminal && (
           <select className="herdr-attach-select" aria-label={tr('接入 Herdr 终端')} disabled={locked} value=""
             onFocus={() => void refreshHerdr()}
             onChange={e => { const t = terminals.find(x => x.address === e.target.value); if (t) void attachTerminal(t) }}>
             <option value="">{tr('接入 Herdr ({0})…', terminals.length)}</option>
-            {terminals.map(t => <option key={t.address} value={t.address}>{t.in_vault ? '★ ' : ''}{[t.address, t.title || t.agent].filter(Boolean).join(' · ')}</option>)}
+            {terminals.map(t => <option key={t.address} value={t.address}>{terminalName(t)} · {displayIdentity(t.machine || t.address)}</option>)}
           </select>
         )}
-        {card.terminal && <span className="herdr-badge" data-status={liveTerm?.status || card.status}>{card.terminal}</span>}
+        {card.terminal && <small>{displayIdentity(card.terminal)}</small>}
         {!reviewing && (card.messages.length > 0 || card.sessionId) && (
           <button type="button" className="icon-button" title={tr('新建对话')} aria-label={tr('新建对话')} disabled={locked}
             onClick={() => void resetSession()}><Icon name="refresh" /></button>
@@ -408,7 +408,6 @@ export function WorkflowAIChat({active, flow, error, dirty, followUp, pick, idea
       {!viewing && !reviewing && !card.messages.length && (
         <div className="wf-ai-empty">
           <strong>{tr('用自然语言设计工作流')}</strong>
-          <p>{tr('直接描述触发条件和动作，AI 会结合当前库 Schema 修改并校验工作流，左侧画布实时同步。')}</p>
           <div className="agent-starters">
             {starters.map(([label, text]) => (
               <button key={label} type="button" className="agent-starter" onClick={() => { setInput(text); inputRef.current?.focus() }}>
@@ -468,13 +467,13 @@ export function WorkflowAIChat({active, flow, error, dirty, followUp, pick, idea
         </button>)}
       </div>
       {chosen && choice && <>
-        <textarea rows={2} aria-label={tr('补充要求')} placeholder={tr('补充要求或回答上方的待确认问题…')}
+        <textarea rows={2} aria-label={tr('补充要求')} placeholder={tr('发消息...')}
           value={choice.details} onChange={e => setChoice({...choice, details: e.target.value})} />
         <div className="wf-review-actions">
           <small>{tr('仍有未确认的事项时，AI 会先询问。')}</small>
           <button type="button" className="plain-button" onClick={() => setChoice(undefined)}>{tr('取消')}</button>
           <button type="button" className="primary-button" disabled={!card.provider} onClick={() => void sendText(planRequest(chosen, choice.details))}>
-            <Icon name="play" />{tr('执行方案 {0}', chosen.id)}
+            {tr('执行方案 {0}', chosen.id)}
           </button>
         </div>
       </>}
@@ -486,13 +485,13 @@ export function WorkflowAIChat({active, flow, error, dirty, followUp, pick, idea
           {tr('继续跟进')}
         </button>
         <button type="button" className="primary-button" disabled={resolving} onClick={onResolve}>
-          <Icon name="check" />{tr('已解决')}
+          {tr('已解决')}
         </button>
       </div>
     </div>}
 
     {chosen && !mapOpen ? null : pick ? busy ? <button type="button" className="plain-button wf-follow-stop" disabled={card.status === 'cancelling'}
-      onClick={() => void cancelTurn()}><Icon name="stop" />{tr('停止生成')}</button>
+      onClick={() => void cancelTurn()}>{tr('停止生成')}</button>
     : reply?.done && <form className="wf-follow-continue" onSubmit={e => { e.preventDefault(); submit() }}>
       <textarea ref={inputRef} rows={1} value={input} aria-label={tr('跟进要求')} placeholder={tr('继续跟进')}
         onChange={e => setInput(e.target.value)}
@@ -519,7 +518,7 @@ export function WorkflowAIChat({active, flow, error, dirty, followUp, pick, idea
           {part && <strong className="wf-follow-caption">{tr('跟进草稿')} · {part.label}</strong>}
           <textarea ref={i === 0 ? inputRef : undefined} rows={part ? 3 : 2}
             aria-label={parts.length > 1 ? part?.label : reviewing ? tr('跟进要求') : tr('工作流设计需求')}
-            placeholder={viewing ? tr('发送到 {0}…', card.terminal) : reviewing ? tr('跟进要求') : tr('描述你想要的工作流，例如：任务全部完成时自动归档项目…')}
+            placeholder={viewing ? tr('发消息...') : reviewing ? tr('跟进要求') : tr('工作流目标')}
             value={part?.text ?? input} onChange={e => {
               const text = e.target.value
               if (part) setDrafts(prev => new Map(prev).set(part.key, text))
@@ -540,7 +539,7 @@ export function WorkflowAIChat({active, flow, error, dirty, followUp, pick, idea
           ) : (
             <button type="submit" className={hasDraft ? 'primary-button wf-follow-send' : 'primary-button agent-send-btn'} disabled={!card.provider || !request.trim() || locked}
               title={tr('Enter 发送，Shift + Enter 换行')} aria-label={hasDraft ? tr('按草稿跟进') : tr('发送')}>
-              <Icon name={hasDraft ? 'send' : 'arrowUp'} />{hasDraft && tr('按草稿跟进')}
+              {hasDraft ? tr('按草稿跟进') : <Icon name="arrowUp" />}
             </button>
           )}
         </div>

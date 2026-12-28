@@ -86,10 +86,10 @@ const css = `
   border: 1px solid var(--aui-border); border-radius: var(--aui-radius);
   color: var(--aui-ink); background: var(--aui-surface); font: 500 13px/1.4 var(--aui-font);
 }
-.ui-pop-trigger:is(:enabled:hover, [aria-expanded=true]) { background: var(--aui-hover); }
+.ui-pop-trigger:is(:enabled:hover, [aria-expanded=true]) { background: var(--aui-subtle); }
 .ui-pop-trigger:focus-visible { outline: 2px solid var(--aui-focus); outline-offset: 1px; }
 .ui-pop {
-  --ui-pop-bg: var(--aui-overlay);
+  --ui-pop-bg: var(--aui-surface);
   container: ui-pop / inline-size;
   position: fixed; inset: auto; margin: 0; padding: 0;
   width: min(320px, 100dvw - 16px);

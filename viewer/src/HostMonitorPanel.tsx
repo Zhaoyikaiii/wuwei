@@ -1,3 +1,4 @@
+import {displayIdentity, sessionName} from './agentLabels'
 import {useEffect, useRef, useState} from 'react'
 import {useMutation, useQuery} from '@tanstack/react-query'
 import {copyText, errorText} from './api'
@@ -50,7 +51,7 @@ function HostDetails({info}: {info: HostInfo}) {
   </div>
 }
 
-const agentName = (a: HostAgent) => a.name || a.address || a.title || a.agent_id
+const agentName = (a: HostAgent) => sessionName(a.name, a.title, a.address, a.agent_id)
 
 function MachineHeader({machine, local, count}: {machine: string; local: boolean; count: number}) {
   return <div className="host-monitor-line">
@@ -93,7 +94,7 @@ function Agents({root, data}: {root: string; data?: HostAgentsResponse}) {
         {agents.map(a => <div className="host-monitor-agent" key={a.agent_id}>
           <div className="host-monitor-line">
             <strong>{a.kind || '—'}</strong>
-            <code className="host-monitor-fill" title={a.agent_id}>{agentName(a)}</code>
+            <code className="host-monitor-fill">{agentName(a)}</code>
             <span>{a.source === 'AGENT_SOURCE_UNMANAGED_PROCESS' ? tr('外部') : a.source === 'AGENT_SOURCE_NATIVE_API' ? 'API' : tr('托管')}</span>
             {a.controllable && a.agent_id && <button type="button" className="text-button" disabled={send.isPending}
               onClick={() => {select(a.agent_id); input.current?.focus()}}>{tr('发消息')}</button>}
@@ -113,7 +114,7 @@ function Agents({root, data}: {root: string; data?: HostAgentsResponse}) {
     }}>
       <select aria-label={tr('目标代理')} title={target} value={target} disabled={send.isPending} onChange={e => select(e.target.value)}>
         {!available && <option disabled value={target}>{target || tr('目标代理')}</option>}
-        {targets.map(a => <option key={a.agent_id} value={a.agent_id}>{a.kind} · {a.agent_id}</option>)}
+        {targets.map(a => <option key={a.agent_id} value={a.agent_id}>{a.kind} · {agentName(a)}</option>)}
         {local && <option value={codex}>Codex · structured</option>}
         {local && <option value="agy-conv:">{tr('agy · 新会话')}</option>}
         {local && conversation && <option value={conversation}>{conversation}</option>}
@@ -182,7 +183,7 @@ function LiveEvents({unmanaged, refreshed}: {unmanaged: boolean; refreshed: numb
           <span title={String(ev.seq || '—')}>#{ev.seq || '—'}</span>
           <time>{formatEventTime(ev.timestamp_ms)}</time>
           <span>{layer}</span>
-          <span title={ev.agent_id}>{ev.agent_id || ev.agent_kind || '—'}</span>
+          <span>{displayIdentity(ev.agent_id || ev.agent_kind || '—')}</span>
           <span title={detail || summary}>{summary}</span>
         </div>
       })}

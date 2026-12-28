@@ -2,15 +2,22 @@ export const DEP = 'SLOP-DEP-01'
 export const TOKEN = 'SLOP-TOKEN-02'
 export const DENSITY = 'SLOP-DENSITY-03'
 export const LAYOUT = 'SLOP-LAYOUT-04'
+export const BOX = 'SLOP-BOX-05'
+export const CHROME = 'SLOP-CHROME-06'
+export const COPY = 'SLOP-COPY-07'
+export const ICON = 'SLOP-ICON-08'
+export const ID = 'SLOP-ID-09'
+export const PLACEHOLDER = 'SLOP-PLACEHOLDER-10'
+export const DIVIDER = 'SLOP-DIVIDER-11'
 export const tokenFile = 'viewer/src/styles/tokens.css'
 export const tokenName = /^--(?:aui-|ui-[a-z0-9]+-)[a-z0-9][\w-]*$/
 export const colorFix = 'Use var(--aui-ink) or a scoped var(--ui-<prefix>-<name>). Define literal colors in ' + tokenFile + '.'
-export const densityFix = 'Remove the blur or heavy shadow. Use var(--aui-radius) and var(--aui-shadow-card) for compact surfaces.'
+export const densityFix = 'Remove the blur or heavy shadow. Use whitespace and var(--aui-radius) on controls.'
 export const widthFix = 'Set container-type: inline-size on the parent and use @container for width breakpoints.'
 
 export function dependency(specifier, offset, report) {
   const name = specifier.replace(/^(?:npm:|~)/, '')
-  if (/^(?:@radix-ui\/[^/]+|radix-ui|vaul|cmdk|class-variance-authority)(?:[/@]|$)/.test(name)) {
+  if (/^(?:@radix-ui\/[^/]+|radix-ui|vaul|cmdk|class-variance-authority|tailwind-merge)(?:[/@]|$)/.test(name)) {
     report(DEP, offset, 'dependency', specifier,
       'Remove the package and its imports. Use a self-contained React component with native browser APIs.')
   }

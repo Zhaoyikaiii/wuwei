@@ -1,3 +1,4 @@
+import {displayIdentity} from './agentLabels'
 import {UsageMeter} from './UsageMeter'
 import {getLocale, tr} from './i18n'
 import {deviceBytes, deviceUptime} from './machineModel'
@@ -21,7 +22,7 @@ export function DeviceActivity({activity}: {activity: AgentActivity}) {
         <div className="device-bar">
           <strong>{p.kind}</strong>
           <code>PID {p.pid}</code>
-          <span>{p.terminal ? <code>{p.terminal}</code> : tr('未关联终端')}</span>
+          <span>{p.terminal ? <code>{displayIdentity(p.terminal)}</code> : tr('未关联终端')}</span>
         </div>
         <div className="activity-resources">
           <code>CPU {p.cpu.toFixed(1)}%</code>
@@ -40,7 +41,7 @@ export function DeviceActivity({activity}: {activity: AgentActivity}) {
         {usage.length === 0 && <p>{tr('暂无可读取用量的关联会话。')}</p>}
         {usage.map(u => <div className="activity-process" key={u.terminal}>
           <div className="device-bar">
-            <code>{u.terminal}</code><span>{u.kind}</span>
+            <code>{displayIdentity(u.terminal)}</code><span>{u.kind}</span>
             {u.model && <code>{u.model}</code>}
           </div>
           <div className="activity-resources">

@@ -135,7 +135,7 @@ export function PersonalBriefing({config, openNote, follow}: BriefingProps) {
                     {change && <small className="briefing-change">{tr(change)}
                       {change !== '新增' && change !== '有更新' && ' → ' + tr(section)}</small>}
                   </span>
-                  {link && <code title={link.agent_id}>@{visibleAddress(link.agent_id)}{links.length > 1 && ' +' + (links.length - 1)}</code>}
+                  {link && <code title={visibleAddress(link.agent_id)}>@{visibleAddress(link.agent_id)}{links.length > 1 && ' +' + (links.length - 1)}</code>}
                   {!permission && <small>{link ? trackingLabel(link) : item.value === 'blocked' ? tr('已阻塞') : tr('查看笔记')}
                     {link?.state === 'working' && !link.stale && !!link.progress && ' ' + link.progress + '%'}</small>}
                   <Icon name="right" />

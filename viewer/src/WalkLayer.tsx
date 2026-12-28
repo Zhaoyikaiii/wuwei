@@ -1,3 +1,4 @@
+import {sessionName, displayIdentity} from './agentLabels'
 import {tr} from './i18n.ts'
 import {useLanguage} from './Language'
 import {useNearCanvas} from './useNearCanvas'
@@ -21,7 +22,6 @@ import type {AgentController} from './useAgentCards'
 import type {CanvasTerminalCard, CanvasTerminalsController} from './useCanvasTerminals'
 import {agentApi, errorText, type HerdrTerminal} from './api'
 import {useDesk} from './desk'
-import {machineAccent} from './HerdrHub'
 import {HerdrScreen} from './HerdrScreen'
 import {TerminalCanvasCard, RebuildTerminal} from './TerminalCanvasCard'
 
@@ -311,7 +311,7 @@ function TabStrip({walk, groupId, groupItems, sheetTabGroup, cards, search, card
                   document.getElementById(id + '-tab-' + next)?.focus({preventScroll: true})
                   onSelectNoteTab(tabs[next].path)
                 }}>
-                <i className="note-dot" style={{background: note ? nodeColor(note) : 'var(--aui-secondary)'}} /><span>{title}</span>
+                <i className="note-dot" style={{background: note ? nodeColor(note) : 'var(--aui-muted)'}} /><span>{title}</span>
               </button>
               {tabs.length > 1 && <button className="icon-button" aria-label={detach} title={detach} tabIndex={selected ? 0 : -1}
                 onClick={() => { rebindRemainingIfSolo(path); walk.detachTab(path) }}><Icon name="detach" /></button>}
@@ -322,9 +322,8 @@ function TabStrip({walk, groupId, groupItems, sheetTabGroup, cards, search, card
         })}
         {attachedTerminals.map((term) => {
           const live = liveTerminals.get(term.terminal)
-          const title = live?.title || live?.name || term.title || term.terminal
+          const title = sessionName(live?.title, live?.name, term.title, live?.program, term.terminal)
           const selected = activeTerminalId === term.id
-          const color = machineAccent(term.machine, !term.machine)
           const detach = tr('将终端「{0}」分离为独立卡片', title)
           const close = tr('移出终端「{0}」（保留后台进程）', title)
           return (
@@ -338,7 +337,6 @@ function TabStrip({walk, groupId, groupItems, sheetTabGroup, cards, search, card
                 onPointerUp={onTabPointerEnd}
                 onPointerCancel={onTabPointerEnd}
                 onLostPointerCapture={onTabPointerEnd}>
-                <i className="tab-term-icon" style={{color}}><Icon name="terminal" /></i>
                 <span>{title}</span>
               </button>
               <button className="icon-button" aria-label={detach} title={detach} tabIndex={selected ? 0 : -1}
@@ -452,7 +450,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
   const lockLabel = card.lockedSize && tr('已锁定平铺尺寸（{0}×{1}），点击取消锁定', card.w, card.h)
   const activeTerm = activeTerminalId ? attachedTerminals.find((t) => t.id === activeTerminalId) || null : null
   const activeTermLive = activeTerm ? liveTerminals.get(activeTerm.terminal) : undefined
-  const headerTitle = activeTerm ? (activeTermLive?.title || activeTermLive?.name || activeTerm.title || activeTerm.terminal) : (note?.title || (isPdf(path) ? pdfTitle(path).split('/').at(-1)! : path))
+  const headerTitle = activeTerm ? sessionName(activeTermLive?.title, activeTermLive?.name, activeTerm.title, activeTermLive?.program, activeTerm.terminal) : (note?.title || (isPdf(path) ? pdfTitle(path).split('/').at(-1)! : path))
   const selectCard = (target: EventTarget | null) => {
     if ((target as Element)?.closest('.card-tab-terminal,.card-tab-term')) return
     onFocusNote?.()
@@ -506,12 +504,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
       }}>
       <button className="open-sheet" aria-label={tr('放大阅读')} onClick={() => walk.locate(path)} />
       <div className="card-handle" onPointerDown={(e) => frame.down(e)} {...frame.bind} onDoubleClick={(e) => { if (!(e.target as Element).closest('button')) toggleSize(e.currentTarget) }}>
-        {activeTerm ? (
-          <i className="tab-term-icon" style={{color: machineAccent(activeTerm.machine, !activeTerm.machine)}}><Icon name="terminal" /></i>
-        ) : (
-          <i className="note-dot" style={{background: note ? nodeColor(note) : 'var(--aui-secondary)'}} />
-        )}
-        <h2 title={activeTerm ? [headerTitle, activeTerm.terminal, activeTerm.cwd].filter(Boolean).join(' · ') : (note?.node_type ? nodeTypeLabel(note.node_type) + ' · ' : '') + pdfPath(path)}>{headerTitle}</h2>
+        <h2 title={activeTerm ? displayIdentity([headerTitle, activeTerm.cwd].filter(Boolean).join(' · ')) : (note?.node_type ? nodeTypeLabel(note.node_type) + ' · ' : '') + pdfPath(path)}>{headerTitle}</h2>
         {!activeTerm && agents && note && <button className="icon-button card-secondary" title={tr('发送笔记或选文到终端')} aria-label={tr('发送笔记或选文到终端')}
           onMouseDown={e => e.preventDefault()} onClick={() => {
             const sel = window.getSelection()
@@ -538,7 +531,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
         selected={desk.groupId === groupId && !card.minimized && !activeTerminalId && tab.path === path} active={active && !activeTerminalId && tab.path === path} walk={walk} cards={cards} links={links} revision={revision} search={search} />)}
       {attachedTerminals.map((term) => {
         const live = liveTerminals.get(term.terminal)
-        const title = live?.title || live?.name || term.title || term.terminal
+        const title = sessionName(live?.title, live?.name, term.title, live?.program, term.terminal)
         const selected = activeTerminalId === term.id
         return (
           <div key={term.id} className="card-tab-body card-tab-terminal" data-terminal-id={term.id} hidden={!selected}
@@ -553,7 +546,7 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
                 {term.status !== 'connecting' && <RebuildTerminal card={term} reconnect={rebuild => terminals?.reconnect(term, rebuild)} />}
                 {term.status !== 'connecting' && (
                   <button type="button" className="plain-button" onClick={() => terminals?.reconnect(term)}>
-                    <Icon name="refresh" />{tr('重新连接')}
+                    {tr('重新连接')}
                   </button>
                 )}
               </div>
@@ -752,14 +745,14 @@ export function WalkDock({board}: {board: Board}) {
   const count = walk.docked.length + dockedTerminals.length + Number(!!panel?.docked), label = collapsed ? tr('展开 Dock') : tr('折叠 Dock')
   return (
     <nav className="walk-dock" aria-label={tr('Dock，已收起 {0} 张卡片', count)}>
-      <button className="dock-toggle" title={label} aria-label={label} aria-expanded={!collapsed} onClick={() => walk.setDockCollapsed(!collapsed)}><Icon name="layers" /><span>{count}</span><Icon name="down" /></button>
+      <button className="dock-toggle" title={label} aria-label={label} aria-expanded={!collapsed} onClick={() => walk.setDockCollapsed(!collapsed)}><span>{count}</span><Icon name="down" /></button>
       <div className="dock-items" hidden={collapsed} onWheel={(e) => { if (!e.deltaX && !e.ctrlKey && !e.metaKey) e.currentTarget.scrollLeft += e.deltaY }}>
         {walk.docked.map(({path, pinned}) => {
           const note = cards.get(path), title = note?.title || pdfTitle(path)
           return (
             <div className="dock-item" key={path}>
               <button className="dock-note" data-dock-path={path} title={tr('{0}展开 · {1}', (pinned ? tr('已固定 · ') : ''), path)} aria-label={tr('展开 {0}', title)} onClick={() => walk.open(path)}>
-                <i style={{color: note ? nodeColor(note) : 'var(--aui-secondary)'}}><Icon name={pinned ? 'pin' : 'file'} /></i><span>{title}</span>
+                <span>{title}</span>
               </button>
               <button className="dock-close" title={tr('关闭卡片')} aria-label={tr('关闭 {0}', title)} onClick={() => walk.close(path)}><Icon name="close" /></button>
             </div>
@@ -767,18 +760,17 @@ export function WalkDock({board}: {board: Board}) {
         })}
         {panel?.docked && <div className="dock-item">
           <button className="dock-note" data-dock-board="true" aria-label={tr('展开 {0}', panel.name)} onClick={panel.restore}>
-            <i><Icon name="kanban" /></i><span>{panel.name}</span>
+            <span>{panel.name}</span>
           </button>
           <button className="dock-close" aria-label={tr('关闭看板')} onClick={panel.close}><Icon name="close" /></button>
         </div>}
         {dockedTerminals.map((card) => {
-          const title = card.title || card.terminal
-          const color = machineAccent(card.machine, !card.machine)
+          const title = sessionName(card.title, card.program, card.terminal)
           return (
             <div className="dock-item" key={card.id}>
-              <button className="dock-note" data-dock-terminal={card.id} title={tr('展开终端 · {0} · {1}', card.machine || tr('本机'), card.terminal)} aria-label={tr('展开终端 {0}', title)}
+              <button className="dock-note" data-dock-terminal={card.id} title={tr('展开终端 · {0} · {1}', card.machine || tr('本机'), title)} aria-label={tr('展开终端 {0}', title)}
                 onClick={() => terminals!.restore(card.id)}>
-                <i style={{color}}><Icon name="terminal" /></i><span>{card.machine ? `${card.machine} · ` : ''}{title}</span>
+                <span>{card.machine ? `${card.machine} · ` : ''}{title}</span>
               </button>
               <button className="dock-close" title={tr('移出画布（保留后台终端）')} aria-label={tr('移出终端 {0}', title)} onClick={() => terminals!.remove(card.id)}><Icon name="close" /></button>
             </div>
@@ -786,7 +778,7 @@ export function WalkDock({board}: {board: Board}) {
         })}
       </div>
       {!collapsed && count > 1 && <button className="dock-restore" aria-label={tr('全部展开')} aria-keyshortcuts={toAriaKeyShortcuts(restoreCombo, leaderKey)} title={withShortcutHint(tr('全部展开并查看所有卡片'), restoreCombo, leaderKey)}
-        onClick={() => { walk.restoreAll(); terminals?.restoreAll(); if (panel?.docked) panel.restore() }}><Icon name="expand" /><span>{tr('全部展开')}</span></button>}
+        onClick={() => { walk.restoreAll(); terminals?.restoreAll(); if (panel?.docked) panel.restore() }}><span>{tr('全部展开')}</span></button>}
     </nav>
   )
 }

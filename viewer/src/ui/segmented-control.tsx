@@ -82,8 +82,7 @@ export function SegmentedControl<T extends string>({items, selected, onSelect, d
 
 const css = `
 .ui-seg {
-  --ui-seg-track: var(--aui-subtle);
-  --ui-seg-mark: var(--aui-surface);
+  --ui-seg-mark: var(--aui-subtle);
   display: inline-block;
   min-width: 0;
   max-width: 100%;
@@ -91,7 +90,6 @@ const css = `
   scrollbar-width: none;
   vertical-align: middle;
   border-radius: var(--aui-radius);
-  background: var(--ui-seg-track);
 }
 .ui-seg-track {
   display: flex; position: relative; align-items: stretch; isolation: isolate;
@@ -101,13 +99,12 @@ const css = `
   position: absolute; pointer-events: none; left: 0; inset-block: 3px; z-index: -1;
   background: var(--ui-seg-mark);
   border-radius: var(--aui-radius-sm);
-  box-shadow: var(--aui-shadow-popover);
   transition: transform 200ms var(--aui-ease), width 200ms var(--aui-ease);
 }
 .ui-seg-track > button {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  flex: 1 0 auto; min-height: 28px; padding: 0 10px; border: 0;
-  color: var(--aui-secondary); font: 500 13px/1.4 var(--aui-font);
+  flex: 1 0 auto; min-height: 36px; padding: 0 10px; border: 0;
+  color: var(--aui-muted); font: 500 13px/1.4 var(--aui-font);
   background: transparent; border-radius: var(--aui-radius-sm);
   transition: color 120ms var(--aui-ease);
 }
@@ -115,7 +112,7 @@ const css = `
 .ui-seg-track > button:focus-visible { outline: 2px solid var(--aui-focus); outline-offset: -1px; }
 .ui-seg-count {
   font: 500 11.5px/16px var(--aui-font-mono); font-variant-numeric: tabular-nums;
-  padding-inline: 4px; background: var(--aui-selected); border-radius: var(--aui-radius-sm);
+  padding-inline: 4px; color: var(--aui-muted);
 }
 @container (max-width: 400px) {
   .ui-seg-track > button { gap: 3px; padding-inline: 6px; font-size: 12.5px; }

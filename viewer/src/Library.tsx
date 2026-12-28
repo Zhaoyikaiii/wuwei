@@ -316,7 +316,6 @@ export const Library = memo(function Library({
                   title={g.path}
                   onClick={() => { selectView(null); selectFolder(isCurrent ? '' : g.path) }}
                 >
-                  <Icon name={expanded ? 'folderOpen' : 'folder'} />
                   <span>{g.name}</span>
                   <small>{format(g.count)}</small>
                 </button>
@@ -349,7 +348,7 @@ export const Library = memo(function Library({
             <div className="view-layout-row">
               <button type="button" className="type-choice" data-icon={icon} aria-pressed={view?.name === v.name}
                 onClick={enabled && v.layout === 'kanban' ? open : select} title={v.description || v.name}>
-                <Icon name={icon} /><span>{v.name}</span>
+                <span>{v.name}</span>
               </button>
               {enabled && <button type="button" className="icon-button" onClick={open}
                 title={tr('以看板打开')} aria-label={tr('以看板打开「{0}」', v.name)}><Icon name="kanban" /></button>}
@@ -363,14 +362,13 @@ export const Library = memo(function Library({
           </div>
         })}
         <button type="button" className="type-choice all-notes" aria-pressed={!view && !folder && !kind} onClick={() => { selectView(null); selectFolder(''); setKind('') }}>
-          <Icon name="notebook" /><span>{tr('全部笔记')}</span>
+          <span>{tr('全部笔记')}</span>
           <small>{format(nodes.length)}</small>
         </button>
 
         {rootDir.children.size > 0 && (
           <section className="sidebar-nav-section">
             <button type="button" className="sidebar-disclosure" aria-expanded={showFolders} onClick={() => setShowFolders(!showFolders)}>
-              <Icon name={showFolders ? 'down' : 'right'} />
               <span>{tr('文件夹')}</span>
             </button>
             {showFolders && renderFolders(rootDir)}
@@ -380,7 +378,6 @@ export const Library = memo(function Library({
         {types.length > 1 && (
           <section className="sidebar-nav-section">
             <button type="button" className="sidebar-disclosure" aria-expanded={showTypes} onClick={() => setShowTypes(!showTypes)}>
-              <Icon name={showTypes ? 'down' : 'right'} />
               <span>{tr('笔记类型')}</span>
             </button>
             {showTypes && (

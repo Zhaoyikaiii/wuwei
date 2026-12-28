@@ -6,7 +6,6 @@ import {DeviceFleet} from './DeviceFleet'
 import {DeviceMonitor} from './DeviceMonitor'
 import {DeviceTrends, metricAlertText} from './DeviceTrends'
 import {DevicePairing} from './DevicePairing'
-import {Icon} from './Icon'
 import {tr} from './i18n'
 import {deviceBytes as bytes, deviceUptime as uptime, platformDetails} from './machineModel'
 import type {DeviceProfile, HostMetrics, MetricAlert} from './mygo'
@@ -138,7 +137,7 @@ export function DeviceManager({mcp, close}: {mcp: MCPStatusController; close: ()
   return <div className="machine-list device-manager">
     <div className="device-bar device-heading">
       <button type="button" className="text-button" onClick={page ? back : close}>
-        <Icon name="left" />{page ? tr('设备管理') : tr('返回')}
+        {page ? tr('设备管理') : tr('返回')}
       </button>
       <strong>{page === 'add' ? tr('添加设备') : page ? tr('编辑设备') : tr('设备管理')}</strong>
       {!page && <button className="primary-button" type="button" onClick={() => {setFilter(''); setPage('add')}}>{tr('添加设备')}</button>}

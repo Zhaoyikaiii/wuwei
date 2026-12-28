@@ -207,7 +207,7 @@ export function GitCommitModal({
                 <code title={status.upstream}>{status.upstream}</code>
                 <button type="button" className="plain-button" disabled={!ready || blocked || !!busy || !!selection}
                   onClick={() => { setResult(null); void sync.run() }}>
-                  <Icon name="refresh" />{sync.busy ? tr('同步中…') : sync.outcome?.error ? tr('重试同步') : tr('立即同步')}
+                  {sync.busy ? tr('同步中…') : sync.outcome?.error ? tr('重试同步') : tr('立即同步')}
                 </button>
               </div>
               {status.upstream && <label className="vault-close-sync">
@@ -231,11 +231,11 @@ export function GitCommitModal({
                 <p>{tr('按仓库相对路径填写，每行一个文件或目录。排除优先，区分大小写。')}</p>
                 <div className="git-paths">
                   <label>{tr('仅包含 · 留空表示全部')}
-                    <textarea rows={3} disabled={!!busy} value={scopeInput.include} placeholder="notes/&#10;projects/"
+                    <textarea rows={3} disabled={!!busy} value={scopeInput.include} placeholder="notes/"
                       onChange={e => setScopeDraft({...scopeInput, include: e.target.value})} />
                   </label>
                   <label>{tr('排除')}
-                    <textarea rows={3} disabled={!!busy} value={scopeInput.exclude} placeholder="notes/private/&#10;draft.md"
+                    <textarea rows={3} disabled={!!busy} value={scopeInput.exclude} placeholder="notes/private/"
                       onChange={e => setScopeDraft({...scopeInput, exclude: e.target.value})} />
                   </label>
                 </div>
@@ -284,7 +284,7 @@ export function GitCommitModal({
                 value={message}
                 disabled={!!busy}
                 aria-label={tr('提交说明')}
-                placeholder={tr('输入提交说明（Ctrl+Enter 提交）…')}
+                placeholder={tr('提交说明')}
                 onChange={e => setMessage(e.currentTarget.value)}
                 onKeyDown={e => {
                   if (e.key !== 'Enter' || e.nativeEvent.isComposing) return

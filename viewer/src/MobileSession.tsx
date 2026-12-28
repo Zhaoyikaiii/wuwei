@@ -2,7 +2,7 @@ import {useFollowOutput} from './useFollowOutput'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {useQueryClient} from '@tanstack/react-query'
 import {agentApi, inboxSnapshot, permissionSnapshot, type PersonalChatAgent} from './api'
-import {isLiveTerminal} from './agentLabels'
+import {displayIdentity, isLiveTerminal} from './agentLabels'
 import {ConsoleMarkdown} from './ConsoleMarkdown'
 import {useDesk} from './desk'
 import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, toolsNotice} from './HerdrActivity'
@@ -15,7 +15,7 @@ import {mobileExecutionKey, useExecution} from './PersonalExecution'
 import {matchesSession, sessionState} from './PersonalSessions'
 import {Modal} from './Search'
 import {useSessionDraft} from './WorkspaceDrafts'
-import {Avatar, Badge, Composer} from './ui'
+import {Composer, TerminalKeys} from './ui'
 
 type Props = {
   startInTerminal?: boolean
@@ -147,22 +147,20 @@ export function MobileSession({session, selected, current, title, target, machin
   const label = sessionState(state).label
   const statusText = !live || stopped || ended ? tr('已断开') : changed ? tr('状态未知')
     : waiting && label === '状态未知' ? tr('等待确认') : working ? tr('运行中') : tr(label)
-  const address = t.address.split('/').at(-1)
+  const address = displayIdentity(t.address).split('/').at(-1)
   const showTerminal = () => setTerminal(true)
   const retry = delivery?.state === 'error' && !delivery.key
   const retryKeys = delivery?.state === 'error' && delivery.key?.context === keyContext && delivery.key.keys
-  const badgeTone = !available || ended ? 'neutral' : waiting ? 'warning' : working ? 'info' : status === 'error' ? 'danger' : 'success'
   return <Modal title={tr('会话详情')} close={close} className="mobile-detail mobile-session">
     <header className="mdeck-sheet-header mobile-header">
       <button type="button" className="mobile-back icon-button" aria-label={tr('返回')} onClick={close}><Icon name="left" /></button>
       <div className="mobile-title" data-offline={!connected}>
-        <Avatar kind="agent" size={24} seed={t.address} name={title} />
         <div className="mdeck-session-head">
           <div className="mdeck-session-top">
             <strong title={title}>{title}</strong>
             <span className="mobile-state" data-status={!available || ended ? 'unknown' : waiting ? 'blocked' : working ? 'working' : status}
               title={statusText}>
-              <Badge state={working && !ended ? 'running' : badgeTone} active>{statusText}</Badge>
+              {(!available || ended || waiting || status === 'error') && statusText}
             </span>
           </div>
           <code>{address} · <span>{machine}</span>{turn != null && ' · #' + turn}</code>
@@ -183,10 +181,10 @@ export function MobileSession({session, selected, current, title, target, machin
           {exit_code != null && <code> · {tr('退出码 {0}', exit_code)}</code>}
         </dd>
         <dt>{tr('目标机器')}</dt><dd><code>{machine}</code></dd>
-        <dt>{tr('终端地址')}</dt><dd><code>{t.address}</code></dd>
+        <dt>{tr('终端地址')}</dt><dd><code>{displayIdentity(t.address)}</code></dd>
         <dt>{tr('工作目录')}</dt><dd><code>{t.cwd || '—'}</code></dd>
         <dt>{tr('知识库')}</dt><dd><code>{t.vault || (current_vault ? root : tr('未关联'))}</code></dd>
-        <dt>{tr('工作组')}</dt><dd>{(current_vault && group) || <code>{t.group_id || tr('未关联')}</code>}</dd>
+        <dt>{tr('工作组')}</dt><dd>{(current_vault && group) || <code>{t.group_id ? displayIdentity(t.group_id) : tr('未关联')}</code>}</dd>
       </dl>
     </div>}
     <div className="mobile-switch">
@@ -218,17 +216,14 @@ export function MobileSession({session, selected, current, title, target, machin
         </div>}
       <footer className="mobile-controls">
         {!terminal && latest && <button className="console-latest" type="button" onClick={jump} disabled={pinned} title={tr('回到最新消息')}>
-          <span>{latest}</span>{activeId && <small>{tr('运行中')}</small>}<Icon name="down" />
+          <span>{displayIdentity(latest)}</span>{activeId && <small>{tr('运行中')}</small>}<Icon name="down" />
         </button>}
         {prompt && <div className="mobile-prompt" key={prompt}>{prompt}</div>}
         {unverified && available && !ended && <div className="mobile-prompt" role="status">{tr('授权请求尚未核实，请刷新后重试。')}</div>}
         <div className="mobile-keys">
-          <button type="button" disabled={inputLocked} onClick={() => void send({keys: ['enter']})}>⏎ enter</button>
-          <button type="button" disabled={inputLocked} onClick={() => void send({keys: ['esc']})}>esc</button>
-          <button type="button" disabled={locked} aria-label={tr('中断')} title="Ctrl+C" onClick={() => void send({keys: ['ctrl+c']})}>^C</button>
           {permission && <>
-            <button type="button" key={'y' + keyContext} disabled={locked || !verified} aria-label={tr('允许 (y)')} onClick={() => void send({keys: ['y','enter']})}>y</button>
-            <button type="button" key={'n' + keyContext} disabled={locked || !verified} aria-label={tr('拒绝 (n)')} onClick={() => void send({keys: ['n','enter']})}>n</button>
+            <button type="button" key={'y' + keyContext} disabled={locked || !verified} aria-label={tr('允许 (y)')} onClick={() => void send({keys: ['y','enter']})}>{tr('批准')}</button>
+            <button type="button" key={'n' + keyContext} disabled={locked || !verified} aria-label={tr('拒绝 (n)')} onClick={() => void send({keys: ['n','enter']})}>{tr('拒绝')}</button>
           </>}
           <div className="console-receipt" role={delivery?.state === 'error' ? 'alert' : 'status'}>
             {delivery?.state === 'sending' && tr('发送中…')}
@@ -242,8 +237,9 @@ export function MobileSession({session, selected, current, title, target, machin
         </div>
         <Composer className="mobile-compose" ref={input} value={text} sendOnEnter={false}
           pending={delivery?.state === 'sending'} blocked={inputLocked} disabled={!available || ended}
-          aria-label={tr('发给会话 {0}', t.address)} sendLabel={tr(retry ? '重试' : '发送')}
-          placeholder={available && !ended ? terminal ? tr('输入命令或文本') : tr('发给会话 {0}', t.address) : tr('会话已断开')}
+          tools={<TerminalKeys blocked={inputLocked} locked={locked} send={key => void send({keys: [key]})} />}
+          aria-label={tr('发给会话 {0}', displayIdentity(t.address))} sendLabel={tr(retry ? '重试' : '发送')}
+          placeholder={available && !ended ? terminal ? tr('输入命令') : tr('发消息...') : tr('已断开')}
           onEdit={text => update({text, delivery: undefined})} onSend={submit} />
       </footer>
     </div>

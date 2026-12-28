@@ -1,4 +1,14 @@
 import {useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type Ref} from 'react'
+import {tr} from '../i18n'
+import {DropdownMenu} from './dropdown-menu'
+
+export function TerminalKeys({locked, blocked, send}: {locked: boolean; blocked: boolean; send: (key: 'enter' | 'esc' | 'ctrl+c') => void}) {
+  return <DropdownMenu label={tr('添加')} button={{children: '+', disabled: locked}} actions={[
+    {label: 'Enter', disabled: blocked, run: () => send('enter')},
+    {label: 'Esc', disabled: blocked, run: () => send('esc')},
+    {label: 'Ctrl+C', disabled: locked, run: () => send('ctrl+c')},
+  ]} />
+}
 
 export type ComposerProps = {
   ref?: Ref<HTMLTextAreaElement>
@@ -64,7 +74,7 @@ export function Composer({ref, className, 'aria-label': label, placeholder, valu
 
 const css = `
 .ui-compose {
-  --ui-compose-edge: var(--aui-border-strong);
+  --ui-compose-edge: var(--aui-input-edge);
   container: ui-compose / inline-size;
   min-width: 0;
   background: var(--aui-surface);
@@ -73,32 +83,32 @@ const css = `
   color: var(--aui-ink);
   transition: border-color 120ms var(--aui-ease);
 }
-.ui-compose:focus-within { border-color: var(--aui-focus); }
-.ui-compose-body, .ui-compose-body footer { display: flex; gap: 4px; }
-.ui-compose-body { align-items: flex-end; padding: 6px; flex-wrap: wrap; }
+.ui-compose:focus-within { border-color: var(--aui-border-strong); }
+.ui-compose-body, .ui-compose-body footer { display: flex; gap: var(--aui-row-gap); }
+.ui-compose-body { flex-direction: column; padding: 16px var(--aui-inset); }
 .ui-compose-body textarea {
-  min-width: 0; flex: 1; min-height: 32px; max-height: min(120px, 24dvh);
-  resize: none; padding: 6px; background: transparent; color: inherit;
-  font: 400 13px/20px var(--aui-font); border: 0; border-radius: var(--aui-radius);
+  min-width: 0; width: 100%; min-height: 24px; max-height: min(120px, 24dvh);
+  resize: none; padding: 0; background: transparent; color: inherit;
+  font: 400 14px/24px var(--aui-font); border: 0; border-radius: var(--aui-radius);
 }
 .ui-compose-body textarea:focus-visible { outline: none; }
 .ui-compose-body textarea::placeholder { color: var(--aui-placeholder); }
-.ui-compose-body footer { align-items: center; min-width: 0; color: var(--aui-secondary); }
-.ui-compose-body footer:has(> :not(.ui-compose-send)) { flex-basis: 100%; }
+.ui-compose-body footer { align-items: center; min-width: 0; color: var(--aui-muted); }
+.ui-compose-body footer > button { min-width: 40px; min-height: 40px; border-radius: var(--aui-radius); font-size: 20px; }
 .ui-compose-body .ui-compose-send {
   display: grid; place-items: center;
   flex: none; width: 32px; height: 32px; padding: 0; margin-inline-start: auto;
-  background: var(--aui-primary); color: var(--aui-on-primary);
+  background: var(--aui-subtle); color: var(--aui-ink);
   border-radius: var(--aui-radius);
 }
 .ui-compose-body .ui-compose-send:enabled:hover { opacity: 0.85; }
 .ui-compose-body button:focus-visible { outline: 2px solid var(--aui-focus); outline-offset: 1px; }
 @container ui-compose (max-width: 320px) {
-  .ui-compose-body { padding: 4px; }
   .ui-compose-body footer { flex-wrap: wrap; }
 }
 @media (pointer: coarse) {
   .ui-compose-body textarea { font-size: 16px; min-height: 40px; }
-  .ui-compose-body .ui-compose-send { width: 40px; height: 40px; }
+  .ui-compose-body footer > button { min-width: 40px; min-height: 40px; border-radius: var(--aui-radius); font-size: 20px; }
+.ui-compose-body .ui-compose-send { width: 40px; height: 40px; }
 }
 `

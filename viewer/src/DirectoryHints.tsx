@@ -88,7 +88,7 @@ function DirectoryMenu({hints, choose, close, listId, active}: Pick<Props, 'choo
           {data.names.map((name, i) => <button key={name} type="button" title={name}
             id={listId && listId + '-' + i} role={listId && 'option'} aria-selected={listId ? i === active : undefined}
             tabIndex={listId ? -1 : undefined} onClick={() => choose(base + name + sep)}>
-            <Icon name="folder" /><code>{name}</code>
+            <code>{name}</code>
           </button>)}
         </div>
         {data.more ? <p>{tr('输入更多字符以缩小范围')}</p> : !data.names.length && <p role="status">{tr('没有匹配的子目录')}</p>}

@@ -31,7 +31,7 @@ export function UsageMeter(props: MeterProps) {
 }
 
 const styles = `
-.usage-meter{--ui-meter-fill:var(--aui-secondary);display:flex;align-items:stretch;gap:1px;height:8px;min-width:0;flex:1 1 80px;overflow:hidden;border-radius:var(--aui-radius-sm);font-variant-numeric:tabular-nums}
+.usage-meter{--ui-meter-fill:var(--aui-muted);display:flex;align-items:stretch;gap:1px;height:8px;min-width:0;flex:1 1 80px;overflow:hidden;border-radius:var(--aui-radius-sm);font-variant-numeric:tabular-nums}
 .usage-meter>i{background:var(--aui-border);flex:1;min-width:0}
 .usage-meter b,.usage-meter i[data-kind]{display:block;height:100%;background:var(--ui-meter-fill)}
 .usage-meter i[data-kind=input]{background:var(--aui-ink)}

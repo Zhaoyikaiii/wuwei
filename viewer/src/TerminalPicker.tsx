@@ -3,7 +3,7 @@ import {useToolbarBubble} from './useToolbarBubble'
 import {LaunchSettings, commands} from './LaunchSettings'
 import {launchers, launchRequest, localShell, resumeArgs, type LaunchProfile} from './workspaceTerminal'
 import {useId, useLayoutEffect, useRef, useState} from 'react'
-import {groupTerminals, herdrSummary, terminalActivity, terminalLabels, terminalOrder} from './agentLabels'
+import {terminalName, groupTerminals, herdrSummary, terminalActivity, terminalLabels, terminalOrder, displayIdentity} from './agentLabels'
 import {errorText, type HerdrTerminal} from './api'
 import {groupLabel} from './groupState'
 import {focusCanvasTerminalById} from './HerdrScreen'
@@ -81,8 +81,8 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
     const byStatus = groupTerminals(herdr.terminals || [], agents.cards)
     for (const status of terminalOrder) {
       for (const term of byStatus[status]) {
-        rows.push({key: 'term:' + term.address, term, status, title: term.title || term.name || term.program || term.address,
-          detail: term.cwd || term.address, hint: term.machine || tr('服务端')})
+        rows.push({key: 'term:' + term.address, term, status, title: terminalName(term),
+          detail: displayIdentity(term.cwd || term.address), hint: term.machine || tr('服务端')})
       }
     }
     const launches = canLaunch ? [profile] : []
@@ -158,7 +158,7 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
     }
     return <>
       <div className="terminal-picker-head">
-        <button type="button" disabled={busy} onClick={() => { setError(''); setPage('list') }}><Icon name="left" />{tr('返回')}</button>
+        <button type="button" disabled={busy} onClick={() => { setError(''); setPage('list') }}>{tr('返回')}</button>
         <strong>{tr('恢复历史会话')}</strong><span>{groupLabel(walk.group)}</span>
       </div>
       <div className="resume-agent">
@@ -182,8 +182,8 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
           <strong>{tr('可接续的远程终端')}</strong>
           <p>{tr('接续会改绑到当前工作组，原工作区授权将失效。')}</p>
           {matches.map(t => <button type="button" key={t.address} disabled={busy || !remote} onClick={() => void attach(t)}>
-            <span>{tr('接续')} · {t.title || t.program || t.address}</span>
-            <code>{[t.machine, t.cwd, t.vault, t.address].filter(Boolean).join(' · ')}</code>
+            <span>{tr('接续')} · {terminalName(t)}</span>
+            <code>{[t.machine, t.cwd, t.vault, t.address].filter(Boolean).map(v => displayIdentity(v!)).join(' · ')}</code>
           </button>)}
         </section>}
         {external.error && <p role="alert">{errorText(external.error)}</p>}
@@ -211,7 +211,7 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
     const conversations = agents.cards.filter(c => c.conversation)
     return <>
       <div className="terminal-picker-head">
-        <button type="button" autoFocus onClick={() => setPage('list')}><Icon name="left" />{tr('返回')}</button>
+        <button type="button" autoFocus onClick={() => setPage('list')}>{tr('返回')}</button>
         <strong>{tr('终端管理')}</strong><span>{groupLabel(walk.group)}</span>
       </div>
       <HerdrHub controller={agents} canvasTerminals={terminals} vaultRoot={walk.root}
@@ -266,13 +266,13 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
     {noteDraft && <div className="terminal-picker-head"><strong>{tr('选择接收终端')}</strong><span title={noteDraft}>{noteDraft}</span></div>}
     {!groups && !noteDraft && <div className="terminal-picker-head terminal-launch">
       <button type="button" disabled={busy} title={tr('启动设置') + ' · ' + destination} aria-label={tr('启动设置')} onClick={() => setPage('settings')}>
-        <Icon name="settings" /><span>{profile.machine || tr('服务端')}</span>
+        <span>{profile.machine || tr('服务端')}</span>
         {profile.yolo && <small className="terminal-yolo-mark">YOLO</small>}
       </button>
       {commands.map(command => <button key={command} type="button" disabled={busy || !canLaunch}
         data-default={profile.command === command} title={[launchers[command], profile.yolo && command !== 'shell' && 'YOLO', destination].filter(Boolean).join(' · ')}
         onClick={e => void choose({key: command, title: launchers[command], launch: {...profile, command}}, e.shiftKey)}>
-        <Icon name="plus" />{launchers[command]}
+        {launchers[command]}
       </button>)}
     </div>}
     <div className="terminal-picker-list" ref={list} id={id} role="listbox" aria-label={groups ? tr('切换工作组') : tr('工作区终端')} aria-busy={busy}>
@@ -293,7 +293,7 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
       <button type="button" onClick={close}>{tr('取消')}</button>{tr('先预览，确认后填入，不自动回车')}
     </div> : <div className="terminal-picker-foot">
       {!groups && <button type="button" disabled={busy || !herdr?.available} title={tr('恢复历史会话')}
-        onClick={() => { setError(''); setPage('resume') }}><Icon name="clock" />{tr('恢复会话')}</button>}
+        onClick={() => { setError(''); setPage('resume') }}>{tr('恢复会话')}</button>}
       <button type="button" disabled={busy} onClick={() => setPage('manage')}>{tr('终端管理')}<Icon name="right" /></button>
       {busy ? tr('正在连接终端…') : <span className="terminal-hints">
         <kbd>↵</kbd>{groups ? tr('切换工作组') : tr('放到画布')}

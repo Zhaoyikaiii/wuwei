@@ -121,15 +121,15 @@ export function DropdownMenu({label, button, actions, note}: DropdownMenuProps) 
 
 const css = `
 .ui-dm-trigger {
-  display: inline-flex; align-items: center; min-height: 32px; padding: 4px 8px;
-  border: 1px solid var(--aui-border); border-radius: var(--aui-radius);
-  color: var(--aui-ink); background: var(--aui-surface); font: 500 13px/1.4 var(--aui-font);
+  display: inline-flex; align-items: center; min-height: 40px; padding: 4px 8px;
+  border: 0; border-radius: var(--aui-radius);
+  color: var(--aui-muted); background: transparent; font: 500 13px/1.4 var(--aui-font);
 }
-.ui-dm-trigger:is(:enabled:hover, [aria-expanded=true]) { background: var(--aui-hover); }
+.ui-dm-trigger:is(:enabled:hover, [aria-expanded=true]) { background: var(--aui-subtle); }
 .ui-dm-trigger:focus-visible { outline: 2px solid var(--aui-focus); outline-offset: 1px; }
 .ui-dm {
-  --ui-dm-bg: var(--aui-overlay);
-  position: fixed; inset: auto; margin: 0; padding: 4px;
+  --ui-dm-bg: var(--aui-surface);
+  position: fixed; inset: auto; margin: 0; padding: 8px;
   container: ui-dm / inline-size;
   width: min(216px, 100dvw - 16px);
   background: var(--ui-dm-bg); color: var(--aui-ink);
@@ -139,20 +139,19 @@ const css = `
 }
 .ui-dm > button {
   display: flex; justify-content: space-between; align-items: center;
-  min-height: 32px; padding: 4px 8px; gap: 8px; width: 100%;
+  min-height: 40px; padding: 4px 8px; gap: 8px; width: 100%;
   color: inherit; font: inherit; background: transparent; border: 0;
   border-radius: var(--aui-radius-sm);
   transition: background-color 120ms var(--aui-ease);
 }
 .ui-dm > button > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ui-dm > button:is(:enabled:hover, :focus-visible) { background: var(--aui-selected); }
+.ui-dm > button:is(:enabled:hover, :focus-visible) { background: var(--aui-subtle); }
 .ui-dm > button:focus-visible { outline: 2px solid var(--aui-focus); outline-offset: -2px; }
 .ui-dm > small {
-  display: block; padding: 6px 8px; margin-top: 4px; border-top: 1px solid var(--aui-border);
-  font-size: 12px; color: var(--aui-secondary); overflow-wrap: anywhere;
+  display: block; padding: 6px 8px; margin-top: 4px;
+  font-size: 12px; color: var(--aui-muted); overflow-wrap: anywhere;
 }
 @container ui-dm (max-width: 184px) {
   .ui-dm > button, .ui-dm > small { padding-inline: 5px; }
 }
-@media (pointer: coarse) { .ui-dm > button { min-height: 40px; } }
 `

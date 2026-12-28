@@ -1,3 +1,4 @@
+import {displayIdentity} from './agentLabels'
 import {herdrAgentId} from './agentModels'
 import {memo, useEffect, useEffectEvent, useRef} from 'react'
 import {Reading} from './Reading'
@@ -100,18 +101,18 @@ function SpanTurn({span, latest, now, onOpenNote}: OpenNote & {span: FollowUpSpa
     <summary>
       <Icon name="right" /><time>{new Date(span.started).toLocaleTimeString()}</time>
       {span.provider && <code>{[span.provider, span.model].filter(Boolean).join(' · ')}</code>}
-      {!latest && <b className="wf-outcome-badge" data-verdict={span.status}>{spanLabel(span)}</b>}
+      {!latest && span.status !== 'ok' && <small>{spanLabel(span)}</small>}
       <span>{span.request}</span><small>{duration}</small>
     </summary>
     <p className="wf-follow-request">{span.request}</p>
     {span.activity && <div className="wf-follow-activity" role="status">
-      <i className="wf-live-dot" data-status={span.status} />{span.activity}
+      {span.activity}
     </div>}
     {!!span.tools.length && <details className="wf-follow-tools">
       <summary>{tr('工具调用 {0} 次', span.tools.length)} · {span.tools.at(-1)}</summary>
       <ol>{span.tools.map((name, i) => <li key={i}>{name}</li>)}</ol>
     </details>}
-    {span.terminal && <code>{span.terminal}</code>}
+    {span.terminal && <code>{displayIdentity(span.terminal)}</code>}
     {span.reply && <div className="wf-follow-answer agent-markdown" ref={output} onScroll={e => {
       const el = e.currentTarget
       follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 32
@@ -159,13 +160,13 @@ export function WorkflowSuggestions({result, threads, current, choose, dismiss, 
             <AgentModelPicker root={root} provider={herdrAgentId(choices, result.provider)} />
           </div>}
           {(ideas || threads.some(([, t]) => t.turns.length)) &&
-            <button type="button" className="text-button" onClick={saveSnapshot}><Icon name="file" />{tr('保存跟进到知识库')}</button>}
+            <button type="button" className="text-button" onClick={saveSnapshot}>{tr('保存跟进到知识库')}</button>}
           {ideas && !threads.some(([, thread]) => thread.pick) &&
             <button type="button" className="icon-button" aria-label={tr('关闭建议')} onClick={dismiss}><Icon name="close" /></button>}
           {result && !ideas && <>
             <span role={error ? 'alert' : 'status'}>{error || tr('正在根据本次运行结果生成跟进方向…')}</span>
             {!error && <span className="wf-follow-activity">
-              <i className="wf-live-dot" data-status="running" />{result.activity}
+              {result.activity}
               <time>{formatDuration(Math.max(0, now - result.started))}</time>
             </span>}
             {error && <button type="button" className="text-button" onClick={retry}>{tr('重试')}</button>}
@@ -186,7 +187,7 @@ export function WorkflowSuggestions({result, threads, current, choose, dismiss, 
         </div>
         <ol className="wf-follow-spans">
           {!ideas && !error && result?.preview?.map((title, i) =>
-            <li key={i} className="wf-follow-preview"><Icon name="check" />{title}</li>)}
+            <li key={i} className="wf-follow-preview">{title}</li>)}
           {branches.map(idea => {
             const thread = threads.find(([, t]) => t.pick?.id === idea?.id)
             const session = thread?.[0]
@@ -197,9 +198,8 @@ export function WorkflowSuggestions({result, threads, current, choose, dismiss, 
               : choices.length ? tr('待跟进') : tr('不可用')
             return <li key={idea?.id ?? 'manual'} data-current={!!session && current === session}>
               <button type="button" className="wf-follow-branch" onClick={() => choose(idea, session)}>
-                <i className="wf-live-dot" data-status={status} />
                 <strong>{idea?.label || tr('自定义跟进')}</strong>
-                <span className="wf-outcome-badge" data-verdict={status}>{label}</span>
+                {status !== 'ok' && <small>{label}</small>}
                 <Icon name={!session ? 'play' : current === session ? 'down' : 'right'} />
               </button>
               {idea && <p>{idea.reason}</p>}

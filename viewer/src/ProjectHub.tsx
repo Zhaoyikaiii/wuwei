@@ -1,7 +1,8 @@
 import {useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode} from 'react'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
-import {Badge, SegmentedControl} from './ui'
+import {SegmentedControl} from './ui'
 import {errorText, projectFeed, type BoardTracking} from './api'
+import {displayIdentity} from './agentLabels'
 import {completion} from './briefing'
 import {useDesk} from './desk'
 import {tr} from './i18n'
@@ -273,11 +274,7 @@ function ProjectRow({row,project,byPath,busy,inspect,handover,move}:{
   return <section className="project-row">
     <div className="project-inline">
       <button type="button" className="project-name" title={path} disabled={busy} onClick={()=>inspect(row)}>{title || path}</button>
-      <Badge
-        state={['异常退出', '需要处理', '等待授权'].includes(phase) ? 'warning' : phase === '已完成' ? 'success' : phase === '进行中' ? 'running' : 'neutral'}
-      >
-        {tr(phase)}
-      </Badge>
+      <small>{tr(phase)}</small>
       {!!targets?.length && content_hash && <select value="" aria-label={tr('更改状态 · {0}',title)} disabled={busy}
         onChange={e=>move({field:'status',moves:[{path,entity,from:value,to:e.target.value,expected_hash:content_hash}]})}>
         <option value="" disabled>{tr('移至')}</option>
@@ -294,7 +291,7 @@ function ProjectRow({row,project,byPath,busy,inspect,handover,move}:{
       {item.unresolved && <span>{tr('有未解析或不可见的前置任务')}</span>}
     </div>}
     {links.map(l=><div className="project-inline project-session" key={l.agent_id}>
-      <button type="button" disabled={busy} onClick={()=>inspect(row,l)}><code>@{l.agent_id}</code> · {trackingLabel(l)}
+      <button type="button" disabled={busy} onClick={()=>inspect(row,l)}><code>@{displayIdentity(l.agent_id)}</code> · {trackingLabel(l)}
         {!!l.progress && l.state==='working' && ' '+l.progress+'%'}</button>
       {l.state==='permission' && !l.stale && !l.failed && <>
         <PermissionTerminal key={JSON.stringify([l.machine,l.agent_id,l.created_ms])} root={desk.root} link={l} disabled={busy} />

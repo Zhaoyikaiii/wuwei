@@ -92,7 +92,7 @@ export function DevicePairing({snapshot, done}: {snapshot: MCPStatusSnapshot; do
         </select>
       </label>
       {route === 'custom' ? <input aria-label={tr('自定义 WSS 地址')} value={custom} onChange={e => setCustom(e.target.value)}
-        spellCheck={false} autoCapitalize="off" placeholder="wss://example.com/api/hostd/ws" /> : <code className="device-address">{server}</code>}
+        spellCheck={false} autoCapitalize="off" placeholder="wss://host/…" /> : <code className="device-address">{server}</code>}
       {route === 'direct' && <p>{tr('无需 Tailscale。请将安装包安全传到新机器。')}</p>}
       <label>{tr('新机器系统')}
         <select value={target} onChange={e => setPlatform(e.target.value)}>

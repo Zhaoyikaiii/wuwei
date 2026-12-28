@@ -1,7 +1,6 @@
 import {useLayoutEffect, useRef, type KeyboardEvent} from 'react'
 import {createPortal} from 'react-dom'
 import {tr} from './i18n.ts'
-import {Icon} from './Icon'
 
 export type MenuPoint = {x: number; y: number}
 export type TerminalAction = {
@@ -81,7 +80,7 @@ export function TerminalMenu({point, dismiss, actions, nested, label}: {
         <button key={action.label} type="button" role="menuitem" tabIndex={-1} title={action.hint} disabled={action.disabled}
           className={action.danger ? 'danger' : undefined} data-divider={action.divider}
           onClick={() => { dismiss(null); previous.current?.focus({preventScroll: true}); action.run() }}>
-          {action.icon && <Icon name={action.icon} />}<span>{action.label}{action.detail && <small>{action.detail}</small>}</span>
+          <span>{action.label}{action.detail && <small>{action.detail}</small>}</span>
         </button>
       ))}
     </div>

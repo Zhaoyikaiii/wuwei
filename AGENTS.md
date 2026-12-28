@@ -1,47 +1,30 @@
-# UI design rules
+# Wuwei UI design rules
 
-Wuwei uses React with TypeScript. Before creating or editing `.tsx`, `.css`, `.html`, UI-related `.ts` or frontend dependencies, read and follow [AGENT.md](./AGENT.md).
+Read [AGENT.md](./AGENT.md) before editing TSX, CSS, HTML, UI TypeScript or frontend dependencies. Wuwei uses React with TypeScript.
 
-## affectUI golden sample index
+## Simple, restrained, airy
 
-- **Before designing or changing UI**, fetch and read [affectUI’s live index](https://www.affectui.com/llms.txt) directly for the current task.
-- Open the closest matching sample linked from the index for each UI pattern. Use it as the reference for layout, information hierarchy, density, interaction states, and motion. Compare the finished UI against the sample.
-- Where a sample conflicts with Wuwei’s UI rules, follow the repository rules.
-- Compare light and dark themes, narrow containers, keyboard focus and reduced motion against the chosen samples before handing off.
+- Fetch [Panelo](https://www.paneloui.com/components) and the [live affectUI index](https://www.affectui.com/llms.txt) for each UI task. Open the closest examples. Use Panelo for whitespace and hierarchy, affectUI for interactions and accessibility. This repository's rules take precedence.
+- Center conversations, workflows and settings at up to 880px. Limit note text to 720px. Use 20/28/40px insets, 32–48px between sections and 6–10px between rows. Let content wrap. Remove dashboard summaries, nested cards, grid lines, repeated separators and ornamental icons.
+- Use one canvas and one faint hover or floating surface. Set control radii to 8–10px, overlays to 12–14px. Use 400/500 weights and neutral ink at 88%, 48% and 28%. Use tabular figures.
+- Use plain text navigation. Show secondary row actions on hover, focus within and touch. Keep tool summaries frameless, show details on demand and collapse confirmed decisions. Compare light, dark, narrow, keyboard and reduced-motion states with the examples.
 
-## Mandatory Anti-Slop checks
+## Blocking checks
 
-- **SLOP-DEP-01** — Never declare or import `@radix-ui/*`, `radix-ui`, `vaul`, `cmdk` or `class-variance-authority`. Rewrite required behavior as a dependency-free single-file component. Inspect the lockfile for indirect dependencies. Avoid shadcn scaffolding and `tailwind-merge`.
-- **SLOP-TOKEN-02** — Every color, radius, shadow and easing must reference `--aui-*` or `--ui-<prefix>-*`. Literal values belong only in token declarations in [tokens.css](viewer/src/styles/tokens.css). Remove legacy aliases and raw fallbacks. Ban default Tailwind colors and gradients.
-- **SLOP-DENSITY-03** — Ban oversized radii, heavy shadows and backdrop blur, including `rounded-2xl`, `rounded-3xl`, `shadow-2xl` and `backdrop-blur-xl`. Keep routine edits inline, reserve dialogs for blocking tasks and use flat rows for long lists.
-- **SLOP-LAYOUT-04** — Use `@container` for component width breakpoints. Ban viewport width media queries including range syntax. Numeric classes for timers, metrics, counts and token consumption must declare `font-variant-numeric: tabular-nums` or use `var(--aui-font-mono)`.
+Run `node viewer/scripts/ui-slop-lint.mjs` at repository root. The pre-commit hook checks the entire staged viewer and CI checks the full tree. All eleven rules block. Never exempt components, tests or legacy styles.
 
-Run `node viewer/scripts/ui-slop-lint.mjs` from the repository root. The default exit code for violations is 1. Fix new findings before submission. In phase one, the Git hook scans the staged viewer snapshot and CI uploads a full JSON report with `--report-only`. Remove the flag in both [.githooks/pre-commit](.githooks/pre-commit) and [ci.yml](.github/workflows/ci.yml) after cleanup. Never exempt existing components, vendor samples or legacy CSS. See the [audit and migration checklist](docs/ui-slop-audit.md).
+- **SLOP-DEP-01** Keep Radix, vaul, cmdk, class-variance-authority and tailwind-merge out of dependencies, imports and the lockfile.
+- **SLOP-TOKEN-02** Use only `--aui-*` and scoped `--ui-<prefix>-*` for visual values. Literal values belong in [tokens.css](viewer/src/styles/tokens.css).
+- **SLOP-DENSITY-03** No excessive rounding, heavy shadows or backdrop blur.
+- **SLOP-LAYOUT-04** Use container queries and stable numerals.
+- **SLOP-BOX-05** Never nest bordered panels in framed or filled containers. Inputs and code blocks may have an edge.
+- **SLOP-CHROME-06** At most one exception marker per row or heading. Omit normal status badges.
+- **SLOP-COPY-07** Remove generic explanatory subtitles and descriptions.
+- **SLOP-ICON-08** Omit decorative leading icons on labeled buttons and secondary items.
+- **SLOP-ID-09** Render short session names and omit raw UUIDs and executable paths.
+- **SLOP-PLACEHOLDER-10** Limit input and textarea hints to 16 characters per language.
+- **SLOP-DIVIDER-11** No stacked horizontal divider bars, repeated status footers or floating dock rows.
 
-# UI Craft Rules (Anti-Slop / affectUI Aesthetic)
+Limit note text to 720px, with 48–64px gutters on wide screens and 1.75 line height. Keep related notes at the end. Use one sidebar connection summary, collapsed Herdr lists and a two-row composer. See [AGENT.md](./AGENT.md) for details.
 
-## 1. Architecture & Styling
-
-- **Keep each component self-contained** in a single `.tsx` file with scoped CSS custom properties (`--ui-<prefix>-*`). Avoid Tailwind utility sprawl.
-- **Support light and dark themes** automatically via both `.dark` and `[data-theme="dark"]` ancestor selectors.
-- **Use container queries first** so components adapt inside narrow sidebars, split panes, and chat streams. Use `container-type: inline-size` and `@container` in place of viewport `@media` queries for layout.
-
-## 2. Hard Negative Constraints (STRICTLY BANNED)
-
-- **NO** purple, indigo, pink, or cyan gradients, neon glows, or blurred aurora blobs.
-- **NO** sparkle (✨), robot (🤖), rocket (🚀), or brain (🧠) emojis or icons anywhere in the UI.
-- **NO** oversized padding (`p-6`, `p-8`) or bloated border radii (`16px+`) on operational components.
-- **NO** bouncy overshoot animations (`cubic-bezier` with values exceeding `1.05`) on enterprise or tool surfaces.
-- **NO** empty decorative cards. Never wrap a single status line inside a titled card with a header, divider, and footer.
-
-## 3. Density, Typography & Surface Tokens
-
-- **Keep interactive rows and pills compact** with default heights of `32px–36px`, radii of `8px–10px`, UI text of `12.5px–13.5px`, and monospace metadata of `11.5px–12px`.
-- **Prevent layout jitter** with tabular numerals or the mono token for all timers, counts, percentages, costs and coordinates.
-- **Separate surfaces with hairlines** using 1px borders and a token for black at 8% opacity in light mode and white at 8% in dark mode. Keep elevation subtle (`0 1px 2px`) and never use heavy drop shadows.
-- **Keep 95% of pixels neutral** with monochrome surfaces and text. Reserve semantic colors (green, amber, red) strictly for `6px–14px` status dots, icons, or diff deltas.
-
-## 4. Stateful Motion & Accessibility
-
-- **Apply Confirm & Fold** to completed approvals, resolved decisions, and finished sub-steps. Each must collapse into a calm one-line summary. Animate the details with `grid-template-rows` from `0fr` to `1fr` when expanding and reverse the transition when collapsing. Use `var(--aui-ease)` over `180ms–240ms`. Keep the curve `cubic-bezier(0.22, 1, 0.36, 1)` in the global token file.
-- **Make interactions accessible** with semantic `<button>` elements, keyboard navigation (`Escape` to close, arrow keys for menus), `aria-expanded`, `aria-live="polite"`, and `@media (prefers-reduced-motion: reduce)`.
+See the [audit and verification guide](docs/ui-slop-audit.md).

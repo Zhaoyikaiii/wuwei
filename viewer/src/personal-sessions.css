@@ -1,5 +1,5 @@
 .personal-session-bar{
-  display:flex;align-items:center;gap:4px;min-width:0;min-height:32px;padding:0 0 4px;color:var(--aui-secondary);font-size:12px;
+  display:flex;align-items:center;gap:4px;min-width:0;min-height:32px;padding:0 0 4px;color:var(--aui-muted);font-size:12px;
 }
 .personal-session-bar button,.personal-address{
   display:flex;align-items:center;gap:8px;min-width:0;min-height:28px;border-radius:var(--aui-radius);padding:0 6px;color:inherit;
@@ -17,13 +17,13 @@
 .personal-session-focus small{min-width:0}
 .personal-session-clear .icon{width:14px;height:14px}
 .personal-session-state,.personal-session-live{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none;font-size:12px}
-.personal-session-state{color:var(--aui-secondary);font-variant-numeric:tabular-nums}
-.personal-session-state::before{content:"";height:6px;width:6px;border-radius:var(--aui-radius-round);background:var(--aui-caption);flex:none}
+.personal-session-state{color:var(--aui-muted);font-variant-numeric:tabular-nums}
+.personal-session-state::before{content:"";height:6px;width:6px;border-radius:var(--aui-radius-round);background:var(--aui-muted);flex:none}
 .personal-session-state[data-tone=active]::before{background:var(--aui-accent)}
 .personal-session-state[data-tone=blocked]::before{background:var(--aui-warning)}
 .personal-session-state[data-tone=error]::before{background:var(--aui-danger)}
 .personal-session-state code{font-size:11px}
-.personal-direct-mode{flex:1;font-size:12px;color:var(--aui-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.personal-direct-mode{flex:1;font-size:12px;color:var(--aui-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @container personal (width < 400px){
   .personal-session-bar .personal-session-focus{gap:4px}
   .personal-session-bar{gap:0}

@@ -19,7 +19,10 @@ def check(page, url, width, theme, reduced):
     }""", [width, theme])
     expect(page.locator(".console-toggle")).to_have_count(2)
     assert main.evaluate("el=>el.scrollWidth<=el.clientWidth")
-    assert page.locator(".console-call").first.bounding_box()["height"] in (34, 35)
+    toggle = page.locator(".console-toggle").first
+    expect(toggle).to_have_css("border-top-width", "0px")
+    expect(toggle).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    expect(toggle.locator("svg, .call-dot, .console-token")).to_have_count(0)
     first, second = page.locator(".console-toggle").all()
     second_y = second.bounding_box()["y"]
     expect(first.locator(".console-duration")).to_have_css("font-variant-numeric", "tabular-nums")

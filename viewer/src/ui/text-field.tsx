@@ -53,7 +53,7 @@ const css = `
   gap: 6px;
   min-height: 34px;
   padding-inline: 10px 4px;
-  color: var(--aui-secondary);
+  color: var(--aui-muted);
   background: var(--aui-surface);
   border: 1px solid var(--ui-field-edge);
   border-radius: var(--aui-radius);
@@ -71,9 +71,9 @@ const css = `
 .ui-field-row input::-webkit-search-cancel-button { display: none; }
 .ui-field-row button {
   border-radius: var(--aui-radius-sm);
-  width: 24px; height: 24px; font-size: 16px; color: var(--aui-secondary);
+  width: 24px; height: 24px; font-size: 16px; color: var(--aui-muted);
 }
-.ui-field-row button:hover { background: var(--aui-hover); }
+.ui-field-row button:hover { background: var(--aui-subtle); }
 .ui-field-row button:focus-visible { outline: 2px solid var(--aui-focus); }
 .ui-field-error:not(:empty) { margin-top: 4px; color: var(--aui-danger); overflow-wrap: anywhere; }
 @container ui-field (max-width: 220px) {

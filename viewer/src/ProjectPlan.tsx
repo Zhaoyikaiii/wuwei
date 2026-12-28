@@ -98,7 +98,7 @@ export function ProjectPlan({project, created, busy, draft, update, discard}: Dr
   }
   return <div className="project-plan">
     <label>{tr('项目目标')}<textarea value={goal} rows={2} disabled={pending || partial}
-      placeholder={tr('描述目标，或每行列出一项工作')} onChange={e => update({goal:e.target.value})} /></label>
+      placeholder={tr('目标或任务')} onChange={e => update({goal:e.target.value})} /></label>
     <div className="project-inline">
       <button type="button" className="plain-button" disabled={pending || !goal.trim() || partial}
         onClick={() => update({issue:'',steps:splitGoal(goal)})}>{tr('本地拆解')}</button>

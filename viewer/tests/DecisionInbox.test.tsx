@@ -38,8 +38,8 @@ test.each(['Enter','Escape','Backspace'])('%s confirms once and folds the retain
   expect(row().querySelector('button')).toBeNull()
   await act(async () => {await vi.advanceTimersByTimeAsync(1)})
   expect(row().dataset.state).toBe('resolved')
-  expect(row().children).toHaveLength(3)
-  expect(row().firstElementChild?.getAttribute('data-approved')).toBe(String(key==='Enter'))
+  expect(row().querySelector('svg, kbd')).toBeNull()
+  expect(row().getAttribute('data-approved')).toBe(String(key==='Enter'))
 })
 test('failed action returns to pending',async()=>{
   await act(async () => root.render(<DecisionInbox decisions={[request]} onDecide={async () => false}/>))

@@ -176,7 +176,6 @@ function ScheduleBuilder({cron, set}: {cron?: string; set: (cron: string) => voi
     <div className="wf-cron-adv">
       <button type="button" className="wf-cron-adv-toggle" aria-expanded={showAdvanced || mode === 'custom'}
         onClick={() => setShowAdvanced(v => !v)}>
-        <Icon name="right" />
         <span>{tr('高级 Cron')}</span>
         <code>{cron || '—'}</code>
       </button>
@@ -329,10 +328,10 @@ function PromptEditor({value = '', placeholder, set}: {value?: string; placehold
             </div>
             <div className="wf-prompt-tools">
               <button type="button" className="plain-button" disabled={!value} onClick={() => void copyPrompt()}>
-                <Icon name={copied ? 'check' : 'copy'} /><span>{copied ? tr('已复制') : tr('复制')}</span>
+                <span>{copied ? tr('已复制') : tr('复制')}</span>
               </button>
               <button type="button" className="primary-button" onClick={() => setExpanded(false)}>
-                <Icon name="check" /><span>{tr('完成')}</span>
+                <span>{tr('完成')}</span>
               </button>
             </div>
           </header>
@@ -575,7 +574,7 @@ export function WorkflowInspector({flow, change, selected, remove, duplicate, ma
             <Field label={tr('记录类型')} value={flow.record.entity} options={entities(s)} empty={tr('普通笔记')}
               set={entity => update({record: {...flow.record!, entity: optional(entity)}})} />
           </div>
-          <Field label={tr('保存目录')} value={flow.record.folder} placeholder={recordPreviewFolder}
+          <Field label={tr('保存目录')} value={flow.record.folder} placeholder={recordPreviewFolder.slice(0, 16)}
             set={folder => update({record: {...flow.record!, folder: optional(folder)}})} />
           <p className="wf-hint">
             {tr('每次运行结束后自动生成 Markdown 笔记至 {0}/，并通过 {1} 关联到该实体。', recordPreviewFolder, flow.record.relation || 'belongs_to')}
@@ -665,7 +664,7 @@ export function WorkflowInspector({flow, change, selected, remove, duplicate, ma
             <Field label={tr('新笔记实体')} options={entities(s)} value={a.entity} set={entity => action({entity, relation: relations(s, entity, target)[0], properties: {}})} />
             <Field label={tr('关系')} value={a.relation} options={relations(s, a.entity || '', target)} set={relation => action({relation})} />
           </div>
-          <Field label={tr('标题模板')} value={a.title} placeholder={'{{title}} - ' + a.entity} set={title => action({title})} />
+          <Field label={tr('标题模板')} value={a.title} placeholder="{{title}}" set={title => action({title})} />
           <VarChips insert={token => action({title: appendVar(a.title, token)})} />
           <Field label={tr('目标文件夹')} value={a.folder} placeholder="tasks" set={folder => action({folder})} />
         </div>
@@ -688,7 +687,7 @@ export function WorkflowInspector({flow, change, selected, remove, duplicate, ma
       {a.type === 'agent_prompt' && <>
         <div className="wf-section">
           <PromptEditor key={JSON.stringify([root, flow.id, a.id])} value={a.prompt}
-            placeholder={tr('输入提示内容，支持自然语言步骤与下方变量…')} set={prompt => action({prompt})} />
+            placeholder={tr('输入提示词')} set={prompt => action({prompt})} />
         </div>
         <div className="wf-section">
           <div className="wf-section-head">
@@ -711,7 +710,7 @@ export function WorkflowInspector({flow, change, selected, remove, duplicate, ma
                   {machineOptions.map(m => <option key={m.value || '__local__'} value={m.value}>{m.label}</option>)}
                 </select>
               ) : (
-                <input placeholder={tr('留空为本机，或填写 Herdr 机器名如 workspace')} value={a.machine || ''}
+                <input placeholder={tr('机器名称')} value={a.machine || ''}
                   onChange={e => action({machine: optional(e.target.value)})} />
               )}
             </label>
@@ -727,7 +726,7 @@ export function WorkflowInspector({flow, change, selected, remove, duplicate, ma
               <input
                 value={a.model || ''}
                 aria-invalid={!validModelId(a.model ?? '')}
-                placeholder={tr('留空使用智能体默认模型，或输入模型名…')}
+                placeholder={tr('模型名')}
                 onChange={e => action({model: optional(e.target.value)})}
               />
               {presetsForAgent(a.agent).length > 0 && (
@@ -744,7 +743,7 @@ export function WorkflowInspector({flow, change, selected, remove, duplicate, ma
                 </div>
               )}
             </div>
-            <Field label={tr('工作目录（可选）')} value={a.cwd} placeholder="/data/workspace/..." set={v => action({cwd: optional(v)})} />
+            <Field label={tr('工作目录（可选）')} value={a.cwd} placeholder="/data/workspace" set={v => action({cwd: optional(v)})} />
             <NodeCapabilities key={JSON.stringify([root, flow.id, a.id, a.agent])} root={root || ''} workflow={flow.id} node={a.id} agent={a.agent} />
             <Segmented label={tr('权限审批')} value={a.permission === 'yolo' ? 'yolo' : 'ask'}
               options={[{value: 'ask', label: tr('人工审批')}, {value: 'yolo', label: tr('YOLO 自动允许')}]}
@@ -774,8 +773,8 @@ export function WorkflowInspector({flow, change, selected, remove, duplicate, ma
     </div>}
 
     <div className="wf-inspect-foot">
-      {!selected && <button className="plain-button" onClick={duplicate}><Icon name="copy" />{tr('复制工作流')}</button>}
-      <button className="wf-delete plain-button" onClick={remove}><Icon name="trash" />{!selected ? tr('删除工作流') : edge ? tr('删除连线') : tr('删除节点')}</button>
+      {!selected && <button className="plain-button" onClick={duplicate}>{tr('复制工作流')}</button>}
+      <button className="wf-delete plain-button" onClick={remove}>{!selected ? tr('删除工作流') : edge ? tr('删除连线') : tr('删除节点')}</button>
     </div>
   </section>
 }

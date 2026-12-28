@@ -38,7 +38,7 @@ function GroupNotes({walk, cards, close}: GroupProps & {close: () => void}) {
               <button className="group-note" autoFocus={active || (!walk.active && i === 0)} aria-current={active || undefined}
                 title={title === path ? path : title + '\n' + path}
                 onClick={(e) => (!e.detail ? locate(path) : e.currentTarget.focus({preventScroll: true}))} onDoubleClick={() => locate(path)}>
-                <i className="note-dot" style={{background: note ? nodeColor(note) : 'var(--aui-secondary)'}} />
+                <i className="note-dot" style={{background: note ? nodeColor(note) : 'var(--aui-muted)'}} />
                 <span>{title}</span>
                 {active ? <small>{tr('当前')}</small> : minimized && <small>Dock</small>}
               </button>
@@ -167,7 +167,6 @@ export function GroupBar({walk, live, background, cards, show, history, saveSnap
                   setMenu({id: item.id, x: r.left, y: r.bottom + 4})
                 }}
                 onClick={() => (current ? setExpanded(!expanded) : selectGroup(item.id))} onDoubleClick={edit}>
-                <i style={{background: colors[item.color][1]}} />
                 <span>{groupLabel(item)}</span>
                 {item.plan?.archived ? <small>{tr('清单已锁定')}</small> : !!item.plan?.tasks.length &&
                   <small>{item.plan.tasks.filter(t => t.done).length}/{item.plan.tasks.length}</small>}
@@ -304,7 +303,7 @@ function GroupForm({action, walk, group, cards, close}: GroupDialogProps & {grou
             )}
             {editing && items.length > 0 && (
               <button type="button" className="group-organize" onClick={() => { setMode('transfer'); setName(''); setColor(groups.length % colors.length) }}>
-                <Icon name="groups" />{tr('整理卡片')}<span>{tr('{0} 张', items.length)}</span><Icon name="right" />
+                {tr('整理卡片')}<span>{tr('{0} 张', items.length)}</span><Icon name="right" />
               </button>
             )}
             {!editing && items.length > 0 && (

@@ -1,5 +1,5 @@
 import {useBotMachine} from './machineBot'
-import {MachineModelDialog, hostLabel, Glyph} from './shell/MachineBar'
+import {MachineModelDialog, hostLabel} from './shell/MachineBar'
 import {useFollowOutput} from './useFollowOutput'
 import {memo, useMemo, useEffect, useLayoutEffect, useContext, useRef, useState, useSyncExternalStore} from 'react'
 import {useIsMutating, useMutation, useQuery, useQueryClient, type UseQueryResult} from '@tanstack/react-query'
@@ -20,7 +20,7 @@ import {executionKey, ExecutionProvider, ExecutionReceipt, useDesktopLayout} fro
 import {PersonalToolTrace} from './HerdrActivity'
 import {usePersonalDictation} from './usePersonalDictation'
 import type {SettingsSection} from './personalCommands'
-import {PersonalActivity, PersonalProblem, skillProblem} from './PersonalActivity'
+import {workspaceResult, PersonalActivity, PersonalProblem, skillProblem} from './PersonalActivity'
 import {matchesSession, PersonalSessions, SessionTag} from './PersonalSessions'
 import {PersonalStart, usePersonalOverview} from './PersonalStart'
 import {ProjectButton} from './ProjectControls'
@@ -29,7 +29,7 @@ import type {FollowTask} from './KanbanReview'
 import {PersonalReview, ReviewContext, reviewBatch} from './PersonalReview'
 import {PersonalCanvas} from './PersonalCanvas'
 import {PersonalSkills, SkillList, SkillTag, skillLabel} from './PersonalSkills'
-import {Markdown, OpenGroup, OpenNote, PersonalSteps} from './PersonalCards'
+import {Markdown, OpenNote, PersonalSteps} from './PersonalCards'
 import {frontmatter} from './vault'
 import {ThinkingLoader} from './ui'
 
@@ -50,14 +50,13 @@ function isIgnored(path: string, ignoredPaths: string[]) {
 type PanelProps = Ambient & {
   close?: () => void
   openNote?: (path: string) => void
-  openGroup?: (id: string) => void
   followTask?: FollowTask
   clearSelection?: () => void
   drafts?: ReturnType<typeof createPersonalDrafts>
   hasPendingNote?: (path: string) => boolean
 }
 
-export function PersonalAgentPanel({close, followTask, openNote, openGroup, vaultRoot, activeNote: canvasNote, groupId, selection: canvasSelection, clearSelection, drafts: sharedDrafts, hasPendingNote}: PanelProps) {
+export function PersonalAgentPanel({close, followTask, openNote, vaultRoot, activeNote: canvasNote, groupId, selection: canvasSelection, clearSelection, drafts: sharedDrafts, hasPendingNote}: PanelProps) {
   const {host} = useBotMachine()
   const canvas = useContext(PersonalCanvas)
   const desktop = useDesktopLayout()
@@ -248,7 +247,7 @@ export function PersonalAgentPanel({close, followTask, openNote, openGroup, vaul
       if (suggestions && empty) {e.preventDefault(); setSuggestions(false); return}
       if (close) {e.preventDefault(); close()}
     }}>
-      <OpenNote value={openNote}><OpenGroup value={openGroup}>
+      <OpenNote value={openNote}>
         <PersonalSessions value={{target: draft.target, choose: chooseSession}}>
         <PersonalSkills value={{catalog, selected: draft.skill, choose: chooseSkill}}>
         <ExecutionProvider request={latestSession?.status === 'stopped' || latestSession?.status === 'error' ? undefined : latestSession}>
@@ -270,7 +269,7 @@ export function PersonalAgentPanel({close, followTask, openNote, openGroup, vaul
             {empty && !draft.skill && !draft.board && !draft.target && host.online &&
               <button type="button" aria-expanded={suggestions} onClick={() => setSuggestions(!suggestions)}>{tr('对话建议')}</button>}
             {!!chat.messages.length && chat.messages.at(-1)?.status !== 'topic' && <button type="button"
-              disabled={disabled || working || !!voice.preview} onClick={() => historyAction('new', true)}><Glyph name="plus"/>{tr('新话题')}</button>}
+              disabled={disabled || working || !!voice.preview} onClick={() => historyAction('new', true)}>{tr('新话题')}</button>}
             <button type="button" aria-haspopup="dialog" onClick={() => {voice.finish(); setSettings('settings')}}>{tr('记忆与设置')}</button>
           </div>
           {empty ? <div className="bot-intro">
@@ -321,10 +320,10 @@ export function PersonalAgentPanel({close, followTask, openNote, openGroup, vaul
                 aria-label={tr('移除选文')} onClick={clearSelection}>{tr('选文 · {0} 字', selection.length)}<Icon name="close" /></button>}
               {excluded && <button type="button" className="personal-restore" title={tr('本轮不检索笔记和记忆')}
                 onClick={() => { setDraft({...draft, excludeContext: false}); composer.current?.focus() }}>
-                <Icon name="undo" />{tr('恢复上下文')}
+                {tr('恢复上下文')}
               </button>}
               {(attached || vaultOnly) && <span className="personal-context" title={[contextName, attached && tr('附带笔记路径、选文和工作组上下文'), tr('可按需检索当前知识库和长期记忆，移除后本轮不检索')].filter(Boolean).join(' · ')}>
-                <span>{draft.board ? tr('看板笔记') : attached ? tr('当前笔记') : tr('知识库')} · </span><code>{contextName.split(/[\\/]/).at(-1)}</code>
+                <code>{contextName.split(/[\\/]/).at(-1)}</code>
                 <button type="button" aria-label={tr('移除 {0}', contextName)} title={tr('移除 {0}', contextName)}
                   onClick={() => { setDraft({...draft, excludeContext: true}); composer.current?.focus() }}><Icon name="close" /></button>
               </span>}
@@ -334,7 +333,7 @@ export function PersonalAgentPanel({close, followTask, openNote, openGroup, vaul
         </ExecutionProvider>
         </PersonalSkills>
         </PersonalSessions>
-      </OpenGroup></OpenNote>
+      </OpenNote>
     </aside>
     {settings === 'model' ? <MachineModelDialog close={() => setSettings(undefined)} /> : settings && <Settings section={settings} info={info} error={config.error} catalog={catalog} useSkill={s => {
       setSettings(undefined)
@@ -442,6 +441,7 @@ function UserTurn({text, agentId, skillId, skillName}: {text: string; agentId?: 
 
 function AssistantTurn({message, question, live}: {message: PersonalChatMessage; question?: PersonalChatMessage; live: boolean}) {
   const canvas = useContext(PersonalCanvas)
+  const roster = workspaceResult(message)
   const placed = canvas?.items.some(c => c.id === message.id)
   const copy = useMutation({mutationFn: copyText, gcTime: 0})
   useEffect(() => {
@@ -450,16 +450,7 @@ function AssistantTurn({message, question, live}: {message: PersonalChatMessage;
     return () => clearTimeout(timer)
   }, [copy.isSuccess, copy.error, copy.reset])
   const label = copy.isSuccess ? tr('已复制') : copy.error ? tr('复制失败') : tr('复制 Markdown')
-  return <article className="personal-assistant" aria-label={tr('助手')}>
-    <ReplyContext question={question} />
-    {!!message.tools?.length && <PersonalToolTrace tools={message.tools} />}
-    {message.content && <Markdown text={message.content} />}
-    {message.turn_id && message.status === 'done' && <ExecutionReceipt turn={message.turn_id} />}
-    <PersonalActivity message={message} live={live} />
-    <PersonalReview message={message} />
-    {message.skill_list && <SkillList />}
-    {message.status === 'stopped' && <span className="personal-stopped">{tr('已停止')}</span>}
-    {message.content && !message.review && !message.review_hint && !message.draft_list && !message.skill_list && <footer>
+  const actions = message.content && !message.review && !message.review_hint && !message.draft_list && !message.skill_list && <footer>
       <time dateTime={message.time} title={new Date(message.time).toLocaleString()}>{new Date(message.time).toTimeString().slice(0, 5)}</time>
       {message.bot_engine && <span>{message.bot_engine.model || message.bot_engine.provider}</span>}
       {canvas && <button className="personal-place" draggable title={tr('拖到画布上，或点击自动定位')}
@@ -468,12 +459,22 @@ function AssistantTurn({message, question, live}: {message: PersonalChatMessage;
           e.dataTransfer.setData('application/x-wuwei-reply', '1')
           canvas.dragReply(message)
         }} onDragEnd={() => canvas.dragReply()} onClick={() => canvas.placeReply(message)}>
-        <Icon name={placed ? 'focus' : 'layers'} />{placed ? tr('在画布上定位') : tr('放到画布')}
+        {placed ? tr('在画布上定位') : tr('放到画布')}
       </button>}
       <button className="icon-button" aria-label={label} title={label} onClick={() => copy.mutate(message.content)}>
         <Icon name={copy.isSuccess ? 'check' : copy.error ? 'alert' : 'copy'} />
       </button>
-    </footer>}
+    </footer>
+  return <article className="personal-assistant" aria-label={tr('助手')}>
+    <ReplyContext question={question} />
+    {!roster && !!message.tools?.length && <PersonalToolTrace tools={message.tools} />}
+    {message.content && !roster && <Markdown text={message.content} />}
+    {message.turn_id && message.status === 'done' && <ExecutionReceipt turn={message.turn_id} />}
+    <PersonalActivity message={message} live={live} actions={roster && actions} />
+    <PersonalReview message={message} />
+    {message.skill_list && <SkillList />}
+    {message.status === 'stopped' && <span className="personal-stopped">{tr('已停止')}</span>}
+    {!roster && actions}
   </article>
 }
 
@@ -512,7 +513,6 @@ function Skills({catalog, expanded, select}: {catalog: Catalog; expanded: boolea
 
   return <details open={expanded} className="personal-section">
     <summary>{tr('已安装技能')} <code>{skills.length}</code></summary>
-    <p>{tr('可以在输入框选择技能，或让对话自动匹配。')}</p>
     <div className="personal-row personal-search">
       <input type="search" aria-label={tr('搜索技能')} placeholder={tr('搜索技能、命令或触发方式')} value={query} onChange={e => setQuery(e.target.value)} />
       <select aria-label={tr('技能来源')} value={layer} onChange={e => setLayer(e.target.value)}>

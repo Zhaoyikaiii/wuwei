@@ -17,13 +17,10 @@ def check_controls(page):
         expect(root).to_have_css("background-color", "rgb(23, 23, 23)")
         expect(button("Details")).to_have_css("color", "rgba(255, 255, 255, 0.88)")
         root.evaluate("(el, name) => el.removeAttribute(name)", attr)
-    expect(button("Details")).to_have_css("border-radius", "8px")
-    active = page.locator(".ui-badge:has([data-pulse])")
-    expect(active).to_have_count(1)
-    expect(active).to_have_text("Current")
+    expect(button("Details")).to_have_css("border-radius", "9px")
+    expect(page.get_by_text("Blocked")).to_be_visible()
     button("Details").click()
-    expect(active).to_have_text("Agent")
-    expect(active.locator("[data-pulse]")).to_have_css("animation-name", "ui-badge-breathe")
+    expect(page.get_by_text("Blocked")).not_to_be_attached()
     button("Saving").press("Enter")
     expect(page.locator("output")).to_be_empty()
 
@@ -117,7 +114,6 @@ def check_controls(page):
     expect(handle).to_have_attribute("aria-valuenow", "42")
     assert root.evaluate("el => el.scrollWidth <= el.clientWidth")
     expect(page.locator(".ui-seg-mark")).to_have_css("transition-duration", "0s")
-    expect(active.locator("[data-pulse]")).to_have_css("animation-name", "none")
 
 
 with TemporaryDirectory() as folder, sync_playwright() as playwright:

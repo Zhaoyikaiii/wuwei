@@ -1,3 +1,4 @@
+import {displayIdentity} from './agentLabels'
 import {useQuery} from '@tanstack/react-query'
 import {useEffect, useRef, useState, type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
@@ -46,7 +47,7 @@ export function KanbanReview({root, review, links, open, current, close: dismiss
   const picker = links.length > 1 && <select className="kb-session" aria-label={tr('跟进会话')} value={match?.agent_id ?? ''}
     onChange={e => select(links.find(row => row.agent_id === e.target.value))}>
     {!match && <option value="" disabled>{tr('跟进记录已变化')}</option>}
-    {links.map(row => <option key={row.agent_id} value={row.agent_id}>@{row.agent_id}
+    {links.map(row => <option key={row.agent_id} value={row.agent_id}>@{displayIdentity(row.agent_id)}
       {row !== match && ' · ' + trackingLabel(row)}</option>)}
   </select>
   return createPortal(<Modal title={title} className="kb-review" close={close}>
@@ -89,7 +90,7 @@ function Assign({choose, disabled}: {choose: (agent: PersonalChatAgent) => void;
       {error || !sessions.length ? <p role="status">{error ? tr('Herdr 暂时无法连接') :
         loading ? tr('正在读取…') : tr('没有匹配的 Herdr 会话')}</p> :
         sessions.map(agent => <button key={agent.id} className="personal-skill-option" type="button"
-          disabled={disabled || !agent.herdr || !agent.machine || !agent.created_ms} onClick={() => choose(agent)} title={agent.id}>
+          disabled={disabled || !agent.herdr || !agent.machine || !agent.created_ms} onClick={() => choose(agent)} title={displayIdentity(agent.id)}>
           <SessionTitle agent={agent} />
         </button>)}
     </div>
@@ -148,7 +149,7 @@ function Inspection({root, link, picker, title, current, choose, finish, reversi
   return <>
     <div className="kb-inspection">
       <div className="kb-session-id">
-        {picker || <code title={link.agent_id}>@{link.agent_id}</code>}
+        {picker || <code>@{displayIdentity(link.agent_id)}</code>}
         {agent && <SessionState agent={agent} />}
         <button className="icon-button" type="button" disabled={query.isFetching} aria-label={tr('刷新执行状态')}
           title={tr('刷新执行状态')} onClick={() => { setChanged(false); void query.refetch() }}><Icon name="refresh" /></button>

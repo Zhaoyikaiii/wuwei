@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from 'react'
 import {useQueryClient} from '@tanstack/react-query'
 import {agentApi, getBoardExecution, type BoardTracking, type HerdrTerminal} from './api'
-import {isLiveTerminal} from './agentLabels'
+import {displayIdentity, isLiveTerminal} from './agentLabels'
 import {HerdrScreen} from './HerdrScreen'
 import {Icon} from './Icon'
 import {tr} from './i18n'
@@ -24,7 +24,7 @@ export function PermissionTerminal({root,link,disabled}:{root:string;link:BoardT
     {open && <section aria-label={title} className="permission-terminal"
       onKeyDown={e=>{if(e.key==='Escape' && !e.defaultPrevented){e.stopPropagation();close()}}}>
       <style>{styles}</style>
-      <header><code>@{link.agent_id}</code>
+      <header><code>@{displayIdentity(link.agent_id)}</code>
         <button type="button" className="icon-button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>
       </header>
       <Attached root={root} link={link} />
@@ -70,9 +70,9 @@ function Attached({root,link}:{root:string;link:BoardTracking}) {
 
 const styles = `
 .project-session:has(.permission-terminal){flex-wrap:wrap}
-.project-session .permission-terminal{display:flex;flex-direction:column;order:1;flex:1 0 100%;min-width:0;max-height:54dvh;overflow:hidden;border-block:1px solid var(--aui-border);container-type:inline-size}
+.project-session .permission-terminal{display:flex;flex-direction:column;order:1;flex:1 0 100%;min-width:0;max-height:54dvh;overflow:hidden;container-type:inline-size}
 .permission-terminal header{display:flex;align-items:center;justify-content:space-between;padding:0 8px;height:34px}
 .permission-terminal code{font:12px var(--aui-font-mono)}
-.permission-terminal p{margin:0;padding:4px 8px;color:var(--aui-secondary);font-size:12.5px}
+.permission-terminal p{margin:0;padding:4px 8px;color:var(--aui-muted);font-size:12.5px}
 .permission-terminal .herdr-screen{flex:0 1 360px}
 `

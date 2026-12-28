@@ -4,6 +4,8 @@ import {matchSkills, PersonalSkills, skillLabel, skillPrefix, SkillTitle} from '
 import {ExecutionBar, useExecutionBar} from './PersonalExecution'
 import {PersonalSessions, sessionPrefix, SessionTitle, useSessionList} from './PersonalSessions'
 import {copyText, type PersonalChatAgent, type PersonalSkill, type PersonalChatHistory, type PersonalConfig} from './api'
+import {DropdownMenu, type MenuAction} from './ui/dropdown-menu'
+import {displayIdentity} from './agentLabels'
 import {Icon} from './Icon'
 import {tr} from './i18n'
 import type {usePersonalDictation} from './usePersonalDictation'
@@ -326,10 +328,28 @@ export function PersonalComposer({composer, voice, text, change, send, openSetti
   }
 
   const direct = !!(target || inline)
-  const recipient = tr('选择 Herdr 会话')
+  const actions: MenuAction[] = []
+  if (!skill && !target && !text) actions.push({label: tr('对话指令'), run: () => { edit('/'); composer.current?.focus() }})
+  if (!skill && !target && !inline) actions.push({label: tr('选择技能'), run: showSkills})
+  if (!skill && !direct) actions.push({label: tr('选择 Herdr 会话'), disabled: !host.online, run: showSessions})
+  actions.push({label: tr('语音输入'), disabled: disabled || composing, run: () => {
+    setFeedback('')
+    setWaiting('')
+    setDismissed(true)
+    voice.start(setFeedback)
+  }})
   const engine = modelsFor(config, host.id).bot
   return <>
     <ExecutionBar bar={bar} input={mention?.input} show={showSessions} disabled={!!preview} />
+    {!direct && <div className="personal-attachments">{children}</div>}
+    {skill && <div className="personal-pin">
+      <button type="button" title={skill.description} aria-label={tr('更换技能')} onClick={showSkills}>
+        <span>{skillLabel(skill)}</span>
+      </button>
+      <button type="button" title={tr('移除技能')} aria-label={tr('移除技能')} onClick={() => choose()}>
+        <Icon name="close" />
+      </button>
+    </div>}
     <form className="personal-composer" onSubmit={e => { e.preventDefault(); submit() }}
     onBlur={e => {
       if (!e.currentTarget.contains(e.relatedTarget)) {
@@ -352,7 +372,7 @@ export function PersonalComposer({composer, voice, text, change, send, openSetti
       <div role="listbox" id={menuID} aria-label={sessionMode ? tr('Herdr 会话') : tr('可用技能')}>
         {options.map((s, i) => <button className="personal-skill-option" key={s.id} type="button"
           role="option" id={menuID + '-' + i} tabIndex={-1} aria-selected={i === optionIndex}
-          title={'provider' in s ? [s.title, s.id].filter(Boolean).join(' · ') : s.description}
+          title={'provider' in s ? displayIdentity([s.title, s.id].filter(Boolean).join(' · ')) : s.description}
           onMouseDown={e => e.preventDefault()} onClick={() => pin(s)}>
           {'provider' in s ? <SessionTitle agent={s} /> : <SkillTitle skill={s} />}
         </button>)}
@@ -372,16 +392,7 @@ export function PersonalComposer({composer, voice, text, change, send, openSetti
       {!choices.length && <p role="status">{unknown}</p>}
     </div>}
     {!open && (waiting || feedback || hint) && <p className="personal-command-hint" role="status">{waiting ? unknown : feedback || hint}</p>}
-    {!direct && <div className="personal-attachments">{children}</div>}
-    {skill && <div className="personal-pin">
-      <button type="button" title={skill.description} aria-label={tr('更换技能')} onClick={showSkills}>
-        <Icon name="workflow" /><span>{skillLabel(skill)}</span>
-      </button>
-      <button type="button" title={tr('移除技能')} aria-label={tr('移除技能')} onClick={() => choose()}>
-        <Icon name="close" />
-      </button>
-    </div>}
-    <textarea ref={composer} rows={1} aria-label={tr('输入消息')} placeholder={preview ? tr('正在听写…') : direct ? tr('输入要发给这个会话的任务…') : skill ? tr('描述要处理的任务…') : tr('输入消息，/ 指令，$ 技能，@ 会话')}
+    <textarea ref={composer} rows={1} aria-label={tr('输入消息')} placeholder={tr('发消息...')}
       aria-description={preview ? tr('Enter 完成，Esc 取消') : tr('Enter 发送，Shift + Enter 换行')}
       readOnly={!!preview} value={preview?.text ?? text}
       aria-autocomplete="list" aria-controls={open && !browsing ? menuID : undefined}
@@ -396,35 +407,15 @@ export function PersonalComposer({composer, voice, text, change, send, openSetti
         : preview.phase === 'listening' ? tr('正在听写…') : tr('正在完成听写…')}</span>
       <button type="button" className="primary-button" onClick={voice.finish} disabled={preview.phase === 'finishing'}>{tr('完成听写')}</button>
     </div> : <div className="personal-toolbar">
-      {!skill && !target && !text && <button className="personal-slash" type="button" aria-label={tr('对话指令')} title={tr('对话指令')}
-        onClick={() => { edit('/'); composer.current?.focus() }}>/</button>}
-      {!skill && !target && !inline && <button type="button" className="personal-pick-skill" aria-label={tr('选择技能')}
-        title={tr('选择技能') + ' ($)'} aria-haspopup="listbox" aria-expanded={picking && !sessionMode}
-        onMouseDown={e => e.preventDefault()} onClick={() => {
-          if (browsing && !sessionMode) {setSearch(undefined); composer.current?.focus()}
-          else showSkills()
-        }}><Icon name="workflow" />{tr('技能')}</button>}
-      {!skill && !direct && <button type="button" className="personal-session-picker" aria-label={recipient} disabled={!host.online} aria-haspopup="listbox"
-        aria-expanded={picking && sessionMode} title={recipient + ' (@)'} onMouseDown={e => e.preventDefault()} onClick={showSessions}>
-        <span className="personal-at">@</span><span>{tr('会话')}</span>
-      </button>}
+      <DropdownMenu label={tr('添加')} button={{className: 'personal-add', children: '+'}} actions={actions} />
       {direct ? <span className="personal-direct-mode">{tr('仅发送正文，不附带笔记和选文')}</span> :
         !mention && <button type="button" className="bot-engine" title={tr('选择模型')} onClick={() => openSettings('model')}>
           <span>{engine.model || engine.provider}</span><Icon name="down" />
         </button>}
-      <button className="personal-mic icon-button" type="button" aria-label={tr('语音输入')} title={tr('语音输入')}
-        disabled={disabled || composing} onMouseDown={e => e.preventDefault()} onClick={() => {
-          setFeedback('')
-          setWaiting('')
-          setDismissed(true)
-          voice.start(setFeedback)
-        }}>
-        <Icon name="mic" />
-      </button>
       {chat.state === 'working' && <button type="button" className="personal-stop" aria-label={stopLabel} title={stopLabel} onClick={stop}>
         <Icon name={chat.error ? 'refresh' : 'stop'} />
       </button>}
-      {(chat.state !== 'working' || !!text.trim()) && <button className="primary-button personal-send" aria-label={tr('发送')} title={tr('发送')} disabled={disabled || bar.blocked || !text.trim()}>
+      {(chat.state !== 'working' || !!text.trim()) && <button className="personal-send" aria-label={tr('发送')} title={tr('发送')} disabled={disabled || bar.blocked || !text.trim()}>
         <Icon name="arrowUp" />
       </button>}
     </div>}

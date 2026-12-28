@@ -7,7 +7,6 @@ import {chooseModel, modelKey} from './agentModels'
 import {agentApi, errorText} from './api'
 import {DirectoryInput} from './DirectoryHints'
 import {groupLabel} from './groupState'
-import {Icon} from './Icon'
 import {tr} from './i18n'
 import type {AgentController} from './useAgentCards'
 import type {Walk} from './useWalk'
@@ -60,7 +59,7 @@ export function LaunchSettings({walk, agents, back}: {
   }
   return <>
     {back && <div className="terminal-picker-head">
-      <button type="button" onClick={back}><Icon name="left" />{tr('返回')}</button>
+      <button type="button" onClick={back}>{tr('返回')}</button>
       <strong>{tr('启动设置')}</strong><span>{groupLabel(walk.group)}</span>
     </div>}
     <form className="terminal-settings" inert={saveAgent.isPending} onChange={() => setMessage('')} onSubmit={async e => {
@@ -87,7 +86,7 @@ export function LaunchSettings({walk, agents, back}: {
           </select>
         </label>
         <DirectoryInput key={'repository:' + profile.machine} machine={target} label={tr('Git 仓库目录（仅本机配置）')}
-          value={profile.repository || ''} placeholder={tr('工作目录留空时在此启动，不参与知识库同步')}
+          value={profile.repository || ''} placeholder={tr('默认启动目录')}
           onChange={value => changePath('repository', value)} />
         <DirectoryInput key={'cwd:' + profile.machine} machine={target} label={tr('工作目录')}
           value={profile.cwd} fallback={fallback} placeholder={fallback || tr('留空使用远端默认目录')}

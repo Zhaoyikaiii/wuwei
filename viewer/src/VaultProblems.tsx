@@ -76,10 +76,10 @@ export function VaultProblems({issues, review, busy}: {issues: LintIssue[]; revi
           <code title={code}>{code}</code>
           <button type="button" className="problem-anchor" title={target + '\n' + message} onClick={() => open(row)}>{target}</button>
           <span className="problem-description" title={message}>{message}</span>
-          {issue && suggestion ? <button type="button" disabled={busy || fix.isPending} title={suggestion.description}
+          {issue && suggestion ? <button type="button" className="row-actions" disabled={busy || fix.isPending} title={suggestion.description}
             aria-label={tr('修复 {0} · {1}', code, target)} onClick={() => fix.mutate(issue)}>
             {fix.isPending && fix.variables === issue ? tr('处理中…') : tr('修复')}
-          </button> : <button type="button" onClick={() => open(row)} title={message}>{tr('打开')}</button>}
+          </button> : <button type="button" className="row-actions" onClick={() => open(row)} title={message}>{tr('打开')}</button>}
         </li>
       })}
     </ul>
@@ -89,23 +89,22 @@ export function VaultProblems({issues, review, busy}: {issues: LintIssue[]; revi
 }
 
 const styles = `
-.vault-problems{--ui-vp-line:var(--aui-border);container-type:inline-size;min-width:0;font-size:13px}
-.vault-problems ul{list-style:none;padding:0;margin:0;max-height:440px;overflow:auto;scrollbar-width:thin;border-block:1px solid var(--ui-vp-line)}
+.vault-problems{--ui-vp-line:var(--aui-border);container-type:inline-size;width:100%;min-width:0;max-width:var(--aui-flow);margin-inline:auto;font-size:14px}
+.vault-problems ul{list-style:none;padding:0;margin:0;max-height:440px;overflow:auto;scrollbar-width:thin;}
 .problems-head{display:flex;align-items:center;gap:8px;padding:4px 0}
 .problems-head input{height:32px;min-width:0;flex:1;background:var(--aui-subtle);color:var(--aui-ink);border:1px solid var(--ui-vp-line);border-radius:var(--aui-radius);font:13px var(--aui-font);padding:0 8px}
 .problems-head input:focus-visible{outline:2px solid var(--aui-focus);outline-offset:-2px}
 .problems-head output,.vault-problems li code,.problem-anchor{font:12px var(--aui-font-mono);font-variant-numeric:tabular-nums}
-.vault-problems li{display:grid;align-items:center;height:34px;grid-template-columns:14px minmax(0,18%) minmax(0,31%) minmax(0,1fr) auto;gap:6px;padding:0 4px}
-.vault-problems li+li{border-top:1px solid var(--ui-vp-line)}
+.vault-problems li{display:grid;align-items:center;min-height:44px;margin-top:var(--aui-row-gap);border-radius:var(--aui-radius);grid-template-columns:14px minmax(0,18%) minmax(0,31%) minmax(0,1fr) auto;gap:6px;padding:0 4px}
 .vault-problems li:is(:hover,:focus-within){background:var(--aui-subtle)}
 .vault-problems li .icon{width:14px;height:14px;color:var(--aui-danger)}
 .vault-problems li[data-warning=true] .icon{color:var(--aui-warning)}
 .vault-problems li button{background:transparent;border:0;height:32px;padding:0 4px;border-radius:var(--aui-radius);font-size:12.5px;color:var(--aui-ink)}
-.vault-problems li button:hover{background:var(--aui-hover);color:var(--aui-ink)}
+.vault-problems li button:hover{background:var(--aui-subtle);color:var(--aui-ink)}
 .vault-problems li :focus-visible{outline:2px solid var(--aui-focus);outline-offset:-2px}
 .vault-problems li .problem-anchor{text-align:left;font-size:12px}
 .vault-problems li>*{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0}
-.problem-description,.problems-head output{color:var(--aui-secondary)}
+.problem-description,.problems-head output{color:var(--aui-muted)}
 @container(max-width:510px){
   .vault-problems li{grid-template-columns:14px minmax(0,34%) minmax(0,1fr) auto;gap:4px}
   .problem-description{display:none}

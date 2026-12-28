@@ -37,7 +37,7 @@ function shadowLayers(value, base, report, checkTokens) {
     if (part.type === 'Operator' && part.value === ',') lengths = []
     if (part.type !== 'Dimension' && part.type !== 'Number') continue
     if (!lengths.length && checkTokens) {
-      report(TOKEN, base + part.loc.start.offset, 'shadow', 'literal shadow layer', 'Reference the entire shadow with var(--aui-shadow-card) or a scoped shadow token.')
+      report(TOKEN, base + part.loc.start.offset, 'shadow', 'literal shadow layer', 'Reference the entire shadow with var(--aui-shadow-popover) or a scoped shadow token.')
     }
     lengths.push(pixels(part.value, part.unit || ''))
     if (lengths.length === 3 && lengths[2] >= 15) {
@@ -155,6 +155,7 @@ export function stylesheet(text, base, ctx, context = 'stylesheet') {
   css.walk(tree, node => {
     if (node.type === 'Atrule') atRule(node, base, ctx)
     if (node.type === 'Rule') {
+      ctx.ui.rule(node)
       const stable = node.block.children.some(n => n.type === 'Declaration' && isNumericStyle(n.property, css.generate(n.value)))
       selectors(node.prelude, stable, base, ctx)
     }

@@ -318,7 +318,7 @@ export function QuickViewPicker({
         </div>
         <div className="rel-picker-controls">
           {board && <button type="button" className="plain-button qv-head-btn" title={tr('以看板打开「{0}」', board.name)} onClick={() => onBoard(board)}>
-            <Icon name="kanban" /><span>{board === currentView ? tr('看板') : tr('看板 · {0}', board.name)}</span>
+            <span>{board === currentView ? tr('看板') : tr('看板 · {0}', board.name)}</span>
           </button>}
           {currentView && (
             <button type="button" className="plain-button qv-head-btn" title={tr('在检索器中编辑该视图 (e)')} onClick={() => { close(); onEditView(currentView) }}>
@@ -326,7 +326,7 @@ export function QuickViewPicker({
             </button>
           )}
           <button type="button" className="plain-button qv-head-btn" title={tr('新建快捷视图 (n)')} onClick={() => { close(); onCreateView() }}>
-            <Icon name="plus" />{tr('新建')}
+            {tr('新建')}
           </button>
           <button type="button" className="icon-button" aria-label={tr('关闭快捷视图')} onClick={close}>
             <Icon name="close" />
@@ -341,7 +341,7 @@ export function QuickViewPicker({
           type="text"
           value={query}
           aria-label={tr('筛选视图内的笔记')}
-          placeholder={currentView ? tr('按 / 在「{0}」中筛选笔记…', currentView.name) : tr('按 n 新建快捷视图…')}
+          placeholder={currentView ? tr('筛选笔记') : tr('新建快捷视图')}
           autoComplete="off"
           spellCheck={false}
           onChange={e => setQuery(e.currentTarget.value)}
@@ -361,7 +361,7 @@ export function QuickViewPicker({
             <div className="rel-picker-empty">
               <p>{tr('当前知识库还没有保存的快捷视图。')}</p>
               <button type="button" className="primary-button qv-empty-btn" onClick={() => { close(); onCreateView() }}>
-                <Icon name="plus" />{tr('创建第一个快捷视图')}
+                {tr('创建第一个快捷视图')}
               </button>
             </div>
           ) : loadError ? (
@@ -435,9 +435,7 @@ export function QuickViewPicker({
         </div>
 
         <aside className="rel-picker-preview" aria-label={tr('视图笔记预览')}>
-          {!selected ? (
-            <p className="rel-picker-empty">{tr('选择左侧笔记即可实时预览内容并快捷操作。')}</p>
-          ) : (
+          {selected && (
             <>
               <div className="rel-preview-head">
                 <div className="rel-preview-edge">

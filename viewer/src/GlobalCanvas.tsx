@@ -9,7 +9,7 @@ import {graphRenderer} from './graphGL.ts'
 import type {GlobalData} from './globalTypes'
 import {Icon} from './Icon'
 import {TerminalPicker} from './TerminalPicker'
-import {WalkLayer, WalkBar, WalkDock, type Board} from './WalkLayer'
+import {WalkLayer, WalkBar, type Board} from './WalkLayer'
 import {independentTerminals} from './TileControls'
 import {OutlineHost} from './NoteOutline'
 import {MarkRequest, MarkToolbar, type MarkTarget} from './Annotations'
@@ -120,6 +120,7 @@ function CanvasViewport(props: Props) {
   const drawing = cached ?? (layout?.graph === graph ? layout : null)
   const busy = !drawing && !hasVisibleCards
   const [error, setError] = useState('')
+  const [toolsOpen, setToolsOpen] = useState(false)
   const [mode, setMode] = useState<'cursor' | 'hand'>('cursor')
   const [overview, setOverview] = useState(false)
   const [markToolbar, setMarkToolbar] = useState<HTMLSpanElement | null>(null)
@@ -603,7 +604,6 @@ function CanvasViewport(props: Props) {
   const control = (act: Action, icon: string, title: string) => (
     <button title={title} aria-label={title} disabled={busy} onClick={() => controller.current?.action(act)}><Icon name={icon} /></button>
   )
-  const hasDockedCards = !!(walk.docked.length || props.board.terminals?.docked.length || panel?.docked)
   return (
     <div className="global-plot" ref={walk.plot} {...pdfImport.drop} data-graph={showGraph} data-reading={hasVisibleCards} data-overview={overview} data-mode={mode} data-busy={busy} aria-busy={busy}
       onPointerDownCapture={e => {
@@ -625,19 +625,24 @@ function CanvasViewport(props: Props) {
       </OutlineHost>
       {(busy || error || pdfImport.progress) && <div className="global-progress" role={error ? 'alert' : 'status'}>{error || pdfImport.progress || tr('正在布局…')}</div>}
       <div className="canvas-toolbar" ref={observeToolbar}>
-        <div className="canvas-controls">
+        <div className="canvas-controls" data-open={toolsOpen} onKeyDown={event => {
+          if (event.key === 'Escape' && !event.defaultPrevented && toolsOpen) {
+            event.currentTarget.querySelector<HTMLButtonElement>('.canvas-more')?.focus()
+            setToolsOpen(false)
+          }
+        }}>
+          <button type="button" className="icon-button canvas-more" aria-label={tr('画布工具')} aria-expanded={toolsOpen}
+            onClick={() => setToolsOpen(!toolsOpen)}><Icon name="more" /></button>
           <div className="global-camera" role="toolbar" aria-label={tr('画布工具')}>
             <span>
               <button title={tr('选择与拖动节点 (V)')} aria-label={tr('选择节点')} aria-pressed={mode === 'cursor'} onClick={() => setMode('cursor')}><Icon name="cursor" /></button>
               <button title={tr('平移画布 (H)')} aria-label={tr('平移画布')} aria-pressed={mode === 'hand'} onClick={() => setMode('hand')}><Icon name="hand" /></button>
             </span>
             <span className="canvas-mark-tools" ref={setMarkToolbar} />
-            <span>
-              <i />
+            <span className="canvas-zoom" hidden={hasVisibleCards && !overview}>
               {control('out', 'minus', tr('缩小画布'))}
               <button ref={zoomBtn} className="zoom-value" title={hasSheets ? tr('恢复阅读比例') : tr('重置缩放和节点位置')} disabled={busy} onClick={() => controller.current?.action('reset')}>100%</button>
               {control('in', 'plus', tr('放大画布'))}
-              <i />
               {control('fit', 'fit', hasVisibleCards ? tr('查看所有卡片') : tr('适应全图'))}
               {(showGraph ? (center || walk.active) : !!(walk.visible.length && walk.active)) && control('locate', 'focus', tr('定位选中笔记'))}
             </span>
@@ -654,7 +659,6 @@ function CanvasViewport(props: Props) {
           </div>
           {props.personalLauncher}
         </div>
-        {hasDockedCards && <WalkDock board={props.board} />}
       </div>
       <div className="minimap" hidden={!minimap || !drawing} data-visible={minimapActive}
         onPointerEnter={() => { minimapHover.current = true; window.clearTimeout(minimapTimer.current) }}

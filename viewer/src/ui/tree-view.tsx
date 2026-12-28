@@ -355,14 +355,14 @@ const css = /* css */ `
   --ui-tvc-icon: var(--aui-muted);
   --ui-tvc-meta: var(--aui-muted);
   --ui-tvc-faint: var(--aui-placeholder);
-  --ui-tvc-wash: var(--aui-hover);
-  --ui-tvc-fill: var(--aui-selected);
+  --ui-tvc-wash: var(--aui-subtle);
+  --ui-tvc-fill: var(--aui-subtle);
   --ui-tvc-guide: var(--aui-border);
   --ui-tvc-guide-on: var(--aui-placeholder);
   --ui-tvc-focus: var(--aui-focus);
   --ui-tvc-ease: var(--aui-ease);
   /* Sizes: 28px rows, 16px per level */
-  --ui-tvc-h: 28px;
+  --ui-tvc-h: 38px;
   --ui-tvc-pad: 6px;
   --ui-tvc-indent: 16px;
   --ui-tvc-chev: 16px;
@@ -391,6 +391,7 @@ const css = /* css */ `
   align-items: center;
   gap: 4px;
   height: var(--ui-tvc-h);
+  margin-block-end: var(--aui-row-gap);
   padding-inline: calc(var(--ui-tvc-pad) + min(var(--ui-tvc-d, 0) * var(--ui-tvc-indent), 45%)) var(--ui-tvc-pad);
   overflow: hidden;
   border-radius: var(--ui-tvc-r);
@@ -471,6 +472,7 @@ const css = /* css */ `
   display: flex;
   align-items: center;
   height: var(--ui-tvc-h);
+  margin-block-end: var(--aui-row-gap);
   padding-inline: calc(var(--ui-tvc-pad) + min(var(--ui-tvc-d, 0) * var(--ui-tvc-indent), 45%) + var(--ui-tvc-chev) + 4px) var(--ui-tvc-pad);
   font-size: 12px;
   color: var(--ui-tvc-faint);

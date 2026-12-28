@@ -5,7 +5,7 @@ import {tr} from './i18n.ts'
 import {memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useSyncExternalStore, useState, type ReactNode, type CSSProperties, type RefObject, type MouseEvent} from 'react'
 import {useDesk} from './desk'
 import {copyText, native, readStorage, type Document} from './api'
-import {format, nodeColor, nodeTypeLabel, type GlobalNode} from './globalTypes'
+import {format, nodeTypeLabel, type GlobalNode} from './globalTypes'
 import {Icon} from './Icon'
 import {CardEditor, type Edit, type SourceFindTarget} from './CardEditor'
 import {CardRelationQuery} from './Search'
@@ -40,9 +40,9 @@ const interactive = 'a,button,input,summary,textarea,select,.note-embed,.inline-
 
 interface Preview extends ActiveBlock {page: Document; tokens: ReturnType<typeof previewDocument>['tokens']; pointer?: boolean}
 
-export const CanvasReading = memo(function CanvasReading({groupId, session, current, blocked, open, cursor, fresh, visible, count, showLinks}: {
+export const CanvasReading = memo(function CanvasReading({groupId, session, current, blocked, open, cursor, fresh, visible, paths, cards}: LinkProps & {
   groupId: string; session: CanvasDraft; current: Document; blocked: boolean; open: (path: string) => void; cursor: RefObject<number>
-  fresh: boolean; visible: boolean; count: number; showLinks: () => void
+  fresh: boolean; visible: boolean
 }) {
   const {locale} = useLanguage()
   const [edit, setEdit] = useState<Edit>(), lastText = useRef(''), bodyRef = useRef<HTMLDivElement>(null)
@@ -266,16 +266,14 @@ export const CanvasReading = memo(function CanvasReading({groupId, session, curr
     if (asleep) return null
     const editor = editing && <CardEditor groupId={groupId} session={session} edit={editing} heading={preview?.heading} open={open} cursor={cursor} finish={finish} changed={(v) => { lastText.current = v }} />
     return <>
-      <Reading doc={page} open={open} {...handlers} live={preview && {...preview, editor}}>
-        {count > 0 && <button className="text-button show-note-links" onClick={showLinks}><Icon name="link" />{tr('查看 {0} 篇关联笔记', format(count))}<Icon name="right" /></button>}
-      </Reading>
+      <Reading doc={page} open={open} {...handlers} live={preview && {...preview, editor}} />
       {!blocked && <button type="button" className="inline-append" aria-label={tr('在末尾写作')}
         onMouseDown={e => { if (editing) e.preventDefault() }}
         onClick={() => view.current ? appendParagraph(view.current) : begin()}>
         <span>{page.content.trim() ? tr('点击继续写作') : tr('点击开始写作')}</span>
       </button>}
     </>
-  }, [asleep, page, preview, editing, groupId, session, open, cursor, finish, handlers, blocked, begin, count, showLinks, locale])
+  }, [asleep, page, preview, editing, groupId, session, open, cursor, finish, handlers, blocked, begin, locale])
   return <div className="live-reading" data-editable={!blocked} ref={bodyRef} {...tools.events} onMouseDown={startBetween} onBlur={event => {
     const body = event.currentTarget, editor = view.current
     if (!editor || body.contains(event.relatedTarget)) return
@@ -284,6 +282,7 @@ export const CanvasReading = memo(function CanvasReading({groupId, session, curr
       if (editor === view.current && !body.contains(document.activeElement) && !document.activeElement?.closest('.translation-bubble')) finish()
     })
   }}>{reading}
+    {!asleep && <RelatedList paths={paths} cards={cards} open={open} />}
     {!blocked && visible && !asleep && <WritingOverlay host={bodyRef} view={view} format={formatSelection} />}
     {tools.dialog}
   </div>
@@ -341,7 +340,7 @@ const sections = () => [
 ] as const
 type LinkProps = Pick<NoteContentProps, 'cards' | 'open'> & {paths: Record<keyof Connections, string[]>}
 
-const RelatedList = memo(function RelatedList({paths, cards, open, query}: LinkProps & {query: string}) {
+const RelatedList = memo(function RelatedList({paths, cards, open, query}: LinkProps & {query?: string}) {
   const {locale} = useLanguage()
   const [limits, setLimits] = useState({outgoing: pageSize, incoming: pageSize})
   const groups = useMemo(() => sections().map((s) => {
@@ -350,10 +349,11 @@ const RelatedList = memo(function RelatedList({paths, cards, open, query}: LinkP
   }), [paths, cards, query, locale])
   if (query && groups.every(({matches}) => !matches.length)) return <p className="empty-inline" role="status">{tr('没有匹配的关联笔记。')}</p>
   return groups.map(({key, label, empty, matches, total}) => {
+    if (query === undefined && !matches.length) return null
     const remaining = matches.length - limits[key]
     return (
       <section className="edge-section" key={key}>
-        <h3><Icon name={key} />{label}<small>{format(matches.length)}{query && ' / ' + format(total)}</small></h3>
+        <h3>{label}<small>{format(matches.length)}{query && ' / ' + format(total)}</small></h3>
         {!matches.length ? <p className="empty-inline">{query ? tr('没有匹配的笔记。') : empty}</p> : (
           <ul>
             {matches.slice(0, limits[key]).map((path) => {
@@ -361,8 +361,7 @@ const RelatedList = memo(function RelatedList({paths, cards, open, query}: LinkP
               return (
                 <li key={path}>
                   <button title={type + ' · ' + path} aria-label={title + '，' + type + '，' + path} onClick={() => open(path)}>
-                    {linked ? <i className="note-dot" aria-hidden="true" style={{backgroundColor: nodeColor(linked)}} /> : <Icon name="file" />}
-                    <span className="edge-title">{title}</span><Icon name="right" />
+                    <span className="edge-title">{title}</span>
                   </button>
                 </li>
               )
@@ -405,7 +404,7 @@ function Panel({id, visible, tab, children, source, panelRef}: {id: string; visi
   )
 }
 
-const statusChip = ({uploads, busy, conflict, recover, dirty}: ReturnType<CanvasDraft['snapshot']>) =>
+const saveStatus = ({uploads, busy, conflict, recover, dirty}: ReturnType<CanvasDraft['snapshot']>) =>
   uploads ? {text: tr('上传中…'), tone: 'busy'} : busy ? {text: tr('保存中…'), tone: 'busy'} : conflict ? {text: tr('冲突'), tone: 'danger'} : recover ? {text: tr('待恢复'), tone: 'warn'} : dirty ? {text: tr('未保存'), tone: 'accent'} : null
 
 function NotePanels({groupId, note, cards, links, revision, open, active, visible}: NoteContentProps & {active: boolean}) {
@@ -627,10 +626,9 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
   useEffect(() => { if (fresh) { setMode('edit'); setTab('document'); desk.setCreated('') } }, [fresh])
 
   const paths = useMemo(() => ({outgoing: links.outgoing.get(note.path) || [], incoming: links.incoming.get(note.path) || []}), [links, note.path])
-  const count = useMemo(() => new Set([...paths.outgoing, ...paths.incoming]).size, [paths])
   const select = useCallback((next: Tab) => { setTab(next); document.getElementById(id + next + '-tab')?.focus({preventScroll: true}) }, [id])
-  const showLinks = useCallback(() => select('connections'), [select]), showDocument = useCallback(() => setTab('document'), [])
-  const chip = doc ? statusChip(snapshot) : null, taskFolder = projectTaskFolder(desk.schema, note.path, note.node_type)
+  const showDocument = useCallback(() => setTab('document'), [])
+  const saving = doc ? saveStatus(snapshot) : null, taskFolder = projectTaskFolder(desk.schema, note.path, note.node_type)
   function changeMode(next: NoteMode) {
     if (mode === next) return
     // WebKit 和 Chromium 都可能在点工具栏后保留选区，导致下一次单击只取消选中。
@@ -642,7 +640,7 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
 
   return (
     <>
-      <div className="card-tabs">
+      <div className="card-tabs" data-reading={tab === 'document' && mode === 'read' && !saving && !issues?.length}>
         <div className="note-tabs" role="tablist" aria-label={tr('笔记内容')}>
           {tabs.map((view) => (
             <button role="tab" id={id + view + '-tab'} key={view} aria-selected={view === tab} aria-controls={id + view} tabIndex={view === tab ? 0 : -1} onClick={() => setTab(view)}
@@ -651,7 +649,7 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
                 e.preventDefault()
                 select(tabs[e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (tabs.indexOf(view) + (e.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length])
               }}>
-              {view === 'document' ? tr('正文') : view === 'properties' ? tr('属性') : <>{tr('关联')}<small title={tr('{0} 篇关联笔记', format(count))}>{format(count)}</small></>}
+              {view === 'document' ? tr('正文') : view === 'properties' ? tr('属性') : tr('关联')}
             </button>
           ))}
         </div>
@@ -667,12 +665,8 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
           {doc && tab === 'document' && !source && <NoteAnnotations active={active} path={note.path} panel={docPanelRef} />}
           {native && active && doc && tab === 'document' && source && toolbar &&
             createPortal(<TranslateSelection root={desk.root} panel={docPanelRef} />, toolbar)}
-          {chip && <button className="status-chip" data-tone={chip.tone} disabled={busy || !dirty || !!conflict || !!recover} onClick={() => void session.save()} title={tr('点击立即保存')}>{chip.text}</button>}
-          {!!issues?.length && <button className="status-chip" data-tone="danger" disabled={!!recover} onClick={() => { setTab('document'); setMode('source'); setLintPanel((v) => v + 1) }} title={issues.map((i) => tr('第 {0} 行 · {1}', i.line, i.message)).join('\n')}>Lint · {issues.length}</button>}
-          <button type="button" className="card-entity-badge" aria-label={nodeTypeLabel(note.node_type || 'note')} title={tr('查看分类规则与生效属性')} onClick={() => desk.openSchema(note.path)}>
-            <i className="note-dot" aria-hidden="true" style={{background: nodeColor(note)}} /><span>{nodeTypeLabel(note.node_type || 'note')}</span>
-          </button>
-          {doc && <WriterStats content={doc.content} session={session} />}
+          {saving && !issues?.length && <button className="save-status" data-tone={saving.tone} disabled={busy || !dirty || !!conflict || !!recover} onClick={() => void session.save()} title={tr('点击立即保存')}>{saving.text}</button>}
+          {!!issues?.length && <button className="lint-link" disabled={!!recover} onClick={() => { setTab('document'); setMode('source'); setLintPanel((v) => v + 1) }} title={issues.map((i) => tr('第 {0} 行 · {1}', i.line, i.message)).join('\n')}>Lint · {issues.length}</button>}
           {doc && tab === 'document' && mode !== 'read' && <TypewriterToggle compact />}
           <button className="icon-button" type="button" disabled={!doc} title={tr('专注写作')} aria-label={tr('专注写作')} onClick={() => setFocus(true)}><Icon name="expand" /></button>
           {native && doc && tab === 'document' && <TextActions key={desk.root} root={desk.root} panel={docPanelRef} />}
@@ -681,7 +675,7 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
       </div>
       {focus && doc && <FocusWriter session={session} content={doc.content} close={() => setFocus(false)}>
         <CanvasReading groupId={groupId} session={session} current={doc} blocked={!!recover} cursor={cursor} fresh={false} visible={true}
-          open={path => { setFocus(false); open(path) }} count={count} showLinks={() => { setFocus(false); showLinks() }} />
+          open={path => { setFocus(false); open(path) }} paths={paths} cards={cards} />
         <DraftAlerts session={session} />
       </FocusWriter>}
       <DraftAlerts session={session} />
@@ -738,13 +732,17 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
           : (
             <ActiveReader value={active ? showDocument : null}>
               <CanvasReading groupId={groupId} session={session} current={doc} blocked={!!recover || (mode === 'read' && !fresh)} open={open} cursor={cursor} fresh={fresh}
-                visible={visible || findOpen} count={count} showLinks={showLinks} />
+                visible={visible || findOpen} paths={paths} cards={cards} />
             </ActiveReader>
           )}
       </Panel>
       <Panel id={id + 'properties'} tab="properties" visible={tab === 'properties'}>
         {doc && (
           <div onKeyDown={(e) => { if (!e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void session.save() } }}>
+            <div className="note-attributes">
+              <button type="button" title={tr('查看分类规则与生效属性')} onClick={() => desk.openSchema(note.path)}>{nodeTypeLabel(note.node_type || 'note')}</button>
+              <WriterStats content={doc.content} session={session} />
+            </div>
             <Properties content={doc.content} entity={note.node_type} notePath={note.path} change={recover ? undefined : session.replace} />
           </div>
         )}
