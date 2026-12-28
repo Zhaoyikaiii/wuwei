@@ -2636,7 +2636,7 @@ name = "wuwei-hostd"
 version = "0.1.10"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "clap",
  "futures-core",
  "futures-util",
