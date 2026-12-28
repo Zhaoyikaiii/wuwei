@@ -25,7 +25,7 @@ enum Action {
     #[command(hide = true)]
     ServiceRun,
     /// Connect outbound to the central Wuwei server.
-    ConnectWs(wuwei_hostd::ws_client::Options),
+    ConnectWs(wuwei_hostd::service::Setup),
     /// Verify and install the signed hostd release from the Wuwei server.
     Upgrade(wuwei_hostd::upgrade::Options),
     /// Serve the local gRPC control plane and JSON hooks.
@@ -224,14 +224,17 @@ async fn run_async(cmd: Action) -> Result<(), String> {
 fn run() -> Result<i32, String> {
     match Cli::parse().command {
         cmd @ (Action::ConnectWs(_) | Action::ServiceRun) => {
-            let (opts, managed) = match cmd {
-                Action::ConnectWs(opts) => (opts, false),
-                _ => (wuwei_hostd::service::options()?, true),
-            };
+            let managed = matches!(cmd, Action::ServiceRun);
             let exe = env::current_exe().map_err(|e| e.to_string())?;
             tokio::runtime::Runtime::new()
                 .map_err(|e| e.to_string())?
-                .block_on(wuwei_hostd::ws_client::run(opts, managed))?;
+                .block_on(async {
+                    let options = match cmd {
+                        Action::ConnectWs(opts) => opts.resolve(false).await?,
+                        _ => wuwei_hostd::service::options()?,
+                    };
+                    wuwei_hostd::ws_client::run(options, managed).await
+                })?;
             // Let the registered manager reap the old process tree before
             // starting the new connector. Foreground clients re-exec directly.
             if managed {

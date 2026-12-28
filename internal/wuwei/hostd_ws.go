@@ -3,7 +3,6 @@ package wuwei
 import (
 	"cmp"
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 )
 
 type MCPStatusSnapshot struct {
+	Devices        []acp.DeviceProfile      `json:"devices,omitempty"`
 	Available      bool                     `json:"available"`
 	Port           int                      `json:"port,omitempty"`
 	URL            string                   `json:"url,omitempty"`
@@ -26,7 +26,24 @@ type MCPStatusSnapshot struct {
 	DeviceWarning  bool                     `json:"device_warning,omitempty"`
 }
 
+type PairRequest struct {
+	Name string `json:"name"`
+}
+
+func PairDevice(l *Library, req PairRequest) (acp.PairCode, error) {
+	return l.host.createPair(req)
+}
+
+func (h *libraryHost) createPair(req PairRequest) (acp.PairCode, error) {
+	h.hostdHub.TrackDevices(h.data)
+	return h.hostdHub.NewPairCode(req.Name)
+}
+
 type DeviceRequest struct {
+	DeviceID   string `json:"device_id,omitempty"`
+	Label      string `json:"label,omitempty"`
+	Group      string `json:"group,omitempty"`
+	Note       string `json:"note,omitempty"`
 	Action     string `json:"action"`
 	Name       string `json:"name,omitempty"`
 	LastSeenMS int64  `json:"last_seen_ms,omitempty"`
@@ -37,6 +54,10 @@ func (h *libraryHost) updateDevice(req DeviceRequest) (MCPStatusSnapshot, error)
 	h.hostdHub.TrackDevices(h.data)
 	var err error
 	switch {
+	case req.DeviceID != "" && req.Name == "" && req.LastSeenMS == 0 && req.Version == "":
+		err = h.hostdHub.EditDevice(req.DeviceID, req.Action, req.Label, req.Group, req.Note)
+	case req.DeviceID != "" || req.Label != "" || req.Group != "" || req.Note != "":
+		err = errors.New("无效的设备操作")
 	case req.Action == "version" && req.Name == "" && req.LastSeenMS == 0:
 		err = h.hostdHub.SetTargetVersion(req.Version)
 	case req.Action == "forget" && req.Name != "" && req.LastSeenMS > 0 && req.Version == "":
@@ -58,7 +79,7 @@ func UpdateDevice(l *Library, req DeviceRequest) (MCPStatusSnapshot, error) {
 func (h *libraryHost) mcpStatus() MCPStatusSnapshot {
 	h.hostdHub.TrackDevices(h.data)
 	devices := h.hostdHub.DeviceSnapshot()
-	s := MCPStatusSnapshot{Clients: devices.Clients, Offline: devices.Offline, BundledVersion: hostd.Version, TargetVersion: devices.Target, DeviceWarning: devices.Warning}
+	s := MCPStatusSnapshot{Devices: devices.Devices, Clients: devices.Clients, Offline: devices.Offline, BundledVersion: hostd.Version, TargetVersion: devices.Target, DeviceWarning: devices.Warning}
 	s.Upgrades = h.upgradeStatus(s)
 	if info := h.mcpInfo(); info != nil {
 		s.Available, s.Port, s.URL = true, info.Port, info.URL
@@ -76,7 +97,6 @@ func HostdHub(l *Library, notify func()) *acp.WSHub {
 
 func (h *libraryHost) hostdWS() http.Handler {
 	h.hostdHub.TrackDevices(h.data)
-	token := loadOrCreateHostdToken(h.data)
 	// The HTTP server sets its MCP port and credential while building routes.
 	mcp := sync.OnceValue(func() http.Handler {
 		mux := http.NewServeMux()
@@ -87,12 +107,6 @@ func (h *libraryHost) hostdWS() http.Handler {
 		return mux
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if token == "" || r.URL.RawQuery != "" || len(r.Header.Values("Authorization")) != 1 ||
-			subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
-			return
-		}
 		h.hostdHub.ServeWS(cmp.Or(h.ctx, context.Background()), w, r, h.hostdChanged, h.serveRelease, func(ctx context.Context, name string, raw json.RawMessage, emit func(any) error) (any, error) {
 			return relayMCP(ctx, mcp(), name, raw, emit)
 		})

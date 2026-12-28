@@ -212,10 +212,6 @@ func loadOrCreateMCPToken(dataDir string) string {
 	return generateMCPToken()
 }
 
-func loadOrCreateHostdToken(dataDir string) string {
-	return loadOrCreateToken(dataDir, "hostd_token", "WUWEI_HOSTD_TOKEN")
-}
-
 func loadOrCreateToken(dataDir, name, env string) string {
 	if tok := strings.TrimSpace(os.Getenv(env)); tok != "" {
 		return tok

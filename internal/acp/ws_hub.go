@@ -55,10 +55,11 @@ type WSFrame struct {
 
 // WSHub belongs to the server, not a vault. The zero value is ready to use.
 type WSHub struct {
-	mu      sync.RWMutex
-	peers   map[string]*wsPeer
-	events  wsEvents
-	devices wsDevices
+	mu       sync.RWMutex
+	peers    map[string]*wsPeer
+	events   wsEvents
+	devices  wsDevices
+	registry deviceRegistry
 }
 
 type wsPeer struct {
@@ -68,6 +69,7 @@ type wsPeer struct {
 	queue             chan []byte
 	pong              chan time.Time
 	lastSeen, latency atomic.Int64
+	metrics           atomic.Pointer[HostMetrics]
 	mu                sync.Mutex
 	next              uint64
 	pending           map[uint64]*wsRequest
@@ -142,14 +144,19 @@ type WSRelay func(context.Context, string, json.RawMessage, func(any) error) (an
 // ServeWS upgrades an already authenticated daemon request. The caller's
 // lifetime closes hijacked sockets even when http.Server.Shutdown cannot.
 func (h *WSHub) ServeWS(parent context.Context, w http.ResponseWriter, r *http.Request, changed func(), release func(context.Context, *websocket.Conn, WSFrame), reverse WSRelay) {
-	conn, err := websocket.Accept(w, r, nil)
-	if err != nil {
+	conn, device := h.acceptDevice(w, r, changed)
+	if conn == nil {
 		return
 	}
 	defer conn.CloseNow()
 	conn.SetReadLimit(wsLimit)
 	ctx, stop := context.WithCancel(parent)
 	defer stop()
+	unbind := context.AfterFunc(device.lease, stop)
+	defer unbind()
+	if device.lease.Err() != nil {
+		return
+	}
 	opening, cancel := context.WithTimeout(ctx, wsDeadline)
 	hello, err := readWS(opening, conn)
 	cancel()
@@ -157,12 +164,12 @@ func (h *WSHub) ServeWS(parent context.Context, w http.ResponseWriter, r *http.R
 		release(ctx, conn, hello)
 		return
 	}
-	if err != nil || hello.Type != "hello" || !validMachineName(hello.Name) ||
+	if err != nil || hello.Type != "hello" || hello.Name != device.Name ||
 		len(hello.Host) > 255 || len(hello.OS) > 64 || len(hello.Arch) > 64 || len(hello.HostdVersion) > 128 || len(hello.HCVersion) > 128 {
 		return
 	}
 	machine := HerdrMachine{
-		Name: hello.Name, Host: hello.Host, OS: hello.OS, Arch: hello.Arch,
+		DeviceID: device.DeviceID, Name: hello.Name, Host: hello.Host, OS: hello.OS, Arch: hello.Arch,
 		CanUpgrade:   slices.Contains(hello.Capabilities, "host.upgrade"),
 		CanManage:    slices.Contains(hello.Capabilities, "host.doctor") && slices.Contains(hello.Capabilities, "host.logs") && slices.Contains(hello.Capabilities, "host.restart"),
 		HostdVersion: hello.HostdVersion, ConnectedMS: time.Now().UnixMilli(),
@@ -172,6 +179,10 @@ func (h *WSHub) ServeWS(parent context.Context, w http.ResponseWriter, r *http.R
 		ctx: ctx, stop: stop, queue: make(chan []byte, 32), pong: make(chan time.Time, 1), pending: make(map[uint64]*wsRequest), inbound: make(map[uint64]context.CancelFunc)}
 	p.lastSeen.Store(machine.ConnectedMS)
 	h.mu.Lock()
+	if device.lease.Err() != nil {
+		h.mu.Unlock()
+		return
+	}
 	if h.peers == nil {
 		h.peers = make(map[string]*wsPeer)
 	}
@@ -242,6 +253,10 @@ func (h *WSHub) ServeWS(parent context.Context, w http.ResponseWriter, r *http.R
 				cancel()
 			}
 		case "event":
+			if f.Method == "host.metrics" {
+				p.receiveMetrics(now, f.Data)
+				continue
+			}
 			if f.Method == "host.event" && h.peer(hello.Name) == p {
 				h.events.publish(p, f.Data)
 			}
@@ -300,6 +315,7 @@ func (p *wsPeer) reverse(f WSFrame, handler WSRelay) {
 
 func (p *wsPeer) status() HerdrMachine {
 	m := p.machine
+	m.Metrics = p.metrics.Load()
 	m.LastSeenMS = p.lastSeen.Load()
 	m.LatencyMS = p.latency.Load()
 	return m

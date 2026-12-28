@@ -53,7 +53,7 @@ func TestHostdWSDeviceHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{testHostdKey, "mcp_port", "connected_ms", "latency_ms", "token", "session"} {
+	for _, key := range []string{testCredential(t, h, "desk"), "mcp_port", "connected_ms", "latency_ms", "token", "session"} {
 		if bytes.Contains(raw, []byte(key)) {
 			t.Fatal("unexpected persistent field", key)
 		}

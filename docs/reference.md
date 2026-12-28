@@ -256,25 +256,38 @@ Run Wuwei on the server that holds the vault. Each execution machine runs one `w
 
 Upgrade Wuwei and `wuwei-hostd` together. The server uses the v2 loopback API for its local daemon. Other machines connect only over WebSocket.
 
-1. For example, start the server with `wuwei -root /srv/notes -data /srv/wuwei -port 4317`. Wuwei reads `WUWEI_HOSTD_TOKEN` or generates a private `hostd_token` file under `-data`, here `/srv/wuwei/hostd_token`. This credential is separate from the MCP token.
-2. On a trusted network endpoint, proxy `wss://notes.example/api/hostd/ws` to `http://127.0.0.1:4317/api/hostd/ws`. Forward the WebSocket upgrade and Authorization headers. Only this route needs to be reachable. Transfer the connection token securely to a private file on the client.
-3. Run the following command on each client with your server URL, a unique machine name and the token file. A new connection replaces an existing one with the same name.
+1. Start the server with `wuwei -root /srv/notes -data /srv/wuwei -port 4317`. Keep the admin UI on a trusted network. Proxy `wss://notes.example/api/hostd/ws` to `http://127.0.0.1:4317/api/hostd/ws`, preserving the WebSocket upgrade and Authorization headers.
+2. In **Settings → Machines & terminals → Devices → Add device**, choose the connection and the new device’s operating system. On mobile, tap the online count to open **Devices**. Download the signed release and transfer the ZIP securely. Use the Linux build for WSL and the Windows build for native Windows.
+3. Enter a unique machine name and local MCP port, then select **Generate install command**. Run the command in the extracted folder. A code works once for five minutes. Issuing a new code for the same name invalidates the previous one. To keep the code out of shell history, run the following command, paste the code and press Enter. In PowerShell use `.\wuwei-hostd.exe`.
 
 ```sh
-wuwei-hostd install --server wss://notes.example/api/hostd/ws --name devbox --token-file ./hostd_token
+./wuwei-hostd install --server wss://notes.example/api/hostd/ws --pair -
+./wuwei-hostd doctor
 ```
+
+#### Direct connections
+
+A client outside the private network needs only the WSS endpoint. Restrict the public proxy to the device WebSocket path and reject all other paths. Keep the UI, installers, MCP and pairing code issuance on the private network.
+
+For a publicly trusted TLS certificate, put `{"server":"wss://notes.example/api/hostd/ws"}` in the server’s `<data>/hostd-direct.json`. For a direct IP connection with a private CA, see the [dedicated Caddy configuration](../examples/hostd-direct.Caddyfile). Set the public IP, bind address and local Wuwei port. Use a dedicated state directory. The server certificate must cover the IP used by clients. Save the public CA root as `<data>/hostd-direct.pem` and configure `{"server":"wss://192.0.2.1/api/hostd/ws","ca":true}` with the real address. Keep private keys on the TLS host.
+
+**Direct to server** adds `--ca wuwei-hostd-ca.pem` when configured. The ZIP contains the public root, which the client trusts only for pairing, connections and upgrades with this server. The archive contains no pairing codes or device credentials.
+
+#### Installation and management
 
 Put the binary in a stable, user-writable directory such as `~/.local/bin` on macOS or Linux. The install command registers the current executable by absolute path and starts it. Run it again to change settings. It uses launchd on macOS, a systemd user unit on Linux and systemd-enabled WSL, and a per-user logon task on Windows. Install only on clients. Wuwei manages the server's local daemon.
 
 | Client command | Purpose |
 | --- | --- |
 | `wuwei-hostd status` | Inspect the service manager, process, WS, Herdr and local MCP listener. |
-| `wuwei-hostd doctor` | Check connectivity, Herdr response, MCP listener, token file, release key and tools in the current environment. Exits with code 1 when core connectivity fails. |
+| `wuwei-hostd doctor` | Check connectivity, Herdr response, MCP listener, device credential, release key and tools in the current environment. Exits with code 1 when core connectivity fails. |
 | `wuwei-hostd logs --lines 40` | Read recent connection and update events. The service retains up to 200 entries without terminal contents, commands or tokens. |
 | `wuwei-hostd start`, `stop`, `restart` | Control the WS connector. Existing Herdr terminals keep running. |
-| `wuwei-hostd uninstall` | Remove the user service and its configuration. The program, public key and token file remain. |
+| `wuwei-hostd uninstall` | Remove the user service and local device credential. Also revoke access on the server when retiring a device. |
 
-Installation requires `--token-file` and a fixed local MCP port. Service settings store the path to the token. Settings and events live under `~/.config/wuwei/` on macOS and Linux or `%LOCALAPPDATA%\Wuwei` on Windows. For foreground debugging, replace `install` with `connect-ws`. Avoid reusing the name or port of a running service.
+Installation needs a fixed local MCP port. Settings and events live under `~/.config/wuwei/` on macOS and Linux or `%LOCALAPPDATA%\Wuwei` on Windows. Protect `hostd-service.json`, which holds the device credential. Use `pair` in place of `install` to pair separately, then run `wuwei-hostd install` to reuse the pairing. For foreground debugging use `connect-ws`. Avoid reusing the name or port of a running service.
+
+The server stores device profiles and credential digests in `hostd-identities.json`. Editing display names, groups or notes preserves terminal addresses. Disabling a device disconnects it and blocks upgrades. The client retries automatically after re-enabling. Revoked devices must pair again. Devices report CPU, memory, disk, disconnects, Herdr terminals and agent process counts about every ten seconds. The server holds the latest sample only while connected. When a version cannot be inferred from installation metadata, the UI shows installation status.
 
 Open **Settings → Machines & terminals** to see the server and its WebSocket clients. The live total includes unbound terminals. The vault count only includes live terminals in the current vault. Select a machine to see its sessions or its MCP port to configure that machine. On mobile, tap the online count to see machines and filter sessions.
 
@@ -298,7 +311,7 @@ go run ./cmd/hostd-release -init -key ~/.config/wuwei/hostd-release.key
 go run ./cmd/hostd-release -key ~/.config/wuwei/hostd-release.key -dir ./dist-hostd
 ```
 
-After connecting, run `wuwei-hostd upgrade --check` to check the signed target or `wuwei-hostd upgrade` to install it. On first use, pass `--server wss://notes.example/api/hostd/ws --token-file ./hostd_token`. The connector saves only the URL and token file path in `wuwei-hostd.source.json` beside the program. If you use an environment variable, supply `WUWEI_HOSTD_TOKEN` to the CLI as well.
+After pairing, run `wuwei-hostd upgrade --check` to check the signed target or `wuwei-hostd upgrade` to install it. Both commands use the saved credential.
 
 Upgrades use the existing WS endpoint over WSS or loopback. The client rejects downgrades, platform mismatches, invalid signatures and SHA-256 mismatches. It runs the new binary with `--version` before replacement. The running connector verifies the signed installation receipt after a CLI upgrade and reconnects.
 
@@ -913,9 +926,12 @@ URL-encode query parameters such as paths. A request that encounters a SQLite lo
 | `GET /api/status` | Read the active vault, index status, revision, errors, and vector coverage. `watchError` reports file watcher errors. |
 | `GET /api/events` | Subscribe to index updates and `agent` events over SSE. |
 | `GET /api/mcp/status` | Show server MCP status, online clients, offline records and version settings. |
+| `GET /api/hostd/installers` | List signed platforms, version and direct connection settings. |
+| `GET /api/hostd/download/{platform}` | Download the current ZIP with the executable, public key and optional CA certificate. |
+| `POST /api/hostd/pair` | Supply a unique `name` to issue a single-use code valid for five minutes. |
 | `POST /api/hostd/service` | Supply `name`, `connected_ms` and an `action` of `doctor`, `logs` or `restart`. |
 | `POST /api/hostd/upgrade` | Send a `devices` array with `name`, `connected_ms`, `version` and `sha256` for each client. Track progress in `GET /api/mcp/status`. |
-| `POST /api/hostd/devices` | Set the target with `action=version` and `version` (empty to reset), or remove an offline record with `action=forget`, `name` and `last_seen_ms`. |
+| `POST /api/hostd/devices` | Supply `device_id` and `action=profile` to edit `label/group/note`, or `disable/enable/revoke` to manage access. Set the target with `action=version` and `version` (empty to reset), or remove an offline record with `action=forget`, `name` and `last_seen_ms`. |
 | `POST /api/mcp/probe` | Check the Wuwei entry for `client` on `machine`. Pass an empty machine name for the server. Returns only the status and leaves configuration untouched. |
 | `POST /api/mcp/install` | Write the Wuwei MCP entry for the selected application and machine. |
 | `POST /api/agent/skills` | List, preview, install, sync, remove or restore skills for a `machine` and `client`. Use an empty machine name for the server. Sync requires the source and both revisions. |

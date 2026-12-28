@@ -253,6 +253,14 @@ func (d *Desktop) HostdService(req wuwei.ServiceRequest) (wuwei.ServiceReport, e
 	return wuwei.HostdService(d.library, req)
 }
 
+func (d *Desktop) Installers() wuwei.HostdInstallers {
+	return wuwei.Installers(d.library)
+}
+
+func (d *Desktop) PairDevice(req wuwei.PairRequest) (acp.PairCode, error) {
+	return wuwei.PairDevice(d.library, req)
+}
+
 func (d *Desktop) UpdateDevice(req wuwei.DeviceRequest) (wuwei.MCPStatusSnapshot, error) {
 	return wuwei.UpdateDevice(d.library, req)
 }

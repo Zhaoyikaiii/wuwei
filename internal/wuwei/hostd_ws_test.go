@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,7 +22,51 @@ import (
 	"wuwei.local/app/internal/acp"
 )
 
-const testHostdKey = "test-hostd-only"
+type testIdentity struct {
+	host *libraryHost
+	name string
+}
+
+var testCredentials sync.Map
+
+func testPairCode(t *testing.T, h *libraryHost, name string) string {
+	t.Helper()
+	pair, err := h.createPair(PairRequest{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pair.Code
+}
+
+func rememberTestKey(t *testing.T, h *libraryHost, name, key string) {
+	t.Helper()
+	id := testIdentity{h, name}
+	testCredentials.Store(id, key)
+	t.Cleanup(func() { testCredentials.Delete(id) })
+}
+
+func testCredential(t *testing.T, h *libraryHost, name string) string {
+	t.Helper()
+	if value, ok := testCredentials.Load(testIdentity{h, name}); ok {
+		return value.(string)
+	}
+	code := testPairCode(t, h, name)
+	srv := httptest.NewServer(h.hostdWS())
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Pair " + code}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	var pair struct{ Type, Name, Credential string }
+	if err := wsjson.Read(ctx, conn, &pair); err != nil || pair.Type != "paired" || pair.Name != name || pair.Credential == "" {
+		t.Fatal("bad enrollment", err)
+	}
+	rememberTestKey(t, h, name, pair.Credential)
+	return pair.Credential
+}
 
 func dialTestHost(t *testing.T, h *libraryHost, name string) *websocket.Conn {
 	t.Helper()
@@ -30,7 +75,6 @@ func dialTestHost(t *testing.T, h *libraryHost, name string) *websocket.Conn {
 
 func dialTestVersion(t *testing.T, h *libraryHost, name, version string) *websocket.Conn {
 	t.Helper()
-	t.Setenv("WUWEI_HOSTD_TOKEN", testHostdKey)
 	handler := h.hostdWS()
 	done := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +84,7 @@ func dialTestVersion(t *testing.T, h *libraryHost, name, version string) *websoc
 	t.Cleanup(server.Close)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + testHostdKey}}})
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + testCredential(t, h, name)}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,17 +142,20 @@ func testWSHost(t *testing.T, h *libraryHost, name string, respond func(acp.WSFr
 
 func TestHostdWSAccess(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("WUWEI_HOSTD_TOKEN", "")
-	token := loadOrCreateHostdToken(dir)
-	if token == "" || loadOrCreateHostdToken(dir) != token || token == loadOrCreateMCPToken(dir) {
-		t.Fatal("expected stable separate hostd credential")
-	}
-	if info, err := os.Stat(filepath.Join(dir, "hostd_token")); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
-		t.Fatal("hostd token permissions", err)
-	}
 	h := &libraryHost{ctx: t.Context(), data: dir}
+	stale := testPairCode(t, h, "demo")
+	token := testCredential(t, h, "demo")
+	if info, err := os.Stat(filepath.Join(dir, "hostd-identities.json")); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
+		t.Fatal("credential store permissions", err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, "hostd-identities.json")); err != nil || bytes.Contains(raw, []byte(token)) {
+		t.Fatal("plain credential in registry")
+	}
+	if raw, _ := json.Marshal(h.mcpStatus()); bytes.Contains(raw, []byte(token)) || bytes.Contains(raw, []byte("digest")) {
+		t.Fatal("authorization in status")
+	}
 	ws := h.hostdWS()
-	for _, tc := range []struct{ auth, suffix string }{{"", ""}, {"Bearer bad", ""}, {"Bearer " + token, "?token=bad"}} {
+	for _, tc := range []struct{ auth, suffix string }{{"", ""}, {"Bearer bad", ""}, {"Pair " + stale, ""}, {"Bearer " + token, "?token=bad"}} {
 		r := httptest.NewRequest("GET", "/api/hostd/ws"+tc.suffix, nil)
 		r.Header.Set("Authorization", tc.auth)
 		rec := httptest.NewRecorder()
@@ -192,7 +239,6 @@ func TestHostdWSRust(t *testing.T) {
 	h := testLibrary(t, map[string]string{"Note.md": "# Note\n"}, "", false)
 	root, home := h.current.root, t.TempDir()
 	hc := buildWuweiHerdrPeer(t)
-	t.Setenv("WUWEI_HOSTD_TOKEN", testHostdKey)
 	t.Setenv("WUWEI_HOSTD_DISABLE", "1")
 	t.Setenv("WUWEI_HERDR_BIN", filepath.Join(home, "missing"))
 	t.Setenv("WUWEI_TEST_HERDR_STATE", home)
@@ -201,13 +247,9 @@ func TestHostdWSRust(t *testing.T) {
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
-	key := filepath.Join(home, "hostd_token")
-	if err := os.WriteFile(key, []byte(testHostdKey+"\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
 	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, bin, "connect-ws", "--hc", hc, "--server", "ws"+strings.TrimPrefix(srv.URL, "http")+"/api/hostd/ws", "--name", "demo", "--mcp-port", "0", "--token-file", key)
-	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "CODEX_HOME="+home, "WUWEI_HOSTD_TOKEN=")
+	cmd := exec.CommandContext(ctx, bin, "connect-ws", "--hc", hc, "--server", "ws"+strings.TrimPrefix(srv.URL, "http")+"/api/hostd/ws", "--pair", testPairCode(t, h, "demo"), "--mcp-port", "0")
+	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "CODEX_HOME="+home, "LOCALAPPDATA="+home)
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -230,6 +272,25 @@ func TestHostdWSRust(t *testing.T) {
 		t.Fatalf("status %+v", status)
 	}
 	m := status.Clients[0]
+	path := filepath.Join(home, ".config", "wuwei", "hostd-service.json")
+	if runtime.GOOS == "windows" {
+		path = filepath.Join(home, "Wuwei", "hostd-service.json")
+	}
+	var cfg struct{ Credential string }
+	if raw, err := os.ReadFile(path); err != nil || json.Unmarshal(raw, &cfg) != nil || cfg.Credential == "" {
+		t.Fatal("missing client credential", err)
+	}
+	testHostdKey := cfg.Credential
+	rememberTestKey(t, h, "demo", testHostdKey)
+	for start := time.Now(); ; time.Sleep(25 * time.Millisecond) {
+		peers := h.hostdHub.Machines()
+		if len(peers) == 1 && peers[0].Metrics != nil && peers[0].Metrics.SampleMS > 0 && peers[0].Metrics.MemoryTotal > 0 && len(peers[0].Metrics.Agents) == 3 {
+			break
+		}
+		if time.Since(start) > 6*time.Second {
+			t.Fatal("missing telemetry")
+		}
+	}
 	doctor := ServiceRequest{Name: m.Name, ConnectedMS: m.ConnectedMS, Action: "doctor"}
 	report, err := h.service(ctx, doctor)
 	if err != nil || !m.CanManage || !report.WS || !report.MCP || !report.Herdr || report.PID != cmd.Process.Pid {
@@ -493,7 +554,6 @@ func TestHostdWSEmbedded(t *testing.T) {
 		}
 		bin = isolated
 	}
-	t.Setenv("WUWEI_HOSTD_TOKEN", testHostdKey)
 	t.Setenv("WUWEI_HOSTD_DISABLE", "1")
 	t.Setenv("WUWEI_HERDR_BIN", filepath.Join(home, "no-local-core"))
 	h := testLibrary(t, nil, "", false)
@@ -502,8 +562,8 @@ func TestHostdWSEmbedded(t *testing.T) {
 	env := []string{"PATH=/usr/bin:/bin", "HOME=" + home, "SHELL=/bin/sh", "TERM=xterm-256color", "HC_SESSION=test", "HC_SOCKET=" + filepath.Join(home, "core.sock"), "XDG_CONFIG_HOME=" + home, "XDG_STATE_HOME=" + home}
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "connect-ws", "--server", "ws"+strings.TrimPrefix(server.URL, "http")+"/api/hostd/ws", "--name", "live", "--mcp-port", "0")
-	cmd.Env = append(env, "WUWEI_HOSTD_TOKEN="+testHostdKey)
+	cmd := exec.CommandContext(ctx, bin, "connect-ws", "--server", "ws"+strings.TrimPrefix(server.URL, "http")+"/api/hostd/ws", "--pair", testPairCode(t, h, "live"), "--mcp-port", "0")
+	cmd.Env = env
 	cmd.Dir = home
 	var log bytes.Buffer
 	cmd.Stderr = &log

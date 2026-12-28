@@ -4,8 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
+	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -149,7 +155,6 @@ func TestHostdWSUpgradeCLI(t *testing.T) {
 		t.Skip("requires a Unix test hostd")
 	}
 	h := testLibrary(t, nil, "", false)
-	t.Setenv("WUWEI_HOSTD_TOKEN", testHostdKey)
 	server := httptest.NewServer(h.hostdWS())
 	defer server.Close()
 	dir := t.TempDir()
@@ -170,9 +175,15 @@ func TestHostdWSUpgradeCLI(t *testing.T) {
 	} else if arch == "amd64" {
 		arch = "x86_64"
 	}
+	t.Setenv("HOME", dir)
+	pair := exec.CommandContext(t.Context(), exe, "pair", "--server", "ws"+strings.TrimPrefix(server.URL, "http")+"/api/hostd/ws", "--pair", "-")
+	pair.Stdin = strings.NewReader(testPairCode(t, h, "cli") + "\n")
+	if out, err := pair.CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
 	invoke := func(success bool, opts ...string) string {
 		t.Helper()
-		args := append([]string{"upgrade", "--server", "ws" + strings.TrimPrefix(server.URL, "http") + "/api/hostd/ws"}, opts...)
+		args := append([]string{"upgrade"}, opts...)
 		out, err := exec.CommandContext(t.Context(), exe, args...).CombinedOutput()
 		if (err == nil) != success {
 			t.Fatal(err, string(out))
@@ -220,6 +231,47 @@ func TestHostdWSUpgradeCLI(t *testing.T) {
 	}
 }
 
+// Issue a private, IP-addressed test endpoint. Both the control connection
+// and the separate download must use the CA saved at pairing time.
+func testDirectWS(t *testing.T, h *libraryHost) (string, string) {
+	t.Helper()
+	rootKey, rootSecret, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "hostd test root"}, IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(nil, root, root, rootKey, rootSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca := filepath.Join(h.data, "hostd-direct.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	key, secret, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}, NotBefore: root.NotBefore, NotAfter: root.NotAfter, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	cert, err := x509.CreateCertificate(nil, leaf, root, key, rootSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(h.hostdWS())
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{cert}, PrivateKey: secret}}}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	endpoint := "wss" + strings.TrimPrefix(srv.URL, "https") + "/api/hostd/ws"
+	raw, _ := json.Marshal(map[string]any{"server": endpoint, "ca": true})
+	if err := os.WriteFile(filepath.Join(h.data, "hostd-direct.json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if cfg := h.installers(); cfg.DirectServer != endpoint || !cfg.DirectCA {
+		t.Fatal("missing direct endpoint")
+	}
+	return endpoint, ca
+}
+
 // The live connector reports byte progress over its control socket while
 // the signed binary arrives over a separate WS connection.
 func TestHostdWSRustUpgradeProgress(t *testing.T) {
@@ -237,11 +289,9 @@ func TestHostdWSRustUpgradeProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := testLibrary(t, nil, "", false)
-	t.Setenv("WUWEI_HOSTD_TOKEN", testHostdKey)
 	t.Setenv("WUWEI_TEST_HERDR_STATE", home)
 	t.Setenv("WUWEI_TEST_HERDR_VAULT", home)
-	srv := httptest.NewServer(h.hostdWS())
-	defer srv.Close()
+	endpoint, ca := testDirectWS(t, h)
 	osName, arch := runtime.GOOS, runtime.GOARCH
 	if osName == "darwin" {
 		osName = "macos"
@@ -259,7 +309,7 @@ func TestHostdWSRustUpgradeProgress(t *testing.T) {
 	hc := buildWuweiHerdrPeer(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, exe, "connect-ws", "--server", "ws"+strings.TrimPrefix(srv.URL, "http"), "--name", "test-progress", "--hc", hc, "--mcp-port", "0")
+	cmd := exec.CommandContext(ctx, exe, "connect-ws", "--server", endpoint, "--ca", ca, "--pair", testPairCode(t, h, "test-progress"), "--hc", hc, "--mcp-port", "0")
 	cmd.Env = append(os.Environ(), "HOME="+home)
 	if err = cmd.Start(); err != nil {
 		t.Fatal(err)

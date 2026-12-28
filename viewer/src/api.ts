@@ -1,4 +1,4 @@
-import type {DeviceRequest, HerdrInboxItem, SkillRequest, SkillResult, ServiceReport, ServiceRequest, UpgradeRequest} from './mygo'
+import type {HostdInstallers, PairCode, PairRequest, DeviceRequest, HerdrInboxItem, SkillRequest, SkillResult, ServiceReport, ServiceRequest, UpgradeRequest} from './mygo'
 import {tr} from './i18n.ts'
 import {selectedModel} from './agentModels.ts'
 import {isMyGo} from 'mygo-runtime'
@@ -289,6 +289,9 @@ export const agentApi = {
   mcpStatus: () => native ? Desktop.mcpStatus() : request<MCPStatusSnapshot>('/api/mcp/status'),
   hostdService: (req: ServiceRequest) => native ? Desktop.hostdService(req) : webPost<ServiceReport>('hostd/service', req),
   upgradeDevices: (req: UpgradeRequest) => native ? Desktop.upgradeDevices(req) : webPost<MCPStatusSnapshot>('hostd/upgrade', req),
+  pairDevice: (req: PairRequest) => native ? Desktop.pairDevice(req) : webPost<PairCode>('hostd/pair', req),
+  installers: () => native ? Desktop.installers() : request<HostdInstallers>('/api/hostd/installers'),
+  installerURL: (platform: string) => WUWEI_API_ORIGIN + '/api/hostd/download/' + encodeURIComponent(platform),
   updateDevice: (req: DeviceRequest) => native ? Desktop.updateDevice(req) : webPost<MCPStatusSnapshot>('hostd/devices', req),
   probeHTTPMCP: (client: string, machine: string) => webPost<{status: string}>('mcp/probe', {client, machine}),
   installHTTPMCP: (client: string, machine = '') =>

@@ -102,6 +102,10 @@
 .mobile-row[data-unread=true] strong::before{content:"";vertical-align:middle;color:var(--accent);margin-right:8px}
 .mobile-info,.mobile-reader{padding:16px;overflow-wrap:anywhere}
 .mobile-info .mobile-meta{flex-wrap:wrap}
+.mobile-machine-status :is(.device-manager button,.device-manager input,.device-manager select,.device-manager a,.machine-totals button){min-height:36px}
+.mobile-machine-status .device-manager{padding-top:0}
+.mobile-machine-status .device-form input{font-size:16px}
+.mobile-machine-status .device-manager p{margin:0}
 .mobile-machine-status .machine-group{padding-top:20px}
 .mobile-machine-status .machine-open{min-height:36px}
 .mobile-machine-status .machine-totals{padding-top:0}

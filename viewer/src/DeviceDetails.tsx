@@ -6,7 +6,7 @@ import type {DeviceUpgrade, DeviceRequest, UpgradeRequest, UpgradeTarget} from '
 import {versionCounts} from './machineModel'
 import {Modal} from './Search'
 
-function useDeviceUpdate<T extends DeviceRequest | UpgradeRequest>(mutationFn: (req: T) => Promise<MCPStatusSnapshot>) {
+export function useDeviceUpdate<T extends DeviceRequest | UpgradeRequest>(mutationFn: (req: T) => Promise<MCPStatusSnapshot>) {
   const cache = useQueryClient()
   const filter = {queryKey: ['mcp-status']}
   return useMutation({

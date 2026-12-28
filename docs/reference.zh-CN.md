@@ -248,25 +248,38 @@ Wuwei 内置可自定义的 Neovim 风格键位体系、实时 **which-key** 提
 
 升级时请同时更新 Wuwei 和 `wuwei-hostd`。服务端本机使用 v2 回环接口，其他机器只通过 WebSocket 连接。
 
-1. 例如运行 `wuwei -root /srv/notes -data /srv/wuwei -port 4317`。服务端从 `WUWEI_HOSTD_TOKEN` 读取连接令牌，未设置时自动生成 `/srv/wuwei/hostd_token`。这是 `-data` 目录中的私有文件，和 MCP 访问令牌分开保存。
-2. 在受信任的网络入口上，将 `wss://notes.example/api/hostd/ws` 转发到 `http://127.0.0.1:4317/api/hostd/ws`，保留 WebSocket Upgrade 和 Authorization 请求头。只需开放这一路径。将连接令牌安全地放到客户端私有文件中。
-3. 在客户端运行下列命令，替换服务端地址、机器名和令牌路径。每个在线客户端使用唯一的机器名。新连接会替换同名旧连接。
+1. 在服务端启动 `wuwei -root /srv/notes -data /srv/wuwei -port 4317`。用受信任的网络入口提供管理页。将 `wss://notes.example/api/hostd/ws` 转发到 `http://127.0.0.1:4317/api/hostd/ws`，保留 WebSocket Upgrade 和 Authorization 请求头。
+2. 在网页「设置 → 机器与终端 → 设备管理 → 添加设备」选择连接方式和新机器的操作系统。手机上从顶部在线数量进入「设备管理」。下载对应的签名版本，将 ZIP 安全传给新机器。Windows 原生程序和 WSL 分别使用 Windows 和 Linux 包。
+3. 填写唯一机器名和本地 MCP 端口，点击「生成安装命令」。在新机器的解压目录运行命令。配对码仅可使用一次，5 分钟后失效。同名重新生成会使之前的码失效。要避免配对码进入命令历史，可使用下列命令，随后粘贴配对码并按回车。Windows PowerShell 用 `.\wuwei-hostd.exe`。
 
 ```sh
-wuwei-hostd install --server wss://notes.example/api/hostd/ws --name devbox --token-file ./hostd_token
+./wuwei-hostd install --server wss://notes.example/api/hostd/ws --pair -
+./wuwei-hostd doctor
 ```
+
+#### 直连服务端
+
+新机器只需能连接服务端的 WSS 地址。管理员在受信任的网络内下载 ZIP、签发配对码。公网入口只转发设备 WebSocket 路径，其他路径一律拒绝。管理页、安装包、MCP 和配对码签发接口都留在内网。
+
+已有公开受信任的 HTTPS 证书时，在服务端数据目录的 `hostd-direct.json` 写入 `{"server":"wss://notes.example/api/hostd/ws"}`。使用 IP 直连和私有 CA 时，可参考 [独立 Caddy 入口](../examples/hostd-direct.Caddyfile)。指定公网 IP、绑定网卡的地址和本地 Wuwei 端口，使用单独的状态目录。证书必须包含客户端连接的 IP。将公开的根证书保存到 `<data>/hostd-direct.pem`，配置为 `{"server":"wss://192.0.2.1/api/hostd/ws","ca":true}`，把示例 IP 替换为实际地址。私钥保留在 TLS 服务中。
+
+管理页选择「直连服务端」后，安装命令会按配置加入 `--ca wuwei-hostd-ca.pem`。该根证书随 ZIP 分发，仅用于此设备与该服务端之间的配对、连接和升级。安装包不含配对码或设备凭据。
+
+#### 安装和管理
 
 先将程序放到当前用户可写的固定目录，例如 macOS 或 Linux 的 `~/.local/bin`。安装命令直接注册当前程序的绝对路径并启动，重新安装会更新配置。macOS 使用 launchd，Linux 和启用 systemd 的 WSL 使用用户服务，Windows 使用当前用户的登录计划任务。只在客户端执行安装，服务端本机的 hostd 由 Wuwei 启动。
 
 | 客户端命令 | 作用 |
 | --- | --- |
 | `wuwei-hostd status` | 查看服务管理器、进程、WS、Herdr 和本地 MCP 状态。 |
-| `wuwei-hostd doctor` | 检查连接与 Herdr 响应、MCP 监听、令牌文件、升级公钥和当前环境的工具。如果核心连接异常，退出码为 1。 |
+| `wuwei-hostd doctor` | 检查连接与 Herdr 响应、MCP 监听、设备凭据、升级公钥和当前环境的工具。如果核心连接异常，退出码为 1。 |
 | `wuwei-hostd logs --lines 40` | 读取最近的连接与更新事件。用户服务最多保留 200 条，日志不含终端内容、命令或令牌。 |
 | `wuwei-hostd start`、`stop`、`restart` | 启动、停止或重启 WS 连接服务，已有 Herdr 终端继续运行。 |
-| `wuwei-hostd uninstall` | 删除用户服务和服务配置，保留程序、公钥与令牌文件。 |
+| `wuwei-hostd uninstall` | 删除用户服务和本地设备凭据。退役设备时也请在服务端撤销授权。 |
 
-安装要求 `--token-file` 和固定的本地 MCP 端口。配置文件只记录令牌文件路径。macOS 和 Linux 的服务配置及事件保存在 `~/.config/wuwei/`，Windows 保存在 `%LOCALAPPDATA%\Wuwei`。临时调试可将 `install` 改为 `connect-ws` 前台运行，避免与已安装服务重名或占用相同端口。
+安装需要固定的本地 MCP 端口。macOS 和 Linux 的服务配置及事件保存在 `~/.config/wuwei/`，Windows 保存在 `%LOCALAPPDATA%\Wuwei`。请保护 `hostd-service.json`，其中含有本机独立的凭据。仅配对可用 `pair` 代替 `install`，随后直接运行 `wuwei-hostd install` 安装服务。前台调试使用 `connect-ws`，避免与已安装服务重名或占用相同端口。
+
+服务端在 `hostd-identities.json` 存储授权摘要及设备资料。编辑显示名、分组和备注不会改变终端地址。禁用会断开连接并阻止升级，重新启用后客户端会自动重连。撤销后需重新配对。设备管理页约每 10 秒更新 CPU、内存、磁盘、断线次数、Herdr 终端及代理进程统计。仅在连接期间保留最新一份采样。无法从安装目录或包信息识别版本时仅显示安装状态。
 
 在「设置 → 机器与终端」查看服务端和 WS 客户端。活动终端总数包括未关联知识库的终端，“当前知识库”只统计本库的活动终端。选择机器名可按机器筛选会话，点击 MCP 端口可打开该机器的接入设置。手机上点击顶部在线数量即可查看设备并筛选会话。
 
@@ -288,7 +301,7 @@ go run ./cmd/hostd-release -init -key ~/.config/wuwei/hostd-release.key
 go run ./cmd/hostd-release -key ~/.config/wuwei/hostd-release.key -dir ./dist-hostd
 ```
 
-设备连接成功后，可直接运行 `wuwei-hostd upgrade --check` 查看签名版本，或 `wuwei-hostd upgrade` 进行安装。首次使用时可传 `--server wss://notes.example/api/hostd/ws --token-file ./hostd_token`。连接进程在程序旁的 `wuwei-hostd.source.json` 只保存服务端地址和令牌文件路径。若使用环境变量，命令行也需提供 `WUWEI_HOSTD_TOKEN`。
+配对后，运行 `wuwei-hostd upgrade --check` 查看签名版本，或 `wuwei-hostd upgrade` 安装。两条命令都使用已保存的设备凭据。
 
 升级使用相同的 WS 入口，要求 WSS 或本机回环连接。客户端拒绝降级、平台不匹配、签名或 SHA-256 错误的包，并在替换前运行新程序的 `--version`。命令行安装后，运行中的连接进程会检查签名安装记录并重新连接。
 
@@ -894,9 +907,12 @@ flowchart TD
 | `GET /api/status` | 查看当前库、索引状态、修订号、错误和向量覆盖。`watchError` 记录文件监听错误。 |
 | `GET /api/events` | 通过 SSE 订阅索引更新和 `agent` 事件。 |
 | `GET /api/mcp/status` | 查看服务端 MCP 状态、在线客户端、离线记录和版本设置。 |
+| `GET /api/hostd/installers` | 查看已签名的可用平台、版本和直连设置。 |
+| `GET /api/hostd/download/{platform}` | 下载当前目标版本 ZIP，包含程序、公钥和按需配置的 CA 根证书。 |
+| `POST /api/hostd/pair` | 提交唯一的 `name`，签发 5 分钟有效的一次性配对码。 |
 | `POST /api/hostd/service` | 指定 `name`、`connected_ms` 和 `action`。支持 `doctor`、`logs`、`restart`。 |
 | `POST /api/hostd/upgrade` | 传入 `devices` 数组，每项包含 `name`、`connected_ms`、`version`、`sha256`。在 `GET /api/mcp/status` 查看进度。 |
-| `POST /api/hostd/devices` | 设置目标版本（`action=version`，`version` 留空恢复默认），或移除离线记录（`action=forget`，需提供 `name` 和 `last_seen_ms`）。 |
+| `POST /api/hostd/devices` | 指定 `device_id`，使用 `action=profile` 更新 `label/group/note`，或使用 `disable/enable/revoke` 管理授权。设置目标版本（`action=version`，`version` 留空恢复默认），或移除离线记录（`action=forget`，需提供 `name` 和 `last_seen_ms`）。 |
 | `POST /api/mcp/probe` | 提交 `client` 和 `machine` 检查 Wuwei 接入。服务端使用空机器名。只返回状态，不修改配置。 |
 | `POST /api/mcp/install` | 为目标机器上的指定应用写入 Wuwei MCP 配置。 |
 | `POST /api/agent/skills` | 选择 `machine`、`client` 和 `action`，列出、预览、安装、同步、移除或恢复 Skill。服务端用空机器名。同步需要指定来源及两端的版本。 |

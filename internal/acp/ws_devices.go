@@ -34,6 +34,7 @@ type deviceFile struct {
 
 type DeviceSnapshot struct {
 	Clients, Offline []HerdrMachine
+	Devices          []DeviceProfile
 	Target           string
 	Warning          bool
 }
@@ -43,6 +44,7 @@ type DeviceSnapshot struct {
 func (h *WSHub) TrackDevices(dir string) {
 	d := &h.devices
 	d.once.Do(func() {
+		h.registry.load(dir)
 		if dir == "" {
 			return
 		}
@@ -87,7 +89,7 @@ func validTarget(v string) bool {
 
 // Keep a whitelist of metadata. No port, connection state, RTT or session data.
 func offlineMachine(m HerdrMachine) HerdrMachine {
-	return HerdrMachine{Name: m.Name, Host: m.Host, OS: m.OS, Arch: m.Arch,
+	return HerdrMachine{DeviceID: m.DeviceID, Name: m.Name, Host: m.Host, OS: m.OS, Arch: m.Arch,
 		HostdVersion: m.HostdVersion, Version: m.Version, LastSeenMS: m.LastSeenMS,
 		Transport: "ws", State: "disconnected"}
 }
@@ -103,7 +105,7 @@ func (h *WSHub) DeviceSnapshot() DeviceSnapshot {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	d := &h.devices
-	s := DeviceSnapshot{Clients: make([]HerdrMachine, 0, len(h.peers)), Target: d.target, Warning: d.loadFailed || d.saveFailed.Load()}
+	s := DeviceSnapshot{Devices: h.registry.list(), Clients: make([]HerdrMachine, 0, len(h.peers)), Target: d.target, Warning: h.registry.failed || d.loadFailed || d.saveFailed.Load()}
 	for _, p := range h.peers {
 		s.Clients = append(s.Clients, p.status())
 	}
@@ -156,6 +158,10 @@ func writeDeviceFile(path string, s DeviceSnapshot) error {
 		state.Machines = append(state.Machines, offlineMachine(m))
 	}
 	state.Machines = append(state.Machines, s.Offline...)
+	return writePrivateJSON(path, state)
+}
+
+func writePrivateJSON(path string, state any) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err

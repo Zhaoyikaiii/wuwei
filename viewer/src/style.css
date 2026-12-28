@@ -2032,7 +2032,7 @@ mark.note-find-hit[data-current=true]{background:var(--accent);color:var(--paper
 .machine-heading .text-button{padding:0 4px;min-height:28px;font-weight:400;color:var(--text);gap:4px}
 .machine-heading .icon,.machine-list .icon{width:14px;height:14px;flex:none}
 .machine-list{min-width:0;color:var(--text);font-size:13px;font-variant-numeric:tabular-nums}
-.machine-list code,.agent-mcp-destination code,.machine-setup code,.machine-setup input{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.machine-list code,.agent-mcp-destination code{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .machine-totals{flex-wrap:wrap;gap:4px 12px;line-height:20px;padding:4px 0}
 .machine-totals strong{font-weight:500;color:var(--ink)}
 .machine-totals span,.machine-group span,.machine-meta{color:var(--muted);font-size:12px}
@@ -2109,11 +2109,34 @@ mark.note-find-hit[data-current=true]{background:var(--accent);color:var(--paper
 .device-versions form p{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
 .device-versions form input{flex:1;min-width:0;height:30px;padding:0 8px;font-size:13px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:var(--r-xs)}
 .device-versions form .text-button{justify-self:start;min-height:28px;padding-inline:0;overflow-wrap:anywhere}
-.machine-setup>div,.agent-mcp-destination{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
-.machine-setup>div,.machine-diagnostics .host-monitor-panel{padding-bottom:12px}
-.machine-setup code{overflow-wrap:anywhere;font-size:12px;color:var(--text);user-select:all;padding:8px;background:var(--soft);border-radius:var(--r-xs)}
-.machine-setup button{justify-self:start}
-.machine-setup p[role=alert]{color:var(--danger)}
+.agent-mcp-destination{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
+.machine-totals button,.managed-device .device-bar button,.device-heading .primary-button{margin-left:auto}
+.device-manager{min-width:0;overflow-wrap:anywhere;padding:8px 0 12px}
+.device-manager p,.device-manager time,.device-manager .device-bar>span,.device-address{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
+.device-manager time,.device-manager input:not([type=search]){font-family:var(--mono);font-variant-numeric:tabular-nums}
+.device-manager strong{font-weight:600;color:var(--ink);letter-spacing:-.015em}
+.device-bar,.device-stats{display:flex;align-items:center;flex-wrap:wrap;min-width:0;gap:4px 8px}
+.device-heading{padding:0 0 12px}
+.device-manager .text-button{min-height:28px;padding:0 4px;gap:4px}
+.device-heading .text-button{padding-left:0}
+.device-manager input,.device-manager select{width:100%;min-width:0;height:32px;padding:0 8px;font-size:13px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:var(--r-xs)}
+.device-form,.device-form fieldset,.pair-command{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;margin:0;padding:0;border:0}
+.device-form fieldset:disabled input,.device-form fieldset:disabled select{color:var(--muted)}
+.device-form fieldset>a,.device-form>button,.pair-command>button{justify-self:start;text-decoration:none}
+.device-manager .device-form label{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:4px;min-width:0;line-height:20px;color:var(--text);font-size:13px}
+.device-form .device-inputs{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:12px;min-width:0}
+.device-form .device-bar{gap:8px 12px;padding:4px 0}
+.device-manager [data-danger]{color:var(--danger)}
+.device-form .device-access,.pair-command{border-top:1px solid var(--line);margin-top:4px;padding-top:12px}
+.pair-command>code{user-select:all;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.6;font-size:12px;padding:8px;background:var(--soft);border-radius:var(--r-xs)}
+.managed-device{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:8px 0;border-bottom:1px solid var(--line)}
+.managed-device .device-bar{flex-wrap:nowrap}
+.managed-device .device-bar strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.managed-device .device-bar>span,.managed-device .device-bar button{flex:none}
+.device-stats{gap:4px 12px;font-size:12px;padding:4px 0;color:var(--muted)}
+.device-stats code{color:var(--ink)}
+.device-agent{display:contents}
+.machine-diagnostics .host-monitor-panel{padding-bottom:12px}
 .agent-mcp-destination strong{font-weight:500;overflow-wrap:anywhere}
 .agent-mcp-destination code{font-size:12px;user-select:all;overflow-wrap:anywhere}
 .herdr-hub-summary{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--ink)}

@@ -1,9 +1,9 @@
 import {useEffect, useState} from 'react'
 import {useMutation, useQuery} from '@tanstack/react-query'
-import {agentApi, copyText, native, type HerdrInfo, type HerdrMachine} from './api'
+import {agentApi, type HerdrInfo, type HerdrMachine} from './api'
 import {BatchUpgrade, DeviceDetails, ForgetDevice, UpgradeDevice, VersionSettings} from './DeviceDetails'
 import {ServiceDialog, type ServiceSelection} from './DeviceService'
-import {hostdEndpoint} from './hostApi'
+import {DeviceManager} from './DeviceManager'
 import {HostMonitorPanel} from './HostMonitorPanel'
 import {Icon} from './Icon'
 import type {useHerdrInbox} from './Inbox'
@@ -23,6 +23,7 @@ type Props = {
 
 export function MachineList({herdr, mcp, inbox, sessions, configure, skills}: Props) {
   const {snapshot, connected, error} = mcp
+  const [manage, setManage] = useState(false)
   const [service, setService] = useState<ServiceSelection>()
   const server = herdr?.machines?.find(m => m.local)
   const clients = snapshot?.clients || []
@@ -33,6 +34,7 @@ export function MachineList({herdr, mcp, inbox, sessions, configure, skills}: Pr
   function row(m: HerdrMachine | undefined, isServer: boolean, missing = false) {
     const id = isServer ? '' : m!.name
     const name = m?.name || herdr?.core_name || tr('服务端')
+    const alias = m?.device_id && snapshot?.devices?.find(d => d.device_id === m.device_id)?.label
     const label = isServer ? tr('服务端 · {0}', name) : tr('客户端 · {0}', name)
     const online = !missing && (isServer ? !!server || !!snapshot : m?.state === 'connected')
     const state = error ? tr('连接状态未知') : !snapshot ? tr('正在读取状态…') : online ? tr('已连接') : tr('已断开')
@@ -50,7 +52,7 @@ export function MachineList({herdr, mcp, inbox, sessions, configure, skills}: Pr
       <button type="button" className="machine-open" title={title} aria-label={tr('查看 {0} 的会话', name)}
         disabled={!available} onClick={() => sessions(id)}>
         <i className="mcp-dot" data-tone={active ? 'ok' : 'off'} />
-        <code>{name}</code>
+        <code>{alias ? alias + ' · ' + name : name}</code>
         <span>{available ? tr('{0} 个活动终端', counts.machines.get(id) || 0) : status}</span>
         {available && <Icon name="right" />}
       </button>
@@ -73,10 +75,12 @@ export function MachineList({herdr, mcp, inbox, sessions, configure, skills}: Pr
       {offer && m && <UpgradeDevice key={[m.connected_ms, offer.version, offer.sha256].join('/')} machine={m} offer={offer} />}
     </div>
   }
+  if (manage) return <DeviceManager mcp={mcp} close={() => setManage(false)} />
   return <div className="machine-list">
-    {counts && <div className="machine-totals">
-      <strong>{tr('{0} 个活动终端', counts.live)}</strong><span>{tr('当前知识库 {0} 个', counts.current)}</span>
-    </div>}
+    <div className="machine-totals">
+      {counts && <><strong>{tr('{0} 个活动终端', counts.live)}</strong><span>{tr('当前知识库 {0} 个', counts.current)}</span></>}
+      <button type="button" className="plain-button" onClick={() => setManage(true)}>{tr('设备管理')}<Icon name="right" /></button>
+    </div>
     {error && <p role="alert">{error}</p>}
     {inbox?.query.isError && <p role="alert">{tr('无法读取 Herdr 终端')}</p>}
     <div className="machine-group"><strong>{tr('服务端')}</strong><span>{tr('知识库在此写入')}</span></div>
@@ -95,31 +99,6 @@ export function MachineList({herdr, mcp, inbox, sessions, configure, skills}: Pr
   </div>
 }
 
-function ConnectClient({mcp}: Pick<Props, 'mcp'>) {
-  const endpoint = native ? '' : hostdEndpoint()
-  const [name, setName] = useState('devbox')
-  const copy = useMutation({mutationFn: copyText})
-  const valid = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$/.test(name) && !['local', '__local__'].includes(name)
-  const taken = mcp.snapshot?.clients.some(c => c.name === name)
-  const command = 'wuwei-hostd install --server ' + (endpoint || 'wss://server.example/api/hostd/ws') +
-    ' --name ' + (valid ? name : 'devbox') + ' --token-file ./hostd_token'
-  return <details className="machine-setup">
-    <summary>{tr('接入新客户端')}</summary>
-    <div>
-      <p>{tr('把服务端的 hostd_token 安全地放到客户端，在该文件所在目录运行命令。')}</p>
-      <label>{tr('机器名')}<input value={name} maxLength={64} spellCheck={false}
-        onChange={e => {setName(e.target.value); copy.reset()}} /></label>
-      {!valid ? <p role="alert">{tr('请使用字母、数字或下划线开头的有效机器名')}</p> :
-        taken && <p role="alert">{tr('这台机器已在线，请使用其他名称')}</p>}
-      {mcp.snapshot?.offline?.some(m => m.name === name) && <p>{tr('连接后会更新同名设备的离线记录。')}</p>}
-      {!endpoint && <p>{tr('请将示例域名替换为服务端的 HTTPS 域名。')}</p>}
-      <code>{command}</code>
-      <button type="button" className="plain-button" disabled={!valid || taken || copy.isPending}
-        onClick={() => copy.mutate(command)}>{copy.isSuccess ? tr('已复制') : copy.error ? tr('复制失败') : tr('复制命令')}</button>
-    </div>
-  </details>
-}
-
 export function MachineSettings({root, refreshHerdr, ...props}: Props & {root: string; refreshHerdr: () => Promise<void>}) {
   const {mcp, inbox} = props
   const [diagnostics, setDiagnostics] = useState(false)
@@ -136,7 +115,6 @@ export function MachineSettings({root, refreshHerdr, ...props}: Props & {root: s
       </button>
     </div>
     <MachineList {...props} herdr={root ? props.herdr : empty.data} />
-    <ConnectClient mcp={mcp} />
     <details className="machine-diagnostics" onToggle={e => setDiagnostics(e.currentTarget.open)}>
       <summary>{tr('代理与实时事件')}</summary>
       {diagnostics && <HostMonitorPanel root={root} />}

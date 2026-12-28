@@ -23,8 +23,10 @@ mod platform;
 
 #[derive(clap::Subcommand)]
 pub enum Action {
-    /// Register and start this executable as a per-user WS client. Requires --token-file.
-    Install(Options),
+    /// Register and start this executable as a per-user WS client. Pair once with --server and --pair.
+    Install(Setup),
+    /// Pair with a server without starting the service.
+    Pair(Setup),
     /// Start the registered WS client.
     Start,
     /// Stop the WS client. Terminals stay running.
@@ -40,7 +42,7 @@ pub enum Action {
         #[arg(long,default_value_t=40,value_parser=clap::value_parser!(u16).range(1..=200))]
         lines: u16,
     },
-    /// Remove the per-user service and its settings. Keeps the binary and credentials.
+    /// Remove the per-user service and its settings. Removes the local device credential.
     Uninstall,
 }
 
@@ -83,39 +85,93 @@ pub fn options() -> Result<Options, String> {
     serde_json::from_slice(&data).map_err(|_| "invalid service settings, run install again".into())
 }
 
-async fn validate(opts: &mut Options) -> Result<(), String> {
-    opts.server = ws_client::server_url(&opts.server, opts.allow_insecure_ws)?;
-    opts.name = Some(ws_client::identity(opts)?.1);
-    if opts.mcp_port == 0 {
-        return Err("install requires a fixed --mcp-port".into());
+#[derive(clap::Args)]
+pub struct Setup {
+    /// WSS endpoint. Omit with --pair omitted to reuse an existing pairing.
+    #[arg(long, requires = "pair")]
+    server: Option<String>,
+    /// Single-use code from Devices. Use - to read it from stdin.
+    #[arg(long, requires = "server")]
+    pair: Option<String>,
+    /// Trust only this PEM root for a direct WSS connection.
+    #[arg(long, requires = "pair")]
+    ca: Option<PathBuf>,
+    /// Local MCP port. Defaults to 4318. Use 0 only in the foreground.
+    #[arg(long)]
+    mcp_port: Option<u16>,
+    #[arg(long)]
+    hc: Option<PathBuf>,
+}
+
+impl Setup {
+    pub async fn resolve(self, managed: bool) -> Result<Options, String> {
+        if managed && self.mcp_port == Some(0) {
+            return Err("install requires a fixed --mcp-port".into());
+        }
+        let hc = self
+            .hc
+            .map(|p| fs::canonicalize(p).map_err(|_| "cannot locate --hc"))
+            .transpose()?;
+        let mut opts = if let (Some(server), Some(mut code)) = (self.server, self.pair) {
+            let server = ws_client::server_url(&server)?;
+            if code == "-" {
+                code.clear();
+                std::io::stdin()
+                    .read_line(&mut code)
+                    .map_err(|_| "cannot read pairing code")?;
+            }
+            tokio::time::timeout(
+                Duration::from_secs(20),
+                ws_client::enroll(
+                    server,
+                    code.trim(),
+                    self.ca.as_deref(),
+                    self.mcp_port.unwrap_or(4318),
+                    hc.clone(),
+                ),
+            )
+            .await
+            .map_err(|_| "pairing timed out")??
+        } else {
+            options()?
+        };
+        opts.authorization()?;
+        if let Some(port) = self.mcp_port {
+            opts.mcp_port = port;
+        }
+        if managed && opts.mcp_port == 0 {
+            return Err("install requires a fixed --mcp-port".into());
+        }
+        if hc.is_some() {
+            opts.hc = hc;
+        }
+        let path = dir()?.join(CONFIG);
+        let data = serde_json::to_vec_pretty(&opts).map_err(|e| e.to_string())?;
+        if fs::read(&path).ok().as_ref() != Some(&data) {
+            write(&path, &data)?;
+        }
+        Ok(opts)
     }
-    let token = opts
-        .token_file
-        .as_mut()
-        .ok_or("install requires --token-file")?;
-    *token = std::path::absolute(&*token).map_err(|e| e.to_string())?;
-    ws_client::authorization(Some(token)).await?;
-    if let Some(hc) = &mut opts.hc {
-        *hc = fs::canonicalize(&*hc).map_err(|_| "cannot locate --hc")?;
-    }
-    Ok(())
 }
 
 pub async fn manage(action: Action) -> Result<(), String> {
     let config = dir()?.join(CONFIG);
     match action {
-        Action::Install(mut opts) => {
-            validate(&mut opts).await?;
+        Action::Pair(setup) => {
+            if setup.pair.is_none() {
+                return Err("pair requires --server and --pair".into());
+            }
+            let opts = setup.resolve(false).await?;
+            println!("Paired {} ({})", opts.name, opts.device_id);
+        }
+        Action::Install(setup) => {
+            let opts = setup.resolve(true).await?;
             let exe = env::current_exe().map_err(|e| e.to_string())?;
-            write(
-                &config,
-                &serde_json::to_vec_pretty(&opts).map_err(|e| e.to_string())?,
-            )?;
             platform::install(&exe)?;
             println!(
                 "Installed and started {} service for {}",
                 platform::NAME,
-                opts.name.unwrap_or_default()
+                opts.name
             );
         }
         Action::Uninstall => {
@@ -145,18 +201,14 @@ pub async fn manage(action: Action) -> Result<(), String> {
             let opts = options().ok();
             let running = platform::running()?;
             let mut report = json!({"manager":platform::NAME,"configured":opts.is_some(),"running":running,
-                "version":env!("CARGO_PKG_VERSION"),"name":opts.as_ref().and_then(|o|o.name.as_deref()),
+                "version":env!("CARGO_PKG_VERSION"),"name":opts.as_ref().map(|o|&o.name),"device_id":opts.as_ref().map(|o|&o.device_id),
                 "mcp_port":opts.as_ref().map(|o|o.mcp_port)});
             if let Some(opts) = opts {
                 let health = probe(opts.mcp_port).await;
                 report["mcp"] = json!(health.is_some());
                 report["connector"] = json!(health);
                 if matches!(action, Action::Doctor) {
-                    report["token_file"] = json!(
-                        ws_client::authorization(opts.token_file.as_deref())
-                            .await
-                            .is_ok()
-                    );
+                    report["credential_valid"] = json!(opts.authorization().is_ok());
                     report["release_key"] = json!(crate::upgrade::key_ready());
                     report["tools"] = tools();
                 }
@@ -164,7 +216,7 @@ pub async fn manage(action: Action) -> Result<(), String> {
             println!("{}", serde_json::to_string_pretty(&report).unwrap());
             if matches!(action, Action::Doctor)
                 && (!running
-                    || report["token_file"] != true
+                    || report["credential_valid"] != true
                     || report["connector"]["ws"] != true
                     || report["connector"]["herdr"] != true)
             {
@@ -279,7 +331,8 @@ pub(crate) struct Health {
 pub(crate) struct Monitor {
     pub journal: Journal,
     pub rpc: Mutex<Weak<Rpc>>,
-    started: Instant,
+    pub started: Instant,
+    pub disconnects: std::sync::atomic::AtomicU32,
 }
 impl Monitor {
     pub fn new(managed: bool) -> Arc<Self> {
@@ -287,6 +340,7 @@ impl Monitor {
             journal: Journal::new(managed),
             rpc: Mutex::default(),
             started: Instant::now(),
+            disconnects: Default::default(),
         })
     }
     pub async fn health(&self, ws: bool) -> Health {
@@ -348,32 +402,19 @@ mod tests {
         assert!(matches!(log.tail(1)[0].event, Event::Connected));
     }
     #[tokio::test]
-    async fn service_requires_a_file_and_fixed_port() {
-        let mut opts = Options {
-            server: "ws://localhost/ws".into(),
-            name: Some("mac".into()),
-            mcp_port: 4318,
-            token_file: None,
+    async fn install_requires_a_fixed_port_before_enrollment() {
+        let setup = Setup {
+            server: Some("ws://localhost/ws".into()),
+            pair: Some("bad".into()),
+            ca: None,
+            mcp_port: Some(0),
             hc: None,
-            allow_insecure_ws: false,
         };
+        assert!(setup.resolve(true).await.err().unwrap().contains("fixed"));
         assert!(
-            validate(&mut opts)
+            ws_client::enroll("ws://localhost".into(), "bad", None, 4318, None)
                 .await
-                .unwrap_err()
-                .contains("token-file")
-        );
-        let file = tempfile::NamedTempFile::new().unwrap();
-        fs::write(file.path(), "test-token-hidden").unwrap();
-        opts.token_file = Some(file.path().to_owned());
-        opts.mcp_port = 0;
-        assert!(validate(&mut opts).await.is_err());
-        opts.mcp_port = 4318;
-        validate(&mut opts).await.unwrap();
-        assert!(
-            !serde_json::to_string(&opts)
-                .unwrap()
-                .contains("test-token-hidden")
+                .is_err()
         );
     }
 }

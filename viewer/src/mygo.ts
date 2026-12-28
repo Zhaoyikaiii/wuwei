@@ -42,6 +42,12 @@ export interface AgentFileResult {
   backup?: string;
 }
 
+export interface AgentStats {
+  installed: boolean;
+  version?: string;
+  running: number;
+}
+
 /** AgentUsageSnapshot aggregates usage across all known Wuwei agent providers. */
 export interface AgentUsageSnapshot {
   checked_at: string;
@@ -224,7 +230,25 @@ export interface CreateRequest {
   content: string | null;
 }
 
+/**
+ * Name is the immutable routing prefix in existing terminal addresses.
+ * Label, group and notes are only for the server's device directory.
+ */
+export interface DeviceProfile {
+  device_id: string;
+  name: string;
+  label?: string;
+  group?: string;
+  note?: string;
+  disabled: boolean;
+  paired_ms: number;
+}
+
 export interface DeviceRequest {
+  device_id?: string;
+  label?: string;
+  group?: string;
+  note?: string;
   action: string;
   name?: string;
   last_seen_ms?: number;
@@ -410,6 +434,8 @@ export interface HerdrInboxItem {
 }
 
 export interface HerdrMachine {
+  device_id?: string;
+  metrics?: HostMetrics;
   transport: string;
   name: string;
   host?: string;
@@ -478,6 +504,34 @@ export interface HerdrWatchRequest {
   cols?: number;
   rows?: number;
   data?: string;
+}
+
+/**
+ * Only the latest sample belongs to a socket. No process arguments, paths,
+ * environment variables, terminal content or metrics history are persisted.
+ */
+export interface HostMetrics {
+  sample_ms: number;
+  cpu: number;
+  cores: number;
+  memory_used: number;
+  memory_total: number;
+  disk_free: number;
+  disk_total: number;
+  host_uptime: number;
+  uptime: number;
+  hostd_cpu: number;
+  hostd_memory: number;
+  disconnects: number;
+  terminals?: TerminalStats;
+  agents: Record<string, AgentStats>;
+}
+
+export interface HostdInstallers {
+  version: string;
+  platforms: string[];
+  direct_server?: string;
+  direct_ca?: boolean;
 }
 
 export interface InactiveNote {
@@ -575,6 +629,7 @@ export interface MCPInstallResult {
 }
 
 export interface MCPStatusSnapshot {
+  devices?: DeviceProfile[];
   available: boolean;
   port?: number;
   url?: string;
@@ -700,6 +755,16 @@ export interface PDFResponse {
 export interface PDFText {
   page: number;
   text: string;
+}
+
+export interface PairCode {
+  name: string;
+  code: string;
+  expires_ms: number;
+}
+
+export interface PairRequest {
+  name: string;
 }
 
 export interface ParentGroup {
@@ -1156,6 +1221,11 @@ export interface StartRequest {
   terminal?: string;
 }
 
+export interface TerminalStats {
+  live: number;
+  errors: number;
+}
+
 export interface ToolEvent {
   id: string;
   name?: string;
@@ -1546,6 +1616,7 @@ export const Desktop = {
   hostdService: bind<[ServiceRequest], ServiceReport>("Desktop.HostdService", (req: ServiceRequest) => [req]),
   installHTTPMCP: bind<[string, string], MCPInstallResult>("Desktop.InstallHTTPMCP", (clientID: string, machine: string) => [clientID, machine]),
   installMCP: bind<[string, string], MCPInstallResult>("Desktop.InstallMCP", (clientID: string, cli: string) => [clientID, cli]),
+  installers: bind<[], HostdInstallers>("Desktop.Installers", () => []),
   /**
    * Language returns the preference, which can differ from the displayed locale
    * when the user follows the system language.
@@ -1556,6 +1627,7 @@ export const Desktop = {
   manageAgentFiles: bind<[AgentFileRequest], AgentFileResult>("Desktop.ManageAgentFiles", (req: AgentFileRequest) => [req]),
   manageSkills: bind<[SkillRequest], SkillResult>("Desktop.ManageSkills", (req: SkillRequest) => [req]),
   openRecent: bind<[string], string>("Desktop.OpenRecent", (root: string) => [root]),
+  pairDevice: bind<[PairRequest], PairCode>("Desktop.PairDevice", (req: PairRequest) => [req]),
   preferences: bind<[], Settings>("Desktop.Preferences", () => []),
   removeRecent: bind<[string], string>("Desktop.RemoveRecent", (root: string) => [root]),
   revealPath: bind<[string], void>("Desktop.RevealPath", (relPath: string) => [relPath]),

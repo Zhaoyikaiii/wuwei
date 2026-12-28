@@ -222,7 +222,7 @@ test('MCP setup shows live connection status and one-click agent connect without
     assert.match(machines, /配置 devbox 的 MCP/)
     assert.match(machines, /hostd 0\.1\.0.*42 ms.*hostd 目标版本.*1 台一致/s)
     assert.doesNotMatch(machines, /host-monitor-stream|暂无运行中的代理/)
-    assert.match(machines, /wuwei-hostd install --server wss:\/\/server\.example\/api\/hostd\/ws/)
+    assert.match(machines, /设备管理/)
     assert.doesNotMatch(machines, /添加机器|移除机器|重新连接/)
   }
 })

@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
     env, fs,
-    io::Write,
     path::{Path, PathBuf},
     process::Command,
     sync::atomic::{AtomicBool, Ordering},
@@ -16,7 +15,7 @@ use std::{
 };
 use tokio::time::timeout;
 use tokio_tungstenite::{
-    connect_async_with_config,
+    Connector, connect_async_tls_with_config,
     tungstenite::{
         Message,
         client::IntoClientRequest,
@@ -34,17 +33,6 @@ pub struct Options {
     /// Check the signed target without installing it.
     #[arg(long)]
     check: bool,
-    /// Defaults to the last connected server for this installation.
-    #[arg(long)]
-    server: Option<String>,
-    #[arg(long)]
-    token_file: Option<PathBuf>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Settings {
-    server: String,
-    token_file: Option<PathBuf>,
 }
 
 #[derive(Deserialize, Serialize, Debug)]
@@ -117,50 +105,26 @@ fn public_key(exe: &Path) -> Result<Vec<u8>> {
 pub(crate) struct Updater {
     url: String,
     auth: HeaderValue,
+    tls: Option<Connector>,
     exe: PathBuf,
-    token_file: Option<PathBuf>,
     pub(crate) installed: AtomicBool,
 }
 
 impl Updater {
-    pub(crate) fn new(url: &str, auth: HeaderValue, token_file: Option<PathBuf>) -> Result<Self> {
+    pub(crate) fn new(url: &str, auth: HeaderValue, tls: Option<Connector>) -> Result<Self> {
         let exe = env::current_exe().map_err(|_| "cannot locate hostd")?;
         Ok(Self {
-            url: crate::ws_client::server_url(url, false)
+            url: crate::ws_client::server_url(url)
                 .map_err(|_| "upgrade requires WSS or loopback")?,
             auth,
+            tls,
             exe,
-            token_file,
             installed: AtomicBool::new(false),
         })
     }
 
     pub(crate) fn ready(&self) -> bool {
         public_key(&self.exe).is_ok()
-    }
-
-    // Keep only the URL and file name. The bearer token stays in its existing store.
-    pub(crate) fn remember(&self) {
-        let path = self.exe.with_file_name("wuwei-hostd.source.json");
-        let settings = Settings {
-            server: self.url.clone(),
-            token_file: self
-                .token_file
-                .as_ref()
-                .and_then(|p| fs::canonicalize(p).ok()),
-        };
-        let Ok(data) = serde_json::to_vec(&settings) else {
-            return;
-        };
-        if fs::read(&path).is_ok_and(|prev| prev == data) {
-            return;
-        }
-        if let Some(dir) = path.parent()
-            && let Ok(mut tmp) = tempfile::NamedTempFile::new_in(dir)
-            && tmp.write_all(&data).is_ok()
-        {
-            let _ = tmp.persist(path);
-        }
     }
 
     pub(crate) async fn install(
@@ -194,9 +158,10 @@ impl Updater {
         let config = WebSocketConfig::default()
             .max_frame_size(Some(1 << 20))
             .max_message_size(Some(1 << 20));
-        let (mut socket, _) = connect_async_with_config(req, Some(config), true)
-            .await
-            .map_err(|_| "cannot open upgrade socket")?;
+        let (mut socket, _) =
+            connect_async_tls_with_config(req, Some(config), true, self.tls.clone())
+                .await
+                .map_err(|_| "cannot open upgrade socket")?;
         let hello = json!({"version":1,"type":"upgrade","os":env::consts::OS,"arch":env::consts::ARCH,"hostd_version":VERSION,"params":{"check":check}});
         socket
             .send(Message::Text(hello.to_string().into()))
@@ -400,24 +365,12 @@ fn replace(path: tempfile::TempPath, exe: &Path) -> Result<()> {
 }
 
 pub async fn run(opts: Options) -> std::result::Result<(), String> {
-    let exe = env::current_exe().map_err(|e| e.to_string())?;
-    let settings = if let Some(server) = opts.server {
-        Settings {
-            server,
-            token_file: opts.token_file,
-        }
-    } else {
-        let mut s: Settings = fs::read(exe.with_file_name("wuwei-hostd.source.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .ok_or("provide --server and --token-file or run connect-ws first")?;
-        if opts.token_file.is_some() {
-            s.token_file = opts.token_file
-        }
-        s
-    };
-    let auth = crate::ws_client::authorization(settings.token_file.as_deref()).await?;
-    let updater = Updater::new(&settings.server, auth, settings.token_file)?;
+    let settings = crate::service::options()?;
+    let updater = Updater::new(
+        &settings.server,
+        settings.authorization()?,
+        settings.connector()?,
+    )?;
     let version = updater.install(None, opts.check, |_| {}).await?;
     if opts.check || version == VERSION {
         println!(
@@ -439,7 +392,7 @@ pub async fn run(opts: Options) -> std::result::Result<(), String> {
 // Called only after the old Tokio runtime has dropped its listeners and child pipes.
 pub fn restart(path: &Path) -> std::result::Result<i32, String> {
     let mut cmd = Command::new(path);
-    cmd.args(env::args_os().skip(1));
+    cmd.arg("connect-ws");
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;

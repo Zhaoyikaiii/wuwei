@@ -30,7 +30,7 @@ use tokio::{
     time::{Instant, sleep, timeout},
 };
 use tokio_tungstenite::{
-    connect_async_with_config,
+    Connector, connect_async_tls_with_config,
     tungstenite::{
         Message,
         client::IntoClientRequest,
@@ -64,22 +64,141 @@ const METHODS: &[&str] = &[
     "herdr.signal",
 ];
 
-#[derive(clap::Args, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Options {
-    #[arg(long)]
     pub(crate) server: String,
-    /// Local Streamable HTTP MCP listener. Use 0 to allocate a free port.
-    #[arg(long, default_value_t = 4318)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ca: Option<String>,
+    pub(crate) device_id: String,
+    pub(crate) name: String,
+    pub(crate) credential: String,
     pub(crate) mcp_port: u16,
-    #[arg(long)]
-    pub(crate) token_file: Option<PathBuf>,
-    #[arg(long)]
-    pub(crate) name: Option<String>,
-    #[arg(long)]
     pub(crate) hc: Option<PathBuf>,
-    #[arg(long)]
-    pub(crate) allow_insecure_ws: bool,
+}
+
+// A private root belongs to one pairing. It never changes system trust,
+// and applies to enrollment, control, reconnects and signed downloads alike.
+fn connector(server: &str, ca: Option<&str>) -> Result<Option<Connector>, String> {
+    use rustls::{
+        ClientConfig, RootCertStore,
+        pki_types::{CertificateDer, pem::PemObject},
+    };
+    let Some(pem) = ca else { return Ok(None) };
+    if !server.starts_with("wss://") || pem.len() > 16 * 1024 || pem.contains("PRIVATE KEY") {
+        return Err("expected a WSS server and a PEM root certificate".into());
+    }
+    let mut roots = RootCertStore::empty();
+    let cert =
+        CertificateDer::from_pem_slice(pem.as_bytes()).map_err(|_| "invalid CA certificate")?;
+    roots.add(cert).map_err(|_| "invalid CA certificate")?;
+    #[expect(
+        deprecated,
+        reason = "use the same ring provider as the default WS transport"
+    )]
+    let tls =
+        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .map_err(|_| "invalid TLS configuration")?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+    Ok(Some(Connector::Rustls(Arc::new(tls))))
+}
+
+impl Options {
+    pub(crate) fn connector(&self) -> Result<Option<Connector>, String> {
+        connector(&self.server, self.ca.as_deref())
+    }
+
+    pub(crate) fn authorization(&self) -> Result<HeaderValue, String> {
+        let Some((id, secret)) = self.credential.split_once('.') else {
+            return Err("missing device credential".into());
+        };
+        if id != self.device_id
+            || id.len() < 26
+            || secret.len() < 52
+            || !id
+                .bytes()
+                .chain(secret.bytes())
+                .all(|v| v.is_ascii_alphanumeric())
+        {
+            return Err("invalid device credential".into());
+        }
+        let mut header = HeaderValue::from_str(&format!("Bearer {}", self.credential))
+            .map_err(|_| "invalid device credential")?;
+        header.set_sensitive(true);
+        Ok(header)
+    }
+}
+
+#[derive(Deserialize)]
+struct Enrollment {
+    version: u8,
+    #[serde(rename = "type")]
+    kind: String,
+    device_id: String,
+    name: String,
+    credential: String,
+}
+
+pub(crate) async fn enroll(
+    server: String,
+    code: &str,
+    ca_path: Option<&Path>,
+    mcp_port: u16,
+    hc: Option<PathBuf>,
+) -> Result<Options, String> {
+    if !(26..=128).contains(&code.len()) || !code.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err("invalid pairing code".into());
+    }
+    let mut req = server
+        .as_str()
+        .into_client_request()
+        .map_err(|_| "invalid server URL")?;
+    let mut auth =
+        HeaderValue::from_str(&format!("Pair {code}")).map_err(|_| "invalid pairing code")?;
+    auth.set_sensitive(true);
+    req.headers_mut().insert(AUTHORIZATION, auth);
+    let config = WebSocketConfig::default()
+        .max_message_size(Some(4096))
+        .max_frame_size(Some(4096));
+    let ca = ca_path
+        .map(|file| std::fs::read_to_string(file).map_err(|_| "cannot read --ca certificate"))
+        .transpose()?;
+    let tls = connector(&server, ca.as_deref())?;
+    let (mut socket, _) = connect_async_tls_with_config(req, Some(config), true, tls)
+        .await
+        .map_err(|e| match e {
+            tokio_tungstenite::tungstenite::Error::Http(response)
+                if response.status().as_u16() == 401 =>
+            {
+                "pairing code expired, invalid or already used"
+            }
+            _ => "cannot connect to pairing endpoint",
+        })?;
+    let Some(Ok(Message::Text(raw))) = socket.next().await else {
+        return Err("pairing failed, request a new code".into());
+    };
+    let reply: Enrollment = serde_json::from_str(&raw).map_err(|_| "invalid pairing response")?;
+    if reply.version != 1
+        || reply.kind != "paired"
+        || !valid_name(&reply.name)
+        || reply.name.starts_with(['-', '.'])
+        || matches!(reply.name.as_str(), "local" | "__local__")
+    {
+        return Err("invalid pairing response".into());
+    }
+    let opts = Options {
+        server,
+        ca,
+        device_id: reply.device_id,
+        name: reply.name,
+        credential: reply.credential,
+        mcp_port,
+        hc,
+    };
+    opts.authorization()?;
+    Ok(opts)
 }
 
 #[derive(Deserialize, Serialize, Debug, PartialEq)]
@@ -167,7 +286,7 @@ fn decode(raw: &str) -> Result<Body, ()> {
     }
 }
 
-pub(crate) fn server_url(raw: &str, insecure: bool) -> Result<String, String> {
+pub(crate) fn server_url(raw: &str) -> Result<String, String> {
     let url = reqwest::Url::parse(raw).map_err(|_| "invalid server URL")?;
     let host = url.host_str().ok_or("missing server host")?;
     let local = host == "localhost"
@@ -184,8 +303,8 @@ pub(crate) fn server_url(raw: &str, insecure: bool) -> Result<String, String> {
     }
     match url.scheme() {
         "wss" => Ok(url.into()),
-        "ws" if local || insecure => Ok(url.into()),
-        _ => Err("use wss:// (plaintext ws:// requires loopback or --allow-insecure-ws)".into()),
+        "ws" if local => Ok(url.into()),
+        _ => Err("use wss:// (plaintext ws:// requires loopback)".into()),
     }
 }
 fn valid_name(s: &str) -> bool {
@@ -233,38 +352,6 @@ fn client_os() -> &'static str {
     env::consts::OS
 }
 
-pub(crate) async fn authorization(token_file: Option<&Path>) -> Result<HeaderValue, String> {
-    let token = match token_file {
-        Some(path) => tokio::fs::read_to_string(path)
-            .await
-            .map_err(|_| "cannot read --token-file")?,
-        None => env::var("WUWEI_HOSTD_TOKEN")
-            .map_err(|_| "provide --token-file or WUWEI_HOSTD_TOKEN")?,
-    };
-    let token = token.trim();
-    if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
-        return Err("invalid hostd token".into());
-    }
-    let mut auth =
-        HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| "invalid hostd token")?;
-    auth.set_sensitive(true);
-    Ok(auth)
-}
-
-pub(crate) fn identity(opts: &Options) -> Result<(String, String), String> {
-    let host = sysinfo::System::host_name().unwrap_or_default();
-    let name = opts.name.clone().unwrap_or_else(|| host.clone());
-    if !valid_name(&name)
-        || matches!(name.as_str(), "local" | "__local__")
-        || name.starts_with(['-', '.'])
-    {
-        return Err(
-            "invalid machine name (use 1-64 ASCII letters, digits, dot, underscore or dash)".into(),
-        );
-    }
-    Ok((host, name))
-}
-
 pub async fn run(opts: Options, managed: bool) -> Result<(), String> {
     let exe = env::current_exe().map_err(|e| e.to_string())?;
     let monitor = Monitor::new(managed);
@@ -285,10 +372,12 @@ pub async fn run(opts: Options, managed: bool) -> Result<(), String> {
 }
 
 async fn connect(opts: Options, monitor: Arc<Monitor>) -> Result<(), String> {
-    let url = server_url(&opts.server, opts.allow_insecure_ws)?;
-    let (host, name) = identity(&opts)?;
-    let auth = authorization(opts.token_file.as_deref()).await?;
-    let updater = crate::upgrade::Updater::new(&url, auth.clone(), opts.token_file)
+    let url = server_url(&opts.server)?;
+    let auth = opts.authorization()?;
+    let host = sysinfo::System::host_name().unwrap_or_default();
+    let tls = opts.connector()?;
+    let name = opts.name;
+    let updater = crate::upgrade::Updater::new(&url, auth.clone(), tls.clone())
         .ok()
         .map(Arc::new);
     let hc = match opts.hc {
@@ -334,7 +423,8 @@ async fn connect(opts: Options, monitor: Arc<Monitor>) -> Result<(), String> {
                     hook: format!("http://{hook}/hook"),
                     updater: updater.clone(),
                 });
-                let result = session(&url, auth.clone(), hello, host, &bus, &relay).await;
+                let result =
+                    session(&url, auth.clone(), tls.clone(), hello, host, &bus, &relay).await;
                 let was_connected = relay.send_replace(None).is_some();
                 if result.is_ok()
                     || updater
@@ -344,6 +434,9 @@ async fn connect(opts: Options, monitor: Arc<Monitor>) -> Result<(), String> {
                     return Ok(());
                 }
                 if was_connected {
+                    monitor
+                        .disconnects
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     monitor.journal.record(Event::Disconnected);
                 }
             }
@@ -423,6 +516,7 @@ fn start_job(
 async fn session(
     url: &str,
     auth: HeaderValue,
+    tls: Option<Connector>,
     hello: Body,
     host: Arc<Host>,
     bus: &EventBus,
@@ -435,7 +529,7 @@ async fn session(
         .max_message_size(Some(LIMIT));
     let (mut socket, _) = timeout(
         Duration::from_secs(15),
-        connect_async_with_config(request, Some(config), true),
+        connect_async_tls_with_config(request, Some(config), true, tls),
     )
     .await
     .map_err(|_| host.monitor.journal.record(Event::ConnectFailed))?
@@ -466,9 +560,6 @@ async fn session(
     ) {
         return Err(());
     }
-    if let Some(updater) = &host.updater {
-        updater.remember()
-    }
     let (mut sink, mut source) = socket.split();
     let (tx, mut rx) = mpsc::channel::<Body>(32);
     let mut jobs = JoinSet::new();
@@ -482,7 +573,13 @@ async fn session(
     let mut events = bus.subscribe();
     let watch = herdr_bridge::watch(&host.rpc, bus);
     let heartbeat = sleep(HEARTBEAT);
-    tokio::pin!(heartbeat, watch);
+    let samples = crate::metrics::stream(&host.rpc, &host.monitor, |data| {
+        let _ = tx.try_send(Body::Event {
+            method: "host.metrics".into(),
+            data,
+        });
+    });
+    tokio::pin!(heartbeat, watch, samples);
     host.monitor.journal.record(Event::Connected);
     eprintln!("hostd WS connected");
     loop {
@@ -490,6 +587,7 @@ async fn session(
             _ = &mut heartbeat => return Err(()),
             _ = host.rpc.closed() => return Err(()),
             _ = &mut watch => return Err(()),
+            _ = &mut samples => return Err(()),
             event = events.recv() => {
                 let Ok(event) = event else { continue };
                 if !valid_terminal(&event.agent_id) { continue }
@@ -1160,7 +1258,7 @@ mod tests {
             "wss://user:secret@example.org",
             "wss://example.org?token=x",
         ] {
-            assert!(server_url(bad, false).is_err())
+            assert!(server_url(bad).is_err())
         }
         for good in [
             "wss://example.org/api/hostd/ws",
@@ -1168,9 +1266,9 @@ mod tests {
             "ws://127.0.0.2",
             "ws://[::1]",
         ] {
-            assert!(server_url(good, false).is_ok())
+            assert!(server_url(good).is_ok())
         }
-        assert!(server_url("ws://example.org", true).is_ok())
+        assert!(server_url("ws://example.org").is_err())
     }
     #[test]
     fn addresses_and_keys() {

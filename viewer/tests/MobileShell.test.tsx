@@ -346,6 +346,54 @@ test('losing a socket excludes stale sessions and reconnecting restores the same
   expect(el('.machine-totals').textContent).toContain('3 个活动终端')
 })
 
+test('direct pairing uses the ZIP trust root and hides consumed codes on mobile', async () => {
+  const status: MCPStatusSnapshot = {available:true,clients:[],devices:[]}
+  vi.spyOn(agentApi,'mcpStatus').mockImplementation(async () => ({...status}))
+  vi.spyOn(agentApi,'installers').mockResolvedValue({
+    version:'0.1.3',platforms:['windows-x64'],direct_server:'wss://192.0.2.1/api/hostd/ws',direct_ca:true,
+  })
+  const code = 'ABC'.repeat(9)
+  const issue = vi.spyOn(agentApi,'pairDevice').mockResolvedValue({name:'desk',code,expires_ms:Date.now()+300000})
+  await render('/?view=mobile')
+  await click('.mobile-connection')
+  await click('.machine-totals button','设备管理')
+  await click('.device-manager button','添加设备')
+  expect(el('.device-form a').getAttribute('href')).toBe('/api/hostd/download/windows-x64')
+  const input = el('.device-inputs input')
+  const type = async (value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,value)
+    input.dispatchEvent(new Event('input',{bubbles:true}))
+  })
+  await type('local')
+  expect(el('.device-form button[type=submit]').disabled).toBe(true)
+  await type('desk')
+  await click('.device-form button','生成安装命令')
+  expect(issue.mock.calls.map(([req]) => req)).toEqual([{name:'desk'}])
+  expect(el('.pair-command>code').textContent).toBe('.\\wuwei-hostd.exe install --server wss://192.0.2.1/api/hostd/ws --ca wuwei-hostd-ca.pem --pair ' + code)
+  status.devices = [{device_id:'device',name:'desk',disabled:false,paired_ms:Date.now()}]
+  await act(async () => {await client.invalidateQueries({queryKey:['mcp-status']})})
+  await tick()
+  expect(el('.device-manager').textContent).toContain('desk 已配对')
+  expect(el('.device-manager').textContent).not.toContain(code)
+})
+
+test('device profile actions require confirmation and use the immutable ID', async () => {
+  const device = {name:'desk',label:'开发机',device_id:'immutable',disabled:false,paired_ms:1000}
+  vi.spyOn(agentApi,'mcpStatus').mockResolvedValue({available:true,clients:[],devices:[device]})
+  const change = vi.spyOn(agentApi,'updateDevice').mockResolvedValue({available:true,clients:[],devices:[]})
+  await render('/?view=mobile')
+  await click('.mobile-connection')
+  await click('.machine-totals button','设备管理')
+  expect(el('.managed-device').textContent).toContain('开发机')
+  await click('.managed-device button','编辑')
+  await click('.device-form button','禁用设备')
+  await click('.device-form button','取消')
+  await click('.device-form button','撤销授权')
+  expect(change).not.toHaveBeenCalled()
+  await click('.device-form button','确认撤销')
+  expect(change.mock.calls.map(([req]) => req)).toEqual([{action:'revoke',device_id:'immutable'}])
+})
+
 test('device history comes from the server on first load and forgetting a record uses its last seen time', async () => {
   const initial = {available:true, clients:[], bundled_version:'0.2.0',
     offline:[{name:'old-pc', transport:'ws', state:'disconnected', hostd_version:'0.1.0', last_seen_ms:6000}]}
