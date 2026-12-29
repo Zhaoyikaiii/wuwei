@@ -7,6 +7,7 @@ import {getPersonalContext, runPersonalSkill, type PersonalChatMessage, type Per
 import {findShortcutConflicts, matchesCombo, resolveShortcut} from '../src/commands'
 import {setLanguage} from '../src/i18n'
 import {PersonalAgentPanel} from '../src/PersonalAgentPanel'
+import {localBot, MachineContext} from '../src/machineBot'
 import {createPersonalDrafts} from '../src/personalDrafts'
 import {PersonalCanvas, usePersonalCanvas} from '../src/PersonalCanvas'
 import {useWalk} from '../src/useWalk'
@@ -263,7 +264,8 @@ test('reopening a moved board task preserves the text and asks for status sync a
 
 test('opens a neutral conversation with a composer and live, read-only suggestions', async () => {
   expect(view().matches('aside.personal-panel')).toBe(true)
-  expect(view().querySelector('.bot-intro strong')?.textContent).toBe('本机')
+  expect(view().querySelector('.mw-switch > span')?.textContent).toBe('本机')
+  expect(view().querySelector('.bot-intro')?.textContent).not.toContain('本机')
   expect(input().placeholder).toBe('发消息...')
   expect(document.activeElement).toBe(input())
   expect(view().querySelector('[role=tab], [role=tablist], .personal-skills, .personal-settings')).toBeNull()
@@ -352,7 +354,8 @@ test('groups the continuous timeline by local calendar dates and replaces it on 
   expect([...view().querySelectorAll('.personal-user, .personal-markdown')].map(el => el.textContent.trim())).toEqual(messages.map(m => m.content))
   await act(async () => PersonalEvents.latest.emit('cleared', {}))
   expect(view().querySelector('article, time')).toBeNull()
-  expect(view().querySelector('.bot-intro strong')?.textContent).toBe('本机')
+  expect(view().querySelector('.mw-switch > span')?.textContent).toBe('本机')
+  expect(view().querySelectorAll('.bot-intro button')).toHaveLength(3)
 })
 
 test('streams safe Markdown from a mid-turn snapshot and queues another message without losing text', async () => {
@@ -690,10 +693,74 @@ test('hides all attachment controls when there is no note or settings exclude th
   expect(write('chat')).toEqual({request_id: requestID, message: 'Hello', exclude_context: true})
 })
 
+test('a persisted missing CLI error explains the failure and opens the right settings without resending', async () => {
+  const error = 'Herdr 智能体不可用 · herdr:codex'
+  await act(async () => PersonalEvents.latest.emit('message', {id: 'err', role: 'assistant',
+    time: new Date().toISOString(), content: '', status: 'error', error}))
+  const problem = view().querySelector('.personal-problem')!
+  expect(problem.textContent).toContain('未检测到 Codex CLI')
+  expect(problem.textContent).toContain('切换机器')
+  expect(problem.textContent).not.toContain('herdr:codex')
+  await click('查看详情')
+  expect(problem.querySelector('pre')?.textContent).toBe(error)
+  await click('收起详情')
+  expect(problem.querySelector('pre')?.hidden).toBe(true)
+  await change('输入消息', '保留草稿')
+  await click('更换 CLI')
+  await change('Personal Bot CLI', 'claude')
+  await click('保存')
+  expect(view().querySelector('.bot-recovery')).toBeNull()
+  expect(input().value).toBe('保留草稿')
+  expect(write('chat')).toBeUndefined()
+})
+
+test.each([
+  ['bot timed out', '请求超时'],
+  ['agent reply too large', '只返回摘要'],
+  ['Herdr 智能体未返回内容', '核对任务是否已完成'],
+  ['invalid model', '默认模型'],
+  ['unexpected error output', '核对执行结果后再试'],
+])('gives recovery guidance for %s without exposing the raw error or retrying', async (error, advice) => {
+  await act(async () => PersonalEvents.latest.emit('message', {id: 'err', role: 'assistant',
+    time: new Date().toISOString(), content: '', status: 'error', error}))
+  const problem = view().querySelector('.personal-problem')!
+  expect(problem.textContent).toContain(advice)
+  expect(problem.textContent).not.toContain(error)
+  expect(write('chat')).toBeUndefined()
+})
+
+test('warns before sending and offers online alternatives without switching or disabling host commands', async () => {
+  const select = vi.fn()
+  const hosts = [localBot, {id: 'work', online: true}, {id: 'offline', online: false}]
+  const request = globalThis.fetch
+  let installed = false
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => url.endsWith('/personal/config')
+    ? Response.json({config, local_bot_clis: {codex: installed}}) : request(url, init))
+  await act(async () => root.render(<QueryClientProvider client={client}>
+    <MachineContext value={{host: localBot, hosts, select}}>
+      <PersonalAgentPanel activeNote="" groupId="" selection="" />
+    </MachineContext>
+  </QueryClientProvider>))
+  await settle()
+  const recovery = view().querySelector('.bot-recovery')!
+  expect(recovery.textContent).toContain('未检测到 Codex CLI')
+  expect(recovery.textContent).toContain('PATH')
+  expect(recovery.textContent).not.toContain('offline')
+  expect((control('查看会话') as HTMLButtonElement).disabled).toBe(false)
+  expect(select).not.toHaveBeenCalled()
+  await click(recovery.querySelector<HTMLButtonElement>('[role=menuitem]')!)
+  expect(select).toHaveBeenCalledExactlyOnceWith('work')
+  expect(write('chat')).toBeUndefined()
+  installed = true
+  await click('重新检测')
+  expect(view().querySelector('.bot-recovery')).toBeNull()
+})
+
 test('restores a failed message and its privacy choice while leaving setup in the dialog', async () => {
   await click('移除 Notes/Plan.md')
   await send('Fail')
   expect(view().querySelector('[role=alert]')?.textContent).toContain('发送失败')
+  expect(view().querySelector('[role=alert]')?.textContent).toContain('登录所选命令行工具')
   expect(view().textContent).not.toContain('目标机器上的 CLI 未登录')
   await click('查看详情')
   expect(view().textContent).toContain('目标机器上的 CLI 未登录')

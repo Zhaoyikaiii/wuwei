@@ -38,12 +38,12 @@ function observeToolbar(toolbar: HTMLDivElement | null) {
   const layout = toolbar.closest<HTMLElement>('.layout')
   if (!layout) return
   const observer = new ResizeObserver(([entry]) => {
-    layout.style.setProperty('--canvas-toolbar-height', entry.contentRect.height + 'px')
+    layout.style.setProperty('--aui-canvas-toolbar-height', entry.contentRect.height + 'px')
   })
   observer.observe(toolbar)
   return () => {
     observer.disconnect()
-    layout.style.removeProperty('--canvas-toolbar-height')
+    layout.style.removeProperty('--aui-canvas-toolbar-height')
   }
 }
 
@@ -89,7 +89,6 @@ function createSnapshot({root, allGroups: groups}: Board['walk']) {
       const next = views.serialize()
       if (next !== raw) try {
         store().setItem(key, next); raw = next
-        window.dispatchEvent(new Event('wuwei:layout-changed'))
       } catch {}
     },
   }
@@ -172,6 +171,9 @@ function CanvasViewport(props: Props) {
   const lastNavigation = useRef(-Infinity)
   const notifyNavigation = useCallback((hold = false) => {
     revealMinimap(hold)
+    // Only deliberate navigation should publish a new camera. Resizing or
+    // applying another device's view must not write the file back.
+    window.dispatchEvent(new Event('wuwei:layout-changed'))
     // 同一串滚轮事件只需让目录退出阅读状态一次，避免广播每次指针移动。
     const now = performance.now()
     if (hold || now - lastNavigation.current > 120) setNavSignal(n => n + 1)
@@ -603,7 +605,7 @@ function CanvasViewport(props: Props) {
     overviewCanvas.addEventListener('pointercancel', navMini, opt)
     const ro = new ResizeObserver(queueResize); ro.observe(el); ro.observe(overviewCanvas)
     window.addEventListener('resize', queueResize, opt)
-    const theme = new MutationObserver(refreshTheme); theme.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'data-palette']})
+    const theme = new MutationObserver(refreshTheme); theme.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'data-palette', 'class']})
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshTheme, opt)
     controller.current = {action, update, pointerDown, interacting: () => !!drag || moving()}
     if (!drawing) el.width = base.width = 0

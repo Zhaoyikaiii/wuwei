@@ -9,7 +9,7 @@ const desktop = process.argv.includes('--desktop')
 const dist = desktop ? 'dist-desktop' : 'dist'
 const assets = join(dist, 'assets')
 await mkdir(assets, {recursive: true})
-buildDarkline(assets)
+const reader = buildDarkline(assets, desktop)
 const result = await build({
   entryPoints: {app: 'src/index.tsx', globalLayout: 'src/globalLayout.worker.ts',
     ...(!desktop && {notificationWorker: 'src/notificationWorker.js'})},
@@ -26,6 +26,7 @@ const result = await build({
     ...(!desktop && {'globalThis.mygo': 'undefined'}),
     // Production serves /api beside the viewer. start.mjs supplies the separate development server.
     WUWEI_API_ORIGIN: JSON.stringify(desktop ? '' : (process.env.WUWEI_API_ORIGIN?.replace(/\/$/, '') ?? '')),
+    WUWEI_PDF_ASSETS: JSON.stringify('./assets/' + reader + '/'),
   },
   metafile: true,
   legalComments: 'linked',
@@ -36,9 +37,11 @@ const index = join(dist, 'index.html')
 if (desktop) {
   await copyFile('index.html', index)
 } else {
-  const version = createHash('sha256').update(readFileSync(join(assets, 'app.js'))).digest('hex').slice(0, 12)
   const html = readFileSync('index.html', 'utf8')
-  writeFileSync(index, html.replace('src="./assets/app.js"', `src="./assets/app.js?v=${version}"`))
+  writeFileSync(index, html.replace(/\.\/assets\/(app\.(?:js|css))"/g, (url, file) => {
+    const version = createHash('sha256').update(readFileSync(join(assets, file))).digest('hex').slice(0, 12)
+    return url.slice(0, -1) + '?v=' + version + '"'
+  }))
 }
 
 const packages = new Set()
@@ -59,4 +62,7 @@ const sections = [...packages].map((dir) => {
   }
   return id + '\n\n' + notices.join('\n\n')
 }).sort()
+for (const font of ['inter', 'geist-mono']) {
+  sections.push(font + '\n\n' + readFileSync(join('src/fonts', font + '-LICENSE.txt'), 'utf8').trimEnd())
+}
 writeFileSync(join(assets, 'THIRD-PARTY-LICENSES.txt'), 'Third-party licenses for Wuwei Local Web\n\n' + sections.join('\n\n' + '='.repeat(72) + '\n\n') + '\n')

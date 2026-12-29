@@ -50,3 +50,43 @@ test('prewarming shares streaming compilation with parameterized Wasm MIME and p
   assert.ok((await loadPdfRuntime()).module instanceof WebAssembly.Module)
   assert.equal(streaming.mock.callCount(), 2)
 })
+
+test('按阅读器版本跨页面复用 WASM，更新或缓存损坏时重新下载，存储不可用时仍可打开', async t => {
+  const entries = new Map()
+  const cache = {
+    match: async url => entries.get(url.href)?.clone(),
+    put: async (url, response) => entries.set(url.href, response),
+    delete: async url => entries.delete(url.href || url.url),
+    keys: async () => [...entries.keys()].map(url => new Request(url)),
+  }
+  let requests = 0
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (!url.pathname.endsWith('.wasm')) return new Response(Uint8Array.of(1))
+    requests++
+    return new Response(wasm, {headers: {'Content-Type':'application/wasm'}})
+  })
+  const original = globalThis.caches
+  t.after(() => {
+    if (original) globalThis.caches = original
+    else delete globalThis.caches
+    delete globalThis.WUWEI_PDF_ASSETS
+  })
+  globalThis.caches = {open: async () => cache}
+  async function load(version, page) {
+    globalThis.WUWEI_PDF_ASSETS = './assets/dist-darkline-' + version + '/'
+    const runtime = await import('../src/pdfRuntime.ts?visit=' + page)
+    assert.ok((await runtime.loadPdfRuntime()).module instanceof WebAssembly.Module)
+  }
+  await load('first', 1)
+  await load('first', 2)
+  assert.equal(requests, 1)
+  await load('second', 3)
+  assert.equal(requests, 2)
+  assert.deepEqual([...entries.keys()], ['https://reader.test/viewer/assets/dist-darkline-second/reader_bg.wasm'])
+  entries.set([...entries.keys()][0], new Response('broken'))
+  await load('second', 4)
+  assert.equal(requests, 3)
+  globalThis.caches = {open: async () => { throw Error('Storage unavailable') }}
+  await load('second', 5)
+  assert.equal(requests, 4)
+})

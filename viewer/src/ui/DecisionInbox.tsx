@@ -122,15 +122,15 @@ function ApprovalRow({decision: d, outcome, disabled, failed, decide}: {
 }
 
 const styles = `
-.decision-inbox{min-width:0;container-type:inline-size;display:grid;gap:var(--aui-row-gap);font:14px/1.6 var(--aui-font);font-variant-numeric:tabular-nums;color:var(--aui-ink);max-height:40dvh;overflow-y:auto}
-.decision-row{display:flex;align-items:center;gap:12px;padding:var(--aui-inset);background:var(--aui-subtle);border-radius:var(--aui-radius-lg);transition:background-color 200ms var(--aui-ease)}
+.decision-inbox{min-width:0;container-type:inline-size;display:grid;gap:var(--aui-row-gap);font:var(--aui-text-base)/1.6 var(--aui-font);font-variant-numeric:tabular-nums;color:var(--aui-ink);max-height:40dvh;overflow-y:auto}
+.decision-row{display:flex;align-items:center;gap:12px;padding:var(--aui-inset);background:var(--aui-row-hover);border-radius:var(--aui-radius-lg);transition:background-color 200ms var(--aui-ease)}
 .decision-copy{min-width:0;flex:1;display:flex;align-items:baseline;gap:8px}
 .decision-copy>span{font-weight:500;overflow-wrap:anywhere}
 .decision-copy:has(details[open]){display:block}
 .decision-fold{flex:1;min-width:0;display:grid;grid-template-rows:1fr;transition:grid-template-rows 200ms var(--aui-ease)}
 .decision-fold>div{min-width:0;min-height:0;overflow:hidden}
 .decision-copy details{margin:0;padding:0;border:0}
-.decision-copy summary,.decision-copy pre,.decision-buttons time{font:12px/20px var(--aui-font-mono);font-variant-numeric:tabular-nums;color:var(--aui-muted)}
+.decision-copy summary,.decision-copy pre,.decision-buttons time{font:var(--aui-text-xs)/20px var(--font-mono);font-variant-numeric:tabular-nums;color:var(--aui-muted)}
 .decision-copy summary{display:block;cursor:pointer;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .decision-copy summary:hover{color:var(--aui-ink)}
 .decision-copy pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;max-height:160px;overflow:auto;margin:8px 0}
@@ -139,11 +139,11 @@ const styles = `
 .decision-buttons{display:flex;align-items:center;gap:8px;white-space:nowrap}
 .decision-buttons button{height:36px;padding:0 10px;border-radius:var(--aui-radius);background:transparent;color:var(--aui-ink);font:inherit;cursor:pointer}
 .decision-buttons button:first-child{font-weight:500}
-.decision-buttons button:enabled:hover{background:var(--aui-surface)}
+.decision-buttons button:enabled:hover{background:var(--aui-panel)}
 .decision-row[data-state=resolved]{color:var(--aui-muted);background:transparent;padding-block:6px}
 .decision-row[data-state=resolved] .decision-fold{grid-template-rows:0fr}
 .decision-row[data-state=resolved] .decision-copy>span{font-weight:400}
-.decision-inbox :focus-visible{outline:2px solid var(--aui-focus);outline-offset:-2px}
+.decision-inbox :focus-visible{outline:2px solid var(--aui-muted);outline-offset:-2px}
 @container(max-width:520px){
   .decision-copy{display:block;width:100%}
   .decision-row{flex-direction:column;align-items:flex-start;gap:8px}

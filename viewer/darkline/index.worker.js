@@ -1,16 +1,12 @@
 import init, {PdfTextIndex} from './reader.js'
 
-async function load(name) {
-  const response = await fetch(new URL(name, import.meta.url))
-  if (!response.ok) throw Error(name + ' · ' + response.status)
-  return new Uint8Array(await response.arrayBuffer())
-}
-
 let assets
-export async function openIndex(bytes) {
-  assets ??= Promise.all([init(), load('standard-fonts.bin'), load('cmaps.brotli')])
-    .catch(e => { assets = undefined; throw e })
-  const [, fonts, cmaps] = await assets
+export async function openIndex(bytes, runtime) {
+  if (!assets) {
+    await init({module_or_path: runtime.module})
+    assets = runtime
+  }
+  const {fonts, cmaps} = assets
   const book = new PdfTextIndex(bytes, fonts, cmaps)
   const count = book.count()
   return {
@@ -38,12 +34,12 @@ export async function openIndex(bytes) {
 // Wait for the previous batch to be committed before extracting another one.
 if (typeof document === 'undefined') {
   let book
-  self.onmessage = async ({data: {bytes, from}}) => {
+  self.onmessage = async ({data: {bytes, from, runtime}}) => {
     try {
       if (bytes) {
         book?.close()
         book = undefined
-        book = await openIndex(bytes)
+        book = await openIndex(bytes, runtime)
       }
       const batch = book.extract(from)
       if (batch.complete) {

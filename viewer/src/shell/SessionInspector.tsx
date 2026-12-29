@@ -89,12 +89,13 @@ export function SessionInspector({row, stale, initialTab, board, agents, onRefre
   const verified = permissionSnapshot(snapshot, data)
   const prompt = permission ? (row.message || data?.detail || '') : ''
 
+  const showActiveCalls = live && !ended && !stale && !offline && !exec.isError && (working || state === 'live')
   const {parts, activeId} = useMemo(() => {
     const titles = new Set((data?.replies ?? []).map(reply => reply.text.trim()))
     if (prompt) titles.add(prompt.trim())
     const rows = (data?.events ?? []).filter(e => e.kind !== 'status' || !e.title || !titles.has(e.title.trim()))
-    return consoleParts(rows, data?.tools ?? [], live && !ended && (working || state === 'live'), data?.agent.provider)
-  }, [data?.events, data?.tools, data?.replies, data?.agent.provider, prompt, live, ended, working, state])
+    return consoleParts(rows, data?.tools ?? [], showActiveCalls, data?.agent.provider)
+  }, [data?.events, data?.tools, data?.replies, data?.agent.provider, prompt, showActiveCalls])
 
   const timeline = useMemo(
     () => buildTimeline(sent, parts, data?.replies),
@@ -304,32 +305,29 @@ const styles = `
 .si-head{padding:8px var(--aui-gutter) 12px;gap:10px;justify-content:space-between;flex-wrap:wrap}
 .si-name{flex:1;flex-wrap:wrap;gap:3px 10px}
 .si-name strong,.si-name code,.si-compose footer span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.si-name strong{font-size:13.5px;font-weight:500;color:var(--aui-ink);max-width:100%}
-.si-name code{width:100%;font:12px var(--aui-font-mono);font-variant-numeric:tabular-nums}
+.si-name strong{font-size:var(--aui-text-sm);font-weight:500;color:var(--aui-ink);max-width:100%}
+.si-name code{width:100%;font:var(--aui-text-xs) var(--font-mono);font-variant-numeric:tabular-nums}
 .si-actions{flex-wrap:wrap;gap:3px}
 .si-actions button{padding-inline:7px}
-.si-usage{display:flex;width:min(var(--aui-flow),100% - 40px);margin-inline:auto;overflow:auto;align-items:center;height:32px;flex:none;gap:8px;padding:0 12px;font:12px var(--aui-font-mono);font-variant-numeric:tabular-nums;color:var(--aui-muted);white-space:nowrap}
+.si-usage{display:flex;width:min(var(--aui-flow),100% - 40px);margin-inline:auto;overflow:auto;align-items:center;height:32px;flex:none;gap:8px;padding:0 12px;font:var(--aui-text-xs) var(--font-mono);font-variant-numeric:tabular-nums;color:var(--aui-muted);white-space:nowrap}
 .si-usage code{min-width:0;max-width:35%;overflow:hidden;text-overflow:ellipsis}
 .si-scroll{overflow:auto;overscroll-behavior:contain}
 .si-log,.si-bottom{width:min(var(--aui-flow),100% - 40px);margin:0 auto;gap:var(--aui-inset)}
-.si-log{padding:var(--aui-space) 0;gap:var(--aui-section-gap);user-select:text;font:15px/var(--aui-leading) var(--aui-font);overflow-wrap:anywhere}
-.si-meta{font-size:12px;font-variant-numeric:tabular-nums;margin-bottom:4px}
-.si-meta time{font-family:var(--aui-font-mono)}
-.si-log article[data-role=user]{align-self:flex-end;max-width:86%}
-.si-log article[data-role=user] .si-meta{justify-content:flex-end}
-.si-user{padding:8px 12px;white-space:pre-wrap;border-radius:var(--aui-radius-lg);background:var(--aui-subtle)}
-.si-log :is(h1,h2,h3,h4,h5,h6,b,strong){font-size:13.5px;font-weight:500}
-.si-log :is(code,pre){font-size:11.5px;overflow:auto;border:none;box-shadow:none}
+.si-log{padding:var(--aui-space) 0;gap:var(--aui-section-gap);user-select:text;font:var(--aui-text-base)/var(--aui-leading) var(--aui-font);overflow-wrap:anywhere}
+.si-meta{font-size:var(--aui-text-xs);font-variant-numeric:tabular-nums;margin-bottom:4px}
+.si-meta time{font-family:var(--font-mono)}
+.si-log :is(h1,h2,h3,h4,h5,h6,b,strong){font-size:var(--aui-text-sm);font-weight:500}
+.si-log :is(code,pre){font-size:var(--aui-text-xs);overflow:auto;border:none;}
 .si-log .console-activity{margin:0}
 .si-log>p{color:var(--aui-muted)}
-.si-jump{position:sticky;bottom:8px;align-self:center;background:var(--aui-surface)}
+.si-jump{position:sticky;bottom:8px;align-self:center;background:var(--aui-panel)}
 .si-bottom:not(:empty){padding:8px 0 14px;max-height:55%;overflow:auto}
-.si-compose footer button[type=button]{padding:0 6px;font:12px var(--aui-font-mono)}
+.si-compose footer button[type=button]{padding:0 6px;font:var(--aui-text-xs) var(--font-mono)}
 .si-compose footer span{margin-left:auto;padding-right:6px}
 .si-pty .herdr-info{height:34px;font-variant-numeric:tabular-nums}
 .si-pty .herdr-info button{border-radius:var(--aui-radius)}
 .si-pty .herdr-info button[aria-pressed=true]{color:inherit;background:var(--aui-terminal-hover)}
 .si-pty .herdr-info button[data-pending=true]::before{width:6px;height:6px;background:var(--aui-success)}
-.si-pty .mobile-screen{flex:1;min-height:0;overflow:auto;background:var(--aui-terminal-bg);color:var(--aui-terminal-fg)}
+.si-pty .mobile-screen{flex:1;min-height:0;overflow:auto;background:var(--aui-ansi-background);color:var(--aui-ansi-foreground)}
 @container(max-width:720px){.si-head{display:block}.si-actions{margin-top:6px}.si-actions button{padding-inline:5px}.si-name strong{max-width:68%}}
 `

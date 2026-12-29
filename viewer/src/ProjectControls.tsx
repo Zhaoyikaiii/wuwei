@@ -4,11 +4,13 @@ import {Icon} from './Icon'
 import {getLocale, tr} from './i18n'
 import {Modal} from './Search'
 import type {TaskLog} from './projectTasks'
+import type {InboxRow} from './inboxModel'
 import type {BoardItem} from './mygo'
 
 export type ProjectTab = '任务清单' | '任务提醒' | '拆解目标' | '批量分派' | '项目复盘'
 type Controls = {
   overview: ReactNode
+  taskPaths?: Map<InboxRow, string>
   log: TaskLog; managed: Set<string>; count: number; tab?: ProjectTab
   show: (tab: ProjectTab) => void
   later: (path: string, until?: number) => void

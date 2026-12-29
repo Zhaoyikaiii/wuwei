@@ -206,24 +206,25 @@ type PermissionRequest struct {
 }
 
 type HerdrMachine struct {
-	DeviceID     string       `json:"device_id,omitempty"`
-	Metrics      *HostMetrics `json:"metrics,omitempty"`
-	Transport    string       `json:"transport"`
-	Name         string       `json:"name"`
-	Host         string       `json:"host,omitempty"`
-	OS           string       `json:"os,omitempty"`
-	Arch         string       `json:"arch,omitempty"`
-	State        string       `json:"state,omitempty"`
-	Version      string       `json:"version,omitempty"`
-	Local        bool         `json:"local,omitempty"`
-	MCPPort      uint16       `json:"mcp_port,omitempty"`
-	HostdVersion string       `json:"hostd_version,omitempty"`
-	CanUpgrade   bool         `json:"can_upgrade,omitempty"`
-	CanManage    bool         `json:"can_manage,omitempty"`
-	CollectOnly  bool         `json:"collect_only,omitempty"`
-	ConnectedMS  int64        `json:"connected_ms,omitempty"`
-	LastSeenMS   int64        `json:"last_seen_ms,omitempty"`
-	LatencyMS    int64        `json:"latency_ms,omitempty"`
+	DeviceID           string       `json:"device_id,omitempty"`
+	Metrics            *HostMetrics `json:"metrics,omitempty"`
+	Transport          string       `json:"transport"`
+	Name               string       `json:"name"`
+	Host               string       `json:"host,omitempty"`
+	OS                 string       `json:"os,omitempty"`
+	Arch               string       `json:"arch,omitempty"`
+	State              string       `json:"state,omitempty"`
+	Version            string       `json:"version,omitempty"`
+	Local              bool         `json:"local,omitempty"`
+	MCPPort            uint16       `json:"mcp_port,omitempty"`
+	HostdVersion       string       `json:"hostd_version,omitempty"`
+	CanUpgrade         bool         `json:"can_upgrade,omitempty"`
+	CanManage          bool         `json:"can_manage,omitempty"`
+	BotUpgradeRequired bool         `json:"bot_upgrade_required,omitempty"`
+	CollectOnly        bool         `json:"collect_only,omitempty"`
+	ConnectedMS        int64        `json:"connected_ms,omitempty"`
+	LastSeenMS         int64        `json:"last_seen_ms,omitempty"`
+	LatencyMS          int64        `json:"latency_ms,omitempty"`
 }
 
 type HerdrTemplate struct {

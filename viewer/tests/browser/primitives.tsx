@@ -34,7 +34,7 @@ function Controls() {
           <Popover label="Rename" button={{children: 'Rename'}}>
             {close => <><input aria-label="Title" /><Button onClick={close}>Apply</Button></>}
           </Popover>
-          <Button appearance="solid" pending onClick={() => setResult('duplicate')}>Saving</Button>
+          <Button variant="accent" pending onClick={() => setResult('duplicate')}>Saving</Button>
         </div>
         <Composer aria-label="Message" placeholder="Write a message" value={text} onEdit={setText}
           onSend={value => { setResult(value); setText('') }} sendLabel="Send" />

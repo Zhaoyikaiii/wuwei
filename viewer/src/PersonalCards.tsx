@@ -15,7 +15,7 @@ type Phase = 'thinking' | 'notes' | 'memory' | 'writing'
 
 // Old servers supplied arbitrary skill labels, including folder names.
 // Never interpolate an activity into text shown to the user.
-function phaseOf(activity: string): Phase {
+export function phaseOf(activity: string): Phase {
   switch (activity) {
     case 'notes':
     case '正在检索知识库…': return 'notes'
@@ -40,7 +40,7 @@ export const OpenNote = createContext<((path: string) => void) | undefined>(unde
 
 const stagger = (i: number) => ({'--i': Math.min(i, 12)}) as CSSProperties
 
-const stepLabels = {thinking: '分析请求', notes: '检索笔记', memory: '检索记忆', writing: '生成回复'} as const
+export const stepLabels = {thinking: '分析请求', notes: '检索笔记', memory: '检索记忆', writing: '生成回复'} as const
 
 // Phases the active turn has entered, in order, as reported by the server.
 // Earlier ones read as done, including after reopening the panel mid-turn.

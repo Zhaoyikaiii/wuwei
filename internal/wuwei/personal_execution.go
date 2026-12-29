@@ -12,6 +12,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"wuwei.local/app/internal/acp"
 	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
 	"wuwei.local/app/internal/personal"
 )
@@ -85,14 +86,15 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 	recent, eventErr := c.ListRecentEvents(ctx, &hostv2.ListRecentEventsRequest{AgentId: id, Limit: 160})
 	out.EventsUnavailable = eventErr != nil
 	out.Events = executionEvents(recent.GetEvents(), id, info.Created)
-	if info.Herdr && r.URL.Query().Get("replies") == "1" {
+	replies := info.Herdr && r.URL.Query().Get("replies") == "1"
+	if replies {
 		out.PID = agent.GetPid()
 		out.Replies = assistantReplies(recent.GetEvents(), info)
 	}
 	out.Controls = availableControls(ctx, agent)
 	shell := toolShell(info.Kind) && agent.State == "live" && agent.GetPid() != 0
 	if info.Herdr && (info.Kind == "codex" || info.Kind == "claude" || info.Kind == "agy" || shell) {
-		tools := h.executionTools.read(ctx, c, agent, info, out.Controls)
+		tools := h.executionTools.read(ctx, c, agent, info, out.Controls, replies)
 		// A verified foreground CLI changes the display only. Session controls
 		// and the terminal PID still belong to the managed shell.
 		if shell && (tools.Provider == "codex" || tools.Provider == "claude" || tools.Provider == "agy") {
@@ -100,10 +102,32 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 		}
 		if !shell || out.Agent.Provider != info.Kind {
 			out.Tools, out.ToolsIssue = tools.Calls, tools.Issue
+			if replies && out.Agent.Provider == "codex" && tools.Issue == "" {
+				out.Replies = mergeProgress(out.Replies, tools.Progress, info.Created)
+			}
 		}
 	}
 	out.ObservedMS = time.Now().UnixMilli()
 	writeJSON(w, http.StatusOK, out)
+}
+
+// Hooks can already include these updates. Keep their complete text and
+// timestamp when a transcript preview duplicates a recent host reply.
+func mergeProgress(replies []executionReply, updates []acp.SessionProgress, created uint64) []executionReply {
+	for _, update := range updates[max(0, len(updates)-12):] {
+		text := strings.TrimSpace(update.Text)
+		if update.At < created || text == "" || executionSecret.MatchString(text) {
+			continue
+		}
+		if slices.ContainsFunc(replies, func(r executionReply) bool {
+			return strings.TrimSpace(r.Text) == text && max(r.At, update.At)-min(r.At, update.At) < 5000
+		}) {
+			continue
+		}
+		replies = append(replies, executionReply{At: update.At, Text: clipPersonal(text, 600)})
+	}
+	slices.SortStableFunc(replies, func(a, b executionReply) int { return cmp.Compare(a.At, b.At) })
+	return replies
 }
 
 // Only the live chat requests assistant output. Keep raw hook data,

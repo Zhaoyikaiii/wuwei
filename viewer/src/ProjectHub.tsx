@@ -1,18 +1,24 @@
 import {useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode} from 'react'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
-import {PathLabel, SegmentedControl} from './ui'
+import {groupLabel} from './groupState'
+import {matchTaskSessions, ProjectActivity, ProjectSessions, ProjectStatus, sessionGroup, taskGroup, type ProjectSpace} from './shell/ProjectSessions'
+import {SessionInspector} from './shell/SessionInspector'
+import {Inspector} from './shell/Inspector'
+import {NotePreview} from './shell/NotePreview'
+import {Button, PathLabel, SegmentedControl} from './ui'
 import {errorText, projectFeed, type BoardTracking} from './api'
-import {displayIdentity} from './agentLabels'
+import {displayIdentity, terminalName} from './agentLabels'
 import {completion} from './briefing'
 import {useDesk} from './desk'
 import {tr} from './i18n'
 import {Icon} from './Icon'
 import type {useHerdrInbox} from './Inbox'
-import {inboxKey} from './inboxModel'
+import {inboxKey, type InboxRow} from './inboxModel'
 import {canMove} from './kanban'
 import {KanbanReview, type FollowTask, type TaskReview} from './KanbanReview'
 import {reverseMoves, writeBoardMoves} from './KanbanSelection'
 import {trackingLabel} from './KanbanTask'
+import type {Schema} from './vault'
 import type {BoardMoveRequest} from './mygo'
 import {PermissionTerminal} from './PermissionTerminal'
 import {ProjectAssign, type Handoff} from './ProjectAssign'
@@ -25,7 +31,7 @@ import {TaskPermission} from './TaskPermission'
 import {useProjectDrafts} from './WorkspaceDrafts'
 export type {Draft} from './WorkspaceDrafts'
 
-type Actions = {openNote:(path:string)=>void; follow:FollowTask}
+type Actions = {space?:ProjectSpace; openNote:(path:string)=>void; follow:FollowTask}
 type Inbox = ReturnType<typeof useHerdrInbox>
 const tabs: ProjectTab[] = ['任务清单','任务提醒','拆解目标','批量分派','项目复盘']
 const initial = (root:string) => ({root, log:readTaskLog(root),
@@ -38,8 +44,8 @@ export function ProjectWorkspace() {
 
 // Keep reminders and delayed tasks available to the agent inbox and briefing
 // while the project page is closed. Only the selected page mounts the list.
-export function ProjectHub({children, inbox, active, navigate, ...actions}: Actions & {
-  children?:ReactNode; inbox:Inbox; active?:boolean; navigate?: () => void
+export function ProjectHub({children, inbox, active, navigate, defaultBoard = false, ...actions}: Actions & {
+  children?:ReactNode; inbox:Inbox; active?:boolean; navigate?: () => void; defaultBoard?:boolean
 }) {
   const desk = useDesk()
   const {root,workspaceReady,revision} = desk
@@ -51,7 +57,7 @@ export function ProjectHub({children, inbox, active, navigate, ...actions}: Acti
   const query = useQuery({
     queryKey:['personal','tracking',root,'projects'],
     queryFn:({signal})=>projectFeed(root,false,signal), enabled, retry:false, gcTime:0,
-    refetchInterval:30000, refetchIntervalInBackground:true,
+    refetchInterval:active ? 10000 : 30000, refetchIntervalInBackground:false,
   })
   const {refetch,data,dataUpdatedAt,isError} = query
   useEffect(()=>{
@@ -103,14 +109,14 @@ export function ProjectHub({children, inbox, active, navigate, ...actions}: Acti
   }
   const latest = unread.find(r=>r.at===alert)
   const subject = latest && byPath.get(latest.path)
-  const linked = new Map(rows.flatMap(row=>row.links.filter(l=>!l.stale).map(l=>[l.agent_id, row] as const)))
+  const {linked, taskPaths} = useMemo(() => matchTaskSessions(rows, inbox.rows), [rows, inbox.rows])
   const managed = new Set(inbox.rows.filter(r=>r.current_vault &&
-    coversInbox(log,linked.get(r.terminal.address),r.terminal.address,r.status,alert)).map(r=>inboxKey(r.terminal)))
-  const overview = enabled && tab && <Overview key={root} closable={active == null} tab={tab} show={show} rows={rows} byPath={byPath} {...actions}
+    coversInbox(log,byPath.get(taskPaths.get(r) ?? ''),r.terminal.address,r.status,alert)).map(r=>inboxKey(r.terminal)))
+  const overview = enabled && tab && <Overview inbox={inbox} linked={linked} key={root} closable={active == null} defaultBoard={defaultBoard} tab={tab} show={show} rows={rows} byPath={byPath} {...actions}
     filter={state.project} setProject={project=>set(s=>({...s,project}))}
     projects={valid ? data!.projects : {}} loading={query.isLoading} error={!valid && !query.isLoading}
     refresh={()=>void refetch()} read={read} quiet={()=>save({...log,quiet:!log.quiet})} />
-  const controls = enabled ? {log,count:unread.length,tab,show,managed,overview,
+  const controls = enabled ? {log,count:unread.length,tab,show,managed,overview,taskPaths,
     later:(path:string,until?:number)=>save(delayTask(log,path,until))} : undefined
   return <ProjectControls value={controls}>
     {children}
@@ -121,19 +127,31 @@ export function ProjectHub({children, inbox, active, navigate, ...actions}: Acti
 }
 
 type Props = Actions & {
-  closable:boolean
+  inbox:Inbox; linked:Map<BoardTracking,InboxRow>; closable:boolean; defaultBoard:boolean
   filter:string; setProject:(project:string)=>void
   tab:ProjectTab; show:(tab?:ProjectTab)=>void; rows:WorkItem[]; byPath:Map<string,WorkItem>
   projects:Record<string,string>; error:boolean; loading:boolean; refresh:()=>void
   read:(paths:Set<string>)=>void; quiet:()=>void
 }
-function Overview({closable,tab,show,rows,byPath,projects,loading,error,refresh,read,quiet,openNote,follow,
+function Overview({space,inbox,linked,closable,defaultBoard,tab,show,rows,byPath,projects,loading,error,refresh,read,quiet,openNote,follow,
   filter,setProject}:Props) {
   const {plans, assignments} = useProjectDrafts()
   const {log,count} = useProjects()!
   const desk = useDesk()
   const cache = useQueryClient()
+  const [layout, setLayout] = useState<'board' | 'list'>(defaultBoard ? 'board' : 'list')
   const [search,setSearch] = useState('')
+  const [preview, setPreview] = useState('')
+  const [watch, setWatch] = useState<InboxRow>()
+  const currentSession = watch && inbox.rows.find(r => inboxKey(r.terminal) === inboxKey(watch.terminal) && r.created_ms === watch.created_ms)
+  const watching = currentSession ?? watch
+  function inspectSession(row: InboxRow) {
+    setPreview('')
+    if (space?.inspect) space.inspect(row)
+    else setWatch(row)
+  }
+  const [dragged, setDragged] = useState<WorkItem>()
+  const [over, setOver] = useState('')
   const [handoff,setHandoff] = useState<Handoff>()
   const [review,setReview] = useState<TaskReview>()
   const only = Object.keys(projects).length===1 ? Object.keys(projects)[0] : ''
@@ -162,6 +180,7 @@ function Overview({closable,tab,show,rows,byPath,projects,loading,error,refresh,
   }
   function refreshView() {
     refresh()
+    void inbox.query.refetch({cancelRefetch:false})
     if (tab==='项目复盘') void cache.invalidateQueries({queryKey:['personal','tracking',desk.root,'recap']})
   }
   const close = ()=>show()
@@ -169,37 +188,75 @@ function Overview({closable,tab,show,rows,byPath,projects,loading,error,refresh,
   const selected = review && byPath.get(review.item.path)
   const finish = selected && !selected.waiting ? completion(desk.schema,selected.item) : undefined
   const rowsInProject = rows.filter(t=>!project || t.project===project)
+  const sessionTasks = new Map<InboxRow, string[]>()
+  for (const task of rowsInProject) for (const link of task.links) {
+    const row = linked.get(link)
+    if (row) sessionTasks.set(row, [...sessionTasks.get(row) ?? [], task.item.title || task.item.path])
+  }
   const paths = new Set(rowsInProject.map(t=>t.item.path))
   const paused = rowsInProject.filter(t=>log.later[t.item.path]).sort((a,b)=>log.later[a.item.path]-log.later[b.item.path])
-  const matches = rowsInProject.filter(t=>[t.item.title,t.item.path,tr(t.phase),...t.links.map(l=>l.agent_id)]
+  const matches = rowsInProject.filter(t=>[t.item.title,t.item.path,tr(t.phase),...t.links.flatMap(l=>{
+      const session = linked.get(l)
+      return [l.agent_id, session?.terminal.title, session?.message, session?.terminal.machine]
+    })]
     .join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   const history = log.reminders.filter(r=>paths.has(r.path))
   function inspect(t:WorkItem, link=t.link) {
+    setWatch(undefined)
     read(new Set([t.item.path]))
     if (link) setReview({item:t.item,field:'status',link})
+    else if (board && defaultBoard) setPreview(t.item.path)
     else open(t.item.path)
   }
   function handover(row:WorkItem,source:BoardTracking) {
+    setPreview('')
+    setWatch(undefined)
     setHandoff({row,source})
     show('批量分派')
   }
   function switchTab(t:ProjectTab) {
+    setPreview('')
+    setWatch(undefined)
     setHandoff(undefined)
     if (t==='拆解目标' && !project && only) setProject(only)
     show(t)
   }
   const title = tr('项目总览')
+  const board = layout === 'board' && tab === '任务清单'
+  function filterProject(path: string) {
+    setPreview('')
+    setWatch(undefined)
+    setProject(path)
+  }
+  function endDrag() {
+    setDragged(undefined)
+    setOver('')
+  }
+  const destinations = dragged && !busy ? moveTargets(desk.schema, dragged) : []
+  const renderRow = (t: WorkItem) => <ProjectRow key={t.item.path} row={t}
+    project={!project && !common && projects[t.project] || ''} byPath={byPath}
+    space={space} linked={linked} stale={inbox.query.isError} inspectSession={inspectSession}
+    current={preview === t.item.path || !!currentSession && t.links.some(l => linked.get(l) === currentSession)} board={board} drag={board && !busy && !t.links.length ? setDragged : undefined} endDrag={endDrag}
+    busy={busy} inspect={inspect} handover={handover} move={request=>move.mutate({request})} />
+  const counts = new Map<string, number>()
+  for (const t of rows) counts.set(t.project, (counts.get(t.project) ?? 0) + 1)
   const content = <>
       <header className="editorial-header">
         <h1>{title}</h1>
-        <select aria-label={tr('筛选项目')} value={project} disabled={move.isPending || !!handoff} onChange={e=>setProject(e.target.value)}>
+        {tab === '任务清单' && <SegmentedControl selected={layout} aria-label={tr('任务视图')}
+          onSelect={next => {setPreview(''); setLayout(next)}} items={[{id: 'board', label: tr('看板')}, {id: 'list', label: tr('列表')}]}/>}
+        <select aria-label={tr('筛选项目')} value={project} disabled={move.isPending || !!handoff} onChange={e=>filterProject(e.target.value)}>
           {!common && <option value="">{tr('全部项目')}</option>}
           {Object.entries(projects).map(([path,name])=><option key={path} value={path}>{name || path}</option>)}
         </select>
+        {space && defaultBoard && tab === '任务清单' && <div className="project-agents">
+          <Button onClick={space.manage}>{tr('全部会话')}</Button>
+          <Button variant="accent" onClick={space.launch}>{tr('新建 Agent')}</Button>
+        </div>}
         <button type="button" className="icon-button" aria-label={tr('刷新项目')} title={tr('刷新项目')} disabled={busy || loading} onClick={refreshView}><Icon name="refresh" /></button>
         {closable && <button type="button" className="icon-button" aria-label={tr('关闭')} onClick={close}><Icon name="close" /></button>}
       </header>
-      <nav aria-label={title}>
+      <nav className="project-tabs" aria-label={title}>
         <SegmentedControl<ProjectTab>
           aria-label={title}
           selected={tab}
@@ -224,8 +281,34 @@ function Overview({closable,tab,show,rows,byPath,projects,loading,error,refresh,
               <code>{matches.filter(t=>t.phase==='已完成').length}/{matches.length} {tr('已完成')}</code>
             </div>
             {!matches.length && <p>{tr('没有匹配的任务')}</p>}
-            {matches.map(t=><ProjectRow key={t.item.path} row={t} project={!project && !common && projects[t.project] || ''} byPath={byPath}
-              busy={busy} inspect={inspect} handover={handover} move={request=>move.mutate({request})} />)}
+            {board && matches.length > 0 ? <div className="project-board">
+              {taskLanes.map(label => {
+                const items = matches.filter(t => taskLane(t) === label)
+                const to = laneStatus[label]
+                const allowed = !!dragged && !!to && destinations.includes(to) && taskLane(dragged) !== label
+                return <section className="work-lane" key={label} aria-label={tr(label)}
+                  data-drop={allowed ? over === label ? 'over' : 'available' : undefined}
+                  onDragOver={e => {
+                    if (!allowed) return
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = 'move'
+                    setOver(label)
+                  }}
+                  onDragLeave={e => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver('')
+                  }}
+                  onDrop={e => {
+                    e.preventDefault()
+                    if (allowed && e.dataTransfer.getData(taskDragType) === dragged.item.path) {
+                      move.mutate({request: moveTask(dragged, to)})
+                    }
+                    endDrag()
+                  }}>
+                  <header>{tr(label)}<span className="ui-meta">{items.length}</span></header>
+                  {items.map(renderRow)}
+                </section>
+              })}
+            </div> : matches.map(renderRow)}
           </>}
           {tab==='任务提醒' && <>
             <div className="project-inline">
@@ -250,10 +333,41 @@ function Overview({closable,tab,show,rows,byPath,projects,loading,error,refresh,
           {tab==='批量分派' && <ProjectAssign key={assignKey} items={rowsInProject} handoff={handoff}
             busy={busy} {...assignment} />}
         </>}
+        {space && tab === '任务清单' && <ProjectSessions rows={inbox.rows} tasks={sessionTasks} space={space} inspect={inspectSession}
+          search={search} scoped={!!filter} stale={inbox.query.isError} pending={inbox.query.isPending}/>}
       </div>
   </>
   return <>
-    <section className="project-hub" aria-label={title}>{content}</section>
+    <section className="project-hub" aria-label={title} data-board={board}>
+      <div className="project-layout">
+        {defaultBoard && <aside className="context-pane context-index project-index" aria-label={tr('筛选项目')}>
+          <h2>{tr('任务')}</h2>
+          {tabs.map(t => <button type="button" key={t} disabled={move.isPending}
+            aria-current={tab === t ? 'page' : undefined} onClick={() => switchTab(t)}>
+            {tr(t)}{t === '任务提醒' && count > 0 && <span className="ui-meta">{count}</span>}
+          </button>)}
+          <h2>{tr('筛选项目')}</h2>
+          {!common && <button type="button" aria-pressed={!project} disabled={move.isPending || !!handoff}
+            onClick={() => filterProject('')}>{tr('全部项目')}<span className="ui-meta">{rows.length}</span></button>}
+          {Object.entries(projects).map(([path, name]) =>
+            <button type="button" key={path} aria-pressed={project === path} disabled={move.isPending || !!handoff}
+              onClick={() => filterProject(path)}>
+              {name || <PathLabel path={path}/>}<span className="ui-meta">{counts.get(path) ?? 0}</span>
+            </button>)}
+        </aside>}
+        <div className="inspector-layout">
+          <div className="project-main">{content}</div>
+          {watching && space?.board?.agents && <Inspector title={tr('会话详情')} close={() => setWatch(undefined)}>
+            <SessionInspector key={inboxKey(watching.terminal)} row={watching} stale={!currentSession || inbox.query.isError}
+              board={space.board} agents={space.board.agents} onRefresh={refreshView}/>
+          </Inspector>}
+          {preview && <Inspector title={byPath.get(preview)?.item.title || tr('工作区笔记预览')} close={() => setPreview('')}
+            actions={<Button onClick={() => open(preview)}>{tr('打开笔记')}</Button>}>
+            <NotePreview key={preview} path={preview} open={setPreview}/>
+          </Inspector>}
+        </div>
+      </div>
+    </section>
     {review && <KanbanReview root={desk.root} review={review} close={()=>setReview(undefined)}
       current={!!selected && selected.item.content_hash===review.item.content_hash && selected.item.value===review.item.value}
       links={selected?.links ?? []} open={(note,agent)=>{close();follow(note,agent)}} openNote={()=>open(review.item.path)}
@@ -261,28 +375,69 @@ function Overview({closable,tab,show,rows,byPath,projects,loading,error,refresh,
   </>
 }
 
-function ProjectRow({row,project,byPath,busy,inspect,handover,move}:{
+const taskLanes = ['待办', '进行中', '待处理', '已完成'] as const
+
+function taskLane({phase}: WorkItem): typeof taskLanes[number] {
+  if (phase === '待办' || phase === '进行中' || phase === '已完成') return phase
+  return '待处理'
+}
+
+const taskDragType = 'application/x-wuwei-task'
+// The attention lane groups several live states. It has no single writable value.
+const laneStatus = {'待办': 'todo', '进行中': 'in_progress', '待处理': '', '已完成': 'done'}
+
+function moveTargets(schema: Schema, {item, links, waiting}: WorkItem) {
+  if (!item.content_hash) return []
+  const rule = propertyRuleFor(schema, 'status', 'task', item.path)
+  return rule?.values?.filter(v => canMove(rule, item.value, v) &&
+    !(links.length && v === 'done') && !(waiting && ['in_progress', 'done'].includes(v))) ?? []
+}
+
+function moveTask({item}: WorkItem, to: string): BoardMoveRequest {
+  const {path, entity, value, content_hash} = item
+  return {field: 'status', moves: [{path, entity, from: value, to, expected_hash: content_hash!}]}
+}
+
+function ProjectRow({row,project,byPath,busy,inspect,handover,move,drag,endDrag,current,board,space,linked,stale,inspectSession}:{
+  space?: ProjectSpace; linked: Map<BoardTracking, InboxRow>; stale:boolean; inspectSession:(row:InboxRow)=>void
+  board: boolean; current: boolean
+  drag?: (row: WorkItem) => void; endDrag: () => void
   row:WorkItem; project:string; byPath:Map<string,WorkItem>; busy:boolean; inspect:(t:WorkItem,l?:BoardTracking)=>void
   handover:(t:WorkItem,l:BoardTracking)=>void; move:(r:BoardMoveRequest)=>void
 }) {
   const desk = useDesk()
   const {log} = useProjects()!
   const {item,phase,waiting,links} = row
-  const {path,title,value,content_hash,entity} = item
-  const rule = propertyRuleFor(desk.schema,'status','task',path)
-  const targets = rule?.values?.filter(v=>canMove(rule,value,v) && !(links.length && v==='done') && !(waiting && ['in_progress','done'].includes(v)))
-  return <section className="project-row">
+  const {path,title,value} = item
+  const target = space && (links.map(link => linked.get(link)).map(r => r && sessionGroup(r, space.walk)).find(Boolean)
+    ?? taskGroup(space.walk, path))
+  const targets = moveTargets(desk.schema, row)
+  const draggable = !!drag && taskLanes.some(lane => lane !== taskLane(row) && targets.includes(laneStatus[lane]))
+  return <section className="project-row" data-current={current} draggable={draggable}
+    onDragStart={event => {
+      if (!draggable) return
+      event.dataTransfer.effectAllowed = 'move'
+      event.dataTransfer.setData(taskDragType, path)
+      drag(row)
+    }}
+    onDragEnd={endDrag}>
     <div className="project-inline">
       <button type="button" className="project-name" title={path} disabled={busy} onClick={()=>inspect(row)}>{title || <PathLabel path={path}/>}</button>
       <div className="row-actions">
-        {!!targets?.length && content_hash && <select value="" aria-label={tr('更改状态 · {0}',title)} disabled={busy}
-          onChange={e=>move({field:'status',moves:[{path,entity,from:value,to:e.target.value,expected_hash:content_hash}]})}>
+        {!!targets.length && <select value="" aria-label={tr('更改状态 · {0}',title)} disabled={busy}
+          onChange={e=>move(moveTask(row, e.target.value))}>
           <option value="" disabled>{tr('移至')}</option>
           {targets.map(v=><option value={v} key={v}>{v==='todo'?tr('待办'):v==='in_progress'?tr('进行中'):v==='blocked'?tr('已阻塞'):v==='done'?tr('已完成'):v}</option>)}
         </select>}
         <DelayTask item={item} />
+        {!board && !links.length && space && target && <button type="button" className="icon-button" disabled={busy}
+          aria-label={tr('进入工作区')} title={tr('进入工作区')} onClick={() => space.enter(target.id, path)}>
+          <Icon name="tabs"/>
+        </button>}
       </div>
-      <small className="project-phase">{tr(phase)}</small>
+      <small className="project-phase">
+        {board && phase === taskLane(row) && title ? <PathLabel path={path}/> : tr(phase)}
+      </small>
     </div>
     {(project || !!log.later[path]) && <small>{[project,log.later[path] && tr('推迟至 {0}',localTime(log.later[path]))].filter(Boolean).join(' · ')}</small>}
     {(item.unresolved || !!item.dependencies?.length) && <div className="project-deps">{tr('前置任务')}
@@ -292,14 +447,29 @@ function ProjectRow({row,project,byPath,busy,inspect,handover,move}:{
       })}
       {item.unresolved && <span>{tr('有未解析或不可见的前置任务')}</span>}
     </div>}
-    {links.map(l=><div className="project-inline project-session" key={l.agent_id}>
+    {links.map(l=>{
+      const session = linked.get(l)
+      const group = session && space && sessionGroup(session, space.walk)
+      return <div className="project-inline project-session" key={JSON.stringify([l.machine,l.agent_id,l.created_ms])}>
+      {session ? <button type="button" className="project-agent" onClick={() => inspectSession(session)}>
+        <strong>{terminalName(session.terminal)}</strong>
+        <ProjectStatus row={session} stale={stale}/>
+        <ProjectActivity row={session} stale={stale}/>
+        {!!l.progress && l.state === 'working' && session.status === 'working' && !stale && <code>{l.progress}%</code>}
+      </button> :
       <button type="button" disabled={busy} onClick={()=>inspect(row,l)}><code>@{displayIdentity(l.agent_id)}</code> · {trackingLabel(l)}
-        {!!l.progress && l.state==='working' && <code> {l.progress}%</code>}</button>
+        {!!l.progress && l.state==='working' && <code> {l.progress}%</code>}</button>}
+      {session && space && group && group.id !== target?.id && <button type="button" className="text-button"
+        onClick={() => space.enter(group.id, path)}>{groupLabel(group)} ↗</button>}
       {l.state==='permission' && !l.stale && !l.failed && <>
         <PermissionTerminal key={JSON.stringify([l.machine,l.agent_id,l.created_ms])} root={desk.root} link={l} disabled={busy} />
         <TaskPermission root={desk.root} link={l} disabled={busy} /></>}
       {!waiting && value!=='done' && !l.stale && !!l.created_ms && <button type="button" disabled={busy}
         className="text-button" onClick={()=>handover(row,l)}>{tr('交接')}</button>}
-    </div>)}
+    </div>})}
+    {space && target && (board || links.length > 0) && <button type="button" className="project-enter" disabled={busy}
+      onClick={() => space.enter(target.id, path)}>
+      <span>{tr('进入工作区')}</span><span>{groupLabel(target)} ↗</span>
+    </button>}
   </section>
 }

@@ -58,6 +58,7 @@ export type CommandId =
   | 'dock.focus'
   | 'dock.restore'
   | 'card.close'
+  | 'sidebar.toggle'
   | 'sidebar.views'
   | 'sidebar.schema'
   | 'sidebar.workflows'
@@ -449,6 +450,13 @@ export const COMMAND_DEFS: readonly CommandDefinition[] = [
     keywords: ['buffer', 'delete', 'close', 'bd', 'ctrl+w', '关闭当前卡片', '关闭笔记'],
     title: () => tr('关闭当前笔记卡片'),
     description: () => tr('支持 Ctrl+W 或 SPC b d 直接关闭当前焦点笔记'),
+  },
+  {
+    id: 'sidebar.toggle',
+    category: 'ui',
+    defaultShortcut: 'Mod+KeyB',
+    keywords: ['navigation', 'sidebar', '导航栏', '侧栏'],
+    title: () => tr('切换侧栏'),
   },
   {
     id: 'sidebar.views',

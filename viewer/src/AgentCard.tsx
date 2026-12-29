@@ -89,7 +89,7 @@ function MessageItem({msg, vaultRoot, cards, sourcePath, providerLabel, openNote
   const desk = useDesk()
   const [copied, setCopied] = useState(false)
   const doc = useMemo(() => (msg.role === 'assistant' && msg.text ? agentMessageDoc(msg.text, vaultRoot, cards, sourcePath) : null), [msg.role, msg.text, vaultRoot, cards, sourcePath])
-  if (msg.role === 'user') return <div className="agent-msg user"><div className="agent-bubble">{msg.text}</div></div>
+  if (msg.role === 'user') return <div className="agent-msg user">{msg.text}</div>
   return (
     <div className="agent-msg assistant">
       <AgentTools tools={msg.tools} retry={retry} links={tool => {

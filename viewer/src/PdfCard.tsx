@@ -15,7 +15,7 @@ import {PdfExcerpts, PdfNavigation, type PdfMode, type PdfNavigator} from './Pdf
 import {MarkButtons, MarkPanel, useAnnotations} from './Annotations'
 import {PdfRecognition, usePdfLayers, type Scan} from './PdfRecognition'
 import {pngCrop} from './pdfImage'
-import {loadPdfRuntime} from './pdfRuntime'
+import {loadPdfRuntime, pdfAssets} from './pdfRuntime'
 
 const actions = ['highlight', 'note', 'terminal', 'append', 'choose', 'translate'] as const
 const autoAppend = actions.length
@@ -527,7 +527,7 @@ function PdfReader({positionKey, groupId, path, viewKey = path, duplicate, page:
         follow={follow} flash={state.setFlash}
         mode={navigation} change={navigate} />}
       <div className="pdf-window">
-      <iframe title={'Darkline · ' + path} src="./assets/darkline/frame.html"
+      <iframe title={'Darkline · ' + path} src={pdfAssets + 'frame.html'}
         onLoad={e => frameLoad.loaded(e.currentTarget.contentWindow as ReaderWindow)} />
       {areaMode && <div className="pdf-area" onPointerDown={e => {
         if (e.button !== 0) return

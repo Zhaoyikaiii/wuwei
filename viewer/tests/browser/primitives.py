@@ -11,7 +11,7 @@ def check_controls(page):
         return page.get_by_role("button", name=name, exact=True)
 
     root = page.locator("main")
-    expect(root).to_have_css("background-color", "rgb(252, 251, 249)")
+    expect(root).to_have_css("background-color", "rgb(252, 252, 252)")
     for attr, value in [("class", "dark"), ("data-theme", "dark")]:
         root.evaluate("(el, pair) => el.setAttribute(...pair)", [attr, value])
         expect(root).to_have_css("background-color", "rgb(21, 21, 24)")
@@ -118,7 +118,7 @@ def check_controls(page):
 
 with TemporaryDirectory() as folder, sync_playwright() as playwright:
     output = Path(folder)
-    subprocess.run(["node_modules/.bin/esbuild", "tests/browser/primitives.tsx", "--bundle", "--jsx=automatic",
+    subprocess.run(["node_modules/.bin/esbuild", "tests/browser/primitives.tsx", "--bundle", "--jsx=automatic", "--loader:.woff2=dataurl",
                     f"--outfile={output / 'app.js'}"], cwd=Path(__file__).resolve().parents[2], check=True)
     index = output / "index.html"
     index.write_text('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="app.css">'

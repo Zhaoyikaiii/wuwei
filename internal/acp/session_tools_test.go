@@ -78,6 +78,32 @@ func TestSessionToolsCodex(t *testing.T) {
 	}
 }
 
+func TestSessionProgressIsOptInAndOnlyPublic(t *testing.T) {
+	req, _ := toolFixture(t, "codex", `{"timestamp":"2025-12-31T23:59:59Z","type":"response_item","payload":{"type":"message","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"PRIVATE old"}]}}
+{"timestamp":"2026-01-01T00:00:01Z","type":"response_item","payload":{"type":"message","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"正在检查服务状态。"},{"type":"reasoning","text":"PRIVATE"}]}}
+{"timestamp":"2026-01-01T00:00:02Z","type":"response_item","payload":{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"PRIVATE final"}]}}
+{"timestamp":"2026-01-01T00:00:03Z","type":"response_item","payload":{"type":"message","role":"assistant","phase":"commentary","channel":"analysis","content":[{"type":"output_text","text":"PRIVATE channel"}]}}
+{"timestamp":"2026-01-01T00:00:04Z","type":"response_item","payload":{"type":"message","role":"user","phase":"commentary","content":[{"type":"output_text","text":"PRIVATE user"}]}}
+{"timestamp":"2026-01-01T00:00:05Z","type":"response_item","payload":{"type":"message","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"TOKEN=PRIVATE"}]}}
+{"timestamp":"2026-01-01T00:00:06Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"PRIVATE unmarked"}]}}`)
+	for _, optIn := range []bool{false, true} {
+		req.Progress = optIn
+		payload, _ := json.Marshal(req)
+		raw, err := runSessionReader(t.Context(), toolReader, payload)
+		var data SessionTools
+		if err != nil || strings.Contains(string(raw), "PRIVATE") || json.Unmarshal(raw, &data) != nil || data.Issue != "" {
+			t.Fatalf("invalid or unsafe progress response: %v", err)
+		}
+		if optIn {
+			if len(data.Progress) != 1 || data.Progress[0].At != toolStart+1000 || data.Progress[0].Text != "正在检查服务状态。" {
+				t.Fatal("expected only the public progress message")
+			}
+		} else if strings.Contains(string(raw), "progress") {
+			t.Fatal("tool-only request included progress")
+		}
+	}
+}
+
 func TestSessionToolsClaude(t *testing.T) {
 	data := readToolFixture(t, "claude", `{"timestamp":"2026-01-01T00:00:00Z","type":"assistant","isSidechain":true,"message":{"content":[{"type":"tool_use","id":"side","name":"PRIVATE"}]}}
 {"timestamp":"2026-01-01T00:00:00Z","type":"assistant","message":{"content":[{"type":"thinking","thinking":"PRIVATE"},{"type":"tool_use","name":"Bash","id":"cmd","input":{"command":"npm test","password":"PRIVATE"}},{"type":"tool_use","name":"Edit","id":"file","input":{"file_path":"viewer/a.ts","new_string":"accessToken=PRIVATE"}},{"type":"tool_use","name":"Grep","id":"search","input":{"path":"src/","pattern":"needle"}}]}}

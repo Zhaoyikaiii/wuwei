@@ -5,10 +5,10 @@ import {
   type ShortcutSettings, type KeybindingOverrides, type LeaderKey,
 } from './commands.ts'
 import type {FindDirection} from './noteFind.ts'
-import {parsePalette, type Palette, type Theme} from './palettes.ts'
+import {parsePalette, type Palette, type Theme} from './theme.ts'
 
 /** Primary workspace mode in the Agent-First Command Center architecture. */
-export type WorkspaceMode = 'command' | 'canvas' | 'agents' | 'projects' | 'workflows' | 'knowledge' | 'settings'
+export type WorkspaceMode = 'command' | 'workspace' | 'canvas' | 'agents' | 'projects' | 'workflows' | 'knowledge' | 'settings'
 export type Sidebar = 'views' | 'workflows' | 'terminal' | 'settings'
 export type SettingsTab = 'vault' | 'writing' | 'appearance' | 'shortcuts' | 'machines' | 'agent' | 'mcp' | 'skill' | 'agent-rules' | 'auxiliary'
 type CanvasOption = 'graph' | 'labels' | 'grid' | 'minimap' | 'typewriter'
@@ -39,14 +39,14 @@ export interface NoteMotionState {
 
 interface ViewState extends Record<CanvasOption, boolean> {
   setCanvasOption: (key: CanvasOption, enabled: boolean) => void
-  /** Active top-level workspace mode (defaults to 'command' — Agent-First Command Center). */
+  /** Projects is the entry point. Notes and sessions share a workspace. */
   mode: WorkspaceMode
   setMode: (mode: WorkspaceMode) => void
-  /** Left navigation sidebar collapsed to icon rail. */
+  /** Use short names for the six persistent navigation buttons. */
   navCollapsed: boolean
   setNavCollapsed: (collapsed: boolean) => void
   toggleNavCollapsed: () => void
-  /** Right live operations rail in Command Center mode. */
+  /** Show machines and sessions next to the conversation. */
   opsRailOpen: boolean
   setOpsRailOpen: (open: boolean) => void
   /** Collapsible explorer panel inside Canvas mode. */
@@ -62,10 +62,10 @@ interface ViewState extends Record<CanvasOption, boolean> {
   closeDrawer: () => void
   sidebarWidth?: number
   setSidebarWidth: (width?: number) => void
-  theme: Theme
-  setTheme: (theme: Theme) => void
   palette: Palette
   setPalette: (palette: Palette) => void
+  theme: Theme
+  setTheme: (theme: Theme) => void
   leaderKey: LeaderKey
   keybindings: KeybindingOverrides
   previousShortcuts?: ShortcutSettings
@@ -130,7 +130,7 @@ export const useView = create<ViewState>(set => ({
     saveBool('wuwei.canvas.' + key, enabled)
     set({[key]: enabled})
   },
-  mode: 'command',
+  mode: 'projects',
   setMode: mode => set(state => ({
     mode,
     sidebar: mode === 'settings' ? 'settings'
@@ -138,7 +138,7 @@ export const useView = create<ViewState>(set => ({
       : mode === 'agents' ? 'terminal'
       : mode === 'canvas' && state.canvasExplorer ? 'views' : null,
   })),
-  navCollapsed: readBool('wuwei.nav.collapsed', false),
+  navCollapsed: readBool('wuwei.nav.collapsed', true),
   setNavCollapsed: navCollapsed => {
     saveBool('wuwei.nav.collapsed', navCollapsed)
     set({navCollapsed})
@@ -153,7 +153,7 @@ export const useView = create<ViewState>(set => ({
     saveBool('wuwei.ops.open', opsRailOpen)
     set({opsRailOpen})
   },
-  canvasExplorer: readBool('wuwei.canvas.explorer', false),
+  canvasExplorer: readBool('wuwei.canvas.explorer', wideLayout.matches),
   setCanvasExplorer: canvasExplorer => {
     saveBool('wuwei.canvas.explorer', canvasExplorer)
     set(state => ({canvasExplorer, sidebar: state.mode === 'canvas' && canvasExplorer ? 'views' : null}))

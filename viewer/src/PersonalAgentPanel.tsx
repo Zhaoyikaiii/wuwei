@@ -1,6 +1,6 @@
 import {PathLabel} from './ui/path-label'
 import {useBotMachine} from './machineBot'
-import {MachineBar, MachineModelDialog, hostLabel} from './shell/MachineBar'
+import {MachineBar, MachineModelDialog} from './shell/MachineBar'
 import {useFollowOutput} from './useFollowOutput'
 import {type ReactNode, memo, useMemo, useEffect, useLayoutEffect, useContext, useRef, useState, useSyncExternalStore} from 'react'
 import {useIsMutating, useMutation, useQuery, useQueryClient, type UseQueryResult} from '@tanstack/react-query'
@@ -21,7 +21,7 @@ import {executionKey, ExecutionProvider, ExecutionReceipt, useDesktopLayout} fro
 import {PersonalToolTrace} from './HerdrActivity'
 import {usePersonalDictation} from './usePersonalDictation'
 import type {SettingsSection} from './personalCommands'
-import {workspaceResult, PersonalActivity, PersonalProblem, skillProblem} from './PersonalActivity'
+import {BotRecovery, workspaceResult, PersonalActivity, PersonalProblem, skillProblem} from './PersonalActivity'
 import {matchesSession, PersonalSessions, SessionTag} from './PersonalSessions'
 import {PersonalStart, usePersonalOverview} from './PersonalStart'
 import {ProjectButton} from './ProjectControls'
@@ -256,6 +256,8 @@ export function PersonalAgentPanel({tools, onNew, close, followTask, openNote, v
         <ExecutionProvider request={latestSession?.status === 'stopped' || latestSession?.status === 'error' ? undefined : latestSession}>
         <div className="personal-chat" data-empty={empty}>
           <MachineBar title="Personal Bot" tools={tools} actions={[
+            {label: tr('聚焦输入框'), run: () => composer.current?.focus()},
+            {label: tr('选择模型'), run: () => {voice.finish(); setSettings('model')}},
             ...(empty && !draft.skill && !draft.board && !draft.target && host.online
               ? [{label: tr('对话建议'), run: () => setSuggestions(!suggestions)}] : []),
             ...(chat.messages.length && chat.messages.at(-1)?.status !== 'topic'
@@ -282,14 +284,9 @@ export function PersonalAgentPanel({tools, onNew, close, followTask, openNote, v
                 }} />}
             </div>
           </MachineBar>
-          {empty ? <div className="bot-intro">
-            <strong>{hostLabel(host)}</strong>
-            <span>{host.online ? [host.device?.os, host.device?.arch, overview && tr('{0} 个会话', overview.sessions)].filter(Boolean).join(' · ') : tr('离线')}</span>
-            <div>
-              <button type="button" disabled={disabled || !!draft.text} onClick={() => submit('/status')}>{tr('机器状态')}</button>
-              <button type="button" disabled={disabled || !!draft.text} onClick={() => submit('/agents')}>{tr('查看会话')}</button>
-              <button type="button" disabled={disabled || !!draft.text} onClick={() => submit('/progress')}>{tr('最近进展')}</button>
-            </div>
+          {empty ? <div className="bot-topic">
+            <h1>{tr('新对话')}</h1>
+            {host.online && <span>{[host.device?.os, host.device?.arch, overview && tr('{0} 个会话', overview.sessions)].filter(Boolean).join(' · ')}</span>}
           </div> : <ReviewContext value={{batch, disabled: disabled || working || !!draft.text || !!draft.skill || !!draft.target || !!voice.preview, send: submit}}>
             <Conversation chat={chat} withdraw={withdraw} loading={!timeline && !error} pending={pending} />
           </ReviewContext>}
@@ -304,7 +301,7 @@ export function PersonalAgentPanel({tools, onNew, close, followTask, openNote, v
               }
             }} />}
           <div className="personal-entry">
-            {!!error && host.online && <PersonalProblem error={errorText(error)} message={
+            {!!error && host.online && <PersonalProblem key={errorText(error)} error={errorText(error)} message={
               chat.error || (history.error ? tr('这次没能更新对话。请再试一次。') : send.error ? tr('发送失败，请重试。')
                 : missedStop ? tr('原来的回复已结束，未停止后续消息。')
                 : stop.error ? tr('这次没能停下来，请再试一次。') : tr('连接失败，请稍后重试。'))}/>}
@@ -323,6 +320,9 @@ export function PersonalAgentPanel({tools, onNew, close, followTask, openNote, v
               choose={chooseSession} update={board => { setBoardIssue(''); setDraft({...draft, board}) }}
               disabled={disabled || !!voice.preview} accessible={!!accessible} />}
             {boardIssue && <div role="alert">{boardIssue}</div>}
+            {info && host.online && !draft.target && !voice.preview && !error && !disabled && !working &&
+              <BotRecovery info={info} last={chat.messages.at(-1)} openModels={() => setSettings('model')}
+                checking={config.isFetching} check={() => void config.refetch()} />}
             <PersonalComposer composer={composer} voice={voice} text={draft.text} change={text => setDraft({...draft, text})}
               send={submit} openSettings={setSettings} stop={stopActive} historyAction={historyAction}
               chat={chat} config={info?.config} disabled={disabled}>
@@ -339,6 +339,11 @@ export function PersonalAgentPanel({tools, onNew, close, followTask, openNote, v
                   onClick={() => { setDraft({...draft, excludeContext: true}); composer.current?.focus() }}><Icon name="close" /></button>
               </span>}
             </PersonalComposer>
+            {empty && <div className="bot-intro">
+              <button type="button" disabled={disabled || !!draft.text} onClick={() => submit('/status')}>{tr('机器状态')}</button>
+              <button type="button" disabled={disabled || !!draft.text} onClick={() => submit('/agents')}>{tr('查看会话')}</button>
+              <button type="button" disabled={disabled || !!draft.text} onClick={() => submit('/progress')}>{tr('最近进展')}</button>
+            </div>}
           </div>
         </div>
         </ExecutionProvider>

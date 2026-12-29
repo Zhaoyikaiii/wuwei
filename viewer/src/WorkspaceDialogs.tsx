@@ -1,4 +1,4 @@
-import {SegmentedControl} from './ui'
+import {Button, PathLabel, SegmentedControl} from './ui'
 import {SessionHighlights} from './SessionReports'
 import {AuxiliarySettings} from './AuxiliaryModel'
 import {AgentFiles} from './AgentFiles'
@@ -335,11 +335,11 @@ function WritingInput({field, label}: {field: keyof Preferences; label: string})
   const limits = field === 'folder' || field === 'family' ? undefined : writingLimits[field]
   const invalid = !writingChange(field, draft)
   return <label>{label}
-    <input required={field !== 'family'} type={limits ? 'number' : 'text'} min={limits?.[0]} max={limits?.[1]} value={draft}
+    <input required={field !== 'family'} type={limits ? 'number' : 'text'} min={limits?.[0]} max={limits?.[1]} step={field === 'font' ? 0.5 : undefined} value={draft}
       aria-invalid={invalid} onChange={e => edit(e.target.value, (e.nativeEvent as InputEvent).isComposing)}
       onCompositionEnd={e => edit(e.currentTarget.value, false)} onBlur={flush}
       onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) flush() }} />
-    {invalid && <small role="alert">{limits ? tr('请输入 {0} 到 {1} 之间的整数', ...limits) : field === 'family' ? tr('请输入系统字体名称') : tr('请使用有效的库内附件目录')}</small>}
+    {invalid && <small role="alert">{field === 'font' ? tr('字号范围为 12 到 32，步长为 0.5') : limits ? tr('请输入 {0} 到 {1} 之间的整数', ...limits) : field === 'family' ? tr('请输入系统字体名称') : tr('请使用有效的库内附件目录')}</small>}
   </label>
 }
 
@@ -364,13 +364,18 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpStatus, inbox, open
   return (
     <section id="settings-panel" className="settings-page" aria-label={tr('设置')}>
       <div className="settings-form" onKeyDown={e => { if (finding) e.stopPropagation() }}>
-        <header className="settings-header">
+        <header className="settings-header context-pane">
+          <div className="settings-context">
+            <h2>{tr('设置')}</h2>
+            <button type="button" className="icon-button" title={tr('搜索设置')} aria-label={tr('搜索设置')}
+              onClick={() => setFinding(true)}><Icon name="search" /></button>
+          </div>
           <div className="settings-tabs" role="tablist" aria-label={tr('设置分组')}
             onKeyDown={e => {
               const index = tabs.findIndex(item => item.id === active)
               const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1
-                : e.key === 'ArrowRight' ? (index + 1) % tabs.length
-                : e.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : -1
+                : e.key === 'ArrowRight' || e.key === 'ArrowDown' ? (index + 1) % tabs.length
+                : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? (index + tabs.length - 1) % tabs.length : -1
               if (next < 0) return
               e.preventDefault()
               setTab(tabs[next].id)
@@ -384,74 +389,78 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpStatus, inbox, open
               </button>
             ))}
           </div>
-          <button type="button" className="icon-button" title={tr('搜索设置')} aria-label={tr('搜索设置')}
-            onClick={() => setFinding(true)}><Icon name="search" /></button>
         </header>
-        <div key={files ? 'agent-files' : tab} className="settings-body" data-files={files || undefined}>
-          {tab === 'vault' && <VaultSettings {...vault} />}
-          {tab === 'appearance' && appearance}
-          {native && tab === 'auxiliary' && <AuxiliarySettings key={desk.root} root={desk.root} />}
-          {tab === 'shortcuts' && <ShortcutsSettings />}
-          {tab === 'writing' && (
-            <div id="settings-content" className="settings-pane" role="tabpanel" aria-label={tr('写作与搜索')}>
-              <section className="settings-section writing-fields">
-                <h3>{tr('写作与阅读')}</h3>
-                <WritingInput field="folder" label={tr('附件目录')} />
-                <WritingInput field="family" label={tr('正文字体 · 留空使用默认字体')} />
-                <WritingInput field="leading" label={tr('行高 · %')} />
-                <WritingInput field="font" label={tr('字号 · px')} />
-                <WritingInput field="width" label={tr('行宽 · px')} />
-                <WritingInput field="delay" label={tr('自动保存 · ms')} />
-              </section>
-              {native && (
-                <section className="settings-section">
-                  <h3>{tr('本地语义搜索')}</h3>
-                  <div className="flex-row">
-                    <button className="plain-button" type="button" title={[model || tr('使用默认模型目录'), bgeHint].join('\n')}
-                      onClick={async () => { try { const p = await Desktop.chooseModel(); if (p) setModel(p) } catch (e) { setMessage(errorText(e)) } }}>{tr('选择模型目录')}</button>
-                    <a href="https://huggingface.co/BAAI/bge-small-zh-v1.5/tree/main" target="_blank" rel="noopener noreferrer"
-                      title={bgeHint} aria-description={bgeHint}>{tr('BGE 中文模型')}</a>
-                  </div>
+        <div className="settings-main">
+          <header className="editorial-header">
+            <h1>{tabs.find(item => item.id === active)?.label}</h1>
+            <Button variant="ghost" onClick={vault.openHelp}>{tr('快捷键说明')}</Button>
+          </header>
+          <div key={files ? 'agent-files' : tab} className="settings-body" data-files={files || undefined}>
+            {tab === 'vault' && <VaultSettings {...vault} />}
+            {tab === 'appearance' && appearance}
+            {native && tab === 'auxiliary' && <AuxiliarySettings key={desk.root} root={desk.root} />}
+            {tab === 'shortcuts' && <ShortcutsSettings />}
+            {tab === 'writing' && (
+              <div id="settings-content" className="settings-pane" role="tabpanel" aria-label={tr('写作与搜索')}>
+                <section className="settings-section writing-fields">
+                  <h3>{tr('写作与阅读')}</h3>
+                  <WritingInput field="folder" label={tr('附件目录')} />
+                  <WritingInput field="family" label={tr('正文字体 · 留空使用默认字体')} />
+                  <WritingInput field="leading" label={tr('行高 · %')} />
+                  <WritingInput field="font" label={tr('字号 · px')} />
+                  <WritingInput field="width" label={tr('行宽 · px')} />
+                  <WritingInput field="delay" label={tr('自动保存 · ms')} />
                 </section>
-              )}
-            </div>
-          )}
+                {native && (
+                  <section className="settings-section">
+                    <h3>{tr('本地语义搜索')}</h3>
+                    <div className="flex-row">
+                      <button className="plain-button" type="button" title={[model || tr('使用默认模型目录'), bgeHint].join('\n')}
+                        onClick={async () => { try { const p = await Desktop.chooseModel(); if (p) setModel(p) } catch (e) { setMessage(errorText(e)) } }}>{tr('选择模型目录')}</button>
+                      <a href="https://huggingface.co/BAAI/bge-small-zh-v1.5/tree/main" target="_blank" rel="noopener noreferrer"
+                        title={bgeHint} aria-description={bgeHint}>{tr('BGE 中文模型')}</a>
+                    </div>
+                  </section>
+                )}
+              </div>
+            )}
 
-          {tab === 'machines' && <MachineSettings root={desk.root || ''} herdr={agents.herdr} refreshHerdr={agents.refreshHerdr}
-            mcp={mcpStatus} inbox={inbox} sessions={openSessions}
-            skills={id => { setMachine(id); setTab('skill') }} configure={id => { setMachine(id); setTab('mcp') }} />}
+            {tab === 'machines' && <MachineSettings root={desk.root || ''} herdr={agents.herdr} refreshHerdr={agents.refreshHerdr}
+              mcp={mcpStatus} inbox={inbox} sessions={openSessions}
+              skills={id => { setMachine(id); setTab('skill') }} configure={id => { setMachine(id); setTab('mcp') }} />}
 
-          {active === 'agent' && (
-            <div id="settings-content" className="settings-pane" role="tabpanel" aria-label={tr('Agent')}>
-              <SegmentedControl aria-label={tr('Agent')} selected={tab}
-                items={[
-                  {id: 'agent', label: tr('启动设置')},
-                  {id: 'mcp', label: 'MCP'},
-                  {id: 'skill', label: 'Skill'},
-                  {id: 'agent-rules', label: tr('加载规则')},
-                ] as const}
-                onSelect={id => {
-                  if (id === 'agent-rules' && (tab === 'skill' || tab === 'mcp')) setRuleKind(tab)
-                  setTab(id)
-                }} />
-              {tab === 'agent' && <section className="settings-section">
-                {walk.root && <h3>{tr('工作组 · {0}', groupLabel(group))}</h3>}
-                <LaunchSettings key={group.id} walk={walk} agents={agents} />
-              </section>}
-              {files && <AgentFiles kind={tab} group={group} snapshot={mcpStatus.snapshot} machine={machine} setMachine={setMachine}
-                root={desk.root || ''} openVault={() => setTab('vault')} />}
-              {tab === 'agent-rules' && <>
-                <div className="agent-machine-switch" role="group" aria-label={tr('加载规则')}>
-                  {(['mcp','skill'] as const).map(k => <button type="button" key={k} aria-pressed={ruleKind === k}
-                    onClick={() => setRuleKind(k)}>{k === 'mcp' ? 'MCP' : 'Skill'}</button>)}
-                </div>
-                <CapabilityPanel key={ruleKind} kind={ruleKind} root={desk.root || ''} groups={groups} />
-              </>}
-            </div>
-          )}
+            {active === 'agent' && (
+              <div id="settings-content" className="settings-pane" role="tabpanel" aria-label={tr('Agent')}>
+                <SegmentedControl aria-label={tr('Agent')} selected={tab}
+                  items={[
+                    {id: 'agent', label: tr('启动设置')},
+                    {id: 'mcp', label: 'MCP'},
+                    {id: 'skill', label: 'Skill'},
+                    {id: 'agent-rules', label: tr('加载规则')},
+                  ] as const}
+                  onSelect={id => {
+                    if (id === 'agent-rules' && (tab === 'skill' || tab === 'mcp')) setRuleKind(tab)
+                    setTab(id)
+                  }} />
+                {tab === 'agent' && <section className="settings-section">
+                  {walk.root && <h3>{tr('工作组 · {0}', groupLabel(group))}</h3>}
+                  <LaunchSettings key={group.id} walk={walk} agents={agents} />
+                </section>}
+                {files && <AgentFiles kind={tab} group={group} snapshot={mcpStatus.snapshot} machine={machine} setMachine={setMachine}
+                  root={desk.root || ''} openVault={() => setTab('vault')} />}
+                {tab === 'agent-rules' && <>
+                  <div className="agent-machine-switch" role="group" aria-label={tr('加载规则')}>
+                    {(['mcp','skill'] as const).map(k => <button type="button" key={k} aria-pressed={ruleKind === k}
+                      onClick={() => setRuleKind(k)}>{k === 'mcp' ? 'MCP' : 'Skill'}</button>)}
+                  </div>
+                  <CapabilityPanel key={ruleKind} kind={ruleKind} root={desk.root || ''} groups={groups} />
+                </>}
+              </div>
+            )}
+          </div>
+          {tab === 'vault' && vault.error && <p className="inline-error" role="alert">{vault.error}</p>}
+          {message && <div className="settings-status" role="status">{message}</div>}
         </div>
-        {tab === 'vault' && vault.error && <p className="inline-error" role="alert">{vault.error}</p>}
-        {message && <div className="settings-status" role="status">{message}</div>}
         {finding && <SettingsFinder close={() => setFinding(false)} hasVault={!!desk.root} open={id => {
           setFinding(false)
           if (id === 'git') return vault.openGit()
@@ -489,19 +498,19 @@ export function VaultControls({root, recent, removeRecent, busy, choose}: VaultC
     <fieldset className="vault-controls" disabled={busy} aria-busy={busy}>
       {native ? <>
         <div className="flex-row">
-          <button type="button" className="plain-button" onClick={() => choose(() => Desktop.chooseFolder())}>{tr('打开 Markdown 或 Obsidian 文件夹…')}</button>
+          <button type="button" className="primary-button vault-choose" onClick={() => choose(() => Desktop.chooseFolder())}>{tr('打开 Markdown 或 Obsidian 文件夹…')}</button>
           <button type="button" className="text-button" onClick={() => choose(() => Desktop.tryDemo())}>{tr('体验 CS329Z 示例库')}</button>
         </div>
-        <form className="vault-create" onSubmit={e => {
-          e.preventDefault()
-          if (name.trim()) choose(() => Desktop.createVault(name.trim(), 'blank'))
-        }}>
-          <h3>{tr('新建知识库')}</h3>
-          <div className="flex-row">
+        <details className="vault-create">
+          <summary>{tr('新建知识库')}</summary>
+          <form className="flex-row" onSubmit={e => {
+            e.preventDefault()
+            if (name.trim()) choose(() => Desktop.createVault(name.trim(), 'blank'))
+          }}>
             <input required aria-label={tr('知识库名称')} placeholder={tr('知识库名称')} value={name} onChange={e => setName(e.target.value)} />
             <button className="primary-button" disabled={!name.trim()}>{tr('选择位置并创建…')}</button>
-          </div>
-        </form>
+          </form>
+        </details>
         {recent.length > 0 && <section>
           <h3>{tr('最近打开')}</h3>
           <div className="vault-recent">
@@ -509,7 +518,8 @@ export function VaultControls({root, recent, removeRecent, busy, choose}: VaultC
               <div key={r} className="vault-recent-row">
                 <button type="button" className="vault-recent-open" title={r} aria-description={r} aria-current={r === root}
                   onClick={() => choose(() => Desktop.openRecent(r))}>
-                  <span>{recent.some(other => other !== r && folderName(other) === folderName(r)) ? <code>{r}</code> : folderName(r)}</span>
+                  {recent.some(other => other !== r && folderName(other) === folderName(r))
+                    ? <PathLabel path={r} /> : <span>{folderName(r)}</span>}
                   {r === root && <Icon name="check" />}
                 </button>
                 <button type="button" className="icon-button vault-recent-remove row-actions" title={tr('从列表移除（不删除本地文件）')}

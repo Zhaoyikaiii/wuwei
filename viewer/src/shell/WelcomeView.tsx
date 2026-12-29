@@ -13,19 +13,15 @@ export interface WelcomeViewProps {
 
 export function WelcomeView({vaultError, indexIssue, choose, busy, recent, removeRecent}: WelcomeViewProps) {
   return (
-    <div className="vault-welcome">
+    <main className="vault-welcome">
       <section aria-labelledby="welcome-title">
         <header className="vault-welcome-brand">
           <h1 id="welcome-title">{tr('欢迎使用 Wuwei')}</h1>
           <LanguageSelect />
         </header>
-          {(vaultError || indexIssue) && (
-            <p className="inline-error" role="alert" style={{marginBottom: 12}}>
-              {vaultError || indexIssue}
-            </p>
-          )}
-          <VaultControls root="" choose={choose} busy={busy} recent={recent} removeRecent={removeRecent} />
+        {(vaultError || indexIssue) && <p className="inline-error" role="alert">{vaultError || indexIssue}</p>}
+        <VaultControls root="" choose={choose} busy={busy} recent={recent} removeRecent={removeRecent} />
       </section>
-    </div>
+    </main>
   )
 }

@@ -355,7 +355,7 @@ const css = /* css */ `
   --ui-tvc-icon: var(--aui-muted);
   --ui-tvc-meta: var(--aui-muted);
   --ui-tvc-faint: var(--aui-placeholder);
-  --ui-tvc-wash: var(--aui-subtle);
+  --ui-tvc-wash: var(--aui-row-hover);
   --ui-tvc-fill: var(--aui-selected);
   --ui-tvc-guide: var(--aui-border);
   --ui-tvc-guide-on: var(--aui-placeholder);
@@ -365,7 +365,7 @@ const css = /* css */ `
   --ui-tvc-pad: 6px;
   --ui-tvc-indent: 16px;
   --ui-tvc-chev: 16px;
-  --ui-tvc-r: var(--aui-radius-sm);
+  --ui-tvc-r: var(--aui-radius);
 
   display: block;
   box-sizing: border-box;
@@ -374,10 +374,10 @@ const css = /* css */ `
   padding: 0;
   list-style: none;
   font-family: var(--aui-font);
-  font-size: 13px;
+  font-size: var(--aui-text-sm);
   font-weight: 400;
   line-height: 20px;
-  color: var(--aui-nav);
+  color: var(--aui-muted);
   -webkit-font-smoothing: antialiased;
 }
 .ui-tvc *, .ui-tvc *::before, .ui-tvc *::after { box-sizing: border-box; }
@@ -401,7 +401,7 @@ const css = /* css */ `
   -webkit-tap-highlight-color: transparent;
   transition: background-color 90ms var(--aui-ease);
 }
-.ui-tvc__item[aria-selected="true"] > .ui-tvc__row { background: var(--ui-tvc-fill); color: var(--aui-selected-ink); font-weight: 500; }
+.ui-tvc__item[aria-selected="true"] > .ui-tvc__row { background: var(--ui-tvc-fill); color: var(--aui-ink); font-weight: 500; }
 @media (hover: hover) {
   .ui-tvc__item:not([aria-selected="true"]):not([aria-disabled="true"]) > .ui-tvc__row:hover { background: var(--ui-tvc-wash); }
   .ui-tvc__row:hover .ui-tvc__chev { color: var(--ui-tvc-meta); }
@@ -410,7 +410,7 @@ const css = /* css */ `
 
 /* The ring sits on the row, inside it – never around the open branch below */
 .ui-tvc__item:focus { outline: none; }
-.ui-tvc__item:focus-visible > .ui-tvc__row { box-shadow: var(--aui-shadow-outline); }
+.ui-tvc__item:focus-visible > .ui-tvc__row { outline: 1px solid var(--aui-muted); outline-offset: -1px; }
 
 .ui-tvc__chev {
   display: grid;
@@ -432,14 +432,14 @@ const css = /* css */ `
 
 .ui-tvc__label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .ui-tvc__meta {
-  font-family: var(--aui-font-mono);
+  font-family: var(--font-mono);
   flex: none;
   max-width: 45%;
   margin-inline-start: 8px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 12px;
+  font-size: var(--aui-text-xs);
   line-height: 16px;
   color: var(--ui-tvc-meta);
   font-variant-numeric: tabular-nums;
@@ -475,7 +475,7 @@ const css = /* css */ `
   padding-block: 4px;
   margin-block-end: var(--aui-row-gap);
   padding-inline: calc(var(--ui-tvc-pad) + min(var(--ui-tvc-d, 0) * var(--ui-tvc-indent), 45%) + var(--ui-tvc-chev) + 4px) var(--ui-tvc-pad);
-  font-size: 12px;
+  font-size: var(--aui-text-xs);
   color: var(--ui-tvc-faint);
   white-space: nowrap;
 }

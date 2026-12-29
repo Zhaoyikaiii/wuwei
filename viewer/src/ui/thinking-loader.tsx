@@ -210,13 +210,13 @@ const css = /* css */ `
 .ui-tlc {
   --ui-tlc-ink: var(--aui-ink);
   --ui-tlc-text: var(--aui-muted);
-  --ui-tlc-accent: var(--aui-accent);
-  --ui-tlc-bg: var(--aui-surface);
-  --ui-tlc-shadow: none;
-  --ui-tlc-shine: var(--aui-on-primary);
+  --ui-tlc-accent: var(--aui-ink);
+  --ui-tlc-bg: var(--aui-panel);
+
+  --ui-tlc-shine: var(--aui-surface);
   --ui-tlc-ease: var(--aui-ease);
   --ui-tlc-h: 32px;
-  --ui-tlc-font: 13px;
+  --ui-tlc-font: var(--aui-text-sm);
   --ui-tlc-lh: 20px;
   --ui-tlc-icon: 16px;
   display: inline-flex;
@@ -227,7 +227,7 @@ const css = /* css */ `
   padding: 0 10px 0 8px;
   border-radius: var(--aui-radius);
   background: var(--ui-tlc-bg);
-  box-shadow: var(--ui-tlc-shadow);
+
   color: var(--ui-tlc-text);
   font-family: var(--aui-font);
   font-size: var(--ui-tlc-font);
@@ -240,7 +240,7 @@ const css = /* css */ `
 }
 .ui-tlc[data-size="sm"] {
   --ui-tlc-h: 26px;
-  --ui-tlc-font: 12px;
+  --ui-tlc-font: var(--aui-text-xs);
   --ui-tlc-lh: 16px;
   --ui-tlc-icon: 14px;
   gap: 5px;
@@ -251,7 +251,7 @@ const css = /* css */ `
   height: auto;
   padding: 0;
   background: none;
-  box-shadow: none;
+
 }
 
 /* Spinner and check share one square and swap with a little scale */
@@ -346,39 +346,21 @@ const css = /* css */ `
   animation: ui-tlc-out 320ms var(--ui-tlc-ease) both;
 }
 
-/* A darker band sweeping through the gray label while it works */
-.ui-tlc__shine::after {
-  content: attr(data-text);
-  content: attr(data-text) / "";
-  position: absolute;
-  inset: 0;
-  white-space: nowrap;
-  color: transparent;
-  background: linear-gradient(90deg, transparent 38%, var(--ui-tlc-shine) 50%, transparent 62%) 100% 0 / 300% 100% no-repeat;
-  -webkit-background-clip: text;
-  background-clip: text;
-  animation: ui-tlc-sweep 1.6s var(--aui-ease-linear) infinite;
-  pointer-events: none;
-}
 
 @keyframes ui-tlc-ray {
   0% { opacity: 1; }
   100% { opacity: 0.2; }
 }
 @keyframes ui-tlc-in {
-  from { opacity: 0; transform: translateY(70%); filter: blur(3px); }
+  from { opacity: 0; transform: translateY(70%);  }
   to { opacity: 1; transform: none; filter: none; }
 }
 @keyframes ui-tlc-out {
   from { opacity: 1; transform: none; filter: none; }
-  to { opacity: 0; transform: translateY(-70%); filter: blur(3px); }
+  to { opacity: 0; transform: translateY(-70%);  }
 }
 @keyframes ui-tlc-draw {
   to { stroke-dashoffset: 0; }
-}
-@keyframes ui-tlc-sweep {
-  from { background-position: 100% 0; }
-  to { background-position: 0% 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

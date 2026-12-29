@@ -5,7 +5,7 @@ export type PopoverProps = {
   button: ComponentPropsWithoutRef<'button'>
   className?: string
   onShow?: () => void
-  children: (close: () => void) => ReactNode
+  children: (close: () => void, open: boolean) => ReactNode
 }
 
 export function Popover({label, button, className, onShow, children}: PopoverProps) {
@@ -75,7 +75,7 @@ export function Popover({label, button, className, onShow, children}: PopoverPro
         const next = event.relatedTarget
         if (next && next !== trigger.current && !event.currentTarget.contains(next)) event.currentTarget.hidePopover()
       }}>
-      <div className="ui-pop-body">{children(close)}</div>
+      <div className="ui-pop-body">{children(close, open)}</div>
     </dialog>
   </>
 }
@@ -84,26 +84,26 @@ const css = `
 .ui-pop-trigger {
   display: inline-flex; align-items: center; min-height: 32px; padding: 4px 8px;
   border: 1px solid var(--aui-border); border-radius: var(--aui-radius);
-  color: var(--aui-ink); background: var(--aui-surface); font: 500 13px/1.4 var(--aui-font);
+  color: var(--aui-ink); background: var(--aui-panel); font: 500 var(--aui-text-sm)/1.4 var(--aui-font);
 }
-.ui-pop-trigger:is(:enabled:hover, [aria-expanded=true]) { background: var(--aui-subtle); }
-.ui-pop-trigger:focus-visible { outline: 2px solid var(--aui-focus); outline-offset: 1px; }
+.ui-pop-trigger:is(:enabled:hover, [aria-expanded=true]) { background: var(--aui-row-hover); }
+.ui-pop-trigger:focus-visible { outline: 2px solid var(--aui-muted); outline-offset: 1px; }
 .ui-pop {
-  --ui-pop-bg: var(--aui-surface);
+  --ui-pop-bg: var(--aui-panel);
   container: ui-pop / inline-size;
   position: fixed; inset: auto; margin: 0; padding: 0;
   width: min(320px, 100dvw - 16px);
   max-width: none;
   overflow: auto; overscroll-behavior: contain;
   border: 0; border-radius: var(--aui-radius-lg);
-  background: var(--ui-pop-bg); box-shadow: var(--aui-shadow-popover);
+  background: var(--ui-pop-bg); outline: 1px solid var(--aui-border-strong);
   color: var(--aui-ink);
-  font: 400 13px/1.5 var(--aui-font);
+  font: 400 var(--aui-text-sm)/1.5 var(--aui-font);
   text-align: start;
 }
 .ui-pop:popover-open { display: block; }
 .ui-pop-body { padding: 10px; overflow-wrap: anywhere; }
-.ui-pop-body :focus-visible { outline: 2px solid var(--aui-focus); outline-offset: 1px; }
+.ui-pop-body :focus-visible { outline: 2px solid var(--aui-muted); outline-offset: 1px; }
 @container ui-pop (max-width: 280px) {
   .ui-pop-body { padding: 6px; }
 }

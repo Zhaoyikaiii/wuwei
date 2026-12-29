@@ -266,14 +266,17 @@ export const CanvasReading = memo(function CanvasReading({groupId, session, curr
     if (asleep) return null
     const editor = editing && <CardEditor groupId={groupId} session={session} edit={editing} heading={preview?.heading} open={open} cursor={cursor} finish={finish} changed={(v) => { lastText.current = v }} />
     return <>
-      <Reading doc={page} open={open} {...handlers} live={preview && {...preview, editor}} />
+      <Reading doc={page} open={open} {...handlers} live={preview && {...preview, editor}}
+        properties={!editing && /^\uFEFF?---[ \t]*\r?\n/.test(page.content) &&
+          <Properties key="frontmatter" compact content={page.content} notePath={page.path}
+            entity={page.entity || cards.get(page.path)?.node_type} change={blocked ? undefined : session.replace} />} />
       {!blocked && <button type="button" className="inline-append" aria-label={tr('在末尾写作')}
         onMouseDown={e => { if (editing) e.preventDefault() }}
         onClick={() => view.current ? appendParagraph(view.current) : begin()}>
         <span>{page.content.trim() ? tr('点击继续写作') : tr('点击开始写作')}</span>
       </button>}
     </>
-  }, [asleep, page, preview, editing, groupId, session, open, cursor, finish, handlers, blocked, begin, locale])
+  }, [asleep, page, preview, editing, groupId, session, open, cursor, finish, handlers, blocked, begin, locale, cards])
   return <div className="live-reading" data-editable={!blocked} ref={bodyRef} {...tools.events} onMouseDown={startBetween} onBlur={event => {
     const body = event.currentTarget, editor = view.current
     if (!editor || body.contains(event.relatedTarget)) return

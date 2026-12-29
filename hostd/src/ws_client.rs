@@ -1344,7 +1344,7 @@ async fn run_reader(
     .map_err(std::io::Error::other)?
 }
 
-// Only projected tool fields leave the client. Redact any residual credentials.
+// Only projected tool fields and requested public progress leave the client.
 fn sanitize_tools(mut value: Value) -> Value {
     static SECRET: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(
@@ -1359,6 +1359,19 @@ fn sanitize_tools(mut value: Value) -> Value {
     }
     if matches!(value["provider"].as_str(), Some("codex" | "claude" | "agy")) {
         result["provider"] = value["provider"].take()
+    }
+    if let Some(rows) = value["progress"].as_array() {
+        let mut progress = Vec::new();
+        for row in rows.iter().rev().take(12) {
+            if let (Some(at), Some(text)) = (row["at"].as_u64(), row["text"].as_str())
+                && !SECRET.is_match(&text.replace("\\\"", "\""))
+            {
+                progress
+                    .push(json!({"at": at, "text": text.chars().take(600).collect::<String>()}));
+            }
+        }
+        progress.reverse();
+        result["progress"] = progress.into();
     }
     if let Some(calls) = value["tools"].as_array_mut() {
         let mut tools = Vec::new();
@@ -1595,9 +1608,11 @@ mod tests {
         t["status"]["msg"] = json!("exact");
         assert!(!checked(&p, &t));
         let out = sanitize_tools(
-            json!({"raw":"PRIVATE","tools":[{"name":"ok","args":"token=PRIVATE","output":"Bearer PRIVATE","junk":"PRIVATE"}]}),
+            json!({"raw":"PRIVATE","tools":[{"name":"ok","args":"token=PRIVATE","output":"Bearer PRIVATE","junk":"PRIVATE"}],
+                "progress":[{"at":1,"text":"Checking files","raw":"PRIVATE"},{"at":2,"text":"token=PRIVATE"}]}),
         );
         assert!(!out.to_string().contains("PRIVATE"));
+        assert_eq!(out["progress"], json!([{"at":1,"text":"Checking files"}]));
     }
     #[tokio::test]
     async fn invalid_tool_identity() {

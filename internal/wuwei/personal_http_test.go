@@ -71,9 +71,15 @@ func TestPersonalHTTPConfigAndInit(t *testing.T) {
 	var state struct {
 		Config      personal.Config
 		Initialized bool
-		GitStatus   GitStatus `json:"git_status"`
+		GitStatus   GitStatus       `json:"git_status"`
+		LocalCLIs   map[string]bool `json:"local_bot_clis"`
 	}
 	call("config", nil, 200, &state)
+	for _, cli := range []string{"codex", "claude", "gemini", "agy"} {
+		if _, ok := state.LocalCLIs[cli]; !ok {
+			t.Fatalf("missing CLI availability for %s", cli)
+		}
+	}
 	if state.Initialized || state.Config.Models("local").Bot.Provider != "codex" || len(state.Config.IgnoredPaths) != 2 {
 		t.Fatalf("defaults %+v", state)
 	}

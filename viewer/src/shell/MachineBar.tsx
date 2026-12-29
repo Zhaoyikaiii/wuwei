@@ -1,7 +1,7 @@
 import {useState, type ReactNode} from 'react'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
 import {errorText, getPersonalConfig, savePersonalConfig, type Engine, type MachineModels} from '../api'
-import {modelsFor, useBotMachine, type BotHost} from '../machineBot'
+import {cliNames, detectedCLI, modelsFor, useBotMachine, type BotHost} from '../machineBot'
 import {tr} from '../i18n'
 import {Modal} from '../Search'
 import {DropdownMenu, type MenuAction} from '../ui'
@@ -81,13 +81,16 @@ export function MachineModelDialog({close, machine}: {close: () => void; machine
         return <div key={key}>
           <span>{label}</span>
           <select aria-label={label + ' CLI'} value={engine.provider} onChange={e => update({provider: e.target.value as Engine['provider'], model: ''})}>
-            <option value="codex">Codex</option><option value="claude">Claude</option>
-            <option value="gemini">Gemini</option><option value="agy">Antigravity</option>
+            {(Object.keys(cliNames) as Engine['provider'][]).map(id =>
+              <option key={id} value={id}>{cliNames[id]}{key === 'bot' && id !== engine.provider &&
+                detectedCLI(host, config.data, id) === false ? ' · ' + tr('未检测到') : ''}</option>)}
           </select>
           <input aria-label={label + ' ' + tr('模型 ID')} spellCheck={false} value={engine.model}
             onChange={e => update({model: e.target.value})} placeholder={tr('使用默认模型')}/>
         </div>
       })}
+      {detectedCLI(host, config.data, models.bot.provider) === false &&
+        <p role="status">{tr('未检测到 {0} CLI。请安装并登录，或检查服务的 PATH。', cliNames[models.bot.provider])}</p>}
       {(save.error || config.error) && <p role="alert">{errorText(save.error || config.error)}</p>}
       <footer><small>{tr('对后续 Bot 消息和新建 Agent 生效。')}</small>
         <button type="submit" disabled={save.isPending || !config.data}>{tr('保存')}</button>
@@ -97,18 +100,18 @@ export function MachineModelDialog({close, machine}: {close: () => void; machine
 }
 
 const dialogStyles = `
-.mw-models{width:min(460px,94vw);container-type:inline-size;border-radius:var(--aui-radius-lg);font:14px/1.55 var(--aui-font);color:var(--aui-ink);background:var(--aui-surface);padding:0}
+.mw-models{width:min(460px,94vw);container-type:inline-size;border-radius:var(--aui-radius-lg);font:var(--aui-text-base)/1.55 var(--aui-font);color:var(--aui-ink);background:var(--aui-panel);padding:0}
 .mw-models form{padding:var(--aui-gutter)}
 .mw-models :is(header,footer){display:flex;align-items:center;justify-content:space-between;gap:10px}
-.mw-models strong{font-size:13.5px;font-weight:500;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.mw-models :is(small,p){color:var(--aui-muted);font-size:12px}
+.mw-models strong{font-size:var(--aui-text-sm);font-weight:500;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mw-models :is(small,p){color:var(--aui-muted);font-size:var(--aui-text-xs)}
 .mw-models p{margin:5px 0 14px}
 .mw-models form>div{display:grid;grid-template-columns:92px 110px 1fr;gap:8px;align-items:center;margin-block:8px}
-.mw-models :is(select,input){font:inherit;min-width:0;width:100%;height:32px;padding:0 8px;border-radius:var(--aui-radius);border:1px solid var(--aui-border);color:inherit;background:var(--aui-control)}
-.mw-models :is(input,select,code){font:12px var(--aui-font-mono);font-variant-numeric:tabular-nums}
+.mw-models :is(select,input){font:inherit;min-width:0;width:100%;height:32px;padding:0 8px;border-radius:var(--aui-radius);border:1px solid var(--aui-border);color:inherit;background:var(--aui-row-hover)}
+.mw-models :is(input,select,code){font:var(--aui-text-xs) var(--font-mono);font-variant-numeric:tabular-nums}
 .mw-models footer{margin-top:16px}
 .mw-models button{height:34px;display:inline-flex;align-items:center;border:0;padding:0 6px;background:transparent;color:inherit;border-radius:var(--aui-radius);font:inherit;white-space:nowrap}
-.mw-models footer button{padding:0 10px;background:var(--aui-primary);color:var(--aui-on-primary);box-shadow:var(--aui-shadow-specular)}
+.mw-models footer button{padding:0 10px;background:var(--aui-ink);color:var(--aui-surface);}
 .mw-models :focus-visible{outline:1.5px solid currentColor;outline-offset:-2px}
 @container(max-width:390px){.mw-models form>div{grid-template-columns:108px 1fr}.mw-models form>div>span{grid-column:1/-1}}
 `
@@ -120,25 +123,27 @@ export function MachineWorkspace({children, label}: {children: ReactNode; label:
 const workspaceStyles = `
 .mw{
   container-type:inline-size;min-height:0;min-width:0;flex:1;display:flex;flex-direction:column;overflow:hidden;
-  background:var(--aui-surface);color:var(--aui-ink);font:14px/1.55 var(--aui-font);font-variant-numeric:tabular-nums}
-.mw :where(strong,h1,h2,h3){font-size:13.5px;font-weight:500}
+  background:var(--aui-surface);color:var(--aui-ink);font:var(--aui-text-base)/1.55 var(--aui-font);font-variant-numeric:tabular-nums}
+.mw :where(strong,h1,h2,h3){font-size:var(--aui-text-sm);font-weight:500}
 :where(.mw) :where(button:not(.icon-button, [role=radio], [role=menuitem])){color:inherit;background:none;border:none;font:inherit;display:inline-flex;align-items:center;gap:6px;justify-content:center;height:34px;padding:0 10px;border-radius:var(--aui-radius);white-space:nowrap}
-:where(.mw) :where(button:enabled:hover){background:var(--aui-subtle)}
+:where(.mw) :where(button:enabled:hover){background:var(--aui-row-hover)}
 .mw :where(button):disabled{opacity:.45}
-.mw-switch:has(select:focus-visible){box-shadow:var(--aui-shadow-outline)}
-.mw .mw-primary{color:var(--aui-selected-ink);font-weight:500;font-size:13px;background:var(--aui-selected);padding-inline:14px;box-shadow:var(--aui-shadow-specular)}
-.mw .mw-primary:enabled:hover{background:var(--aui-border-strong)}
+.mw-switch:has(select:focus-visible){outline: 1px solid var(--aui-muted); outline-offset: -1px;}
+.mw .mw-primary{color:var(--aui-on-primary);font-weight:500;font-size:var(--aui-text-sm);background:var(--aui-primary);box-shadow:var(--aui-shadow-specular);padding-inline:14px;}
+.mw .mw-primary:enabled:hover{opacity:.9}
 .mw-tools,.mw-switch,.bot-tools{display:flex;align-items:center;gap:6px;min-width:0}
-.mw-bar>strong{white-space:nowrap;font-size:16px}
-.mw-switch{height:32px;position:relative;white-space:nowrap;border-radius:var(--aui-radius-sm);padding:0 8px;cursor:pointer;background:var(--aui-control);border:1px solid var(--aui-border)}
-.mw-switch:hover{border-color:var(--aui-border-strong)}
+.mw-bar>strong{white-space:nowrap;font-size:var(--aui-text-base);font-weight:500;letter-spacing:-.02em}
+.mw-bar>strong::after{content:"/";margin-left:14px;color:var(--aui-placeholder)}
+.mw-switch:has(:focus-visible){box-shadow:var(--aui-shadow-focus)}
+.mw-switch{height:32px;position:relative;white-space:nowrap;border-radius:var(--aui-radius);padding:0 8px;cursor:pointer;color:var(--aui-muted)}
+.mw-switch:hover{background:var(--aui-row-hover)}
 .mw-switch>span{min-width:0;overflow:hidden;text-overflow:ellipsis;max-width:200px}
-.mw-switch :is(span,select){font:12px var(--aui-font-mono);font-variant-numeric:tabular-nums}
+.mw-switch :is(span,select){font:var(--aui-text-xs) var(--font-mono);font-variant-numeric:tabular-nums}
 .mw-switch select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .mw-switch svg,.mw-presence,.mw-tools{color:var(--aui-muted);flex:none}
 .mw-tools{margin-left:auto}
-.bot-tools{font-size:13px}
-.bot-tools>span{color:var(--aui-nav);font-size:12px;white-space:nowrap}
+.bot-tools{font-size:var(--aui-text-sm)}
+.bot-tools>span{color:var(--aui-muted);font-size:var(--aui-text-xs);white-space:nowrap}
 .bot-tools>span:empty{display:none}
 .bot-tools .personal-brief{width:auto;height:32px;margin:0;padding:0 6px}
 .bot-tools .personal-brief strong{color:inherit;font:inherit}

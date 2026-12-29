@@ -12,7 +12,7 @@ import (
 //go:embed session_tools.py
 var toolReader string
 
-// All fields come from the managed terminal, never the HTTP request.
+// Identity fields come from the managed terminal, never the HTTP request.
 type SessionToolRequest struct {
 	Provider string `json:"provider"`
 	Thread   string `json:"id,omitempty"`
@@ -20,12 +20,19 @@ type SessionToolRequest struct {
 	PID      uint32 `json:"pid,omitempty"`
 	Cwd      string `json:"cwd,omitempty"`
 	Title    string `json:"title,omitempty"`
+	Progress bool   `json:"progress,omitempty"`
+}
+
+type SessionProgress struct {
+	At   uint64 `json:"at"`
+	Text string `json:"text"`
 }
 
 type SessionTools struct {
 	Provider string              `json:"provider,omitempty"`
 	Calls    []personal.ToolCall `json:"tools,omitempty"`
 	Issue    string              `json:"tools_issue,omitempty"`
+	Progress []SessionProgress   `json:"progress,omitempty"`
 }
 
 func ReadSessionTools(ctx context.Context, req SessionToolRequest) SessionTools {

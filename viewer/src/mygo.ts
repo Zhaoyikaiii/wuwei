@@ -522,6 +522,7 @@ export interface HerdrMachine {
   hostd_version?: string;
   can_upgrade?: boolean;
   can_manage?: boolean;
+  bot_upgrade_required?: boolean;
   collect_only?: boolean;
   connected_ms?: number;
   last_seen_ms?: number;

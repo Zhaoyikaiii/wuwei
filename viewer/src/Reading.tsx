@@ -127,7 +127,7 @@ function Asset({origin, target, wiki, label, raw}: {raw?: string; origin: string
 }
 
 interface Props {
-  doc: Document; children?: ReactNode; toggleTask?: (at: number, checked: boolean) => void
+  doc: Document; properties?: ReactNode; children?: ReactNode; toggleTask?: (at: number, checked: boolean) => void
   live?: {from: number; to: number; tokens: Token[]; editor: ReactNode}
   messageLink?: (target: string) => string | undefined
   ancestors?: string[]; block?: (node: ReactNode, span: BlockSpan, index: number) => ReactNode; open: (path: string) => void
@@ -185,7 +185,7 @@ function NoteTag({tag}: {tag: string}) {
 }
 
 const noAncestors: string[] = []
-export function Reading({doc, open, children, toggleTask, block, live, messageLink, ancestors = noAncestors}: Props) {
+export function Reading({doc, open, children, properties, toggleTask, block, live, messageLink, ancestors = noAncestors}: Props) {
   const locale = getLocale()
   const desk = useDesk()
   const marks = useContext(MarkRequest)
@@ -352,9 +352,11 @@ export function Reading({doc, open, children, toggleTask, block, live, messageLi
     const receiver = excerpts?.receiver
     const anchor = !live && block && !nested && receiver?.path === doc.path && receiver.point.content === doc.content
       ? receiver.point.at : undefined
-    if (!live && !body.tokens.length && (!block || body.start === doc.content.length) && anchor === undefined) return children
+    if (!live && !body.tokens.length && (!block || body.start === doc.content.length) && anchor === undefined) return <>{properties}{children}</>
     if (!block) return rendered
     const before: ReactNode[] = [], after: ReactNode[] = []
+    const title = body.tokens[0]?.type === 'heading' && body.tokens[0].depth === 1
+    if (!title && properties) before.push(properties)
     function space(list: ReactNode[], end?: number, next?: number) {
       const gap = doc.content.slice(end ?? body.start, next)
       const rows = blankRows(gap, end === undefined, next === undefined)
@@ -376,6 +378,7 @@ export function Reading({doc, open, children, toggleTask, block, live, messageLi
       if (!live || !span || span.end < live.from) {
         if (span) { space(before, beforeEnd, span.start); beforeEnd = span.end }
         before.push(node)
+        if (i === 0 && title && properties) before.push(properties)
       } else if (span.start > live.to) {
         space(after, afterEnd, span.start)
         after.push(node)

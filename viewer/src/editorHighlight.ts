@@ -8,7 +8,7 @@ export const editorHighlight = syntaxHighlighting(HighlightStyle.define([
   {tag: tags.emphasis, fontStyle: 'italic'},
   {tag: tags.strikethrough, textDecoration: 'line-through'},
   {tag: [tags.link, tags.url], color: 'var(--aui-accent)', textDecoration: 'underline'},
-  {tag: [tags.propertyName, tags.attributeName, tags.inserted], color: 'var(--aui-accent)'},
+  {tag: [tags.propertyName, tags.attributeName, tags.inserted], color: 'var(--aui-ink)'},
   {tag: [tags.string, tags.special(tags.string), tags.monospace], color: 'var(--aui-string)'},
   {tag: tags.number, color: 'var(--aui-number)'},
   {tag: [tags.bool, tags.null, tags.atom, tags.keyword, tags.labelName], color: 'var(--aui-keyword)'},

@@ -168,25 +168,25 @@ function Span({record:r, depth, duration, bar, expanded, toggle, current, focus,
 }
 
 const styles = `
-.trace-waterfall{--ui-trace-bar:var(--aui-muted);container-type:inline-size;min-width:0;color:var(--aui-ink);font:13px var(--aui-font);display:grid;grid-template-columns:minmax(0,1fr) auto auto}
+.trace-waterfall{--ui-trace-bar:var(--aui-muted);container-type:inline-size;min-width:0;color:var(--aui-ink);font:var(--aui-text-sm) var(--aui-font);display:grid;grid-template-columns:minmax(0,1fr) auto auto}
 .trace-branch,.trace-main{grid-column:1/-1;display:grid;grid-template-columns:subgrid;min-width:0;align-items:center}
 .trace-main .trace-toggle{grid-column:2;width:32px}
 .trace-main button:not(.trace-line,.trace-toggle){grid-column:3}
 .trace-path{display:flex;align-items:center;gap:4px;min-width:0}
 .trace-main button{height:34px;border-radius:var(--aui-radius);min-width:0}
-.trace-main button:focus-visible{outline:2px solid var(--aui-focus);outline-offset:-2px}
-.trace-main button:hover,.trace-line[aria-expanded=true]{background:var(--aui-subtle)}
-.trace-line{display:grid;align-items:center;flex:1;grid-template-columns:minmax(0,36%) minmax(0,1fr) 8ch 8ch;gap:8px;padding:0 8px;text-align:left;font-size:13px;font-variant-numeric:tabular-nums}
+.trace-main button:focus-visible{outline:2px solid var(--aui-muted);outline-offset:-2px}
+.trace-main button:hover,.trace-line[aria-expanded=true]{background:var(--aui-row-hover)}
+.trace-line{display:grid;align-items:center;flex:1;grid-template-columns:minmax(0,36%) minmax(0,1fr) 8ch 8ch;gap:8px;padding:0 8px;text-align:left;font-size:var(--aui-text-sm);font-variant-numeric:tabular-nums}
 .trace-label,.trace-state,.trace-path code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .trace-label i{display:inline-block;width:6px;height:6px;border-radius:var(--aui-radius-round);background:var(--aui-muted);margin:0 6px 2px 0}
 .trace-branch[data-state=applied] .trace-label i{background:var(--aui-success)}
 .trace-branch[data-state=failed] .trace-label i{background:var(--aui-danger)}
 .trace-branch:is([data-state=paused],[data-state=blocked]) .trace-label i{background:var(--aui-warning)}
-.trace-track{position:relative;height:8px;overflow:hidden;background:var(--aui-subtle);border-radius:var(--aui-radius-sm)}
+.trace-track{position:relative;height:8px;overflow:hidden;background:var(--aui-row-hover);border-radius:var(--aui-radius)}
 .trace-track i{position:absolute;height:100%;min-width:2px;background:var(--ui-trace-bar);border-radius:inherit}
 .trace-branch[data-state=running] .trace-track i{background:var(--aui-ink)}
-.trace-state,.trace-duration,.trace-path{color:var(--aui-muted);text-align:right;font-size:12px}
-.trace-duration,.trace-path code{font:12px var(--aui-font-mono);font-variant-numeric:tabular-nums}
+.trace-state,.trace-duration,.trace-path{color:var(--aui-muted);text-align:right;font-size:var(--aui-text-xs)}
+.trace-duration,.trace-path code{font:12px var(--font-mono);font-variant-numeric:tabular-nums}
 .trace-main .icon{width:13px;height:13px}
 .trace-fold{grid-column:1/-1;display:grid;grid-template-rows:1fr;transition:grid-template-rows 200ms var(--aui-ease)}
 .trace-fold[inert]{grid-template-rows:0fr}

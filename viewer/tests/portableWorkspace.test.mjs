@@ -3,7 +3,7 @@ import {launchRequest} from '../src/workspaceTerminal.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {current, restoreGroups} from '../src/groupState.ts'
-import {encodePortable, decodePortable, installPortable} from '../src/portableWorkspace.ts'
+import {encodePortable, decodePortable, installPortable, mergePortable} from '../src/portableWorkspace.ts'
 import {encodeSnapshots, snapshotsKey, readSnapshots} from '../src/workspaceHistory.ts'
 import {saveGroups} from '../src/groupState.ts'
 import {handoffTerminals} from '../src/handoff.ts'
@@ -24,7 +24,7 @@ test('损坏布局从上一次本机记录恢复，工作组模板隔离启动�
 
 const storage = () => {
   const m = new Map()
-  return {getItem: key => m.get(key) ?? null, setItem: (key, value) => m.set(key, value)}
+  return {getItem: key => m.get(key) ?? null, setItem: (key, value) => m.set(key, value), removeItem: key => m.delete(key)}
 }
 const source = 'D:/private', target = '/home/reader/vault'
 const group = current(restoreGroups(source))
@@ -32,6 +32,43 @@ const card = {path:'one.md', x:0, y:20, w:320, h:420, tabGroup:'private.local.md
 const local = {...group, launch:{machine:'host', cwd:source, command:'codex', yolo:true},
   walk:{...group.walk, items:[card,{...card,path:'private.local.md'},{...card,path:'.local/memo.md'},{...card,path:'../outside.md'}],
     hops:[{from:card.path,to:'private.local.md'}], history:['private.local.md'], index:0}}
+
+test('同时关闭和移动卡片时，保留其他设备新增的卡片、工作组和快照', () => {
+  const cards = [{...card, tabGroup:'t0'}, {...card,path:'two.md',tabGroup:'t0',pinned:true}]
+  const base = {version:1,selected:'a',groups:[{id:'a', name:'A',color:0,items:cards,
+    active:'one.md', hops:[{from:'one.md',to:'two.md'}],reading:[{path:'one.md',top:70}],snapshots:[]}]}
+  const remote = structuredClone(base), edit = structuredClone(base)
+  remote.groups[0].items[0].x = 50
+  remote.groups[0].items.push({path:'three.md',x:700,y:0,w:500,h:600})
+  remote.groups[0].snapshots.push({name:'Keep',time:42,items:cards,hops:[]})
+  remote.groups.push({...base.groups[0], id:'other', name:'B'})
+  remote.selected = 'other'
+  edit.groups[0].items.shift()
+  edit.groups[0].active = 'two.md'
+  const file = mergePortable(JSON.stringify(base), JSON.stringify(edit), JSON.stringify(remote))
+  const {groups, selected} = decodePortable(source, file)
+  assert.equal(selected, 'other')
+  assert.deepEqual(groups[0].group.walk.items.map(c=>c.path), ['two.md','three.md'])
+  assert.equal(groups[0].group.walk.items[0].tabGroup,undefined)
+  assert.equal(groups[0].group.walk.items[0].pinned,true)
+  assert.deepEqual(groups[0].group.walk.hops,[])
+  assert.deepEqual(groups[0].reading,[])
+  assert.equal(groups[0].snapshots[0].group.walk.items.length,2)
+  assert.deepEqual(groups[1].group.walk.items.map(c=>c.path), ['one.md','two.md'])
+})
+
+test('两端分别关闭一张卡片后，同步得到空白工作组', () => {
+  const base = {version:1,selected:'a',groups:[{id:'a', name:'A',color:0,
+    items:[{...card,tabGroup:'t0'}, {...card,path:'two.md',tabGroup:'t0'}], active:'one.md', hops:[],snapshots:[]}]}
+  const remote = structuredClone(base), edit = structuredClone(base)
+  remote.groups[0].items.pop()
+  edit.groups[0].items.shift()
+  const merged = mergePortable(JSON.stringify(base), JSON.stringify(edit), JSON.stringify(remote))
+  const {group} = decodePortable(target, merged).groups[0]
+  assert.deepEqual(group.walk.items, [])
+  assert.equal(group.walk.index, -1)
+  assert.equal(JSON.parse(merged).groups[0].active, undefined)
+})
 
 test('按文件中的工作组和活动卡片打开，本地卡片只进入恢复快照', () => {
   for (const [name, localId] of [['同名独立组','device'], ['同一工作组','vault']]) {

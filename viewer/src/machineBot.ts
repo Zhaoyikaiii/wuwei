@@ -1,6 +1,6 @@
 import {createContext, useContext} from 'react'
 import type {HerdrInboxItem} from './mygo'
-import type {HerdrMachine, MCPStatusSnapshot, PersonalConfig, MachineModels} from './api'
+import type {Engine, HerdrMachine, MCPStatusSnapshot, PersonalConfig, PersonalConfigResponse, MachineModels} from './api'
 
 export type BotHost = {id: string; online: boolean; device?: HerdrMachine}
 export const localBot: BotHost = {id: 'local', online: true}
@@ -34,6 +34,17 @@ export function sessionOffline({terminal, machine_state}: HerdrInboxItem, hosts:
 
 export function modelsFor(config: PersonalConfig | undefined, machine: string): MachineModels {
   return config?.machines?.[machine] ?? {bot: {provider: 'codex', model: ''}, agent: {provider: 'codex', model: ''}}
+}
+
+export const cliNames = {codex: 'Codex', claude: 'Claude', gemini: 'Gemini', agy: 'Antigravity'}
+
+// Detection says nothing about login. Older servers and peers may not report a CLI.
+export function detectedCLI(host: BotHost, info: PersonalConfigResponse | undefined, provider: Engine['provider']) {
+  if (!host.online) return
+  if (host.id === 'local') return info?.local_bot_clis?.[provider]
+  const sample = host.device?.metrics
+  if (!sample || Date.now() - sample.sample_ms > 35000) return
+  return sample.agents?.[provider]?.installed
 }
 
 export function agentLaunch(engine: MachineModels['agent'], prompt?: string) {

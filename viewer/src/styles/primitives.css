@@ -1,77 +1,3 @@
-/*
- * Wuwei UI Primitives
- * Unified desktop-native controls: buttons, inputs, switches, checkboxes,
- * segmented tabs, popovers, modals, keycaps, and typography baseline.
- */
-
-*, *::before, *::after { box-sizing: border-box; }
-body, h1, h2, h3, h4, p, ul, ol, hr { margin: 0; }
-body { min-width: 280px; overscroll-behavior: none; }
-[hidden] { display: none !important; }
-ul { list-style: none; padding: 0; }
-hr { height: 1px; border: 0; background: var(--aui-border); }
-
-:where(button, input, select, textarea) {
-  font: inherit;
-  color: inherit;
-  -webkit-tap-highlight-color: transparent;
-}
-
-:where(input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), select, textarea) {
-  min-width: 0;
-  background: var(--aui-control);
-  border: 1px solid var(--aui-border);
-  border-radius: var(--aui-radius-sm);
-  padding: 5px 8px;
-}
-:where(select option) { color: var(--aui-ink); background: var(--aui-surface); }
-
-:where(button) {
-  cursor: pointer;
-  border: 0;
-  background: none;
-  padding: 0;
-  transition:
-    background-color var(--aui-dur-fast) var(--aui-ease),
-    color var(--aui-dur-fast) var(--aui-ease),
-    border-color var(--aui-dur-fast) var(--aui-ease),
-    box-shadow var(--aui-dur-fast) var(--aui-ease),
-    opacity var(--aui-dur-fast) var(--aui-ease);
-}
-:where(button:disabled) { cursor: default; opacity: 0.44; }
-:where(button:enabled:hover) { background: var(--aui-subtle); }
-:where(button:enabled:active) { background: var(--aui-subtle); }
-
-:where(
-  button:focus-visible,
-  input:focus-visible,
-  select:focus-visible,
-  textarea:focus-visible,
-  a:focus-visible
-),
-.group-jump:has(select:focus-visible) {
-  outline: 1px solid var(--aui-focus);
-  outline-offset: 1px;
-}
-
-:where(h1, h2, h3, h4) {
-  letter-spacing: -0.018em;
-  text-wrap: balance;
-}
-
-kbd {
-  font-size: 11px;
-  color: var(--aui-muted);
-}
-
-kbd, time, .sidebar-paging, .sidebar-group-title b, .index-root, .global-camera .zoom-value, .wf-zoom-pct, .wf-sched-next, .wf-runs-stage-dur, .wf-run-item-mid small, .wf-list-item small, .wf-review-filters small, .sidebar-notes small, .card-chars {
-  font-family: var(--aui-font-mono);
-  font-variant-numeric: tabular-nums;
-}
-
-input::placeholder,
-textarea::placeholder { color: var(--aui-placeholder); }
-
 /* Icons & icon buttons */
 .icon {
   width: 15px;
@@ -85,25 +11,25 @@ textarea::placeholder { color: var(--aui-placeholder); }
 .icon-button {
   display: inline-grid;
   place-items: center;
-  border-radius: var(--aui-radius-sm);
+  border-radius: var(--aui-radius);
   flex: none;
-  width: var(--h-sm);
-  height: var(--h-sm);
+  width: var(--aui-h-sm);
+  height: var(--aui-h-sm);
   color: var(--aui-muted);
 }
-.icon-button:enabled:hover { color: var(--aui-ink); background: var(--aui-subtle); }
-.icon-button:enabled:active { background: var(--aui-subtle); }
-.icon-button[aria-expanded=true]:not(.collapse) { background: var(--aui-subtle); color: var(--aui-ink); }
+.icon-button:enabled:hover { color: var(--aui-ink); background: var(--aui-row-hover); }
+.icon-button:enabled:active { background: var(--aui-row-hover); }
+.icon-button[aria-expanded=true]:not(.collapse) { background: var(--aui-row-hover); color: var(--aui-ink); }
 
 /* Shared flex row helpers */
-.app, .layout {
+.layout {
   display: flex;
   height: 100dvh;
   min-height: 280px;
   width: 100%;
   overflow: hidden;
 }
-.app { user-select: none; }
+.app { min-height: 280px; user-select: none; }
 
 .note-dot {
   width: 7px;
@@ -118,7 +44,7 @@ textarea::placeholder { color: var(--aui-placeholder); }
 .search-message,
 .inline-error {
   color: var(--aui-muted);
-  font-size: 12.5px;
+  font-size: var(--aui-text-sm);
   overflow-wrap: anywhere;
 }
 .inline-error { color: var(--aui-danger); }
@@ -140,7 +66,7 @@ textarea::placeholder { color: var(--aui-placeholder); }
   transition: background-color var(--aui-dur-fast) var(--aui-ease);
 }
 :is(.know-doc-row, .project-row, .machine-row, .herdr-term-row, [data-list=true] .ai-row):is(:hover, :focus-within) {
-  border-radius: var(--aui-radius-sm);
+  border-radius: var(--aui-radius);
   background: var(--aui-row-hover);
 }
 
@@ -153,41 +79,39 @@ textarea::placeholder { color: var(--aui-placeholder); }
   padding: 0 12px;
   gap: 6px;
   border-radius: var(--aui-radius);
-  font-size: 13px;
+  font-size: var(--aui-text-sm);
   font-weight: 500;
   white-space: nowrap;
-  height: var(--h-sm);
+  height: var(--aui-h-sm);
   line-height: 1;
 }
 
 .plain-button { background: transparent; color: var(--aui-ink); }
 .plain-button:enabled:is(:hover, :focus-visible) {
-  background: var(--aui-subtle);
+  background: var(--aui-row-hover);
   color: var(--aui-ink);
 }
 .primary-button {
-  color: var(--aui-selected-ink);
-  background: var(--aui-selected);
+  color: var(--aui-on-primary);
+  background: var(--aui-primary);
   box-shadow: var(--aui-shadow-specular);
 }
-.primary-button:enabled:hover {
-  background: var(--aui-border-strong);
-}
+.primary-button:enabled:hover { opacity: .9; }
 .primary-button:enabled:active {
   opacity: 0.8;
 }
 
 .text-button {
-  font-size: 12px;
+  font-size: var(--aui-text-xs);
   font-weight: 500;
-  color: var(--aui-accent);
+  color: var(--aui-ink);
   padding: 3px 7px;
   gap: 4px;
-  border-radius: var(--aui-radius-sm);
+  border-radius: var(--aui-radius);
 }
-.text-button:enabled:hover { background: var(--aui-subtle); }
+.text-button:enabled:hover { background: var(--aui-row-hover); }
 
-.flex-row { gap: 6px; }
+.flex-row { display: flex; align-items: center; gap: 6px; }
 .flex-row button { flex: none; }
 .flex-row :is(input:not([type=checkbox]), select) { flex: 1; min-width: 0; }
 
@@ -200,16 +124,14 @@ textarea::placeholder { color: var(--aui-placeholder); }
   flex: none;
 }
 
-/* Tactile desktop-native switches & checkboxes (replaces raw OS checkboxes) */
-
 /* Menus & Popovers */
 .file-menu {
   position: fixed;
   z-index: 50;
   width: 184px;
   padding: 4px;
-  background: var(--aui-surface);
-  box-shadow: var(--aui-shadow-popover);
+  background: var(--aui-panel);
+  outline: 1px solid var(--aui-border-strong);
   border-radius: var(--aui-radius-lg);
 }
 .file-menu button {
@@ -217,8 +139,8 @@ textarea::placeholder { color: var(--aui-placeholder); }
   width: 100%;
   padding: 6px 8px;
   text-align: left;
-  border-radius: var(--aui-radius-sm);
-  font-size: 12.5px;
+  border-radius: var(--aui-radius);
+  font-size: var(--aui-text-sm);
   color: var(--aui-ink);
 }
 .terminal-context-menu {
@@ -233,7 +155,7 @@ textarea::placeholder { color: var(--aui-placeholder); }
   gap: 8px;
   color: var(--aui-ink);
 }
-.terminal-context-menu button:is(:hover, :focus-visible) { background: var(--aui-subtle); }
+.terminal-context-menu button:is(:hover, :focus-visible) { background: var(--aui-row-hover); }
 .terminal-context-menu button.danger { color: var(--aui-danger); }
 .terminal-context-menu .icon { width: 14px; height: 14px; color: var(--aui-muted); flex: none; }
 .terminal-context-menu button.danger .icon { color: var(--aui-danger); }
@@ -248,7 +170,7 @@ textarea::placeholder { color: var(--aui-placeholder); }
   display: block;
   margin-top: 2px;
   color: var(--aui-warning);
-  font-size: 11px;
+  font-size: var(--aui-text-xs);
   overflow-wrap: anywhere;
 }
 
@@ -258,8 +180,8 @@ textarea::placeholder { color: var(--aui-placeholder); }
   right: 0;
   width: min(264px, calc(100cqw - 18px));
   border-radius: var(--aui-radius-lg);
-  box-shadow: var(--aui-shadow-popover);
-  background: var(--aui-surface);
+  outline: 1px solid var(--aui-border-strong);
+  background: var(--aui-panel);
   padding: 10px 12px;
   max-height: calc(100dvh - 72px);
   overflow: auto;
@@ -270,35 +192,35 @@ textarea::placeholder { color: var(--aui-placeholder); }
   height: 30px;
   justify-content: space-between;
   gap: 8px;
-  color: var(--aui-text);
-  font-size: 12.5px;
+  color: var(--aui-ink);
+  font-size: var(--aui-text-sm);
 }
 .popover header {
   height: 24px;
   margin-bottom: 4px;
   color: var(--aui-ink);
-  font-size: 12.5px;
+  font-size: var(--aui-text-sm);
   font-weight: 500;
 }
 .popover hr { margin: 6px 0; }
 .popover select {
-  font-size: 12px;
+  font-size: var(--aui-text-xs);
   max-width: 62%;
-  background: var(--aui-control);
+  background: var(--aui-row-hover);
   color: var(--aui-ink);
   border: 1px solid var(--aui-border);
-  border-radius: var(--aui-radius-sm);
+  border-radius: var(--aui-radius);
   padding: 3px 6px;
   cursor: pointer;
 }
 .popover .map-filter {
   height: 30px;
   border: 1px solid var(--aui-border);
-  border-radius: var(--aui-radius-sm);
+  border-radius: var(--aui-radius);
   padding: 0 8px;
   color: var(--aui-muted);
   margin: 6px 0;
-  background: var(--aui-control);
+  background: var(--aui-row-hover);
 }
 .map-filter input,
 .search-field input {
@@ -311,8 +233,8 @@ textarea::placeholder { color: var(--aui-placeholder); }
 .map-filter input:focus-visible,
 .search-field input:focus-visible { outline: none; }
 .map-filter:focus-within {
-  border-color: var(--aui-accent);
-  box-shadow: var(--aui-shadow-focus);
+  border-color: var(--aui-ink);
+  outline: 1px solid var(--aui-muted); outline-offset: -1px;
 }
 
 /* Modals */
@@ -322,9 +244,9 @@ textarea::placeholder { color: var(--aui-placeholder); }
   max-height: 84dvh;
   overflow: auto;
   border: 0;
-  background: var(--aui-surface);
+  background: var(--aui-panel);
   color: var(--aui-ink);
-  box-shadow: var(--aui-shadow-popover);
+  outline: 1px solid var(--aui-border-strong);
   border-radius: var(--aui-radius-lg);
 }
 .modal::backdrop {
@@ -339,7 +261,7 @@ textarea::placeholder { color: var(--aui-placeholder); }
 }
 .modal-head > div { gap: 8px; }
 .modal-head h2 {
-  font-size: 14.5px;
+  font-size: var(--aui-text-base);
   font-weight: 500;
   letter-spacing: -0.02em;
 }
@@ -348,22 +270,6 @@ textarea::placeholder { color: var(--aui-placeholder); }
   justify-content: flex-end;
   gap: 8px;
   margin-top: 16px;
-}
-
-.workspace-message {
-  position: fixed;
-  z-index: 60;
-  bottom: 32px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: 85%;
-  gap: 8px;
-  padding: 6px 8px 6px 12px;
-  background: var(--aui-surface);
-  box-shadow: var(--aui-shadow-popover);
-  border-radius: var(--aui-radius-lg);
-  font-size: 12.5px;
-  user-select: text;
 }
 
 /* Platform & reading typography adjustments */
@@ -380,7 +286,7 @@ textarea::placeholder { color: var(--aui-placeholder); }
 @media (prefers-contrast: more) {
   :root {
     --aui-border: var(--aui-muted);
-    --aui-subtle: color-mix(in srgb, var(--aui-ink) 16%, transparent);
+    --aui-row-hover: color-mix(in srgb, var(--aui-ink) 16%, transparent);
   }
 }
 @media (prefers-reduced-motion: no-preference) {

@@ -73,7 +73,7 @@ type toolCache struct {
 	entries map[toolKey]*toolEntry
 }
 
-func (c *toolCache) read(ctx context.Context, host *acp.AgentHost, a *hostv2.AgentInstance, info agentSummary, controls *sessionControls) acp.SessionTools {
+func (c *toolCache) read(ctx context.Context, host *acp.AgentHost, a *hostv2.AgentInstance, info agentSummary, controls *sessionControls, progress bool) acp.SessionTools {
 	unavailable := acp.SessionTools{Issue: "unidentified"}
 	if info.Created == 0 || a.Address != "" && a.Address != info.ID {
 		return unavailable
@@ -96,6 +96,7 @@ func (c *toolCache) read(ctx context.Context, host *acp.AgentHost, a *hostv2.Age
 		return acp.SessionTools{Issue: "ambiguous"}
 	}
 	req := acp.SessionToolRequest{Provider: info.Kind, Thread: thread, Created: info.Created, Cwd: a.Cwd}
+	req.Progress = progress && (info.Kind == "codex" || toolShell(info.Kind))
 	if a.State == "live" {
 		req.PID = a.GetPid()
 	}

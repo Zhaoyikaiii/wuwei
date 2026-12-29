@@ -45,7 +45,7 @@ const css = `
   --ui-field-edge: var(--aui-border);
   container: ui-field / inline-size;
   width: 100%; min-width: 0;
-  font: 400 13px/1.45 var(--aui-font);
+  font: 400 var(--aui-text-sm)/1.45 var(--aui-font);
 }
 .ui-field-row {
   display: flex;
@@ -54,12 +54,12 @@ const css = `
   min-height: 34px;
   padding-inline: 10px 4px;
   color: var(--aui-muted);
-  background: var(--aui-control);
+  background: var(--aui-row-hover);
   border: 1px solid var(--ui-field-edge);
   border-radius: var(--aui-radius);
   transition: border-color 120ms var(--aui-ease);
 }
-.ui-field-row:focus-within { border-color: var(--aui-focus); }
+.ui-field-row:focus-within { border-color: var(--aui-muted); }
 .ui-field-row:has([aria-invalid=true]) { border-color: var(--aui-danger); }
 .ui-field-row:has(input:disabled) { opacity: 0.55; }
 .ui-field-row input {
@@ -67,20 +67,19 @@ const css = `
   font: inherit; color: var(--aui-ink); font-variant-numeric: tabular-nums;
 }
 .ui-field-row input:focus-visible { outline: none; }
-.ui-field-row input::placeholder { color: var(--aui-placeholder); }
 .ui-field-row input::-webkit-search-cancel-button { display: none; }
 .ui-field-row button {
-  border-radius: var(--aui-radius-sm);
-  width: 24px; height: 24px; font-size: 16px; color: var(--aui-muted);
+  border-radius: var(--aui-radius);
+  width: 24px; height: 24px; font-size: var(--aui-text-base); color: var(--aui-muted);
 }
-.ui-field-row button:hover { background: var(--aui-subtle); }
-.ui-field-row button:focus-visible { outline: 2px solid var(--aui-focus); }
+.ui-field-row button:hover { background: var(--aui-row-hover); }
+.ui-field-row button:focus-visible { outline: 2px solid var(--aui-muted); }
 .ui-field-error:not(:empty) { margin-top: 4px; color: var(--aui-danger); overflow-wrap: anywhere; }
 @container ui-field (max-width: 220px) {
   .ui-field-row { padding-inline-start: 6px; gap: 4px; }
 }
 @media (pointer: coarse) {
-  .ui-field-row { min-height: 40px; font-size: 16px; }
+  .ui-field-row { min-height: 40px; font-size: var(--aui-text-base); }
   .ui-field-row button { width: 32px; height: 32px; }
 }
 `

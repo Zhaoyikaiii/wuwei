@@ -35,8 +35,10 @@ def check_mobile_companion(page):
             page.set_viewport_size({"width": width, "height": 792})
             assert shell.evaluate("""s => [s, ...s.querySelectorAll('.mobile-scroll,.project-content,.project-row,.mobile-tabs')]
                 .every(el => el.scrollWidth <= el.clientWidth)""")
-    # Continue the existing compact canvas checks in the same tab.
-    shell.locator(".mobile-canvas").click()
+    shell.locator(".mobile-workspace").click()
+    expect(page.locator(".tab-workspace")).to_be_visible()
+    expect(page.locator(".global-plot")).to_have_count(0)
+    page.locator(".tw-heading").get_by_role("button", name="无限画布").click()
     expect(page.locator(".mobile-return")).to_be_visible()
 
 
@@ -44,7 +46,8 @@ def check_kanban(page):
     page.emulate_media(reduced_motion="reduce")
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto("http://reader.test/index.html?kanban#personal")
-    page.get_by_role("button", name="无限画布", exact=True).click()
+    page.locator(".nav-sidebar").get_by_role("button", name="工作区", exact=True).click()
+    page.locator(".tw-heading").get_by_role("button", name="无限画布", exact=True).click()
     board = page.locator(".kanban-sheet")
     page.locator(".canvas-more").click()
     toolbar = page.get_by_role("button", name="打开默认看板", exact=True)
@@ -86,7 +89,8 @@ def check_kanban(page):
     all_statuses.click()
     board.get_by_role("button", name="固定到当前工作组").click()
     page.reload()
-    page.get_by_role("button", name="无限画布", exact=True).click()
+    page.locator(".nav-sidebar").get_by_role("button", name="工作区", exact=True).click()
+    page.locator(".tw-heading").get_by_role("button", name="无限画布", exact=True).click()
     expect(board).to_have_accessible_name("看板 · Team")
     expect(all_statuses).to_have_attribute("aria-pressed", "true")
     page.locator(".canvas-more").click()
@@ -282,7 +286,8 @@ def check_kanban_batch(page):
 def check_kanban_assistant(page):
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto("http://reader.test/index.html?kanban&assistant#personal")
-    page.get_by_role("button", name="无限画布", exact=True).click()
+    page.locator(".nav-sidebar").get_by_role("button", name="工作区", exact=True).click()
+    page.locator(".tw-heading").get_by_role("button", name="无限画布", exact=True).click()
     page.locator(".canvas-more").click()
     page.get_by_role("button", name="打开默认看板").click()
     board = page.locator(".kanban-sheet")
@@ -348,7 +353,8 @@ def check_kanban_assistant(page):
 def check_kanban_tracking_filter(page):
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto("http://reader.test/index.html?kanban&tracking#personal")
-    page.get_by_role("button", name="无限画布", exact=True).click()
+    page.locator(".nav-sidebar").get_by_role("button", name="工作区", exact=True).click()
+    page.locator(".tw-heading").get_by_role("button", name="无限画布", exact=True).click()
     page.locator(".canvas-more").click()
     page.get_by_role("button", name="打开默认看板").click()
     board = page.locator(".kanban-sheet")
@@ -560,7 +566,10 @@ def check_projects(page):
     page.set_viewport_size({"width": 320, "height": 640})
     page.goto("http://reader.test/index.html?kanban&briefing&review&projects&view=tasks#personal")
     hub = page.get_by_role("region", name="项目总览")
-    button = lambda title: hub.get_by_role("radio" if title in ("任务清单", "批量分派", "拆解目标", "项目复盘", "任务提醒") else "button", name=title, exact=True)
+    def button(title):
+        if title in ("任务清单", "批量分派", "拆解目标", "项目复盘", "任务提醒"):
+            return hub.get_by_role("radio", name=title, exact=True).or_(hub.locator(".project-index").get_by_role("button", name=title, exact=True))
+        return hub.get_by_role("button", name=title, exact=True)
     row = lambda title: hub.locator(".project-row").filter(has=page.locator(".project-name", has_text=title))
     def failed_refresh():
         page.evaluate("kanban.projectError = true")
@@ -605,7 +614,8 @@ def check_projects(page):
     expect(hub.locator(".project-notice")).to_have_count(0)
     button("任务清单").click()
     hub.get_by_label("更改状态 · 检查安装包").select_option("done")
-    expect(row("发布安装包")).to_contain_text("待办")
+    expect(hub.get_by_role("region", name="待办", exact=True)).to_contain_text("发布安装包")
+    expect(row("发布安装包")).not_to_contain_text("等待前置")
     expect(reminders).to_contain_text("2")
     button("刷新项目").click()
     reminders.click()
@@ -748,7 +758,8 @@ def check_projects(page):
 def check_personal_briefing(page):
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto("http://reader.test/index.html?kanban&review&briefing#personal")
-    page.get_by_role("button", name="无限画布", exact=True).click()
+    page.locator(".nav-sidebar").get_by_role("button", name="工作区", exact=True).click()
+    page.locator(".tw-heading").get_by_role("button", name="无限画布", exact=True).click()
     page.get_by_role("button", name="助手", exact=True).click()
     panel = page.locator(".personal-panel")
     field = panel.locator(".personal-composer textarea")
@@ -826,7 +837,8 @@ def check_personal_briefing(page):
       kanban.others.find(item => item.path === 'docs.md').content_hash = 'external'
       kanban.links[0].state = 'done'
     }""")
-    page.get_by_role("button", name="无限画布", exact=True).click()
+    page.locator(".nav-sidebar").get_by_role("button", name="工作区", exact=True).click()
+    page.locator(".tw-heading").get_by_role("button", name="无限画布", exact=True).click()
     page.get_by_role("button", name="助手", exact=True).click()
     expect(summary).to_contain_text("变化 2")
     summary.click()
@@ -983,13 +995,327 @@ def check_kanban_tracking_after_close(page):
     assert page.evaluate("personalWrites.map(w => w.path)") == ["/api/personal/chat"]
 
 
+def check_agent_feedback(page):
+    page.set_viewport_size({"width": 1240, "height": 780})
+    page.emulate_media(color_scheme="dark", reduced_motion="reduce")
+    page.goto("http://reader.test/index.html?activity#personal")
+    page.get_by_role("button", name="Personal Bot", exact=True).click()
+    problem = page.locator(".personal-problem")
+    expect(problem).to_contain_text("未检测到 Codex CLI")
+    expect(problem).not_to_contain_text("herdr:codex")
+    problem.get_by_role("button").press("Enter")
+    expect(problem.locator("pre")).to_have_text("Herdr 智能体不可用 · herdr:codex")
+    switch = page.locator(".bot-recovery").get_by_role("button", name="切换机器")
+    switch.press("ArrowDown")
+    expect(page.get_by_role("menuitem", name="devbox · Codex · 已安装")).to_be_visible()
+    expect(page.get_by_role("menuitem", name="older · 需升级 hostd")).to_be_disabled()
+    page.keyboard.press("Escape")
+    expect(switch).to_be_focused()
+    assert page.evaluate("personalWrites") == []
+    page.locator(".mw-switch select").select_option("older")
+    expect(page.locator(".bot-recovery")).to_contain_text("请升级这台机器的 wuwei-hostd")
+    expect(page.locator(".bot-recovery")).not_to_contain_text("更换 CLI")
+    page.locator(".mw-switch select").select_option("local")
+    page.locator(".nav-sidebar").get_by_role("button", name="项目与任务").click()
+    page.locator(".project-agents").get_by_role("button",name="全部会话").click()
+    page.locator(".ai-open").first.click()
+    log = page.locator(".si-log")
+    expect(log).to_contain_text("我会检查服务状态")
+    expect(log).to_contain_text("执行中… 检查远程服务状态 · cloud")
+    expect(log).not_to_contain_text("eval(load")
+    call = log.locator(".console-toggle").first
+    expect(call).to_contain_text("检查 Git 工作区状态 · 读取 AGENT.md")
+    call.press("Enter")
+    expect(log.locator(".console-detail pre").first).to_contain_text("git status --short")
+    page.keyboard.press("Escape")
+    expect(call).to_be_focused()
+    expect(call).to_have_attribute("aria-expanded", "false")
+
+
+def check_web_layout(page):
+    url = "http://reader.test/index.html#web-layout"
+    save = page.get_by_role("button", name="写入知识库")
+    auto = page.get_by_role("checkbox", name="自动同步工作区")
+
+    def loaded(paths):
+        expect(save).to_be_enabled()
+        page.wait_for_function("window.walk?.group.id === 'vault'")
+        assert page.evaluate("walk.items.map(c => c.path)") == paths
+        assert page.evaluate("!window.issue && !writes.length")
+        expect(auto).to_be_checked()
+
+    def saved(paths):
+        page.wait_for_function("paths => JSON.stringify(JSON.parse(disk().content).groups[0].items.map(c => c.path)) === JSON.stringify(paths)", arg=paths)
+        expect(save).to_be_enabled()
+        assert page.evaluate("!window.issue")
+
+    page.goto(url)
+    loaded(["b.md", "c.md"])
+    page.evaluate("walk.close('c.md')")
+    saved(["b.md"])
+    assert page.evaluate("writes[0].expected_hash === 'base' && writes[0].keepalive && writes.length === 1")
+    page.evaluate("sessionStorage.clear()")
+    page.reload()
+    loaded(["b.md"])
+    page.evaluate("walk.close('b.md')")
+    saved([])
+    page.reload()
+    loaded([])
+    page.evaluate("walk.open('c.md')")
+    saved(["c.md"])
+    page.reload()
+    loaded(["c.md"])
+
+    # Another device changes the file while this page remains open.
+    page.evaluate("changeDisk(vault); window.dispatchEvent(new Event('focus'))")
+    page.wait_for_function("walk.items.length === 2")
+    assert page.evaluate("writes.length === 0")
+    page.evaluate("walk.togglePin('b.md'); window.hold = true")
+    page.wait_for_function("walk.items[0].pinned")
+    page.evaluate("walk.closeUnpinned()")
+    page.wait_for_function("!!window.resume")
+    page.evaluate("walk.close('b.md')")
+    page.wait_for_function("walk.items.length === 0")
+    assert page.evaluate("writes.length === 1")
+    page.evaluate("resume()")
+    saved([])
+    assert page.evaluate("writes.length === 2 && writes[1].expected_hash !== writes[0].expected_hash")
+
+    # A concurrent save must not resurrect the closed card or lose a new one.
+    page.evaluate("changeDisk(vault); document.dispatchEvent(new Event('visibilitychange'))")
+    page.wait_for_function("walk.items.length === 2")
+    page.evaluate("""() => {
+      const other = structuredClone(vault)
+      other.groups[0].items.push({...other.groups[0].items[0], path:'new.md'})
+      changeDisk(other)
+      walk.close('c.md')
+    }""")
+    saved(["b.md", "new.md"])
+    page.wait_for_function("walk.items.at(-1).path === 'new.md'")
+    assert page.evaluate("writes.length === 4")
+    page.evaluate("changeDisk(vault)")
+    page.wait_for_function("walk.active === 'c.md'", timeout=6500)
+    assert page.evaluate("writes.length === 4")
+    page.evaluate("walk.togglePin('b.md')")
+    page.wait_for_function("walk.items[0].pinned")
+    page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+    page.wait_for_function("writes.length === 5 && writes.at(-1).keepalive")
+    assert page.evaluate("JSON.parse(disk().content).groups[0].items[0].pinned")
+    auto.click()
+    expect(auto).not_to_be_checked()
+    page.evaluate("walk.close('c.md')")
+    page.wait_for_function("walk.items.length === 1")
+    page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+    assert page.evaluate("writes.length === 5")
+    page.get_by_role("button", name="拉取并刷新").click()
+    page.wait_for_function("walk.items.length === 2")
+
+    # A read that started before a local change must not restore a stale card.
+    auto.click()
+    expect(auto).to_be_checked()
+    page.evaluate("window.holdRead = true; window.dispatchEvent(new Event('focus'))")
+    page.wait_for_function("!!window.finishRead")
+    page.evaluate("walk.close('c.md')")
+    saved(["b.md"])
+    page.evaluate("finishRead()")
+    page.wait_for_timeout(80)
+    assert page.evaluate("walk.items.map(c => c.path)") == ["b.md"]
+
+    # Retry the pending layout on reconnect, even when the file had been empty.
+    page.evaluate("walk.flush(); sessionStorage.clear(); localStorage.setItem('fixture.file', JSON.stringify({content:'',content_hash:'empty'}))")
+    page.reload()
+    expect(save).to_be_enabled()
+    page.evaluate("window.offline = true; walk.open('offline.md')")
+    page.wait_for_function("window.issue === 'offline'")
+    assert page.evaluate("disk().content === ''")
+    page.evaluate("window.offline = false; window.issue = ''; window.dispatchEvent(new Event('online'))")
+    saved(["offline.md"])
+    assert page.evaluate("writes.length === 1 && writes[0].expected_hash === 'empty'")
+
+
+def check_task_workspace(page):
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto("http://reader.test/index.html?kanban&review&projects&briefing&firstApproval&workspaceTest#personal")
+    nav = page.locator(".nav-section")
+    expect(nav.get_by_role("button", name="项目与任务")).to_have_attribute("aria-current", "page")
+    expect(nav.get_by_role("button", name="Agent 收件箱")).to_have_count(0)
+    expect(nav.get_by_role("button", name="无限画布")).to_have_count(0)
+    task = page.locator(".project-row").filter(has_text="验证签名构建")
+    expect(task.locator(".project-agent")).to_contain_text("签名授权")
+    expect(task.locator(".project-agent")).to_contain_text("钥匙串")
+    sessions = page.locator(".ps-list .ps-row")
+    expect(sessions.filter(has_text="发布验证")).to_contain_text("未关联任务")
+    expect(sessions.filter(has_text="签名授权")).to_contain_text("验证签名构建")
+    # A terminal address has been reused since the previous build.
+    expect(sessions.filter(has_text="新会话")).to_contain_text("未关联任务")
+    expect(task).not_to_contain_text("新会话")
+    running = page.locator(".project-row").filter(has_text="构建验证")
+    expect(running).to_contain_text("65%")
+    expect(running.locator(".agent-running")).to_be_visible()
+    page.get_by_role("searchbox", name="查找任务或会话").fill("构建验证")
+    expect(page.locator(".project-row")).to_have_count(1)
+    expect(sessions).to_have_count(1)
+    page.get_by_role("searchbox", name="查找任务或会话").clear()
+    task.locator(".project-agent").click()
+    expect(page.locator(".session-inspector")).to_contain_text("签名授权")
+    page.locator(".workspace-inspector").press("Escape")
+    task.locator(".project-enter").click()
+    tabs = page.locator(".tw-strip")
+    expect(tabs.get_by_role("tab",selected=True)).to_contain_text("验证签名构建")
+    expect(page.locator(".group-tab[data-current=true]")).to_contain_text("发布检查")
+    expect(page.locator(".tw-reader:visible")).to_contain_text("更新日志")
+    expect(page.locator(".global-plot")).to_have_count(0)
+    modes = page.locator(".tw-reader:visible .note-modes")
+    modes.get_by_role("button",name="源码").click()
+    expect(page.locator(".tw-reader .cm-content")).to_contain_text("更新日志")
+    modes.get_by_role("button",name="阅读").click()
+    tabs.get_by_role("tab",name=re.compile("签名授权")).click()
+    expect(page.locator(".tw-session")).to_contain_text("签名授权")
+    page.keyboard.press("Control+w")
+    expect(tabs.get_by_role("tab",selected=True)).to_contain_text("验证签名构建")
+    tabs.get_by_role("tab",name=re.compile("签名授权")).click()
+    tabs.get_by_role("tab",selected=True).press("Home")
+    expect(tabs.get_by_role("tab",selected=True)).to_contain_text("验证签名构建")
+    nav.get_by_role("button", name="知识库").click()
+    page.locator(".know-doc-open").filter(has_text="核对发布日程").click()
+    expect(tabs.get_by_role("tab",selected=True)).to_contain_text("核对发布日程")
+    expect(page.locator(".global-plot")).to_have_count(0)
+    tabs.get_by_role("tab",selected=True).press("ArrowLeft")
+    expect(page.locator(".tw-reader:visible")).to_contain_text("更新日志")
+    page.locator(".tw-heading").get_by_role("button",name="无限画布").click()
+    expect(page.locator(".global-plot")).to_be_visible()
+    page.locator(".workspace-heading").get_by_role("button",name="标签页",exact=True).click()
+    expect(tabs.get_by_role("tab",selected=True)).to_contain_text("验证签名构建")
+    tabs.get_by_role("tab",selected=True).press("Delete")
+    expect(tabs.get_by_role("tab",selected=True)).to_contain_text("核对发布日程")
+    nav.get_by_role("button", name="项目与任务").click()
+    page.locator(".ps-row").filter(has_text="发布验证").locator(".ps-workspace").click()
+    expect(tabs.get_by_role("tab",selected=True)).to_contain_text("发布验证")
+    page.locator(".group-tab[data-group-id=default] .group-select").click()
+    expect(tabs.get_by_role("tab",selected=True)).to_contain_text("book")
+    expect(page.locator(".tw-reader .pdf-window iframe")).to_be_visible()
+    page.wait_for_function("typeof window.scrollPdf === 'function'")
+    page.evaluate("scrollPdf(2)")
+    expect(page.get_by_label("PDF 页码")).to_have_value("2")
+    expect(page.locator(".global-plot")).to_have_count(0)
+    # A tracked session without a Herdr group stays reachable alongside its own task.
+    nav.get_by_role("button", name="项目与任务").click()
+    sessions.filter(has_text="文档整理").locator(".ps-workspace").click()
+    expect(tabs.get_by_role("tab",selected=True)).to_contain_text("文档整理")
+    expect(tabs).to_contain_text("更新安装文档")
+    page.set_viewport_size({"width": 390, "height": 830})
+    page.evaluate("sessionStorage.removeItem('wuwei.mobile.canvas')")
+    page.goto("http://reader.test/index.html?kanban&review&projects&briefing&firstApproval&workspaceTest&view=tasks#personal")
+    page.locator(".mobile-shell .project-row").filter(has_text="验证签名构建").locator(".project-enter").click()
+    expect(tabs.get_by_role("tab",selected=True)).to_contain_text("验证签名构建")
+    expect(page.locator(".tw-reader:visible")).to_contain_text("更新日志")
+
+
+def check_workspace_navigation(page):
+    page.set_viewport_size({"width": 680, "height": 820})
+    page.emulate_media(reduced_motion="reduce")
+    page.goto("http://reader.test/index.html?kanban&projects&briefing&shell#personal")
+    machines = page.get_by_role("button", name="机器和会话")
+    machines.click()
+    expect(page.locator(".bot-rail").get_by_role("button", name="关闭")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(machines).to_be_focused()
+    page.set_viewport_size({"width": 1440, "height": 820})
+    nav = page.locator(".nav-sidebar")
+    bot = nav.get_by_role("button", name="Personal Bot")
+    bot.press("Home")
+    expect(nav.get_by_role("button", name="项目与任务")).to_be_focused()
+    page.keyboard.press("Enter")
+    page.locator(".project-agents").get_by_role("button",name="全部会话").click()
+    sessions = page.locator(".agent-workspace")
+    # The event log is also reachable away from the canvas toolbar.
+    more = sessions.locator(".ai-heading").get_by_role("button", name="更多操作")
+    more.click()
+    page.get_by_role("menuitem", name="事件日志").click()
+    log = page.get_by_role("dialog", name="Herdr 收件箱")
+    expect(log.get_by_role("searchbox")).to_be_focused()
+    page.set_viewport_size({"width": 680, "height": 820})
+    expect(log).to_be_in_viewport(ratio=1)
+    page.keyboard.press("Escape")
+    expect(log).to_be_hidden()
+    expect(more).to_be_focused()
+    page.set_viewport_size({"width": 1440, "height": 820})
+    sessions.locator(".context-index button").filter(has_text="运行中").click()
+    expect(sessions.locator(".ai-row")).to_have_count(1)
+    sessions.locator(".ai-open").click()
+    detail = sessions.locator(".workspace-inspector")
+    expect(detail).to_be_visible()
+    expect(sessions.locator(".ai-board")).to_be_visible()
+    detail.get_by_role("button", name="展开面板").click()
+    expect(sessions.locator(".ai-board")).to_be_hidden()
+    detail.get_by_role("button", name="还原大小").click()
+    detail.press("Escape")
+    expect(detail).not_to_be_attached()
+    expect(sessions.locator(".ai-open")).to_be_focused()
+    nav.get_by_role("button", name="工作区", exact=True).click()
+    page.locator(".tw-heading").get_by_role("button", name="无限画布").click()
+    expect(page.locator(".canvas-more")).to_have_attribute("aria-expanded", "false")
+    page.locator(".global-plot").click(position={"x": 10, "y": 10})
+    for stroke in ("Space", "w", "i"):
+        page.keyboard.press(stroke)
+    expect(log).to_be_in_viewport(ratio=1)
+    expect(log.get_by_role("searchbox")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(log).to_be_hidden()
+    expect(page.locator(".canvas-tools")).to_be_hidden()
+    nav.get_by_role("button", name="知识库").click()
+    note = page.locator(".know-doc-row").filter(has_text="Kubernetes 读书笔记")
+    note.get_by_role("button", name="预览").click()
+    expect(page.locator(".knowledge-preview .reading")).to_contain_text("Kubernetes 读书笔记")
+    expect(note).to_be_visible()
+    page.set_viewport_size({"width": 680, "height": 820})
+    expect(page.locator(".knowledge-preview")).to_be_visible()
+    expect(note).to_be_hidden()
+    page.locator(".workspace-inspector").press("Escape")
+    expect(note.get_by_role("button", name="预览")).to_be_focused()
+    page.set_viewport_size({"width": 1440, "height": 820})
+    nav.get_by_role("button", name="工作流").click()
+    search = page.get_by_role("searchbox", name="搜索工作流")
+    search.fill("无匹配")
+    expect(page.locator(".wf-library [role=status]")).to_have_text("没有匹配的工作流")
+    search.clear()
+    expect(page.locator(".wf-list-item").first).to_be_visible()
+    split = page.get_by_role("separator", name="属性栏宽度")
+    original_width = page.locator(".wf-details").bounding_box()["width"]
+    split.press("ArrowLeft")
+    assert page.locator(".wf-details").bounding_box()["width"] == original_width + 16
+    split.press("Enter")
+    assert page.locator(".wf-details").bounding_box()["width"] == original_width
+    tabs = page.locator(".wf-mode-switch")
+    tabs.get_by_role("tab", name="画布").press("ArrowRight")
+    expect(tabs.get_by_role("tab", name="运行")).to_have_attribute("aria-selected", "true")
+    page.goto("http://reader.test/index.html?kanban&review&projects&briefing#personal")
+    nav.get_by_role("button", name="项目与任务").click()
+    board = page.locator(".project-board")
+    task = board.locator(".project-row").filter(has_text="检查更新日志")
+    blocked = board.locator(".project-row").filter(has_text="发布安装包")
+    local = board.locator(".project-name").filter(has_text="核对发布日程")
+    local.click()
+    expect(page.locator(".knowledge-preview .reading")).to_contain_text("核对发布日程")
+    page.locator(".workspace-inspector").press("Escape")
+    expect(local).to_be_focused()
+    expect(blocked).to_have_attribute("draggable", "false")
+    expect(task).to_have_attribute("draggable", "true")
+    task.locator(".project-name").drag_to(board.get_by_role("region", name="已完成"))
+    assert page.evaluate("kanban.batches.length") == 0
+    task.drag_to(board.get_by_role("region", name="进行中"))
+    expect(board.get_by_role("region", name="进行中")).to_contain_text("检查更新日志")
+    assert page.evaluate("kanban.batches[0].note.moves[0].expected_hash") == "review-v1"
+    assert page.evaluate("kanban.batches.length") == 1
+
+
 def check_shell(page):
     page.emulate_media(color_scheme="dark", reduced_motion="reduce")
     page.set_viewport_size({"width": 1440, "height": 820})
     page.goto("http://reader.test/index.html?kanban&projects&briefing&shell#personal")
 
     def navigate(name):
-        item = page.locator(".nav-item").filter(has_text=name).first
+        item = page.locator(".nav-sidebar").get_by_role("button", name=name).first
         item.click()
         expect(item).to_have_attribute("aria-current", "page")
         return item
@@ -1017,7 +1343,7 @@ def check_shell(page):
     def mono(item):
         expect(item).to_have_css("font-size", "12px")
         expect(item).to_have_css("font-variant-numeric", "tabular-nums")
-        assert item.evaluate("e => getComputedStyle(e).fontFamily.startsWith('\"JetBrains Mono\"')")
+        assert item.evaluate("e => getComputedStyle(e).fontFamily.startsWith('\"Geist Mono\"')")
 
     def path_label(selector):
         path = page.locator(selector).first
@@ -1039,7 +1365,8 @@ def check_shell(page):
     mono(page.locator(".mw-switch span"))
     mono(page.locator(".bot-engine"))
     mono(page.locator(".nav-connection"))
-    expect(page.locator(".nav-connection")).to_have_text("main · 1 MCP")
+    expect(page.locator(".nav-connection")).to_have_accessible_name("main · 1 MCP")
+    expect(page.locator(".nav-sidebar")).to_have_css("width", "78px")
     rail_toggle = page.get_by_role("button", name="机器和会话")
     if rail_toggle.get_attribute("aria-expanded") == "false":
         rail_toggle.click()
@@ -1058,10 +1385,10 @@ def check_shell(page):
     page.keyboard.press("Escape")
     expect(more).to_be_focused()
 
-    inbox = navigate("Agent")
+    inbox = navigate("项目")
     expect(inbox).to_have_css("outline-style", "none")
     expect(inbox).to_have_css("box-shadow", "none")
-    expect(inbox).to_have_css("background-color", "rgba(255, 255, 255, 0.07)")
+    expect(inbox).to_have_css("background-color", "rgb(241, 241, 243)")
     expect(inbox).to_have_css("font-weight", "500")
     assert inbox.evaluate("""el => {
         const mark = getComputedStyle(el,'::before')
@@ -1072,8 +1399,12 @@ def check_shell(page):
         const shadow = getComputedStyle(e).boxShadow
         return shadow.includes('inset') && shadow.includes('0px 1px')
     }""")
+    page.locator(".project-agents").get_by_role("button",name="全部会话").click()
     bar = page.locator(".ai-heading")
-    heading("Agent 收件箱")
+    expect(page.locator(".ai-content")).to_have_attribute("data-list", "false")
+    assert bar.bounding_box()["x"] == page.locator(".ai-board").bounding_box()["x"]
+    bar.get_by_role("radio", name="列表").click()
+    heading("全部会话")
     assert bar.locator(".ui-seg-mark").evaluate("el => getComputedStyle(el).boxShadow.includes('inset')")
     assert bar.locator(".mw-primary").evaluate("el => getComputedStyle(el).boxShadow.includes('inset')")
     expect(page.locator(".ai-lane")).to_have_count(2)
@@ -1134,6 +1465,10 @@ def check_shell(page):
         assert page.locator(".wf-main").bounding_box()["width"] >= 480
     page.set_viewport_size({"width": 1440, "height": 820})
     navigate("项目")
+    assert page.locator(".editorial-header").bounding_box()["x"] == page.locator(".project-board").bounding_box()["x"]
+    expect(page.locator(".project-board .work-lane")).to_have_count(4)
+    expect(page.locator(".project-index")).to_be_visible()
+    page.locator(".project-main").get_by_role("radio", name="列表").click()
     heading("项目总览")
     project = row(".project-row")
     actions = project.locator(".row-actions")
@@ -1153,7 +1488,7 @@ def check_shell(page):
     page.keyboard.press("Tab")
     expect(actions.locator("select")).to_be_focused()
     expect(actions).to_have_css("opacity", "1")
-    assert project.bounding_box() == bounds
+    assert project.bounding_box() == bounds, (project.bounding_box(), bounds)
     navigate("知识库")
     heading("知识库")
     row(".know-doc-row")
@@ -1172,9 +1507,9 @@ def check_shell(page):
     assert 44 <= narrow_heading["y"] - shell.bounding_box()["y"] <= 56
     assert narrow_heading["y"] + narrow_heading["height"] <= page.locator(".know-sidebar").bounding_box()["y"]
     split.press("ArrowDown")
-    expect(split).to_have_attribute("aria-valuenow", "31")
+    expect(split).to_have_attribute("aria-valuenow", "25")
     split.press("ArrowUp")
-    expect(split).to_have_attribute("aria-valuenow", "26")
+    expect(split).to_have_attribute("aria-valuenow", "20")
     page.get_by_role("radio", name="目录与视图").press("ArrowRight")
     expect(page.locator(".schema-workspace .schema-graph-split")).to_be_visible()
     assert page.locator(".schema-workspace-head").evaluate("el=>el.scrollWidth <= el.clientWidth")
@@ -1183,7 +1518,8 @@ def check_shell(page):
     expect(page.locator(".know-doc-path[title^=projects]")).to_have_text("…/00.esMappingCache.md")
 
     page.set_viewport_size({"width": 1440, "height": 820})
-    navigate("无限画布")
+    navigate("工作区")
+    page.locator(".tw-heading").get_by_role("button", name="无限画布").click()
     explorer = page.locator(".canvas-explorer")
     if not explorer.count():
         page.get_by_role("button", name="展开目录栏").click()
@@ -1225,11 +1561,15 @@ def check_shell(page):
     assert page.locator(".map-area").bounding_box()["width"] >= 320
     check_reading()
     page.emulate_media(color_scheme="light")
-    expect(page.locator(".nav-sidebar")).to_have_css("background-color", "rgb(243, 242, 238)")
-    expect(page.locator(".global-plot")).to_have_css("background-color", "rgb(252, 251, 249)")
+    expect(page.locator(".nav-sidebar")).to_have_css("background-color", "rgb(239, 239, 240)")
+    expect(page.locator(".global-plot")).to_have_css("background-color", "rgb(252, 252, 252)")
     assert drawer.evaluate("el => getComputedStyle(el).backgroundColor !== getComputedStyle(document.querySelector('.nav-sidebar')).backgroundColor")
-    for mode, title in [("Agent", "Agent 收件箱"), ("项目", "项目总览"), ("知识库", "知识库")]:
-        item = navigate(mode)
+    for mode, title in [("Agent", "全部会话"), ("项目", "项目总览"), ("知识库", "知识库")]:
+        item = navigate("项目" if mode == "Agent" else mode)
+        if mode == "Agent":
+            page.locator(".project-agents").get_by_role("button",name="全部会话").click()
+        if mode in ("Agent", "项目"):
+            page.get_by_role("radio", name="列表", exact=True).click()
         heading(title)
         assert item.evaluate("el => getComputedStyle(el,'::before').backgroundColor") == "rgb(201, 74, 56)"
     page.locator(".know-doc-open").filter(has_text="Kubernetes 读书笔记").click()
@@ -1260,7 +1600,8 @@ def check_personal(page):
     expect(composer).to_have_css("border-radius", "12px")
     expect(composer).to_have_css("padding", "16px 20px")
     expect(page.locator(".nav-section .nav-item").first).to_have_css("height", "38px")
-    page.get_by_role("button", name="无限画布", exact=True).click()
+    page.locator(".nav-sidebar").get_by_role("button", name="工作区", exact=True).click()
+    page.locator(".tw-heading").get_by_role("button", name="无限画布", exact=True).click()
     launch = page.get_by_role("button", name="助手", exact=True)
     canvas = page.locator(".global-plot")
     panel = page.locator(".personal-panel")
@@ -1311,7 +1652,7 @@ def check_personal(page):
           }
           const reply = getComputedStyle(panel.querySelector('.personal-assistant .personal-markdown'))
           swatch.style.color = 'var(--aui-ink)'
-          const ok = matches(panel, 'inspector') && matches(panel.querySelector('.personal-composer'), 'control')
+          const ok = matches(panel, 'panel') && matches(panel.querySelector('.personal-composer'), 'panel')
             && reply.color === getComputedStyle(swatch).color && reply.backgroundColor === 'rgba(0, 0, 0, 0)'
             && matches(panel.querySelector('.personal-user'), 'selected') && matches(panel.querySelector('.personal-send'), 'selected')
           swatch.remove()
@@ -1322,7 +1663,7 @@ def check_personal(page):
         drawer = page.locator(".assistant-drawer")
         box = drawer.bounding_box()
         body = page.locator(".workspace-body").bounding_box()
-        assert abs(box["x"] + box["width"] - body["x"] - body["width"]) < 1
+        assert abs(box["x"] + box["width"] - body["x"] - body["width"] + (0 if width < 740 else 8)) < 1
         if width < 740:
             assert box["width"] == body["width"]
         else:
@@ -1362,7 +1703,8 @@ def check_personal(page):
     panel.locator(".personal-session-clear").click()
     expect(field).to_have_value("Draft")
     page.set_viewport_size({"width": 375, "height": 812})
-    page.get_by_role("button", name="无限画布", exact=True).click()
+    page.locator(".nav-sidebar").get_by_role("button", name="工作区", exact=True).click()
+    page.locator(".tw-heading").get_by_role("button", name="无限画布", exact=True).click()
     expect(canvas).to_be_visible()
     launch.click()
     expect(panel).not_to_be_attached()
@@ -1411,7 +1753,7 @@ def check_personal(page):
 
 def check(page, url):
     # The simulated model records only the explicit request, never calls a network service.
-    page.add_init_script("""if (location.hash !== '#personal') window.mygo = {callWith: async (method, args) => {
+    page.add_init_script("""if (!['#personal', '#web-layout'].includes(location.hash)) window.mygo = {callWith: async (method, args) => {
       if (method === 'Desktop.CopyPath') { window.copied = args[0]; return }
       if (method === 'Assistant.ListModels') return ['fixture']
       if (method === 'Assistant.Settings') return {configured:location.hash !== '#public' && (location.hash !== '#navigation' || !!window.visionModel), model:'fixture', base_url:'local'}
@@ -1506,7 +1848,7 @@ def check(page, url):
         newline = "\r\n" if "\r" in initial else "\n"
         added = initial.replace("A", "A" + newline * 30)
         content(added)
-        for key, target in [("ControlOrMeta+z", initial), ("ControlOrMeta+Shift+z", added)]:
+        for key, target in [("ControlOrMeta+z", initial), ("ControlOrMeta+Shift+Z", added)]:
             for _ in range(32):
                 keyboard.press(key)
                 if page.evaluate("getText()") == target:
@@ -1683,7 +2025,7 @@ def check(page, url):
         if action == "reload":
             page.reload()
         elif action == "pull":
-            page.evaluate("walk.close('c.md')")
+            page.evaluate("walk.togglePin('b.md')")
             click("拉取并刷新")
         page.wait_for_function("window.walk?.group.id==='vault' && walk.active==='c.md'")
         assert page.evaluate("walk.items.map(c => c.path)") == ["b.md","c.md"]
@@ -1693,6 +2035,11 @@ def check(page, url):
     click("写入知识库")
     page.wait_for_function("!!window.savedFile")
     assert page.evaluate("JSON.parse(savedFile.content).groups.map(g => g.id)") == ["vault"]
+    page.evaluate("walk.close('c.md')")
+    page.wait_for_function("JSON.parse(savedFile.content).groups[0].items.length === 1")
+    click("拉取并刷新")
+    page.wait_for_function("walk.active === 'b.md'")
+    assert page.evaluate("walk.items.map(c => c.path)") == ["b.md"]
     # Keep Herdr's snapshot identical. The first failed connection must schedule its own retry.
     page.goto(f"{url}?session#retry")
     expect(page.locator("#terminal")).to_have_text("ready", timeout=6500)
@@ -1783,7 +2130,7 @@ def check(page, url):
     assert page.locator(".pdf-primary").evaluate("e => parseFloat(getComputedStyle(e).paddingInline) >= 8")
     expect(page.locator(".pdf-window")).to_have_css("border-radius", "8px")
     expect(page.locator(".pdf-window")).not_to_have_css("box-shadow", "none")
-    for theme, mat in [("dark", "rgb(32, 32, 35)"), ("light", "rgb(232, 230, 225)")]:
+    for theme, mat in [("dark", "rgb(32, 32, 35)"), ("light", "rgb(231, 231, 234)")]:
         page.evaluate("theme => document.documentElement.dataset.theme = theme", theme)
         expect(page.locator(".pdf-primary")).to_have_css("background-color", mat)
         page.wait_for_function("dark => window.pdfDark === dark", arg=theme == "dark")
@@ -2102,7 +2449,8 @@ def check(page, url):
     page.goto("http://reader.test/index.html?note#reading")
     reading = page.locator(".live-reading")
     expect(reading).to_have_css("width", "720px")
-    expect(reading.locator(".reading")).to_have_css("line-height", "28px")
+    expect(reading.locator(".reading")).to_have_css("font-size", "14.5px")
+    expect(reading.locator(".reading")).to_have_css("line-height", "25.375px")
     expect(page.locator(".card-body-scroll:visible")).to_have_css("padding-left", "64px")
     expect(page.locator(".card-body-scroll:visible")).to_have_css("padding-right", "64px")
     expect(reading.locator(".reading ~ .edge-section .edge-title")).to_have_text("Another note")
@@ -2308,15 +2656,19 @@ def check(page, url):
     check_compact_kanban(page)
     check_kanban_batch(page)
     check_personal(page)
+    check_agent_feedback(page)
     check_kanban_tracking_after_close(page)
     check_shell(page)
+    check_workspace_navigation(page)
+    check_web_layout(page)
+    check_task_workspace(page)
     assert not errors, errors
 
 
 with TemporaryDirectory() as folder, sync_playwright() as playwright:
     output = Path(folder)
     build = """import {build} from 'esbuild'
-    await build({entryPoints:['tests/browser/entry.jsx'], bundle:true, jsx:'automatic',
+    await build({entryPoints:['tests/browser/entry.jsx'], loader:{'.woff2':'dataurl'}, bundle:true, jsx:'automatic',
                  minify:true, outfile:process.argv[1]})"""
     subprocess.run(["node", "--input-type=module", "-e", build, str(output / "app.js")],
                    cwd=Path(__file__).resolve().parents[2], check=True)
@@ -2378,7 +2730,7 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
     check(page, index.as_uri())
     touch = open_page(touch=True)
     touch.goto("http://reader.test/index.html?kanban&projects&briefing&shell#personal")
-    touch.locator(".nav-item").filter(has_text="项目").first.tap()
+    touch.get_by_role("button", name="项目与任务", exact=True).tap()
     expect(touch.locator(".project-row .row-actions").first).to_have_css("opacity", "1")
     browser.close()
     print("Browser checks passed")

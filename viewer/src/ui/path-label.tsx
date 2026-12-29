@@ -40,7 +40,7 @@ const css = `
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font: 12px/1.5 var(--aui-font-mono);
+  font: 12px/1.5 var(--font-mono);
   font-variant-numeric: tabular-nums;
   color: var(--aui-muted);
 }

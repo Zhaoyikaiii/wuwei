@@ -85,13 +85,13 @@ const css = `
   --ui-seg-mark: var(--aui-selected);
   display: inline-flex;
   width: fit-content;
-  background: var(--aui-control);
+  background: var(--aui-row-hover);
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
   vertical-align: middle;
-  border-radius: var(--aui-radius-sm);
+  border-radius: var(--aui-radius);
 }
 .ui-seg-track {
   display: flex; position: relative; align-items: stretch; isolation: isolate;
@@ -101,26 +101,26 @@ const css = `
   position: absolute; pointer-events: none; left: 0; inset-block: 4px; z-index: -1;
   background: var(--ui-seg-mark);
   box-shadow: var(--aui-shadow-specular);
-  border-radius: var(--aui-radius-sm);
+  border-radius: var(--aui-radius);
   transition: transform 200ms var(--aui-ease), width 200ms var(--aui-ease);
 }
 .ui-seg-track > button {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   flex: none; padding: 6px 14px; border: 0;
-  color: var(--aui-nav); font: 400 13px/18px var(--aui-font);
-  background: transparent; border-radius: var(--aui-radius-sm);
+  color: var(--aui-muted); font: 400 var(--aui-text-sm)/18px var(--aui-font);
+  background: transparent; border-radius: var(--aui-radius);
   white-space: nowrap;
   transition: color 120ms var(--aui-ease);
 }
 .ui-seg-track > button:enabled:hover { color: var(--aui-ink); }
-.ui-seg-track > button[aria-checked=true] { color: var(--aui-selected-ink); font-weight: 500; }
-.ui-seg-track > button:focus-visible { outline: none; box-shadow: var(--aui-shadow-outline); }
+.ui-seg-track > button[aria-checked=true] { color: var(--aui-ink); font-weight: 500; }
+.ui-seg-track > button:focus-visible { outline: 1px solid var(--aui-nav); outline-offset: -1px; }
 .ui-seg-count {
-  font: 500 12px/16px var(--aui-font-mono); font-variant-numeric: tabular-nums;
+  font: 500 var(--aui-text-xs)/16px var(--font-mono); font-variant-numeric: tabular-nums;
   padding-inline: 4px; color: var(--aui-muted);
 }
 @container (max-width: 400px) {
-  .ui-seg-track > button { gap: 3px; padding-inline: 6px; font-size: 12.5px; }
+  .ui-seg-track > button { gap: 3px; padding-inline: 6px; font-size: var(--aui-text-sm); }
 }
 @media (pointer: coarse) { .ui-seg-track > button { min-height: 36px; } }
 @media (forced-colors: active) { .ui-seg-track > button[aria-checked=true] { text-decoration: underline; } }

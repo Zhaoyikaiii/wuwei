@@ -14,13 +14,8 @@ import type {CanvasTerminalsController} from './useCanvasTerminals'
 import {groupLabel} from './groupState'
 import type {Group} from './useWalk'
 
-const MACHINE_COLORS = ['var(--aui-node-0)', 'var(--aui-node-5)', 'var(--aui-node-3)', 'var(--aui-node-2)', 'var(--aui-node-4)', 'var(--aui-node-9)']
-
 export function machineAccent(name: string, local?: boolean): string {
-  if (local || !name) return 'var(--aui-node-0)'
-  let hash = 0
-  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0
-  return MACHINE_COLORS[Math.abs(hash) % (MACHINE_COLORS.length - 1) + 1]
+  return local || !name ? 'var(--aui-ink)' : 'var(--aui-muted)'
 }
 
 export function machineLabel(term: Pick<HerdrTerminal, 'machine'>, coreName?: string): string {

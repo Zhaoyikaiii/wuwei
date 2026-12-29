@@ -196,10 +196,11 @@ func (h *WSHub) ServeWS(parent context.Context, w http.ResponseWriter, r *http.R
 	collectOnly := slices.Contains(hello.Capabilities, "host.collect_only")
 	machine := HerdrMachine{
 		DeviceID: device.DeviceID, Name: hello.Name, Host: hello.Host, OS: hello.OS, Arch: hello.Arch,
-		CollectOnly:  collectOnly,
-		CanUpgrade:   !collectOnly && slices.Contains(hello.Capabilities, "host.upgrade"),
-		CanManage:    slices.Contains(hello.Capabilities, "host.doctor") && slices.Contains(hello.Capabilities, "host.logs") && (collectOnly || slices.Contains(hello.Capabilities, "host.restart")),
-		HostdVersion: hello.HostdVersion, ConnectedMS: time.Now().UnixMilli(),
+		CollectOnly:        collectOnly,
+		CanUpgrade:         !collectOnly && slices.Contains(hello.Capabilities, "host.upgrade"),
+		BotUpgradeRequired: !collectOnly && !slices.Contains(hello.Capabilities, "host.bot"),
+		CanManage:          slices.Contains(hello.Capabilities, "host.doctor") && slices.Contains(hello.Capabilities, "host.logs") && (collectOnly || slices.Contains(hello.Capabilities, "host.restart")),
+		HostdVersion:       hello.HostdVersion, ConnectedMS: time.Now().UnixMilli(),
 		Version: hello.HCVersion, State: "connected", Transport: "ws", MCPPort: hello.MCPPort,
 	}
 	if collectOnly {

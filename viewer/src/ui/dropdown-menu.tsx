@@ -123,33 +123,33 @@ const css = `
 .ui-dm-trigger {
   display: inline-flex; align-items: center; min-height: 40px; padding: 4px 8px;
   border: 0; border-radius: var(--aui-radius);
-  color: var(--aui-muted); background: transparent; font: 500 13px/1.4 var(--aui-font);
+  color: var(--aui-muted); background: transparent; font: 500 var(--aui-text-sm)/1.4 var(--aui-font);
 }
-.ui-dm-trigger:is(:enabled:hover, [aria-expanded=true]) { background: var(--aui-subtle); }
-.ui-dm-trigger:focus-visible { outline: 2px solid var(--aui-focus); outline-offset: 1px; }
+.ui-dm-trigger:is(:enabled:hover, [aria-expanded=true]) { background: var(--aui-row-hover); }
+.ui-dm-trigger:focus-visible { outline: 2px solid var(--aui-muted); outline-offset: 1px; }
 .ui-dm {
-  --ui-dm-bg: var(--aui-surface);
+  --ui-dm-bg: var(--aui-panel);
   position: fixed; inset: auto; margin: 0; padding: 8px;
   container: ui-dm / inline-size;
   width: min(216px, 100dvw - 16px);
   background: var(--ui-dm-bg); color: var(--aui-ink);
-  border: 0; border-radius: var(--aui-radius-lg); box-shadow: var(--aui-shadow-popover);
+  border: 0; border-radius: var(--aui-radius-lg); outline: 1px solid var(--aui-border-strong);
   overflow: auto; overscroll-behavior: contain;
-  font: 400 13px/1.4 var(--aui-font);
+  font: 400 var(--aui-text-sm)/1.4 var(--aui-font);
 }
 .ui-dm > button {
   display: flex; justify-content: space-between; align-items: center;
   min-height: 40px; padding: 4px 8px; gap: 8px; width: 100%;
   color: inherit; font: inherit; background: transparent; border: 0;
-  border-radius: var(--aui-radius-sm);
+  border-radius: var(--aui-radius);
   transition: background-color 120ms var(--aui-ease);
 }
 .ui-dm > button > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ui-dm > button:is(:enabled:hover, :focus-visible) { background: var(--aui-subtle); }
-.ui-dm > button:focus-visible { outline: none; box-shadow: var(--aui-shadow-outline); }
+.ui-dm > button:is(:enabled:hover, :focus-visible) { background: var(--aui-row-hover); }
+.ui-dm > button:focus-visible { outline: none; outline: 1px solid var(--aui-muted); outline-offset: -1px; }
 .ui-dm > small {
   display: block; padding: 6px 8px; margin-top: 4px;
-  font-size: 12px; color: var(--aui-muted); overflow-wrap: anywhere;
+  font-size: var(--aui-text-xs); color: var(--aui-muted); overflow-wrap: anywhere;
 }
 @container ui-dm (max-width: 184px) {
   .ui-dm > button, .ui-dm > small { padding-inline: 5px; }

@@ -11,10 +11,11 @@ test('writing changes only patch the edited field and reject incomplete folders'
 
 test('writing inputs reject empty, partial and out-of-range numbers without clamping', () => {
   for (const [field, [min, max]] of Object.entries(writingLimits)) {
-    for (const n of [min, defaults[field], max]) {
+    const steps = field === 'font' ? [min + .5] : []
+    for (const n of [min, defaults[field], ...steps, max]) {
       assert.deepEqual(writingChange(field, String(n)), {[field]: n})
     }
-    for (const input of ['', '0', '-', '1e', 'a', String(min - 1), String(min + 0.5), String(max + 1)]) {
+    for (const input of ['', '0', '-', '1e', 'a', String(min - 1), String(min + (field === 'font' ? 0.25 : 0.5)), String(max + 1)]) {
       assert.equal(writingChange(field, input), null, field + ' ' + input)
     }
   }

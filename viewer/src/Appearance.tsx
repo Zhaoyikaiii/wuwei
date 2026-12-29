@@ -1,7 +1,7 @@
 import {SegmentedControl, Switch} from './ui'
 import {tr} from './i18n.ts'
 import {LanguageSelect} from './Language'
-import {palettes, type Palette, type Theme} from './palettes.ts'
+import {palettes, parsePalette, type Theme} from './theme.ts'
 import {useView} from './store'
 
 export function Appearance() {
@@ -21,6 +21,11 @@ export function Appearance() {
             {id: 'dark', label: tr('深色')},
           ]}
         />
+        <label className="language-select">{tr('配色方案')}
+          <select value={palette} onChange={e => setPalette(parsePalette(e.target.value))}>
+            {Object.entries(palettes).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>
         <LanguageSelect />
       </section>
 
@@ -30,21 +35,6 @@ export function Appearance() {
         <Switch placement="end" checked={labels} onChange={e => setCanvasOption('labels', e.target.checked)} label={tr('显示标题')} />
         <Switch placement="end" checked={grid} onChange={e => setCanvasOption('grid', e.target.checked)} label={tr('背景点阵')} />
         <Switch placement="end" checked={minimap} onChange={e => setCanvasOption('minimap', e.target.checked)} label={tr('导航缩略图')} />
-      </section>
-
-      <section className="appearance-group">
-        <h3>{tr('配色方案')}</h3>
-        <div className="palette-list" role="radiogroup" aria-label={tr('配色方案')}>
-          {Object.entries(palettes).map(([id, label]) => (
-            <label key={id}>
-              <input type="radio" name="palette" checked={id === palette} onChange={() => setPalette(id as Palette)} />
-              <span>{label}</span>
-              <span className="palette-sample" data-palette={id} aria-hidden="true">
-                <i /><i /><i /><i /><i />
-              </span>
-            </label>
-          ))}
-        </div>
       </section>
     </div>
   )

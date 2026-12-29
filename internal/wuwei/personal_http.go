@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"wuwei.local/app/internal/acp"
 	"wuwei.local/app/internal/personal"
 )
 
@@ -95,6 +96,7 @@ func (h *libraryHost) personalConfig(w http.ResponseWriter, r *http.Request) {
 	st.SuggestedMessage = gitCommitSubject(st.Files)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"config": cfg, "initialized": personal.Initialized(cfg.MemoryRoot), "git_status": st,
+		"local_bot_clis": acp.LocalBotCLIs(),
 	})
 }
 

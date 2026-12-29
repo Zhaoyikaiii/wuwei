@@ -7,10 +7,15 @@ export function useToolbarBubble(open: boolean) {
   useLayoutEffect(() => {
     const panel = bubble.current!, button = anchor.current!
     if (!open) { panel.hidePopover(); return }
+    const opener = document.activeElement
     if (!panel.matches(':popover-open')) panel.showPopover()
+    // The inbox is also opened by workspace commands outside the canvas.
+    const toolbar = button.closest('.canvas-toolbar')
     const position = () => {
       const rect = button.getBoundingClientRect()
-      if (button.hidden) {
+      const anchored = !!toolbar && rect.width > 0
+      panel.toggleAttribute('data-anchored', anchored)
+      if (!anchored) {
         panel.style.left = Math.max(8, innerWidth - panel.offsetWidth - 12) + 'px'
         panel.style.bottom = '12px'
         return
@@ -24,9 +29,20 @@ export function useToolbarBubble(open: boolean) {
     position()
     panel.querySelector('input')?.focus({preventScroll: true})
     const observer = new ResizeObserver(position)
-    observer.observe(button.closest('.canvas-toolbar')!)
+    observer.observe(panel)
+    if (toolbar) {
+      observer.observe(toolbar)
+      observer.observe(button)
+    }
     window.addEventListener('resize', position)
-    return () => { observer.disconnect(); window.removeEventListener('resize', position) }
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', position)
+      if (!toolbar && opener instanceof HTMLElement &&
+        (panel.contains(document.activeElement) || document.activeElement === document.body)) {
+        opener.focus({preventScroll: true})
+      }
+    }
   }, [open])
   return {anchor, bubble}
 }

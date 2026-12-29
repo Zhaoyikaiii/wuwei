@@ -1,0 +1,117 @@
+*, *::before, *::after { box-sizing: border-box; }
+body, h1, h2, h3, h4, p, ul, ol, hr { margin: 0; }
+body { min-width: 280px; overscroll-behavior: none; }
+[hidden] { display: none !important; }
+ul { list-style: none; padding: 0; }
+hr { height: 1px; border: 0; background: var(--aui-border); }
+
+:where(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:where(input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), select, textarea) {
+  min-width: 0;
+  background: var(--aui-row-hover);
+  border: 1px solid var(--aui-border);
+  border-radius: var(--aui-radius);
+  padding: 5px 8px;
+}
+:where(select option) { color: var(--aui-ink); background: var(--aui-panel); }
+
+:where(button) {
+  cursor: pointer;
+  border: 0;
+  background: none;
+  padding: 0;
+  transition:
+    background-color var(--aui-dur-fast) var(--aui-ease),
+    color var(--aui-dur-fast) var(--aui-ease),
+    border-color var(--aui-dur-fast) var(--aui-ease),
+    opacity var(--aui-dur-fast) var(--aui-ease);
+}
+:where(button:disabled) { cursor: default; opacity: 0.44; }
+:where(button:enabled:hover) { background: var(--aui-row-hover); }
+:where(button:enabled:active) { background: var(--aui-row-hover); }
+
+:where(
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  a:focus-visible
+),
+.group-jump:has(select:focus-visible) {
+  outline: 1px solid var(--aui-muted);
+  outline-offset: 1px;
+}
+
+:where(h1, h2, h3, h4) {
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+}
+
+kbd {
+  font-size: var(--aui-text-xs);
+  color: var(--aui-muted);
+}
+
+kbd, time, .sidebar-paging, .sidebar-group-title b, .index-root, .global-camera .zoom-value, .wf-zoom-pct, .wf-sched-next, .wf-runs-stage-dur, .wf-run-item-mid small, .wf-list-item small, .wf-review-filters small, .sidebar-notes small, .card-chars {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+input::placeholder,
+textarea::placeholder { color: var(--aui-nav); }
+
+:root {
+  font: 400 calc(var(--aui-text-sm) * var(--mygo-text-scale, 1)) / 1.6 var(--aui-font);
+  font-variant-numeric: tabular-nums;
+  color: var(--aui-ink);
+  background: var(--aui-surface);
+  accent-color: var(--aui-ink);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizelegibility;
+}
+
+/* Non-auto standard scrollbar properties override the WebKit pseudo-elements in Blink. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--aui-border-strong) transparent;
+  }
+}
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-thumb { background: var(--aui-scroll-thumb); border-radius: var(--aui-radius); }
+::-webkit-scrollbar-thumb:hover { background: var(--aui-placeholder); }
+
+code, kbd, pre, samp, time, .ui-meta {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+time, .ui-meta { font-size: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, *::backdrop {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+:where(strong, b, h1, h2, h3, h4, h5, h6) { font-weight: 500; }
+
+/* Reserve space so a row never shifts when an action receives focus. */
+@media (hover: hover) and (pointer: fine) {
+  .row-actions {
+    opacity: 0;
+    transition: opacity var(--aui-dur-fast) var(--aui-ease);
+  }
+  :is(:hover, :focus-within) > .row-actions,
+  .project-row:is(:hover, :focus-within) .row-actions,
+  .row-actions:focus-visible { opacity: 1; }
+}

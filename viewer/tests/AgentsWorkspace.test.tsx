@@ -87,6 +87,7 @@ function renderWorkspace(rows: InboxRow[], initialKey = '') {
         <Desk.Provider value={{approvals:createWorkflowApprovals(vi.fn())} as ReturnType<typeof useDesk>}>
         <WorkspaceDrafts>
           <AgentsWorkspace
+            onProjects={vi.fn()}
             workflows={[]}
             refreshWorkflows={vi.fn()}
             board={board}
@@ -212,7 +213,12 @@ test('SessionInspector defaults to messages view, fetches replies=1, renders age
   expect(executionUrls.some(u => u.includes('replies=1'))).toBe(true)
   expect(document.body.textContent).toContain('巡检结论')
   expect(document.body.textContent).toContain('一切正常，无需修改。')
-  expect(document.body.textContent).toContain('git status')
+  const call = document.querySelector<HTMLButtonElement>('.console-toggle')!
+  expect(call.textContent).toContain('检查 Git 工作区状态')
+  expect(document.body.textContent).not.toContain('git status')
+  await act(async () => call.click())
+  expect(document.querySelector('.console-detail')?.textContent).toContain('git status')
+  expect(document.querySelector('.console-detail')?.textContent).toContain('clean')
 
   const textarea = document.querySelector<HTMLTextAreaElement>('.si-compose textarea')!
   expect(textarea).toBeTruthy()

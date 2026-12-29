@@ -4,9 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"time"
 )
+
+// LocalBotCLIs checks the service's search path without starting a CLI. BotRunner
+// ignores canvas command overrides, so Manager.Providers can give a different answer.
+func LocalBotCLIs() map[string]bool {
+	pathEnv := enrichedPath(os.Getenv("PATH"))
+	found := make(map[string]bool, len(herdrAgentSpecs))
+	for _, spec := range herdrAgentSpecs {
+		_, found[spec.bin] = herdrAgentPath(spec.bin, pathEnv)
+	}
+	return found
+}
 
 // Bind to the selected peer before any prompt is queued. A disconnected
 // device cannot be substituted with a local CLI or a new device of the same name.
@@ -21,6 +33,9 @@ func (h *WSHub) BotRunner(machine, provider, model string, cfg Config) (func(con
 	peer := h.executionPeer(machine)
 	if peer == nil {
 		return nil, errWSOffline
+	}
+	if peer.machine.BotUpgradeRequired {
+		return nil, errors.New("请升级目标机器的 wuwei-hostd 后使用 Personal Bot")
 	}
 	rules, err := cfg.launchRules("", "", "", "", provider)
 	if err != nil {

@@ -132,6 +132,7 @@ test('desktop vault controls create blank vaults without presets and offer the d
     const html = render(locale)
     assert.ok(render(locale, []).includes('>' + demo + '</button>'), locale)
     assert.ok(html.includes('>' + demo + '</button>'), locale)
+    assert.match(html, /<details class="vault-create"><summary>[^<]+<\/summary><form/, locale)
     assert.doesNotMatch(html, /type="radio"|vault-presets/, locale)
     assert.ok(html.includes('>' + submit + '</button>'), locale)
     assert.ok(!html.includes('vault-recent-row'), locale)
@@ -154,9 +155,12 @@ test('desktop vault controls create blank vaults without presets and offer the d
     const paths = ['/work/Notes', '/home/Notes']
     const duplicates = render(locale, paths)
     for (const path of paths) {
-      assert.ok(duplicates.includes('<code>' + path + '</code>'), locale)
+      assert.ok(duplicates.includes('title="' + path + '" aria-label="' + path + '">' + path + '</span>'), locale)
       assert.ok(duplicates.includes('aria-label="' + labels[0] + '" aria-description="' + path + '"'), locale)
     }
+    const long = '/work/research/archived/projects/Mathematics/Thesis/Notes'
+    const shortened = render(locale, [long, '/other/Notes'])
+    assert.ok(shortened.includes('title="' + long + '" aria-label="' + long + '">/work/…/Thesis/Notes</span>'), locale)
   }
 })
 

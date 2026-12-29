@@ -121,8 +121,8 @@ function PortablePanel({portable: p, changed}: {portable: Portable; changed: () 
     <p>{tr('将所有工作组的笔记布局和命名快照写入 .wuwei/workspace.json，按 Git 同步范围提交。终端、启动配置、草稿和访问历史留在本机。')}</p>
     <label className="vault-close-sync"><input type="checkbox" checked={p.auto} disabled={busy || (!p.auto && (!p.file.data || !!problem))}
       onChange={() => void run(() => p.toggleAuto(!p.auto, prefs), '')} />
-      {tr('本机自动写入 · 静置 5 秒或关闭时')}</label>
-    <p>{tr('启用时立即写入，包含当前工作组、阅读位置和画布视角。')}</p>
+      {tr('自动同步工作区')}</label>
+    <p>{tr('打开或关闭卡片后立即写入。其他设备会自动更新当前工作组和布局。')}</p>
     <label className="vault-close-sync"><input type="checkbox" checked={prefs} disabled={busy} onChange={e => setInclude(e.currentTarget.checked)} />
       {tr('包含主题、阅读偏好和快捷键')}</label>
     <div>

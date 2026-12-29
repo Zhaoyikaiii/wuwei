@@ -1,12 +1,111 @@
-/* Global metrics and interaction tokens. */
+@font-face {
+  font-family: Inter;
+  src: url("../fonts/inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../fonts/geist-mono.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+/* The workspace, the surrounding desk and floating controls. */
+:root, [data-theme="light"] {
+  color-scheme: light;
+  --aui-shell: #efeff0;
+  --aui-surface: #fcfcfc;
+  --aui-panel: #ffffff;
+  --aui-ink: rgba(0, 0, 0, 0.88);
+  --aui-muted: rgba(0, 0, 0, 0.48);
+  --aui-placeholder: rgba(0, 0, 0, 0.28);
+  --aui-subtle: rgba(0, 0, 0, 0.025);
+  --aui-primary: #242427;
+  --aui-on-primary: #ffffff;
+  --wuwei-accent: #c94a38;
+  --aui-shadow-canvas: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 8px 24px rgba(24, 24, 28, 0.06);
+  --aui-pdf-mat: #e7e7ea;
+  --aui-success: #2e7d52;
+  --aui-warning: #b57416;
+  --aui-danger: #b83227;
+  --aui-scrim: rgba(24, 24, 22, 0.16);
+  --aui-dot-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Ccircle cx='12' cy='12' r='1' opacity='.09'/%3E%3C/svg%3E");
+}
+
+.dark, [data-theme="dark"] {
+  color-scheme: dark;
+  --aui-shell: #0d0d0f;
+  --aui-surface: #151518;
+  --aui-panel: #1e1e21;
+  --aui-ink: rgba(255, 255, 255, 0.88);
+  --aui-muted: rgba(255, 255, 255, 0.48);
+  --aui-placeholder: rgba(255, 255, 255, 0.28);
+  --aui-subtle: rgba(255, 255, 255, 0.025);
+  --aui-primary: #f1f1f3;
+  --aui-on-primary: #171717;
+  --wuwei-accent: #e05a47;
+  --aui-shadow-canvas: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 8px 24px rgba(0, 0, 0, 0.25);
+  --aui-pdf-mat: #202023;
+  --aui-success: #80bd98;
+  --aui-warning: #dba955;
+  --aui-danger: #ef9181;
+  --aui-scrim: rgba(20, 20, 18, 0.52);
+  --aui-dot-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Ccircle cx='12' cy='12' r='1' fill='white' opacity='.10'/%3E%3C/svg%3E");
+}
+
+:root, .dark, [data-theme] {
+  --aui-node-0: light-dark(#436f9a, #83afd7);
+  --aui-node-1: light-dark(#8e5369, #d492a6);
+  --aui-node-2: light-dark(#846733, #d3b577);
+  --aui-node-3: light-dark(#626096, #ada4df);
+  --aui-node-4: light-dark(#517565, #8fbca5);
+  --aui-node-5: light-dark(#426e7d, #87b9c3);
+  --aui-node-6: light-dark(#a25432, #dd9578);
+  --aui-node-7: light-dark(#697237, #adb975);
+  --aui-node-8: light-dark(#6b6372, #c1b4c8);
+  --aui-node-9: light-dark(#535965, #a1a7b2);
+  --aui-shell-edge: light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 6%));
+  --aui-nav: light-dark(rgb(0 0 0 / 64%), rgb(255 255 255 / 64%));
+  --aui-row-hover: light-dark(rgb(0 0 0 / 3%), rgb(255 255 255 / 3%));
+  --aui-control: light-dark(rgb(0 0 0 / 3.5%), rgb(255 255 255 / 3.5%));
+  --aui-selected: light-dark(rgb(0 0 0 / 7%), rgb(255 255 255 / 7%));
+  --aui-border: light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 8%));
+  --aui-border-strong: light-dark(rgb(0 0 0 / 16%), rgb(255 255 255 / 16%));
+  --aui-scroll-thumb: light-dark(rgb(0 0 0 / 14%), rgb(255 255 255 / 12%));
+  --aui-inspector: color-mix(in srgb, var(--aui-surface) 62%, var(--aui-shell));
+  --aui-shadow-specular: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --aui-shadow-paper: 0 2px 10px light-dark(rgb(24 24 28 / 12%), rgb(0 0 0 / 24%));
+  --aui-shadow-focus: inset 0 0 0 1px var(--aui-nav);
+  --aui-shadow-popover: 0 2px 10px light-dark(rgb(24 24 28 / 10%), rgb(0 0 0 / 22%));
+}
+
 :root {
-  --aui-font: "Inter", "InterVariable", system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
-  --font-mono: "JetBrains Mono", "Geist Mono", ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, monospace;
-  --aui-font-mono: var(--font-mono);
+  --aui-font: Inter, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --aui-font-editorial: "Newsreader", "Songti SC", "Noto Serif SC", Georgia, serif;
+  --font-mono: "Geist Mono", "SFMono-Regular", ui-monospace, monospace;
+  --aui-text-xs: 12px;
+  --aui-text-sm: 13px;
+  --aui-text-base: 14px;
+  --aui-text-title: 20px;
   --aui-radius-sm: 8px;
   --aui-radius: 9px;
   --aui-radius-lg: 12px;
-  --aui-radius-panel: 14px;
+  --aui-radius-round: 50%;
+  --aui-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --aui-ease-linear: linear;
+  --aui-dur-fast: 120ms;
+  --aui-dur-normal: 220ms;
+
+  --aui-nav-width: 192px;
+  --aui-context: clamp(212px, 18cqi, 264px);
+  --aui-drawer-width: 300px;
+  --aui-ops-width: 300px;
+  --aui-header: 52px;
+  --aui-canvas-toolbar-height: 32px;
+  --aui-rail-width: 78px;
+  --aui-h-sm: 32px;
   --aui-row-gap: 8px;
   --aui-inset: 20px;
   --aui-gutter: 28px;
@@ -16,165 +115,50 @@
   --aui-list: 820px;
   --aui-masthead: 48px;
   --aui-chat: 740px;
-  --aui-header: 52px;
   --aui-control-width: 320px;
   --aui-reading: 720px;
   --aui-leading: 1.75;
-  --aui-radius-dot: 1px;
-  --aui-radius-round: 50%;
-  --aui-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --aui-ease-linear: linear;
-  --aui-dur-fast: 120ms;
-  --aui-dur-normal: 200ms;
 
-  --aui-shadow-line: inset 0 -1px var(--aui-ink);
-  --aui-shadow-edge: 0 0 0 1px var(--aui-border);
-  --aui-shadow-swatch: 0 0 0 2px var(--aui-surface), 0 0 0 3px var(--aui-ink);
-  --aui-mark-flash: rgb(248 169 40 / 65%);
+  /* User annotations, group labels and ANSI streams encode data. */
+  --aui-mark-flash: rgba(248, 169, 40, 0.4);
   --aui-mark-yellow: #ffda33;
   --aui-mark-orange: #f29e32;
   --aui-mark-green: #52c68a;
   --aui-mark-blue: #62afff;
-  --aui-search-match: light-dark(#fef08a, #713f12);
-  --aui-terminal-muted: #a3aebc;
-  --aui-terminal-active: #57deb2;
-  --aui-terminal-alert: #fbbf77;
-  --aui-swatch-ink: #fff;
-  --aui-ansi-dark-background: #12151a;
-  --aui-ansi-dark-foreground: #e4e8f0;
-  --aui-ansi-dark-cursor: #f1f5f9;
-  --aui-ansi-dark-cursoraccent: #12151a;
-  --aui-ansi-dark-selectionbackground: #335478;
-  --aui-ansi-dark-black: #1e242c;
-  --aui-ansi-dark-red: #f87171;
-  --aui-ansi-dark-green: #6ee7b7;
-  --aui-ansi-dark-yellow: #fcd34d;
-  --aui-ansi-dark-blue: #7dd3fc;
-  --aui-ansi-dark-magenta: #d8b4fe;
-  --aui-ansi-dark-cyan: #67e8f9;
-  --aui-ansi-dark-white: #e2e8f0;
-  --aui-ansi-dark-brightblack: #8896a8;
-  --aui-ansi-dark-brightred: #fca5a5;
-  --aui-ansi-dark-brightgreen: #86efac;
-  --aui-ansi-dark-brightyellow: #fde68a;
-  --aui-ansi-dark-brightblue: #93c5fd;
-  --aui-ansi-dark-brightmagenta: #e9d5ff;
-  --aui-ansi-dark-brightcyan: #a5f3fc;
-  --aui-ansi-dark-brightwhite: #f8fafc;
-  --aui-shadow-success-bottom: inset 0 -1px var(--aui-success);
-  --aui-shadow-success-top: inset 0 1px var(--aui-success);
-  --aui-shadow-danger-bottom: inset 0 -1px var(--aui-danger);
-  --aui-shadow-danger-top: inset 0 1px var(--aui-danger);
-
-  /* Workspace geometry */
-  --nav-width: 224px;
-  --nav-collapsed-width: 54px;
-  --ops-width: 328px;
-  --drawer-width: 400px;
-  --canvas-toolbar-height: 36px;
-  --rail-width: 54px;
-
-  --h-sm: 32px;
-
-  /* Fixed dark console surfaces, including read-only terminal previews. */
-  --aui-terminal-bg: #18181a;
-  --aui-terminal-fg: #ececef;
-  --aui-terminal-hover: rgba(255, 255, 255, 0.07);
-
-  --aui-node-0: #0060e2;
-  --aui-node-1: #0d9488;
-  --aui-node-2: #d97706;
-  --aui-node-3: #7c3aed;
-  --aui-node-4: #e11d48;
-  --aui-node-5: #059669;
-  --aui-node-6: #c026d3;
-  --aui-node-7: #ea580c;
-  --aui-node-8: #65a30d;
-  --aui-node-9: #0284c7;
+  --aui-mark-pine: #42765c;
+  --aui-mark-indigo: #58688d;
+  --aui-mark-purple: #896889;
+  --aui-mark-amber: #b57416;
+  --aui-mark-rose: #b85c6c;
+  --aui-mark-teal: #478280;
+  --aui-terminal-hover: rgba(236, 234, 228, 0.08);
+  --aui-terminal-muted: #a19e96;
+  --aui-terminal-active: #80bd98;
+  --aui-terminal-alert: #dba955;
+  --aui-ansi-background: #141412;
+  --aui-ansi-foreground: #f1f1f3;
+  --aui-ansi-cursor: #f1f5f9;
+  --aui-ansi-cursoraccent: #141412;
+  --aui-ansi-selectionbackground: #335478;
+  --aui-ansi-black: #1e242c;
+  --aui-ansi-red: #f87171;
+  --aui-ansi-green: #6ee7b7;
+  --aui-ansi-yellow: #fcd34d;
+  --aui-ansi-blue: #7dd3fc;
+  --aui-ansi-magenta: #d8b4fe;
+  --aui-ansi-cyan: #67e8f9;
+  --aui-ansi-white: #e2e8f0;
+  --aui-ansi-brightblack: #8896a8;
+  --aui-ansi-brightred: #fca5a5;
+  --aui-ansi-brightgreen: #86efac;
+  --aui-ansi-brightyellow: #fde68a;
+  --aui-ansi-brightblue: #93c5fd;
+  --aui-ansi-brightmagenta: #e9d5ff;
+  --aui-ansi-brightcyan: #a5f3fc;
+  --aui-ansi-brightwhite: #f8fafc;
 }
 
-:root, [data-theme="light"] {
-  color-scheme: light;
-  --aui-ink: rgba(0, 0, 0, 0.88);
-  --aui-muted: rgba(0, 0, 0, 0.48);
-  --aui-placeholder: rgba(0, 0, 0, 0.28);
-  --aui-shell: #f3f2ee;
-  --aui-surface: #fcfbf9;
-  --aui-title: rgba(24, 21, 18, 0.94);
-  --wuwei-accent: #c94a38;
-  --aui-shadow-canvas: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 8px 24px rgba(45, 36, 24, 0.06);
-  --aui-pdf-mat: #e8e6e1;
-  --aui-subtle: rgba(0, 0, 0, 0.025);
-  --aui-border: rgba(0, 0, 0, 0.08);
-  --aui-border-strong: rgba(0, 0, 0, 0.13);
-  --aui-primary: #171717;
-  --aui-on-primary: #ffffff;
-  --aui-danger: #b42318;
-  --aui-warning: #a15c07;
-  --aui-success: #167342;
-  --aui-info: #215db6;
-}
-
-.dark, [data-theme="dark"] {
-  color-scheme: dark;
-  --aui-ink: rgba(255, 255, 255, 0.88);
-  --aui-muted: rgba(255, 255, 255, 0.48);
-  --aui-placeholder: rgba(255, 255, 255, 0.28);
-  --aui-shell: #0d0d0f;
-  --aui-surface: #151518;
-  --aui-title: rgba(255, 255, 255, 0.94);
-  --wuwei-accent: #e05a47;
-  --aui-shadow-canvas: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 8px 24px rgba(0, 0, 0, 0.25);
-  --aui-pdf-mat: #202023;
-  --aui-subtle: rgba(255, 255, 255, 0.025);
-  --aui-border: rgba(255, 255, 255, 0.08);
-  --aui-border-strong: rgba(255, 255, 255, 0.13);
-  --aui-primary: #ffffff;
-  --aui-on-primary: #171717;
-  --aui-danger: #ff948a;
-  --aui-warning: #edb96d;
-  --aui-success: #7ad5a0;
-  --aui-info: #94bdf6;
-}
-
-/* Document, syntax and graph palettes. */
-:root, [data-palette=affect] {
-  --aui-graph: light-dark(#fcfbf9, #151518);
-  --aui-text: light-dark(#27272a, #d4d4d8);
-  --aui-accent: light-dark(#383838, #d8d8d8);
-  --aui-keyword: light-dark(#6d28d9, #c4b5fd);
-  --aui-string: light-dark(#0369a1, #7dd3fc);
-  --aui-number: light-dark(#9a4a06, #f5b968);
-}
-
-:root, .dark, [data-theme], [data-palette] {
-  --aui-on-accent: light-dark(#ffffff, #101010);
-  --aui-focus: light-dark(rgba(0, 0, 0, 0.32), rgba(255, 255, 255, 0.32));
-  --aui-shell-edge: light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 6%));
-  --aui-inspector: color-mix(in srgb, var(--aui-surface) 62%, var(--aui-shell));
-  --aui-control: light-dark(rgb(0 0 0 / 3.5%), rgb(255 255 255 / 3.5%));
-  --aui-nav: light-dark(rgb(0 0 0 / 55%), rgb(255 255 255 / 55%));
-  --aui-selected: light-dark(rgb(0 0 0 / 7%), rgb(255 255 255 / 7%));
-  --aui-selected-ink: light-dark(rgb(0 0 0 / 95%), rgb(255 255 255 / 95%));
-  --aui-row-edge: light-dark(rgb(0 0 0 / 4%), rgb(255 255 255 / 4%));
-  --aui-row-hover: light-dark(rgb(0 0 0 / 3%), rgb(255 255 255 / 3%));
-  --aui-scroll-thumb: light-dark(rgb(0 0 0 / 14%), rgb(255 255 255 / 12%));
-  --aui-grid-dot: light-dark(rgba(0, 0, 0, 0.085), rgba(255, 255, 255, 0.085));
-  --aui-wire: light-dark(rgba(0, 0, 0, 0.18), rgba(255, 255, 255, 0.2));
-  --aui-scrim: light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.5));
-  --aui-shadow-popover: 0 0 0 1px var(--aui-border), 0 1px 2px var(--aui-border);
-  --aui-shadow-specular: inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  --aui-shadow-paper: 0 2px 10px light-dark(rgb(45 36 24 / 12%), rgb(0 0 0 / 24%));
-  --aui-shadow-focus: 0 0 0 2px var(--aui-focus);
-  --aui-shadow-inset: inset 0 0 0 1px var(--aui-border);
-  --aui-shadow-danger: 0 0 0 1px var(--aui-danger);
-  --aui-shadow-marker: inset 2px 0 var(--aui-accent);
-  --aui-shadow-outline: inset 0 0 0 1px var(--aui-focus);
-  --aui-shadow-target: inset 0 0 0 2px var(--aui-focus), var(--aui-shadow-popover);
-  --aui-shadow-cutout: 0 0 0 2px var(--aui-surface);
-}
-
-/* Registered colors resolve to the same value in Canvas and CSS. */
+/* Registered slots give canvas and WebGL resolved theme colors. */
 @property --aui-node-0 { syntax: "<color>"; inherits: true; initial-value: transparent; }
 @property --aui-node-1 { syntax: "<color>"; inherits: true; initial-value: transparent; }
 @property --aui-node-2 { syntax: "<color>"; inherits: true; initial-value: transparent; }
@@ -186,7 +170,20 @@
 @property --aui-node-8 { syntax: "<color>"; inherits: true; initial-value: transparent; }
 @property --aui-node-9 { syntax: "<color>"; inherits: true; initial-value: transparent; }
 
+
+:root, [data-palette=affect] {
+  --aui-graph: light-dark(#fcfcfc, #151518);
+  --aui-text: light-dark(#27272a, #d4d4d8);
+  --aui-accent: light-dark(#383838, #d8d8d8);
+  --aui-keyword: light-dark(#6d28d9, #c4b5fd);
+  --aui-string: light-dark(#0369a1, #7dd3fc);
+  --aui-number: light-dark(#9a4a06, #f5b968);
+}
+
 [data-palette=wuwei] {
+  --aui-shell: light-dark(#f3f2ee, #101012);
+  --aui-surface: light-dark(#fcfbf9, #151518);
+  --aui-panel: color-mix(in srgb, var(--aui-surface) 94%, white);
   --aui-graph: light-dark(#fcfbf9, #151518);
   --aui-text: light-dark(#393631, #d8d5d0);
   --aui-accent: light-dark(#423e38, #dedbd5);
@@ -194,9 +191,11 @@
   --aui-string: light-dark(#205aa8, #8dbbf5);
   --aui-number: light-dark(#9c4e10, #ebb678);
 }
+
 [data-palette=silver35] {
   --aui-shell: light-dark(#f3f2ee, #161715);
   --aui-surface: light-dark(#fcfbf8, #1c1d1b);
+  --aui-panel: color-mix(in srgb, var(--aui-surface) 94%, white);
   --aui-graph: light-dark(#fcfbf8, #1c1d1b);
   --aui-ink: light-dark(#1d1e1b, #f3f2ec);
   --aui-text: light-dark(#383934, #d6d5ce);
@@ -214,12 +213,12 @@
   --aui-node-7: light-dark(#a95c2b, #de986c);
   --aui-node-8: light-dark(#5d733b, #a2b67b);
   --aui-node-9: light-dark(#3d6783, #7dafcc);
-  --aui-grid-dot: color-mix(in srgb,var(--aui-ink) 8.5%,transparent);
-  --aui-wire: color-mix(in srgb,var(--aui-text) 20%,transparent);
 }
+
 [data-palette=github] {
   --aui-shell: light-dark(#f6f8fa, #080c11);
   --aui-surface: light-dark(#fff, #0d1117);
+  --aui-panel: color-mix(in srgb, var(--aui-surface) 94%, white);
   --aui-graph: light-dark(#fff, #0d1117);
   --aui-ink: light-dark(#1f2328, #f0f6fc);
   --aui-text: light-dark(#39414b, #c9d1d9);
@@ -228,9 +227,11 @@
   --aui-string: light-dark(#0a3069, #a5d6ff);
   --aui-number: light-dark(#6639ba, #d2a8ff);
 }
+
 [data-palette=one] {
   --aui-shell: light-dark(#f1f1f2, #21252b);
   --aui-surface: light-dark(#fafafa, #282c34);
+  --aui-panel: color-mix(in srgb, var(--aui-surface) 94%, white);
   --aui-graph: light-dark(#fafafa, #282c34);
   --aui-ink: light-dark(#282c34, #e5e9f0);
   --aui-text: light-dark(#383a42, #c1c8d5);
@@ -239,9 +240,11 @@
   --aui-string: light-dark(#417b14, #98c379);
   --aui-number: light-dark(#916000, #e5c07b);
 }
+
 [data-palette=nord] {
   --aui-shell: light-dark(#edf1f6, #272d38);
   --aui-surface: light-dark(#f8fafc, #2e3440);
+  --aui-panel: color-mix(in srgb, var(--aui-surface) 94%, white);
   --aui-graph: light-dark(#f8fafc, #2e3440);
   --aui-ink: light-dark(#242b38, #eceff4);
   --aui-text: light-dark(#3b4252, #d8dee9);
@@ -250,9 +253,11 @@
   --aui-string: light-dark(#4c713d, #a3be8c);
   --aui-number: light-dark(#995437, #ebcb8b);
 }
+
 [data-palette=solarized] {
   --aui-shell: light-dark(#f4ecd7, #002b36);
   --aui-surface: light-dark(#fdf6e3, #073642);
+  --aui-panel: color-mix(in srgb, var(--aui-surface) 94%, white);
   --aui-graph: light-dark(#fdf6e3, #073642);
   --aui-ink: light-dark(#073642, #fdf6e3);
   --aui-text: light-dark(#405a61, #c2d2cf);

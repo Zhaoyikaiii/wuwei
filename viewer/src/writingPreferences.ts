@@ -1,4 +1,4 @@
-export const defaults = {folder: 'Attachments', font: 16, family: '', leading: 175, width: 720, delay: 900}
+export const defaults = {folder: 'Attachments', font: 14.5, family: '', leading: 175, width: 720, delay: 900}
 export type Preferences = typeof defaults
 export const writingLimits = {
   font: [12, 32],
@@ -16,13 +16,13 @@ export function writingChange(field: keyof Preferences, input: string): Partial<
   }
   const [min, max] = writingLimits[field]
   const n = Number(input)
-  return Number.isInteger(n) && n >= min && n <= max ? {[field]: n} : null
+  return (Number.isInteger(n) || field === 'font' && Number.isInteger(2 * n)) && n >= min && n <= max ? {[field]: n} : null
 }
 
 const clamp = (v: unknown, field: keyof typeof writingLimits) => {
   const [min, max] = writingLimits[field]
   const n = Number(v)
-  return Number.isFinite(n) && n > 0 ? Math.min(max, Math.max(min, Math.round(n))) : defaults[field]
+  return Number.isFinite(n) && n > 0 ? Math.min(max, Math.max(min, field === 'font' ? Math.round(n * 2) / 2 : Math.round(n))) : defaults[field]
 }
 export const sanitizePrefs = (raw?: Partial<Preferences> | null): Preferences => ({
   folder: typeof raw?.folder === 'string' && raw.folder.trim() ? raw.folder.trim() : defaults.folder,

@@ -360,7 +360,7 @@ type TabBodyProps = Pick<SheetProps, 'walk' | 'links' | 'revision' | 'cards' | '
 }
 
 // Keep visited editors and scroll positions alive while their tab is hidden.
-const TabBody = memo(function TabBody({walk, groupId, links, revision, cards, search, active, onFocusNote, path, pdfPage, selected, id, index}: TabBodyProps) {
+export const TabBody = memo(function TabBody({walk, groupId, links, revision, cards, search, active, onFocusNote, path, pdfPage, selected, id, index}: TabBodyProps) {
   useLanguage()
   const body = useRef<HTMLDivElement>(null)
   const pdf = isPdf(path)
@@ -627,8 +627,8 @@ export const WalkLayer = memo(function WalkLayer({board, plane, overview = false
     <div ref={plane} className="walk-plane">
       <svg className="walk-wires" aria-hidden="true">
         <defs>
-          <marker id="walk-arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path fill="var(--aui-accent)" d="M0 0L10 5L0 10L2 5Z" /></marker>
-          <marker id="walk-pin" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse"><circle cx="5" cy="5" r="3.6" fill="var(--aui-accent)" /></marker>
+          <marker id="walk-arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path fill="var(--aui-ink)" d="M0 0L10 5L0 10L2 5Z" /></marker>
+          <marker id="walk-pin" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse"><circle cx="5" cy="5" r="3.6" fill="var(--aui-ink)" /></marker>
         </defs>
         {wires.map(({key, from, to, both, bind}) => (
           <path key={key} ref={bind} className="walk-edge" data-active={active === to || active === from} markerStart={both ? 'url(#walk-arrow)' : 'url(#walk-pin)'} markerEnd="url(#walk-arrow)" />

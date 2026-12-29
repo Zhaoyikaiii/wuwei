@@ -1,3 +1,4 @@
+import {useView} from '../../src/store'
 import {createRoot} from 'react-dom/client'
 import {useState, useRef} from 'react'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
@@ -9,7 +10,7 @@ import {WorkspaceHistory} from '../../src/HistoryDialog'
 import {usePortableWorkspace} from '../../src/usePortableWorkspace'
 import {defaults} from '../../src/writingPreferences'
 import {useWalk} from '../../src/useWalk'
-import {Search} from '../../src/Search'
+import {CommandPalette} from '../../src/Search'
 import {registerPdf, requestWorkspacePdf} from '../../src/workspaceSearch'
 import {useCanvasTerminals} from '../../src/useCanvasTerminals'
 import {HerdrScreen, focusActiveTerminal, focusCanvasTerminalById} from '../../src/HerdrScreen'
@@ -51,7 +52,7 @@ const group = {id: 'search', name: 'Kubernetes'}
 const board = {walk:{root:desk.root, group, groups:[group], items:[{path:'book.pdf'}]},
   terminals:{items:[{id:'t',title:'Codex',cwd:'/kubernetes',program:'codex',machine:'devbox'}]}}
 function TestSearch() {
-  return <Search board={board} initialTag="" nodes={[]} nodeTypes={[]} revision={1}
+  return <CommandPalette board={board} initialTag="" nodes={[]} nodeTypes={[]} revision={1}
     chooseWorkspace={hit => { window.hit = hit }} close={()=>{}} />
 }
 
@@ -256,6 +257,11 @@ function kanbanFixture(responses, history, agent) {
   const batches = [], created = [], attached = []
   window.kanban = {note,created,attached,edits,links,batches,inspections,executions,others,inspectionConflict:false,focus:[]}
   return (path, init) => {
+    if (params.has('workspaceTest') && path.startsWith('/api/note?')) {
+      const target = new URL(path, location.origin).searchParams.get('path')
+      const item = tasks.find(t => t.path === target)
+      if (item) return Response.json({...item, links:[], content:'# ' + item.title + '\n\n核对三个平台的签名、安装包和更新日志。\n\n## 验收记录\n\n构建产物校验和一致，等待发布确认。'})
+    }
     if (path === '/api/agent/herdr/focus') {
       window.kanban.focus.push(JSON.parse(init.body))
       return window.kanban.focusError ? Response.json({error:'missing app'}, {status:500}) : Response.json({ok:true})
@@ -290,7 +296,7 @@ function kanbanFixture(responses, history, agent) {
       }
       return Response.json({links})
     }
-    if (briefing && path === '/api/note?path=local.md') return Response.json({path:'local.md',title:'核对发布日程',
+    if (briefing && (path === '/api/note?path=local.md' || path === '/api/note?path=local.md&root=' + root)) return Response.json({path:'local.md',title:'核对发布日程',
       content:'# 核对发布日程',content_hash:'local.md-v1',entity:'task',links:[]})
     if (review && path.startsWith('/api/personal/execution?')) {
       const id = new URL(path,location.origin).searchParams.get('id')
@@ -398,6 +404,7 @@ function kanbanFixture(responses, history, agent) {
 
 let app = <Example />
 if (location.hash === '#personal') {
+  if (!new URLSearchParams(location.search).has('workspaceTest')) useView.getState().setMode('command')
   // Exercise the real launcher, canvas and conversation without a vault or model.
   window.WUWEI_API_ORIGIN = ''
   const time = new Date().toISOString()
@@ -439,6 +446,29 @@ if (location.hash === '#personal') {
     '/api/personal/agents': {agents:[agent]},
     '/api/personal/execution': {agent,turn:2,observed_ms:Date.now(),detail:'正在验证移动布局',
       events:[{kind:'status',state:'working',at:Date.now()}],controls:{version:'v1',pause:true,fork:'brief'}},
+  }
+  if (location.search === '?activity') {
+    const now = Date.now()
+    responses['/api/personal/config'].local_bot_clis = {codex:false,claude:false,gemini:false,agy:false}
+    responses['/api/mcp/status'].clients[0].metrics = {sample_ms:now,agents:{codex:{installed:true}}}
+    responses['/api/mcp/status'].clients.push({name:'older',state:'connected',transport:'ws',bot_upgrade_required:true,
+      metrics:{sample_ms:now,agents:{codex:{installed:true}}}})
+    responses['/api/agent/herdr'].machines.push({local:true, host:'vm-0-8-ubuntu', name:'local'})
+    history.messages[0].content = '你好'
+    Object.assign(history.messages[1], {status:'error', content:'', error:'Herdr 智能体不可用 · herdr:codex'})
+    responses['/api/agent/herdr/inbox'] = [{current_vault:true, created_ms:now-15000,
+      terminal:{title:'排查对话异常', address:agent.id, machine:agent.machine, agent:'codex', pid:42, state:'live', status:'working'}}]
+    responses['/api/personal/execution'] = {agent, created_ms:now-15000, pid:42, observed_ms:now,
+      events:[{kind:'status', turn:1, at:now-14000, state:'working'}],
+      replies:[{at:now-12000, text:'我会检查服务状态，确认这台机器能否启动 Codex。'}],
+      tools:[
+        {name:'exec', state:'completed', started_ms:now-9000, completed_ms:now-8200,
+          args:'text(await tools.exec_command({cmd:"git status --short; cat AGENT.md"}))', output:'clean'},
+        {name:'exec', state:'completed', started_ms:now-7300, completed_ms:now-5110,
+          args:"await eval(load('shell'))(`rg -n 'herdrProviders' internal/acp`)"},
+        {name:'exec', state:'started', started_ms:now-2300,
+          args:"await eval(load('shell'))(`ssh -o BatchMode=yes cloud 'systemctl status wuwei'`)"},
+      ]}
   }
   const fixture = new URLSearchParams(location.search).has('kanban') ? kanbanFixture(responses, history, agent) : undefined
   if (new URLSearchParams(location.search).has('shell')) {
@@ -482,10 +512,41 @@ if (location.hash === '#personal') {
       views: responses['/api/canvas/workspace'].views, ignore_paths: [], raw_root_yaml: '',
     }
   }
+  if (new URLSearchParams(location.search).has('workspaceTest')) {
+    const session = responses['/api/agent/herdr/inbox'][0]
+    session.terminal.group_id = 'release'
+    const {links, others} = window.kanban
+    others.find(t => t.path === 'docs.md').value = 'done'
+    others.find(t => t.path === 'local.md').value = 'todo'
+    links.push({path:'running.md',agent_id:'devbox/t33',machine:'devbox',created_ms:83,state:'working',progress:65})
+    responses['/api/agent/herdr/inbox'].push(
+      {current_vault:true,created_ms:81,message:'正在检查自动更新和签名', terminal:{title:'发布验证',address:'devbox/t31',
+        machine:'devbox',group_id:'release',status:'working',state:'live'}},
+      {current_vault:true,created_ms:83,message:'正在核对 Windows 和 macOS 的安装包校验和', terminal:{title:'构建验证',address:'devbox/t33',
+        machine:'devbox',group_id:'release',status:'working',state:'live'}},
+      {current_vault:false,created_ms:links.find(l => l.agent_id === 'devbox/t10').created_ms,message:'已补齐安装步骤并验证示例命令', terminal:{title:'文档整理',address:'devbox/t10',
+        machine:'devbox',status:'done',state:'live'}},
+      {current_vault:true,created_ms:98,message:'已更新发布说明', terminal:{title:'新会话',address:'devbox/t9',
+        machine:'devbox',group_id:'default',status:'done',state:'live'}})
+    const group = (id,name) => ({id,name,items:[],hops:[],color:0,snapshots:[]})
+    const notes = group('default','笔记')
+    notes.items.push({path:'book.pdf',x:0,y:0,w:540,h:720})
+    responses['/api/workspace/portable'] = {content_hash:'one',content:JSON.stringify({version:1,selected:'default',
+      groups:[notes, group('release','发布检查')]})}
+    responses['/api/canvas/pdf-file'] = 'document'
+    responses['/api/canvas/pdf-index'] = {notes:[],hits:[]}
+  }
   window.requests = []
   window.personalWrites = []
+  const fetchAsset = window.fetch.bind(window)
   window.fetch = async (path, init = {}) => {
+    if (path instanceof URL) return fetchAsset(path, init)
     window.requests.push(path)
+    if (path === '/api/workspace/portable' && responses[path]) {
+      const req = JSON.parse(init.body)
+      if (req.content) responses[path] = {content_hash:'saved',content:req.content}
+      return Response.json(responses[path])
+    }
     const trackingRead = path === '/api/personal/tracking' || path === '/api/personal/tracking/execution' || path === '/api/personal/plan/validate'
     if (path.startsWith('/api/personal/') && !trackingRead && init.method === 'POST') {
       const body = JSON.parse(init.body)
@@ -495,7 +556,7 @@ if (location.hash === '#personal') {
     return fixture?.(path, init) ?? Response.json(responses[path.split('?')[0]] ?? {})
   }
   app = <App />
-} else if (location.hash === '#merge') {
+} else if (location.hash === '#merge' || location.hash === '#web-layout') {
   const card = path => ({path,x:0,y:0,w:320,h:400})
   if (!localStorage.getItem('wuwei.walk.v2.merge')) {
     const group = {id:'device',name:'Reading',color:0,dockCollapsed:false,
@@ -505,6 +566,30 @@ if (location.hash === '#personal') {
   }
   window.vault = {version:1,selected:'vault',groups:[{id:'vault',name:'Reading',color:1,
     items:[card('b.md'),card('c.md')],hops:[],snapshots:[]}]}
+  if (location.hash === '#web-layout') {
+    window.WUWEI_API_ORIGIN = ''
+    const key = 'fixture.file'
+    window.writes = []
+    window.disk = () => JSON.parse(localStorage.getItem(key) || 'null') || {content:JSON.stringify(window.vault),content_hash:'base'}
+    window.changeDisk = data => localStorage.setItem(key, JSON.stringify({
+      content:JSON.stringify(data),content_hash:'rev-' + Math.random(),
+    }))
+    window.fetch = async (path, init) => {
+      if (path !== '/api/workspace/portable') return Response.json({})
+      const request = JSON.parse(init.body)
+      if (!request.content) {
+        const read = window.disk()
+        if (window.holdRead) await new Promise(done => { window.finishRead = done; window.holdRead = false })
+        return Response.json(read)
+      }
+      if (window.offline) throw Error('offline')
+      window.writes.push({...request, keepalive:init.keepalive})
+      if (window.hold) await new Promise(done => { window.resume = done; window.hold = false })
+      if (request.expected_hash !== window.disk().content_hash) return Response.json({error:'changed'}, {status:409})
+      window.changeDisk(JSON.parse(request.content))
+      return Response.json(window.disk())
+    }
+  }
   app = <TestPortable />
 } else if (location.hash === '#selection') {
   localStorage.setItem('wuwei.walk.v1.selection', JSON.stringify({items:[

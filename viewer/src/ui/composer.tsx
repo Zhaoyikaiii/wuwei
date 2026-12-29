@@ -80,6 +80,7 @@ const css = `
   background: var(--aui-control);
   border: 1px solid var(--ui-compose-edge);
   box-shadow: var(--aui-shadow-specular);
+
   border-radius: var(--aui-radius-lg);
   color: var(--aui-ink);
   transition: border-color 120ms var(--aui-ease);
@@ -90,27 +91,26 @@ const css = `
 .ui-compose-body textarea {
   min-width: 0; width: 100%; min-height: 24px; max-height: min(120px, 24dvh);
   resize: none; padding: 0; background: transparent; color: inherit;
-  font: 400 14px/24px var(--aui-font); border: 0; border-radius: var(--aui-radius);
+  font: 400 var(--aui-text-base)/24px var(--aui-font); border: 0; border-radius: var(--aui-radius);
 }
 .ui-compose-body textarea:focus-visible { outline: none; }
-.ui-compose-body textarea::placeholder { color: var(--aui-placeholder); }
 .ui-compose-body footer { align-items: center; min-width: 0; color: var(--aui-muted); }
-.ui-compose-body footer > button { min-width: 40px; min-height: 40px; border-radius: var(--aui-radius); font-size: 20px; }
+.ui-compose-body footer > button { min-width: 40px; min-height: 40px; border-radius: var(--aui-radius); font-size: var(--aui-text-title); }
 .ui-compose-body .ui-compose-send {
-  box-shadow: var(--aui-shadow-specular);
+
   display: grid; place-items: center;
   flex: none; width: 32px; height: 32px; padding: 0; margin-inline-start: auto;
-  background: var(--aui-subtle); color: var(--aui-ink);
+  background: var(--aui-row-hover); color: var(--aui-ink);
   border-radius: var(--aui-radius);
 }
 .ui-compose-body .ui-compose-send:enabled:hover { opacity: 0.85; }
-.ui-compose-body button:focus-visible { outline: 2px solid var(--aui-focus); outline-offset: 1px; }
+.ui-compose-body button:focus-visible { outline: 2px solid var(--aui-muted); outline-offset: 1px; }
 @container ui-compose (max-width: 320px) {
   .ui-compose-body footer { flex-wrap: wrap; }
 }
 @media (pointer: coarse) {
-  .ui-compose-body textarea { font-size: 16px; min-height: 40px; }
-  .ui-compose-body footer > button { min-width: 40px; min-height: 40px; border-radius: var(--aui-radius); font-size: 20px; }
+  .ui-compose-body textarea { font-size: var(--aui-text-base); min-height: 40px; }
+  .ui-compose-body footer > button { min-width: 40px; min-height: 40px; border-radius: var(--aui-radius); font-size: var(--aui-text-title); }
 .ui-compose-body .ui-compose-send { width: 40px; height: 40px; }
 }
 `

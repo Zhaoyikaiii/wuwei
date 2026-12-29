@@ -1,4 +1,6 @@
 import {useMemo, useState} from 'react'
+import {NotePreview} from './NotePreview'
+import {Inspector} from './Inspector'
 import {Button, EmptyState, IconButton, PathLabel, SegmentedControl, SplitPane, TextField, TreeView, type TreeNode} from '../ui'
 import {Icon} from '../Icon'
 import {tr} from '../i18n.ts'
@@ -21,7 +23,7 @@ export interface KnowledgeWorkspaceProps {
   onBoard: (view: SchemaView) => void
   onEditView: (view: SchemaView) => void
   onNewNote: () => void
-  onOpenCanvas: () => void
+  onWorkspace: () => void
   initialTab?: KnowledgeTab
   explainPath?: string
 }
@@ -80,11 +82,12 @@ export function KnowledgeWorkspace({
   onBoard,
   onEditView,
   onNewNote,
-  onOpenCanvas,
+  onWorkspace,
   initialTab = 'explorer',
   explainPath,
 }: KnowledgeWorkspaceProps) {
   const [tab, setTab] = useState<KnowledgeTab>(explainPath ? 'schema' : initialTab)
+  const [preview, setPreview] = useState('')
   const [query, setQuery] = useState('')
   const treeItems = useMemo(() => buildFolderTree(data, folders), [data, folders])
 
@@ -106,18 +109,18 @@ export function KnowledgeWorkspace({
       <SegmentedControl<KnowledgeTab>
         aria-label={tr('知识库')}
         selected={tab}
-        onSelect={setTab}
+        onSelect={next => {setPreview(''); setTab(next)}}
         items={[
           {id: 'explorer', label: tr('目录与视图')},
           {id: 'schema', label: tr('Schema 结构')},
         ]}
       />
       <div className="stage-actions">
-        <Button appearance="solid" onClick={onNewNote}>
+        <Button variant="accent" onClick={onNewNote}>
           {tr('新建笔记')}
         </Button>
-        <Button onClick={onOpenCanvas}>
-          {tr('在画布打开')}
+        <Button onClick={onWorkspace}>
+          {tr('工作区')}
         </Button>
       </div>
     </header>
@@ -125,8 +128,8 @@ export function KnowledgeWorkspace({
 
   return (
     <section className="stage" aria-label={tr('知识库与结构')}>
-      <div className="knowledge-workspace" data-tab={tab}>
-        <SplitPane aria-label={tr('调整侧栏宽度')} heading={heading} initialPercent={26} minWidth={204} maxPercent={55}>
+      <div className="knowledge-workspace inspector-layout" data-tab={tab}>
+        <SplitPane aria-label={tr('调整侧栏宽度')} heading={heading} initialPercent={20} minPercent={16} minWidth={204} maxPercent={55}>
           <aside className="know-sidebar" aria-label={tr('目录树')}>
             {views.length > 0 && (
               <div>
@@ -186,17 +189,21 @@ export function KnowledgeWorkspace({
                       <span className="know-doc-title" title={node.title || node.path}>{node.title || node.path.split('/').at(-1)}</span>
                       <PathLabel className="know-doc-path" path={node.path} />
                     </button>
-                    <IconButton className="row-actions"
-                      size="sm"
-                      label={tr('查看局部关系')}
-                      onClick={() => onFocusLocal(node.path)}
-                      icon={<Icon name="focus" />}
-                    />
+                    <div className="row-actions">
+                      <IconButton label={tr('预览')} size="sm" pressed={preview === node.path}
+                        onClick={() => setPreview(node.path)} icon={<Icon name="eye"/>}/>
+                      <IconButton size="sm"
+                        label={tr('查看局部关系')}
+                        onClick={() => onFocusLocal(node.path)}
+                        icon={<Icon name="focus" />}
+                      />
+                    </div>
                   </div>
                 )) : (
                   <EmptyState
                     bare
-                    icon={<Icon name="file" />}
+                    icon={null}
+                    role="status"
                     title={tr('没有匹配的笔记')}
                     action={folder || kind || query ? (
                       <Button onClick={() => { selectFolder(''); setKind(''); setQuery('') }}>
@@ -217,6 +224,10 @@ export function KnowledgeWorkspace({
             )}
           </div>
         </SplitPane>
+        {preview && <Inspector title={tr('工作区笔记预览')} close={() => setPreview('')}
+          actions={<Button onClick={() => onOpenNote(preview)}>{tr('打开笔记')}</Button>}>
+          <NotePreview key={preview} path={preview} open={setPreview}/>
+        </Inspector>}
       </div>
     </section>
   )

@@ -87,6 +87,12 @@ func TestPersonalExecutionReplies(t *testing.T) {
 	if len(replies) != 1 || replies[0].At != 13 || replies[0].Text != "ok\n•••" {
 		t.Fatal(replies)
 	}
+	replies = mergeProgress(replies, []acp.SessionProgress{
+		{At: 1, Text: "old"}, {At: 11, Text: "checking"}, {At: 12, Text: "checking"}, {At: 14, Text: "TOKEN=private"},
+	}, info.Created)
+	if len(replies) != 2 || replies[0].Text != "checking" || replies[1].At != 13 {
+		t.Fatal(replies)
+	}
 }
 
 const executionSID = "00000000-1111-2222-3333-444444444444"
@@ -142,7 +148,8 @@ func mockToolRelay(t *testing.T, h *libraryHost, a *hostv2.AgentInstance) (strin
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	const log = `{"timestamp":"2026-01-01T00:00:00Z","type":"response_item","payload":{"type":"function_call","call_id":"a","name":"exec_command","arguments":{"cmd":"git status","password":"PRIVATE"}}}
+	const log = `{"timestamp":"2026-01-01T00:00:00Z","type":"response_item","payload":{"type":"message","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"Checking the working tree"}]}}
+{"timestamp":"2026-01-01T00:00:00Z","type":"response_item","payload":{"type":"function_call","call_id":"a","name":"exec_command","arguments":{"cmd":"git status","password":"PRIVATE"}}}
 {"timestamp":"2026-01-01T00:00:01Z","type":"response_item","payload":{"type":"function_call_output","call_id":"a","output":"ok\nAuthorization: Bearer PRIVATE"}}`
 	if err := os.WriteFile(filepath.Join(dir, "rollout-now-"+executionSID+".jsonl"), []byte(log), 0600); err != nil {
 		t.Fatal(err)
@@ -156,7 +163,7 @@ func TestPersonalExecutionRemoteTools(t *testing.T) {
 	info, _ := personalAgent(a)
 	controls := availableControls(t.Context(), a)
 	var cache toolCache
-	got := cache.read(t.Context(), host, a, info, controls)
+	got := cache.read(t.Context(), host, a, info, controls, false)
 	if got.Issue != "" || len(got.Calls) != 1 || got.Calls[0].Summary != "git status" || got.Calls[0].Output != "ok\n•••" {
 		t.Fatal(got)
 	}
@@ -166,7 +173,7 @@ func TestPersonalExecutionRemoteTools(t *testing.T) {
 	}
 	a.Machine = "yk-3"
 	info, _ = personalAgent(a)
-	if got := cache.read(t.Context(), host, a, info, controls); got.Issue != "unidentified" || len(got.Calls) != 0 {
+	if got := cache.read(t.Context(), host, a, info, controls, false); got.Issue != "unidentified" || len(got.Calls) != 0 {
 		t.Fatal(got)
 	}
 }
@@ -178,8 +185,12 @@ func TestPersonalExecutionWithTranscript(t *testing.T) {
 	var out executionSnapshot
 	raw := call("execution?id=ykmac-mini%2Ft32&replies=1", nil, 200, &out)
 	if len(out.Tools) != 1 || out.Tools[0].Summary != "git status" || len(out.Events) != 1 || out.Tools[0].CallID != out.Events[0].CallID ||
+		len(out.Replies) != 1 || out.Replies[0].Text != "Checking the working tree" ||
 		strings.Contains(raw, "PRIVATE") || strings.Contains(raw, executionSID) {
 		t.Fatal(raw)
+	}
+	if raw := call("execution?id=ykmac-mini%2Ft32", nil, 200, nil); strings.Contains(raw, "Checking the working tree") {
+		t.Fatal("progress leaked from the replies cache")
 	}
 }
 
@@ -246,7 +257,7 @@ func TestPersonalExecutionToolIdentity(t *testing.T) {
 		if test.want == "" {
 			info, _ := personalAgent(a)
 			var cache toolCache
-			got := cache.read(t.Context(), nil, a, info, controls)
+			got := cache.read(t.Context(), nil, a, info, controls, false)
 			if got.Issue == "" || len(got.Calls) > 0 {
 				t.Fatal(got)
 			}
@@ -318,7 +329,7 @@ func TestPersonalExecutionRemoteNamedCodex(t *testing.T) {
 	read := func() acp.SessionTools {
 		info, _ := personalAgent(a)
 		var cache toolCache
-		return cache.read(t.Context(), host, a, info, availableControls(t.Context(), a))
+		return cache.read(t.Context(), host, a, info, availableControls(t.Context(), a), false)
 	}
 	if got := read(); len(got.Calls) != 1 || got.Calls[0].Summary != "git status" {
 		t.Fatal(got)

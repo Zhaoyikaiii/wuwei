@@ -99,7 +99,7 @@ def check(page, url, width, theme, reduced):
 
 with TemporaryDirectory() as folder, sync_playwright() as playwright:
     output = Path(folder)
-    subprocess.run(["node_modules/.bin/esbuild", "tests/browser/workbench.tsx", "--bundle", "--jsx=automatic",
+    subprocess.run(["node_modules/.bin/esbuild", "tests/browser/workbench.tsx", "--bundle", "--jsx=automatic", "--loader:.woff2=dataurl",
                     '--define:WUWEI_API_ORIGIN=""', "--minify", "--outfile=" + str(output / "app.js")], cwd=Path(__file__).resolve().parents[2], check=True)
     index = output / "index.html"
     index.write_text('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="app.css">'

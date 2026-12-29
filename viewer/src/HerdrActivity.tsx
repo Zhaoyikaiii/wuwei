@@ -27,7 +27,7 @@ export function toolsNotice(issue: PersonalExecution['tools_issue']) {
 
 export function latestTool(data?: PersonalExecution, since = 0) {
   if (!data?.tools?.length) return ''
-  const recent = data.tools.filter(t => t.summary && t.started_ms >= since)
+  const recent = data.tools.filter(t => (t.summary || t.args) && t.started_ms >= since)
   const last = recent.at(-1)
   if (!last) return ''
   // agy may retain RUNNING for background work long after its planner batch.
@@ -37,7 +37,7 @@ export function latestTool(data?: PersonalExecution, since = 0) {
   const running = sessionState(data.agent.state).tone === 'active' &&
     recent.filter(t => t.started_ms >= from && t.state === 'started').at(-1)
   const tool = running || last
-  return [tool.name, tool.summary].join(' · ')
+  return consoleTool(tool).activity || [tool.name, tool.summary].filter(Boolean).join(' · ')
 }
 
 export function executionStep(data: PersonalExecution, tool = latestTool(data)) {
@@ -211,8 +211,8 @@ export function consoleParts(events: PersonalExecutionEvent[], tools: PersonalTo
     } else {
       // agy can leave old batches open indefinitely. Only highlight the
       // newest running call in the current batch.
-      const {token, short, started, name} = consoleTool(part.tool)
-      const command = token + ' ' + (short || name)
+      const {token, short, started, name, activity} = consoleTool(part.tool)
+      const command = activity || token + ' ' + (short || name)
       if (provider === 'agy' && running?.started !== started) running = undefined
       if (active && part.tool.state === 'started') running = {id: part.id, started, command}
       recent = command
@@ -322,7 +322,7 @@ export function ConsoleActivity({parts, activeId, terminal, retry, groupBare}: {
     if (part.kind !== 'call') {
       const row = part.event
       if (part.kind === 'turn') {
-        rows.push(<li key={'turn-' + row.turn} className="console-turn">turn {row.turn} · {activityTime(row.at).slice(0, 5)}</li>)
+        rows.push(<li key={'turn-' + row.turn} className="console-turn">{tr('第 {0} 轮', row.turn)} · {activityTime(row.at).slice(0, 5)}</li>)
       } else {
         rows.push(<ConsoleEvent key={part.id} row={row}/>)
       }

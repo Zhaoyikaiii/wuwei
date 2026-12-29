@@ -414,6 +414,7 @@ export interface PersonalConfig {
 }
 export interface PersonalConfigResponse {
   config: PersonalConfig & {ignored_paths: string[]}
+  local_bot_clis?: Partial<Record<Engine['provider'], boolean>>
   initialized: boolean
   git_status: GitStatus
 }

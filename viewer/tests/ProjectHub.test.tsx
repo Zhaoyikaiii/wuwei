@@ -11,7 +11,7 @@ import {ProjectHub} from '../src/ProjectHub'
 import {WorkspaceDrafts} from '../src/WorkspaceDrafts'
 
 let client:QueryClient, root:Root, feed:api.ProjectFeed
-const inbox = {rows:[],log:{muted:[]}} as unknown as ComponentProps<typeof ProjectHub>['inbox']
+const inbox = {rows:[],query:{isError:false, refetch:vi.fn()},log:{muted:[]}} as unknown as ComponentProps<typeof ProjectHub>['inbox']
 const schema = {entities:[{entity:'task',match:{path:'tasks/**'},properties:{
   status:{type:'enum',values:['todo','in_progress','done']},
 }}]}

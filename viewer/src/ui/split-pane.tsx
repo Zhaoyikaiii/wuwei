@@ -80,7 +80,7 @@ export function SplitPane({'aria-label': label, children, heading, initialPercen
 
 const css = `
 .ui-split {
-  --ui-split-line: var(--aui-shell-edge);
+  --ui-split-line: var(--aui-border);
   container: ui-split / inline-size;
   display: flex; flex-direction: column;
   flex: 1; width: 100%; height: 100%; min-width: 0; min-height: 0;
@@ -100,8 +100,8 @@ const css = `
   background: var(--ui-split-line); transition: background-color var(--aui-dur-fast) var(--aui-ease);
 }
 .ui-split-handle:is(:hover, :active) { --ui-split-line: var(--aui-border-strong); }
-.ui-split-handle:focus-visible { outline: none; --ui-split-line: var(--aui-focus); }
-@container ui-split (max-width: 560px) {
+.ui-split-handle:focus-visible { outline: none; --ui-split-line: var(--aui-muted); }
+@container ui-split (max-width: 620px) {
   .ui-split-track { flex-direction: column; }
   .ui-split-handle { cursor: row-resize; flex-basis: 20px; margin: -10px 0; }
   .ui-split-handle::after { inset: 50% 0 auto; height: 1px; width: auto; }

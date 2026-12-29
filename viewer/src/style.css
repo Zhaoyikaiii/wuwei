@@ -1,7 +1,8 @@
 @import "./styles/tokens.css";
-@import "./styles/globals.css";
+@import "./styles/reset.css";
 @import "./styles/primitives.css";
 @import "./styles/shell.css";
+@import "./styles/workspace.css";
 @import "./styles/settings.css";
 @import "./styles/canvas.css";
 @import "./styles/cards.css";

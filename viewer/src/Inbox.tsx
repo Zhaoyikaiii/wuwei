@@ -349,6 +349,7 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
       {showHistory && history.map(event => {
         const live = liveByKey.get(event.key)
         return <button key={event.key + event.at} className="inbox-row" data-status={event.status} data-unread={!event.read}
+          aria-description={event.read ? undefined : tr('未读')}
           disabled={busy || query.isPending || query.isError} onClick={() => {
             if (live) visit(live, event)
             else { updateLog(markInboxRead(log, e => e === event)); setNotice(tr('本机没有对应的在线会话，已保留记录')) }

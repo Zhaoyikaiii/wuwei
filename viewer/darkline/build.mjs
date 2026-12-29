@@ -1,5 +1,7 @@
 import {execFileSync} from 'node:child_process'
-import {existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync} from 'node:fs'
+import {createHash} from 'node:crypto'
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, copyFileSync, readdirSync, renameSync, rmSync, statSync} from 'node:fs'
+import {constants, gzipSync, zstdCompressSync} from 'node:zlib'
 import {join, resolve} from 'node:path'
 
 const rev = 'cfb2ce39fa9278f567c508d6320617edb2903108'
@@ -7,8 +9,40 @@ const source = resolve('../build/darkline-src')
 const target = resolve('../build/pdf-target')
 const run = (bin, args, opts) => execFileSync(bin, args, {stdio: 'inherit', ...opts})
 
-export function buildDarkline(assets) {
-  const out = join(assets, 'darkline')
+export function buildDarkline(assets, desktop) {
+  if (desktop) {
+    buildReader(join(assets, 'darkline'))
+    return 'darkline'
+  }
+  // Frame, worker and WASM bindings use relative imports. Version them together
+  // so a cached module can never pick up another release's binary.
+  const out = mkdtempSync(join(assets, '.darkline-'))
+  try {
+    buildReader(out)
+    const hash = createHash('sha256')
+    for (const path of readdirSync(out, {recursive: true}).sort()) {
+      const file = join(out, path)
+      if (statSync(file).isFile()) {
+        hash.update(path.replaceAll('\\', '/')).update('\0').update(createHash('sha256').update(readFileSync(file)).digest())
+      }
+    }
+    const name = 'dist-darkline-' + hash.digest('hex').slice(0, 16)
+    const target = join(assets, name)
+    if (!existsSync(target)) {
+      const file = join(out, 'reader_bg.wasm')
+      const bytes = readFileSync(file)
+      writeFileSync(file + '.gz', gzipSync(bytes, {level: 9}))
+      writeFileSync(file + '.zst', zstdCompressSync(bytes, {params: {[constants.ZSTD_c_compressionLevel]: 15}}))
+      chmodSync(out, 0o755)
+      renameSync(out, target)
+    }
+    return name
+  } finally {
+    rmSync(out, {recursive: true, force: true})
+  }
+}
+
+function buildReader(out) {
   mkdirSync(out, {recursive: true})
   if (!existsSync(source)) {
     run('git', ['init', source])

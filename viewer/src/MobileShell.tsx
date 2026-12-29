@@ -1,10 +1,11 @@
-import {PathLabel} from './ui/path-label'
-import {Activity, useEffect, useMemo, useState, type ReactNode} from 'react'
+import {Activity, useEffect, useEffectEvent, useMemo, useState, type ReactNode} from 'react'
 import {useQuery} from '@tanstack/react-query'
 import {queryVault, readVaultNote, type PersonalChatAgent} from './api'
 import {displayIdentity, isLiveTerminal, terminalName} from './agentLabels'
 import {Desk, useDesk} from './desk'
-import {groupLabel, type Group} from './groupState'
+import {groupLabel} from './groupState'
+import type {Walk} from './useWalk'
+import {isPdf, pdfPath} from './pdf'
 import {machineLabel} from './HerdrHub'
 import {Icon} from './Icon'
 import {tr, type Message} from './i18n'
@@ -16,8 +17,11 @@ import {MachineList} from './Machines'
 import {AgentFiles} from './AgentFiles'
 import {useMobileNotifications} from './mobileNotifications'
 import type {HerdrInboxItem} from './mygo'
+import {looksLikePath} from './pathLabel'
+import {PathLabel} from './ui/path-label'
 import {sessionState} from './PersonalSessions'
 import {localTime} from './ProjectControls'
+import type {ProjectSpace} from './shell/ProjectSessions'
 import {ProjectHub} from './ProjectHub'
 import {Reading} from './Reading'
 import {Modal} from './Search'
@@ -25,7 +29,7 @@ import type {AgentController} from './useAgentCards'
 import type {MCPStatusController} from './useMCPStatus'
 import {readVisits, recordVisits, visitsKey} from './workspaceHistory'
 import {
-  Button, EmptyState, IconButton, SegmentedControl, Select, TextField,
+  Button, IconButton, SegmentedControl, Select, TextField,
   type SelectOption,
 } from './ui'
 
@@ -39,9 +43,10 @@ export function useMobileView(root: string, inboxRequest: number) {
     return () => media.removeEventListener('change', resize)
   }, [media])
   const view = inboxRequest ? 'inbox' : new URLSearchParams(location.search).get('view')
-  const linked = view === 'mobile' || view === 'herdr' || view === 'inbox'
+  const linked = view === 'mobile' || view === 'herdr' || view === 'inbox' || view === 'notes'
   const [desktop, setDesktop] = useState(() => {
     if (linked) return false
+    if (view === 'workspace' || view === 'canvas') return true
     try { return sessionStorage.getItem(canvasKey) === '1' } catch { return false }
   })
   useEffect(() => { if (inboxRequest) setDesktop(false) }, [inboxRequest])
@@ -53,7 +58,7 @@ export function useMobileView(root: string, inboxRequest: number) {
       else sessionStorage.setItem(canvasKey, '1')
     } catch { /* Keep the choice until reload. */ }
   }
-  return {mobile: available && !desktop, canvas: available && desktop, switchView, view}
+  return {mobile: available && !desktop, fullView: available && desktop, switchView, view}
 }
 
 // Feed explicit host permission states into the same transition log as blocked turns.
@@ -68,13 +73,14 @@ type Inbox = ReturnType<typeof useHerdrInbox>
 type Props = {
   view: string | null
   vault: string
-  groups: Group[]
+  walk: Walk
+  projectSpace: ProjectSpace
+  refreshLayout: () => void
   agents: AgentController
   inbox: Inbox
   mcp: MCPStatusController
   issue?: string
   retryPull?: () => void
-  onCanvas: () => void
 }
 const tabs = ['会话', '任务', '笔记'] as const
 type Tab = typeof tabs[number]
@@ -90,8 +96,8 @@ const LOCAL_MACHINE_VALUE = '__local__'
 const encodeMachine = (id: string) => id === '' ? LOCAL_MACHINE_VALUE : id
 const decodeMachine = (v: string) => v === LOCAL_MACHINE_VALUE ? '' : v
 
-function DockBadge({count}: {count: number}) {
-  return count > 0 ? <b className="mdeck-dock-badge mobile-badge">{count > 99 ? '99+' : count}</b> : null
+function SessionCount({count}: {count: number}) {
+  return count > 0 ? <b className="mobile-badge">{count > 99 ? '99+' : count}</b> : null
 }
 
 function Detail({title, back, refresh, busy, children}: {
@@ -124,10 +130,10 @@ function rowSnippet(row: InboxRow, name: string): string {
   return ''
 }
 
-export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, retryPull, onCanvas}: Props) {
+export function MobileShell({view, vault, walk, projectSpace, refreshLayout, agents, inbox, mcp, issue, retryPull}: Props) {
   const desk = useDesk()
   const {rows, query, log, unread, count, updateLog} = inbox
-  const [tab, setTab] = useState<Tab>(view === 'tasks' ? '任务' : '会话')
+  const [tab, setTab] = useState<Tab>(view === 'tasks' ? '任务' : view === 'notes' ? '笔记' : '会话')
   const [openedTasks, setOpenedTasks] = useState(tab === '任务')
   const [history, setHistory] = useState(view === 'inbox')
   const [filter, setFilter] = useState<Filter>('all')
@@ -157,7 +163,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
   const connected = mcp.snapshot ? Number(online('')) + mcp.snapshot.clients.length : [...machines].filter(online).length
   const connection = query.isError || offline && connected === 0 ? tr('已断开') : query.isPending ? tr('连接中') : tr('{0} 台在线', connected)
   const warning = issue || retryPull || mcp.error || mcp.summary.tone === 'error'
-  const names = new Map(groups.map(g => [g.id, groupLabel(g)]))
+  const names = new Map(walk.allGroups.map(g => [g.id, groupLabel(g)]))
   const times = new Map(log.seen.map(s => [s.key, s.since]))
   const byKey = new Map(rows.map(row => [inboxKey(row.terminal), row]))
   const matches = rows.filter(r => machine === '*' || (r.terminal.machine || '') === machine)
@@ -185,6 +191,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
     void agents.refreshHerdr()
     void query.refetch({cancelRefetch: false})
     if (statusOpen) void mcp.refresh()
+    if (tab === '笔记') refreshLayout()
     if (tab === '笔记' || !desk.workspaceReady) desk.refresh()
   }
   function inspect(row: InboxRow) {
@@ -202,8 +209,9 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
     ? match : undefined
   const session = selected && mobileSessionKey(desk.root, selected.row)
 
-  const leadAttention = attentionRows[0]
+  const leadAttention = filter === 'all' ? attentionRows[0] : undefined
   const restAttention = attentionRows.slice(1)
+  const sessionRows = leadAttention ? visible.filter(row => !attentionRows.includes(row)) : visible
 
   return <main className="mobile-shell mdeck-shell">
     <header className="mdeck-header mobile-header">
@@ -215,30 +223,41 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
         <i /><span>{connection}</span><Icon name="down" />
       </button>
       <div className="mdeck-header-actions">
-        {tab === '会话' && !history && <Button appearance="solid" className="mdeck-new mobile-new"
+        {tab === '会话' && !history && <Button variant="accent" className="mdeck-new mobile-new"
           aria-haspopup="dialog" aria-label={tr('新建会话')} onClick={() => startSession(machine)}>
           {tr('新建')}
         </Button>}
         {tab !== '任务' && <IconButton icon={<Icon name="refresh" />} label={tr('刷新')} disabled={query.isFetching} onClick={refresh} />}
-        <IconButton className="mdeck-canvas mobile-canvas" icon={<Icon name="map" />} label={tr('画布')} onClick={onCanvas} />
+        <IconButton className="mobile-workspace" icon={<Icon name="tabs" />} label={tr('工作区')} onClick={() => projectSpace.enter(walk.group.id)} />
       </div>
     </header>
 
+    <nav className="mobile-tabs" aria-label={tr('手机视图')}>
+      {tabs.map(id => <button type="button" key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => {
+        if (id === '笔记') refreshLayout()
+        if (id === '任务') setOpenedTasks(true)
+        setTab(id)
+      }}>
+        <span>{tr(id)}</span>
+        {id === '会话' && <SessionCount count={unread || count} />}
+      </button>)}
+    </nav>
+
     {tab === '会话' && <>
       <section className="mdeck-toolbar" aria-label={tr('会话状态')}>
-        <div className="mdeck-toolbar-row">
+        {!history && rows.length > 0 && <div className="mdeck-toolbar-row">
           <SegmentedControl<Filter>
             aria-label={tr('会话状态')}
             className="mdeck-filters"
-            selected={history ? 'all' : filter}
-            onSelect={next => { setFilter(next); setHistory(false) }}
+            selected={filter}
+            onSelect={setFilter}
             items={filters.map(([id, label]) => ({
               id,
               label: tr(label),
               count: matches.filter(r => matchFilter(r, id)).length,
             }))}
           />
-        </div>
+        </div>}
         <div className="mdeck-toolbar-row mdeck-toolbar-split mobile-switch">
           <Select
             className="mdeck-machine-select"
@@ -258,7 +277,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
               {id: 'notifications', label: tr('通知'), count: unread || undefined},
             ]}
           />
-          {history && <Button appearance="quiet" disabled={!unreadHere.length} onClick={() => {
+          {history && <Button variant="ghost" disabled={!unreadHere.length} onClick={() => {
             updateLog(markInboxRead(log, e => unreadHere.includes(e))); setUnreadOnly(false)
           }}>{tr('全部标为已读')}</Button>}
         </div>
@@ -280,10 +299,9 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
             </button>}
           </div>
           {notifications.failed && <p role="status">{tr('浏览器通知不可用，请检查网站权限')}</p>}
-          {!feed.length && <div className="mdeck-empty">
-            <EmptyState bare icon={<Icon name="inbox" />} title={tr('暂无通知')} />
-          </div>}
-          {feed.map(e => <button type="button" className="mdeck-notif-card mobile-row" data-unread={!e.read} key={e.key + e.at} onClick={() => {
+          {!feed.length && <p role="status">{tr('暂无通知')}</p>}
+          {feed.map(e => <button type="button" className="mdeck-notif-card mobile-row" data-unread={!e.read}
+            aria-description={e.read ? undefined : tr('未读')} key={e.key + e.at} onClick={() => {
             updateLog(markInboxRead(log, item => item === e))
             const row = byKey.get(e.key)
             if (row) select({row})
@@ -300,7 +318,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
           </button>)}
           <p className="mdeck-footnote">{tr('仅本机保存当前库最近 100 条通知')}</p>
         </> : <>
-          {leadAttention && filter === 'all' && <section className="mdeck-spotlight" aria-label={tr('需要你处理')}>
+          {leadAttention && <section className="mdeck-spotlight" aria-label={tr('需要你处理')}>
             <div className="mdeck-spotlight-head">
               <span className="mdeck-spotlight-kicker">
                 <i className="mdeck-spotlight-dot" data-error={leadAttention.status === 'error'} />
@@ -314,15 +332,15 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
               const host = machineLabel(t, local)
               const snippet = rowSnippet(leadAttention, name)
               return <div className="mdeck-spotlight-body">
-                <div className="mdeck-spotlight-row">
-                  <div className="mdeck-spotlight-copy">
+                <button type="button" className="mobile-row mdeck-spotlight-row" onClick={() => inspect(leadAttention)}>
+                  <span className="mdeck-spotlight-copy">
                     <strong>{name}</strong>
                     <code>{displayIdentity(t.address.includes('/') ? t.address : host + '/' + t.address)}</code>
-                  </div>
-                </div>
-                {snippet && <p className="mdeck-spotlight-msg">{snippet}</p>}
+                  </span>
+                  {snippet && <span className="mdeck-spotlight-msg">{snippet}</span>}
+                </button>
                 <div className="mdeck-spotlight-actions">
-                  <Button appearance="solid" onClick={() => inspect(leadAttention)}>
+                  <Button variant="accent" onClick={() => inspect(leadAttention)}>
                     {leadAttention.status === 'error' ? tr('查看异常') : tr('立即处理')}
                   </Button>
                   <Button onClick={() => select({row: leadAttention, terminal: true})}>
@@ -335,11 +353,11 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
                 </div>
               </div>
             })()}
-            {restAttention.length > 0 && <div className="mdeck-spotlight-fold" data-open={spotlightExpanded}>
+            {restAttention.length > 0 && <div className="mdeck-spotlight-fold" inert={!spotlightExpanded} data-open={spotlightExpanded}>
               <div className="mdeck-spotlight-fold-inner">
                 {restAttention.map(row => {
                   const t = row.terminal, key = inboxKey(t), name = terminalName(t)
-                  return <button type="button" className="mdeck-spotlight-mini" key={key} onClick={() => inspect(row)}>
+                  return <button type="button" className="mdeck-spotlight-mini mobile-row" key={key} onClick={() => inspect(row)}>
                     <span>{name}</span>
                     <code>{rowSnippet(row, name) || machineLabel(t, local)}</code>
                   </button>
@@ -348,38 +366,29 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
             </div>}
           </section>}
 
-          {!visible.length && !offline && <div className="mdeck-empty">
-            <EmptyState
-              bare
-              icon={<Icon name="terminal" />}
-              title={query.isPending ? tr('正在读取终端…') : rows.length ? tr('没有匹配的终端') : tr('暂无 Herdr 会话')}
-              action={!query.isPending && !rows.length ? <Button appearance="solid" onClick={() => startSession(machine)}>{tr('新建会话')}</Button> : undefined}
-            />
-          </div>}
+          {!visible.length && !offline && <p role="status">
+            {query.isPending ? tr('正在读取终端…') : rows.length ? tr('没有匹配的终端') : tr('暂无 Herdr 会话')}
+          </p>}
 
           <div className="mdeck-card-list">
-            {visible.map(row => {
+            {sessionRows.map(row => {
               const t = row.terminal, key = inboxKey(t), name = terminalName(t), host = machineLabel(t, local)
               const isOnline = online(t.machine || '')
               const since = times.get(key)
               const snippet = rowSnippet(row, name)
               return <button type="button" className="mdeck-run-card mobile-row" data-offline={!isOnline} data-status={isOnline ? row.status : undefined} key={key} onClick={() => inspect(row)}>
-                <div className="mdeck-run-main">
-                  <div className="mdeck-run-info">
-                    <div className="mdeck-run-top">
-                      <strong className="mdeck-run-title">{name}</strong>
-                      {isOnline ? <State status={row.status} /> : <span>{tr('离线')}</span>}
-                    </div>
-                    <span className="mobile-meta">
-                      <code>{displayIdentity(t.address.includes('/') ? t.address : host + '/' + t.address)}</code>
-                      {t.cwd && <code>{leaf(t.cwd)}</code>}
-                      {t.turn != null ? <code className="mobile-turn">{tr('第 {0} 轮', t.turn)}</code> : row.status === 'working' && since &&
-                        <code className="mobile-turn">{tr('已观察 {0} 秒', Math.max(0, Math.round((query.dataUpdatedAt - since) / 1000)))}</code>}
-                    </span>
-                  </div>
-                </div>
+                <span className="mdeck-run-top">
+                  <strong className="mdeck-run-title">{name}</strong>
+                  {isOnline ? <State status={row.status} /> : <span>{tr('离线')}</span>}
+                </span>
+                <span className="mobile-meta">
+                  <code>{displayIdentity(t.address.includes('/') ? t.address : host + '/' + t.address)}</code>
+                  {t.cwd && <code title={t.cwd}>{leaf(t.cwd)}</code>}
+                  {t.turn != null ? <code className="mobile-turn">{tr('第 {0} 轮', t.turn)}</code> : row.status === 'working' && since &&
+                    <code className="mobile-turn">{tr('已观察 {0} 秒', Math.max(0, Math.round((query.dataUpdatedAt - since) / 1000)))}</code>}
+                </span>
                 {snippet && <span className="mdeck-run-snippet mobile-reason">
-                  {row.exit_code ? <code>{snippet}</code> : snippet}
+                  {row.exit_code ? <code>{snippet}</code> : looksLikePath(snippet) ? <PathLabel path={snippet} /> : snippet}
                 </span>}
               </button>
             })}
@@ -390,6 +399,7 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
 
     {openedTasks && <Activity mode={tab === '任务' ? 'visible' : 'hidden'}>
       {desk.workspaceReady ? <ProjectHub active inbox={inbox} openNote={openNote}
+      space={{...projectSpace, inspect, manage: () => { setHistory(false); setTab('会话') }, launch: () => startSession(machine)}}
       follow={(_, target) => {
         const row = rows.find(r => r.terminal.address === target.id && (!r.terminal.machine || r.terminal.machine === target.machine))
         if (row) select({row, target})
@@ -398,19 +408,10 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
         {desk.issue && <Button onClick={refresh}>{tr('重试')}</Button>}</div>}
     </Activity>}
 
-    {tab === '笔记' && <NoteList search={search} setSearch={setSearch} open={openNote} />}
-
-    <div className="mdeck-dock">
-      <nav className="mdeck-capsule mobile-tabs" aria-label={tr('手机视图')}>
-        {tabs.map(id => <button type="button" key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => {
-          if (id === '任务') setOpenedTasks(true)
-          setTab(id)
-        }}>
-          <span>{tr(id)}</span>
-          {id === '会话' && <DockBadge count={unread || count} />}
-        </button>)}
-      </nav>
-    </div>
+    {tab === '笔记' && <NoteList walk={walk} search={search} setSearch={setSearch} open={path => {
+      if (isPdf(path)) projectSpace.enter(walk.group.id, path)
+      else openNote(path)
+    }} />}
 
     {skills !== undefined && <Modal title={tr('Skill 管理')} close={() => setSkills(undefined)} className="mobile-detail mobile-skills">
       <header className="mdeck-sheet-header mobile-header">
@@ -449,11 +450,11 @@ export function MobileShell({view, vault, groups, agents, inbox, mcp, issue, ret
       connected={!!current && online(current.terminal.machine || '') && inboxMachine(current.terminal.machine, known, current.machine_state).online} refresh={refresh} inbox={inbox}
       machine={machineLabel(selected.row.terminal, local)} group={names.get(selected.row.terminal.group_id || '')} close={() => select(undefined)} />}
 
-    {note && <NoteReader initial={note} close={() => openNote('')} search={q => { openNote(''); setSearch(q); setTab('笔记') }} />}
+    {note && <NoteReader initial={note} onRead={walk.open} close={() => openNote('')} search={q => { openNote(''); setSearch(q); setTab('笔记') }} />}
   </main>
 }
 
-function NoteList({search, setSearch, open}: {search: string; setSearch: (text: string) => void; open: (path: string) => void}) {
+function NoteList({walk, search, setSearch, open}: {walk: Walk; search: string; setSearch: (text: string) => void; open: (path: string) => void}) {
   const {root, revision} = useDesk()
   const [q, setQuery] = useState(search.trim())
   useEffect(() => {
@@ -473,6 +474,11 @@ function NoteList({search, setSearch, open}: {search: string; setSearch: (text: 
   }
   const notes = new Map([...recent.keys()].map(path => [path, leaf(path).replace(/\.md$/i, '')]))
   for (const item of query.data?.items || []) notes.set(item.path, item.title || leaf(item.path))
+  const browsing = !search.trim()
+  const opened = walk.items.map(({path}) => ({
+    path, title: notes.get(path) || leaf(pdfPath(path)).replace(/\.md$/i, ''),
+  })).sort((a, b) => Number(b.path === walk.active) - Number(a.path === walk.active))
+  if (browsing) for (const {path} of opened) notes.delete(path)
   return <>
     <div className="mdeck-search-bar">
       <TextField
@@ -489,18 +495,38 @@ function NoteList({search, setSearch, open}: {search: string; setSearch: (text: 
       />
     </div>
     <div className="mobile-scroll mdeck-scroll" key={q}>
+      {browsing && <section className="mdeck-workspace" aria-label={tr('当前工作组已打开的笔记')}>
+        <div className="mdeck-group-head">
+          <h2>{tr('已打开')}</h2>
+          {walk.groups.length > 1 ? <Select size="md" aria-label={tr('工作组')} value={walk.group.id}
+            options={walk.groups.map(g => ({label: groupLabel(g), value: g.id}))} onChange={walk.selectGroup} />
+            : <span>{groupLabel(walk.group)}</span>}
+        </div>
+        {!opened.length && <p>{tr('当前工作区尚未打开任何笔记。')}</p>}
+        {opened.map(({path, title}) => <div className="mdeck-open-row" key={path}>
+          <button type="button" className="mdeck-note-card mobile-row" onClick={() => open(path)}
+            aria-current={path === walk.active || undefined}>
+            <div className="mdeck-note-head">
+              <strong>{title}</strong>
+              {path === walk.active && <small>{tr('当前')}</small>}
+            </div>
+            <PathLabel path={pdfPath(path)} />
+          </button>
+          <div className="row-actions">
+            <IconButton icon={<Icon name="close" />} label={tr('关闭 {0}', title)} onClick={() => walk.close(path)} />
+          </div>
+        </div>)}
+      </section>}
+      {browsing && notes.size > 0 && <h2 className="mdeck-library-heading">{tr('知识库')}</h2>}
       {query.isError && <div className="mobile-error mdeck-alert" role="alert">
         <span>{tr('无法读取笔记')}</span>
         <Button onClick={() => void query.refetch()}>{tr('重试')}</Button>
       </div>}
       {q !== search.trim() || query.isPending ? <p role="status" className="mdeck-status">{tr('正在读取…')}</p>
-        : !notes.size && !query.isError ? <div className="mdeck-empty">
-          <EmptyState bare icon={<Icon name="file" />} title={q ? tr('没有匹配的笔记') : tr('暂无笔记')} />
-        </div>
+        : !notes.size && !query.isError && (!browsing || !opened.length) ? <p role="status">{q ? tr('没有匹配的笔记') : tr('暂无笔记')}</p>
         : <div className="mdeck-card-list">
           {[...notes].map(([path, title]) => <button type="button" className="mdeck-note-card mobile-row" key={path} onClick={() => open(path)}>
             <div className="mdeck-note-head">
-              <Icon name="file" />
               <strong>{title}</strong>
               {recent.has(path) && <time>{localTime(recent.get(path)!)}</time>}
             </div>
@@ -511,7 +537,7 @@ function NoteList({search, setSearch, open}: {search: string; setSearch: (text: 
   </>
 }
 
-function NoteReader({initial, close, search}: {initial: string; close: () => void; search: (q: string) => void}) {
+function NoteReader({initial, onRead, close, search}: {initial: string; onRead: (path: string) => void; close: () => void; search: (q: string) => void}) {
   const desk = useDesk()
   const [stack, setStack] = useState([initial])
   const path = stack[stack.length - 1]
@@ -520,6 +546,10 @@ function NoteReader({initial, close, search}: {initial: string; close: () => voi
     queryFn: ({signal}) => readVaultNote(desk.root, path, signal),
   })
   const doc = query.data
+  const opened = useEffectEvent((path: string) => onRead(path))
+  useEffect(() => {
+    if (doc?.path) opened(doc.path)
+  }, [doc?.path])
   useEffect(() => {
     if (!doc) return
     const key = visitsKey(desk.root)

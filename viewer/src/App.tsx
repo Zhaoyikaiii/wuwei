@@ -29,12 +29,14 @@ import {MobileShell, mobileStatus, useMobileView} from './MobileShell'
 import {useInboxNavigation} from './mobileNotifications'
 import {readVisits, visitsKey} from './workspaceHistory'
 import {quickSnapshot, WorkspaceHistory, type HistoryTab} from './HistoryDialog'
+import {sessionTab, TabWorkspace} from './shell/TabWorkspace'
+import type {ProjectSpace} from './shell/ProjectSessions'
 import {GroupBar, GroupDialog, type GroupAction} from './Groups'
 import {nodeTypeLabel, normalizeGraph, type GlobalData} from './globalTypes'
 import {api, consumeWorkspaceActions, copyText, errorText, gitApi, native, onIndexEvent, onMenuCommand, onWorkspaceAction, post, revealInFinder, type GitStatus, type Status, type WorkspaceGroupEvent} from './api'
 import {Library, SidebarResize} from './Library'
 import {Icon} from './Icon'
-import {Search, type PaletteMode, type WorkflowBanner} from './Search'
+import {CommandPalette, type PaletteMode, type WorkflowBanner} from './Search'
 import {RelationPicker} from './RelationPicker'
 import {QuickViewPicker} from './QuickViewPicker'
 import {WorkspaceNotePicker} from './WorkspaceNotePicker'
@@ -75,6 +77,7 @@ import {changedNotePaths, type NoteUpdate} from './canvasDraft'
 import type {SchemaView} from './vault'
 import {useKanban} from './KanbanCard'
 import {Button, IconButton, Spinner} from './ui'
+import {hostLabel} from './shell/MachineBar'
 import {NavSidebar} from './shell/NavSidebar'
 import {CommandCenterView} from './shell/CommandCenterView'
 import {AgentsWorkspace} from './shell/AgentsWorkspace'
@@ -126,7 +129,7 @@ function Workspace() {
   useEffect(() => setMarkTarget(undefined), [status?.root])
   const walk = useWalk(status?.root || ''), {group, groups, setScope, selectGroup} = walk
   const inboxRequest = useInboxNavigation()
-  const {mobile, canvas, switchView, view} = useMobileView(walk.root, inboxRequest)
+  const {mobile, fullView, switchView, view} = useMobileView(walk.root, inboxRequest)
   const {folder, query, kind, relation, connected, trail} = group.scope, center = trail.at(-1)?.path ?? null
   const [menu, setMenu] = useState<'filter' | 'notes' | null>(null), [groupAction, setGroupAction] = useState<GroupAction | null>(null)
   const hasFilter = !!(query || kind || relation || connected)
@@ -210,7 +213,7 @@ function Workspace() {
 
   useEffect(() => {
     document.documentElement.dataset.palette = palette
-    try { localStorage.setItem('wuwei.palette.v2', palette) } catch {}
+    try { localStorage.setItem('wuwei.palette', palette) } catch {}
   }, [palette])
 
   useEffect(() => {
@@ -301,6 +304,7 @@ function Workspace() {
   useEffect(() => setSidebarView(undefined), [walk.root, group.id])
 
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('vault')
+  const [workspaceSession, setWorkspaceSession] = useState<string>()
   const [selectedAgentKey, setSelectedAgentKey] = useState('')
   const agents = useAgentCards(walk.root, group.id)
   const personalCombo = resolveShortcut('agent.personal', keybindings)
@@ -347,9 +351,9 @@ function Workspace() {
     walk.root,
     group.id,
     agents,
-    mobile || mode === 'command' || mode === 'agents' || dialog === 'inbox',
+    mobile || mode === 'command' || mode === 'agents' || mode === 'projects' || mode === 'workspace' || dialog === 'inbox',
     mobile ? mobileStatus : undefined,
-    mobile || mode === 'agents' || dialog === 'inbox',
+    mobile || mode === 'agents' || mode === 'projects' || mode === 'workspace' || dialog === 'inbox',
   )
   const mcpStatus = useMCPStatus(walk.root)
   const machines = useMemo(() => {
@@ -397,11 +401,15 @@ function Workspace() {
     setUpdate(prev => ({revision: prev.revision + 1, paths}))
   }, [])
   const openCreated = useCallback((path: string, placement: Placement) => {
-    setMenu(null); closeDrawer(); setMode('canvas'); walk.created(path, placement)
-  }, [closeDrawer, setMode, walk.created])
+    setMenu(null); closeDrawer(); setWorkspaceSession(undefined)
+    if (mode !== 'canvas') setMode('workspace')
+    walk.created(path, placement)
+  }, [closeDrawer, mode, setMode, walk.created])
   const addCard = useCallback((path: string) => {
-    setMenu(null); setMode('canvas'); walk.open(path); closeDrawer()
-  }, [walk.open, closeDrawer, setMode])
+    setMenu(null); setWorkspaceSession(undefined)
+    if (mode !== 'canvas') setMode('workspace')
+    walk.open(path); closeDrawer()
+  }, [walk.open, closeDrawer, setMode, mode])
 
   const desk = useWorkspace(walk.root, group.id, update, data.nodes, refresh, search, addCard, openCreated, openSchema, openSettings)
   useAutoMCPRepair(mcpStatus.snapshot, desk.setIssue)
@@ -438,22 +446,19 @@ function Workspace() {
   const openLinkedBoard = useEffectEvent(() => {
     if (openedFromLink.current) return
     openedFromLink.current = true
-    const param = new URLSearchParams(location.search).get('view')
-    if (param === 'tasks') { setMode('projects'); return }
-    if (param === 'kanban') {
-      setMode('canvas')
-      if (kanban.preferred) openDefaultBoard()
-      else desk.setIssue(tr('暂无可用的看板视图'))
-    }
+    if (kanban.preferred) openDefaultBoard()
+    else desk.setIssue(tr('暂无可用的看板视图'))
   })
   useEffect(() => {
-    if (mobile || native) return
-    if (location.pathname === '/personal') { setMode('command'); return }
+    if (native || openedFromLink.current || !walk.root) return
     const param = new URLSearchParams(location.search).get('view')
-    if (param === 'kanban') setMode('canvas')
+    openedFromLink.current = param !== 'kanban'
+    if (mobile) return
+    if (location.pathname === '/personal') { setMode('command'); return }
+    if (param === 'workspace') setMode('workspace')
+    if (param === 'canvas' || param === 'kanban') setMode('canvas')
     if (param === 'tasks') setMode('projects')
-    if (openedFromLink.current || !walk.root || !desk.workspaceReady || loading) return
-    if (param !== 'kanban' && param !== 'tasks') return
+    if (param !== 'kanban' || !desk.workspaceReady || loading) return
     const frame = requestAnimationFrame(openLinkedBoard)
     return () => cancelAnimationFrame(frame)
   }, [walk.root, desk.workspaceReady, loading, mobile, setMode])
@@ -826,12 +831,19 @@ function Workspace() {
   const handleGlobalKey = useEffectEvent((e: KeyboardEvent) => {
     if (mobile || e.isComposing || e.defaultPrevented || groupAction || desk.job) return
     const targetEl = e.target instanceof Element ? e.target : null
+    if (!dialog && !targetEl?.closest('.herdr-screen[data-control=true]') &&
+        matchesCombo(e, resolveShortcut('sidebar.toggle', keybindings))) {
+      e.preventDefault()
+      clearPendingSeq()
+      if (!e.repeat) toggleNavCollapsed()
+      return
+    }
     if (targetEl?.closest('.personal-settings')) return
     if (!dialog && isModifiedStroke(personalCombo) && matchesCombo(e, personalCombo)) {
       e.preventDefault(); clearPendingSeq()
       if (!e.repeat) {
         if (mode === 'canvas') setCanvasDrawer(!canvasDrawer)
-        else setMode(mode === 'command' ? 'canvas' : 'command')
+        else setMode(mode === 'command' ? 'workspace' : 'command')
       }
       return
     }
@@ -888,6 +900,7 @@ function Workspace() {
     if (dialog) return
 
     if (e.key === 'Escape') {
+      if (document.querySelector('dialog[open]')) return
       if (pendingStrokes.length) { e.preventDefault(); clearPendingSeq(); return }
       if (noteFind) { e.preventDefault(); closeNoteFind(); return }
       if (menu) setMenu(null)
@@ -898,6 +911,15 @@ function Workspace() {
 
     if (desk.root && matchesCombo(e, 'Mod+KeyJ')) { e.preventDefault(); clearPendingSeq(); setMenu(null); setMode(mode === 'agents' ? 'command' : 'agents'); return }
     if (desk.root && matchesCombo(e, 'Mod+KeyN')) { e.preventDefault(); clearPendingSeq(); setMenu(null); desk.file('create', folder); return }
+    if (desk.root && mode === 'workspace' && matchesCombo(e, 'Mod+KeyW')) {
+      e.preventDefault(); clearPendingSeq()
+      if (workspaceSession) setWorkspaceSession(undefined)
+      else {
+        const active = walk.items.find(item => item.path === walk.active) ?? walk.items.at(-1)
+        if (active) walk.close(active.path)
+      }
+      return
+    }
     if (desk.root && mode === 'canvas' && matchesCombo(e, 'Mod+KeyW')) {
       const activePath = walk.visible.find(c => c.path === walk.active)?.path || walk.visible[0]?.path
       if (activePath) { e.preventDefault(); clearPendingSeq(); walk.close(activePath); return }
@@ -1011,7 +1033,7 @@ function Workspace() {
     if (!walk.root) return
     setMenu(null); setDialog(null)
     walk.applyWorkspaceAction(act)
-    if (!act.action || act.action === 'open') { setMode('canvas'); void checkStatus() }
+    if (!act.action || act.action === 'open') { if (mode !== 'canvas') setMode('workspace'); void checkStatus() }
   })
   useEffect(() => onWorkspaceAction(handleWorkspaceAction), [])
   useEffect(() => {
@@ -1140,6 +1162,7 @@ function Workspace() {
       make('workflow.designer', () => openWorkflowDesigner(), {disabled: !desk.root}),
       make('workflow.runs', () => openWorkflowDesigner({panel: 'activity'}), {disabled: !desk.root}),
       make('sidebar.schema', () => openSchema(), {disabled: !desk.root}),
+      make('sidebar.toggle', toggleNavCollapsed),
       make('sidebar.views', () => { setMode('canvas'); setCanvasExplorer(!canvasExplorer) }, {disabled: !desk.root}),
       make('sidebar.terminal', () => setMode('agents'), {disabled: !desk.root, context: terminals.summary || undefined}),
       make('terminal.toggle', () => void toggleWorkspaceTerminal(), {disabled: !desk.root}),
@@ -1198,7 +1221,7 @@ function Workspace() {
           description: tr('{0} 张卡片', g.walk.items.length), keywords: ['group', 'workspace', 'switch', label],
           shortcut: idx < 9 ? `Alt+Digit${idx + 1}` : undefined,
           context: current ? tr('当前') : undefined,
-          run: () => { selectGroup(g.id); setMode('canvas') },
+          run: () => { selectGroup(g.id); setMode('workspace') },
         })
       })
     }
@@ -1217,7 +1240,7 @@ function Workspace() {
 
     return items
   }, [
-    keybindings, desk, cards, addCard, terminals.summary,
+    keybindings, desk, cards, addCard, terminals.summary, toggleNavCollapsed,
     runTileCommand, walk, canvasTerminals, panel, openDefaultBoard, graph, folder, submitting, theme, toggleThemeMode,
     groups, group.id, selectGroup, cycleGroup, moveFocusedToAdjacentGroup, recent, openWorkflowDesigner, openSettings,
     setCanvasOption, search, openHistory, openPersonal, noteFind, openNoteFind, stepNoteFind, dispatchNoteMotion,
@@ -1307,12 +1330,12 @@ function Workspace() {
     setMode('agents')
   }
 
-  const openNoteOnCanvas = useCallback((path: string) => {
+  const openSourceNote = useCallback((path: string) => {
     setMenu(null)
     closeDrawer()
-    setMode('canvas')
-    replies.openSource(path)
-  }, [closeDrawer, setMode, replies])
+    if (mode === 'canvas') replies.openSource(path)
+    else addCard(path)
+  }, [closeDrawer, mode, replies, addCard])
 
   const makeAssistant = (drawer: boolean, tools: React.ReactNode) => (
     walk.root ? (
@@ -1330,7 +1353,7 @@ function Workspace() {
           followTask={followTask}
           hasPendingNote={desk.drafts.hasPending}
           close={drawer ? closeAssistant : undefined}
-          openNote={openNoteOnCanvas}
+          openNote={openSourceNote}
         />
       </PersonalCanvas>
     ) : (
@@ -1350,6 +1373,38 @@ function Workspace() {
     />
   )
 
+  const groupBar = <GroupBar
+    live={agents.herdr}
+    background={inbox.background}
+    walk={walk}
+    cards={cards}
+    show={showGroup}
+    history={openHistory}
+    saveSnapshot={target => {
+      try {
+        quickSnapshot(walk, canvasTerminals, target)
+        desk.setIssue(tr('已保存工作区快照 · {0}', target.name))
+      } catch (e) { desk.setIssue(tr('快照保存失败 · {0}', errorText(e))) }
+    }}
+    expanded={menu === 'notes'}
+    setExpanded={o => setMenu(o ? 'notes' : null)}
+    onDropTerminal={moveTerminalToGroup}
+  />
+  const projectSpace: ProjectSpace = {
+    walk, board,
+    enter: (id, path, session) => {
+      const target = walk.groups.find(g => g.id === id)
+      if (!target) return
+      setWorkspaceSession(session && sessionTab(session))
+      if (path) walk.applyWorkspaceAction({action:'open', name:target.name, paths:[path], focus:path})
+      else walk.selectGroup(id)
+      if (mobile) switchView()
+      setMenu(null)
+      setMode('workspace')
+    },
+    manage: () => { setSelectedAgentKey(''); setMode('agents') },
+    launch: () => launchSession('agent'),
+  }
   if (mobile) {
     return (
       <Desk value={desk}><MachineContext value={machines}>
@@ -1357,12 +1412,13 @@ function Workspace() {
           key={JSON.stringify([walk.root, inboxRequest])}
           view={view}
           vault={vaultLabel}
-          groups={walk.allGroups}
+          walk={walk}
+          refreshLayout={portable.refresh}
+          projectSpace={projectSpace}
           agents={agents}
           inbox={inbox}
-          onCanvas={() => { setMode('canvas'); switchView() }}
           mcp={mcpStatus}
-          issue={indexIssue || desk.issue || gitSync.outcome?.error}
+          issue={indexIssue || desk.issue || portable.openError || (portable.file.error && errorText(portable.file.error)) || gitSync.outcome?.error}
           retryPull={gitBarQuery.error || portable.pull.error
             ? () => void (gitBarQuery.error ? gitBarQuery.refetch() : portable.pull.refetch()) : undefined}
         />
@@ -1372,31 +1428,36 @@ function Workspace() {
 
   return (
     <Desk value={desk}><MachineContext value={machines}>
-      <ProjectHub active={mode === 'projects'} inbox={inbox} navigate={() => setMode('projects')}
-        openNote={openNoteOnCanvas} follow={(note,agent) => {followTask(note,agent); setMode('command')}}>
+      <ProjectHub defaultBoard space={projectSpace} active={mode === 'projects'} inbox={inbox} navigate={() => setMode('projects')}
+        openNote={openSourceNote} follow={(note,agent) => {followTask(note,agent); setMode('command')}}>
       {mode !== 'canvas' && inboxView}
       {closing && <div className="vault-transition" role="status"><span>{tr('正在保存并结束当前工作区…')}</span></div>}
 
-      <div className="app" data-mode={mode} inert={closing}>
+      <div className="app" data-mode={mode} data-welcome={welcome} inert={closing}>
         <NavSidebar
           mode={mode}
           onSelectMode={(next: WorkspaceMode) => {
             setMenu(null)
+            setWorkspaceSession(undefined)
             if (next === 'agents') setSelectedAgentKey('')
             setMode(next)
           }}
-          collapsed={navCollapsed}
+          collapsed={!!desk.root && navCollapsed}
           onToggleCollapse={toggleNavCollapsed}
           vaultLabel={vaultLabel}
           hasVault={!!desk.root}
           onOpenSearch={() => search()}
           onOpenVaultSettings={() => openSettings('vault')}
           onToggleTheme={toggleThemeMode}
-          onMobile={canvas ? switchView : undefined}
+          onMobile={fullView ? switchView : undefined}
           isDark={isDark}
           indexIssue={!!indexIssue}
-          connection={mcpStatus.snapshot || mcpStatus.summary.tone === 'error'
-            ? [gitBar?.is_repo && gitBar.branch, mcpStatus.summary.label].filter(Boolean).join(' · ') : undefined}
+          branch={gitBar?.is_repo ? gitBar.branch : undefined}
+          connection={mcpStatus.summary.label}
+          connectionDetails={[
+            hostLabel(machines.host), machines.host.online ? tr('已连接') : tr('未连接'),
+            terminals.summary, mcpStatus.summary.tooltip,
+          ].filter(Boolean).join(' · ')}
           onOpenMcp={() => openSettings('mcp')}
         />
 
@@ -1410,15 +1471,6 @@ function Workspace() {
               />
             ) : mode === 'settings' ? (
               <section className="stage" aria-label={tr('应用设置')}>
-                <header className="editorial-header">
-                  <h1>{tr('设置')}</h1>
-                  {vaultLabel && <span className="stage-subtitle">{vaultLabel}</span>}
-                  <div className="stage-actions">
-                    <Button appearance="quiet" onClick={() => setDialog('help')}>
-                      {tr('快捷键说明')}
-                    </Button>
-                  </div>
-                </header>
                 <SettingsPanel
                   key={'settings-' + desk.root}
                   tab={settingsTab}
@@ -1450,6 +1502,7 @@ function Workspace() {
                 agents={agents}
                 inbox={inbox}
                 initialKey={selectedAgentKey}
+                onProjects={() => setMode('projects')}
                 onOpenUsage={() => setDialog('usage')}
                 onOpenInboxDialog={() => setDialog('inbox')}
               />
@@ -1464,11 +1517,7 @@ function Workspace() {
                 <div className="workflow-embedded">
                   <WorkflowDesigner
                     key={desk.root}
-                    focused
-                    minimized={false}
                     focusRequest={workflowFocusReq}
-                    onFocus={() => {}}
-                    onMinimize={() => setMode('command')}
                     onOpenNote={addCard}
                     onDirtyChange={workflowGuard.onDirtyChange}
                     close={() => setMode('command')}
@@ -1489,10 +1538,17 @@ function Workspace() {
                 onBoard={openBoard}
                 onEditView={v => { openView(v); setSearchExpand(true) }}
                 onNewNote={() => desk.file('create', folder)}
-                onOpenCanvas={() => setMode('canvas')}
+                onWorkspace={() => setMode('workspace')}
                 initialTab={knowledgeTab}
                 explainPath={schemaExplainPath}
               />
+            ) : mode === 'workspace' ? (
+              <TabWorkspace key={JSON.stringify([walk.root,group.id])} board={board} groups={groupBar}
+                rows={inbox.rows} stale={inbox.query.isError} session={workspaceSession} setSession={setWorkspaceSession}
+                refresh={() => { void agents.refreshHerdr(); void inbox.query.refetch() }}
+                markTarget={markTarget} setMarkTarget={setMarkTarget}
+                onCanvas={() => { setWorkspaceSession(undefined); setMode('canvas') }}
+                onLibrary={() => setMode('knowledge')} onProjects={() => setMode('projects')} />
             ) : (
               /* Canvas Mode */
               <main
@@ -1500,54 +1556,6 @@ function Workspace() {
                 onDragOverCapture={replies.onDrag}
                 onDropCapture={replies.onDrag}
               >
-                <header className="workspace-heading">
-                  <IconButton
-                    size="sm"
-                    label={canvasExplorer ? tr('收起目录栏') : tr('展开目录栏')}
-                    pressed={canvasExplorer}
-                    onClick={() => setCanvasExplorer(!canvasExplorer)}
-                    icon={<Icon name="views" />}
-                  />
-                  <GroupBar
-                    live={agents.herdr}
-                    background={inbox.background}
-                    walk={walk}
-                    cards={cards}
-                    show={showGroup}
-                    history={openHistory}
-                    saveSnapshot={target => {
-                      try {
-                        quickSnapshot(walk, canvasTerminals, target)
-                        desk.setIssue(tr('已保存工作区快照 · {0}', target.name))
-                      } catch (e) { desk.setIssue(tr('快照保存失败 · {0}', errorText(e))) }
-                    }}
-                    expanded={menu === 'notes'}
-                    setExpanded={o => setMenu(o ? 'notes' : null)}
-                    onDropTerminal={moveTerminalToGroup}
-                  />
-                  <div className="stage-actions">
-                    <IconButton
-                      size="sm"
-                      label={graph ? tr('关闭脑图') : tr('开启脑图')}
-                      pressed={graph}
-                      onClick={() => setCanvasOption('graph', !graph)}
-                      icon={<Icon name="network" />}
-                    />
-                    <Button
-                      ref={assistantTrigger}
-                      aria-expanded={canvasDrawer}
-                      appearance={canvasDrawer ? 'solid' : 'outline'}
-                      onClick={() => {
-                        captureSelection()
-                        setCanvasDrawer(!canvasDrawer)
-                      }}
-                    >
-                      {tr('助手')}
-                    </Button>
-                  </div>
-                </header>
-                {!!(walk.docked.length || canvasTerminals.docked.length || panel?.docked) && <WalkDock board={board} />}
-
                 <div className="workspace-body">
                   <div className="canvas-split">
                     {canvasExplorer && (
@@ -1576,79 +1584,115 @@ function Workspace() {
                       </CanvasExplorer>
                     )}
 
-                    <section className="map-area"
-                      aria-label={tr('无限画布')}
-                      data-grid={grid}
-                      onPointerDownCapture={e => {
-                        if (pendingStrokes.length && !(e.target as HTMLElement).closest('.which-key-hud')) clearPendingSeq()
-                      }}
-                    >
-                      {(center || folder || hasFilter) && (
-                        <div className="scope-tools">
-                          {(center || folder) && (
-                            <button className="scope-pill" title={tr('上一步')} onClick={() => center ? back() : chooseFolder('')}>
-                              <span>{scopeTitle}</span>
-                            </button>
-                          )}
-                          {center && <button className="scope-pill" onClick={() => chooseFolder('')}>{tr('返回全局')}</button>}
-                          {hasFilter && (
-                            <button className="scope-pill" title={tr('清除筛选')} aria-label={tr('清除筛选')} onClick={clear}>
-                              <span>{!visible.nodes.length && tr('无匹配 · ')}{[query, kind && nodeTypeLabel(kind), relation, connected && !relation && tr('隐藏孤立节点')].filter(Boolean).join(' · ')}</span>
-                              <Icon name="close" />
-                            </button>
-                          )}
-                        </div>
-                      )}
-
-                      {loadError ? (
-                        <div className="plot-message" role="alert">
-                          <Icon name="network" />
-                          <p>{loadError}</p>
-                          <Button onClick={() => setGraphRetry(v => v + 1)}>{tr('重新读取')}</Button>
-                        </div>
-                      ) : pulling ? (
-                        <div className="plot-message" role="status">{tr('正在拉取…')}</div>
-                      ) : loadingGraph ? (
-                        <div className="plot-message" role="status">{status?.indexing ? tr('正在索引当前文件夹…') : tr('正在读取图谱…')}</div>
-                      ) : (
-                        <>
-                          <KanbanTasks
-                            root={walk.root}
-                            visible={!!panel?.rect}
-                            open={(task, target) => {
-                              if (target) followTask(task, target)
-                              else draftsFor(botId).openBoardNote(task, tr('请梳理「{0}」的进展和下一步。', task.title))
-                              setPersonalSelection('')
-                              setMenu(null)
-                              setCanvasDrawer(true)
-                              window.requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.personal-composer textarea')?.focus())
+                    <div className="canvas-stage">
+                      <header className="workspace-heading">
+                        <span className="stage-path ui-meta" title={breadcrumbPath}>{breadcrumbPath || group.name}</span>
+                        <IconButton
+                          size="sm"
+                          label={canvasExplorer ? tr('收起目录栏') : tr('展开目录栏')}
+                          pressed={canvasExplorer}
+                          onClick={() => setCanvasExplorer(!canvasExplorer)}
+                          icon={<Icon name="views" />}
+                        />
+                        {groupBar}
+                        <div className="stage-actions">
+                          <Button onClick={() => setMode('workspace')}>{tr('标签页')}</Button>
+                          <IconButton
+                            size="sm"
+                            label={graph ? tr('关闭脑图') : tr('开启脑图')}
+                            pressed={graph}
+                            onClick={() => setCanvasOption('graph', !graph)}
+                            icon={<Icon name="network" />}
+                          />
+                          <Button
+                            ref={assistantTrigger}
+                            aria-expanded={canvasDrawer}
+                            variant={canvasDrawer ? 'subtle' : 'ghost'}
+                            onClick={() => {
+                              captureSelection()
+                              setCanvasDrawer(!canvasDrawer)
                             }}
                           >
-                            <GlobalCanvas
-                              key={walk.root}
-                              markTarget={markTarget}
-                              setMarkTarget={setMarkTarget}
-                              {...visible}
-                              center={center}
-                              board={board}
-                              canvasControls={canvasControls}
-                              motion={motion}
-                              showGraph={graph}
-                              labels={labels}
-                              minimap={minimap}
-                              grid={grid}
-                            />
-                          </KanbanTasks>
-                          {!visible.nodes.length && !walk.items.length && !replies.items.length && (
-                            <div className="plot-message">
-                              <Icon name="network" />
-                              <h2>{data.nodes.length ? tr('没有匹配的笔记') : tr('还没有已索引的笔记')}</h2>
-                              {!!data.nodes.length && <Button onClick={() => (hasFilter ? clear() : chooseFolder(''))}>{tr('清除筛选')}</Button>}
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </section>
+                            {tr('助手')}
+                          </Button>
+                        </div>
+                      </header>
+                      {!!(walk.docked.length || canvasTerminals.docked.length || panel?.docked) && <WalkDock board={board} />}
+
+                      <section className="map-area"
+                        aria-label={tr('无限画布')}
+                        data-grid={grid}
+                        onPointerDownCapture={e => {
+                          if (pendingStrokes.length && !(e.target as HTMLElement).closest('.which-key-hud')) clearPendingSeq()
+                        }}
+                      >
+                        {(center || folder || hasFilter) && (
+                          <div className="scope-tools">
+                            {(center || folder) && (
+                              <button className="scope-pill" title={tr('上一步')} onClick={() => center ? back() : chooseFolder('')}>
+                                <span>{scopeTitle}</span>
+                              </button>
+                            )}
+                            {center && <button className="scope-pill" onClick={() => chooseFolder('')}>{tr('返回全局')}</button>}
+                            {hasFilter && (
+                              <button className="scope-pill" title={tr('清除筛选')} aria-label={tr('清除筛选')} onClick={clear}>
+                                <span>{!visible.nodes.length && tr('无匹配 · ')}{[query, kind && nodeTypeLabel(kind), relation, connected && !relation && tr('隐藏孤立节点')].filter(Boolean).join(' · ')}</span>
+                                <Icon name="close" />
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        {loadError ? (
+                          <div className="plot-message" role="alert">
+                            <Icon name="network" />
+                            <p>{loadError}</p>
+                            <Button onClick={() => setGraphRetry(v => v + 1)}>{tr('重新读取')}</Button>
+                          </div>
+                        ) : pulling ? (
+                          <div className="plot-message" role="status">{tr('正在拉取…')}</div>
+                        ) : loadingGraph ? (
+                          <div className="plot-message" role="status">{status?.indexing ? tr('正在索引当前文件夹…') : tr('正在读取图谱…')}</div>
+                        ) : (
+                          <>
+                            <KanbanTasks
+                              root={walk.root}
+                              visible={!!panel?.rect}
+                              open={(task, target) => {
+                                if (target) followTask(task, target)
+                                else draftsFor(botId).openBoardNote(task, tr('请梳理「{0}」的进展和下一步。', task.title))
+                                setPersonalSelection('')
+                                setMenu(null)
+                                setCanvasDrawer(true)
+                                window.requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.personal-composer textarea')?.focus())
+                              }}
+                            >
+                              <GlobalCanvas
+                                key={walk.root}
+                                markTarget={markTarget}
+                                setMarkTarget={setMarkTarget}
+                                {...visible}
+                                center={center}
+                                board={board}
+                                canvasControls={canvasControls}
+                                motion={motion}
+                                showGraph={graph}
+                                labels={labels}
+                                minimap={minimap}
+                                grid={grid}
+                              />
+                            </KanbanTasks>
+                            {!visible.nodes.length && !walk.items.length && !replies.items.length && (
+                              <div className="plot-message">
+                                <Icon name="network" />
+                                <h2>{data.nodes.length ? tr('没有匹配的笔记') : tr('还没有已索引的笔记')}</h2>
+                                {!!data.nodes.length && <Button onClick={() => (hasFilter ? clear() : chooseFolder(''))}>{tr('清除筛选')}</Button>}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </section>
+                    </div>
                   </div>
 
                   {canvasDrawer && (
@@ -1725,7 +1769,7 @@ function Workspace() {
             nodes={cards}
             edges={data.edges}
             openPaths={new Set(walk.items.filter(c => !c.minimized).map(c => c.path))}
-            onOpen={(target, from) => { setMenu(null); setMode('canvas'); walk.open(target, from); closeDrawer() }}
+            onOpen={(target, from) => { setMenu(null); if (mode !== 'canvas') setMode('workspace'); walk.open(target, from); closeDrawer() }}
             close={() => { setRelationAnchorOverride(''); setDialog(null) }}
           />
         )}
@@ -1738,7 +1782,7 @@ function Workspace() {
             openPaths={new Set(walk.items.filter(c => !c.minimized).map(c => c.path))}
             revision={revision}
             onOpen={(target, keepOpen) => {
-              setMenu(null); setMode('canvas'); walk.open(target); if (!keepOpen) closeDrawer()
+              setMenu(null); if (mode !== 'canvas') setMode('workspace'); walk.open(target); if (!keepOpen) closeDrawer()
             }}
             onInspectRelations={target => { setRelationAnchorOverride(target); setDialog('relations') }}
             onBoard={openBoard}
@@ -1767,7 +1811,7 @@ function Workspace() {
             items={walk.items}
             activePath={walk.active || ''}
             nodes={cards}
-            onFocus={path => { setMenu(null); setMode('canvas'); walk.locate(path); closeDrawer() }}
+            onFocus={path => { setMenu(null); if (mode !== 'canvas') setMode('workspace'); walk.locate(path); closeDrawer() }}
             onDelete={path => walk.close(path)}
             onToggleMinimize={card => (card.minimized ? walk.locate(card.path) : walk.minimize(card.path))}
             onInspectRelations={target => { setRelationAnchorOverride(target); setDialog('relations') }}
@@ -1800,7 +1844,7 @@ function Workspace() {
           />
         )}
         {dialog === 'search' && (
-          <Search
+          <CommandPalette
             key={searchView ? 'view:' + searchView.name : `tag:${searchTag}:${searchExpand}:${searchMode}:${searchTextMode || ''}`}
             initialTag={searchTag}
             initialView={searchView}
@@ -1814,7 +1858,7 @@ function Workspace() {
             workflowBanner={workflowBanner}
             board={board}
             chooseWorkspace={hit => {
-              if (hit.kind === 'group') { selectGroup(hit.id); setMode('canvas') }
+              if (hit.kind === 'group') { selectGroup(hit.id); setMode('workspace') }
               if (hit.kind === 'terminal') {
                 setMode('canvas')
                 canvasTerminals.restore(hit.id)

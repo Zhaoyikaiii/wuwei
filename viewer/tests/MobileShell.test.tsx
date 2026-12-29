@@ -149,11 +149,22 @@ test('narrow vault starts with all sessions, filters counts by machine, and keep
   expect(el('.mobile-row').textContent).not.toContain('ykmac-mini/ykmac-mini')
   expect(el('.mobile-row').textContent).toContain('Confirm package upload')
   await click('.mobile-switch button','通知')
+  expect(el('.mdeck-filters')).toBeNull()
   expect(el('.mobile-row').dataset.unread).toBe('true')
+  expect(el('.mobile-row').getAttribute('aria-description')).toBe('未读')
   expect(document.body.textContent).not.toContain('开启浏览器通知')
   await click('.mobile-switch button','全部标为已读')
+  expect(el('.mobile-row').hasAttribute('aria-description')).toBe(false)
   expect(el('.mobile-switch .ui-seg-count')).toBeNull()
   expect(JSON.parse(localStorage.getItem('wuwei.inbox.v1./work')!).events[0].read).toBe(true)
+})
+
+test('an empty session list has one creation action and no status filters', async () => {
+  items = []
+  await render()
+  expect(document.body.textContent).toContain('暂无 Herdr 会话')
+  expect(buttons('button[aria-label="新建会话"]')).toHaveLength(1)
+  expect(el('.mdeck-filters')).toBeNull()
 })
 
 test('mobile spotlight highlights blocked runs, folds extras, and never fires permission keys from home', async () => {
@@ -441,6 +452,46 @@ test('task link embeds ProjectHub without moving focus, and opens task notes in 
   expect(document.querySelector('textarea')?.value).toBe('Keep my plan')
 })
 
+test('mobile notes follow the shared group and write closures without loading the graph', async () => {
+  const original = window.fetch
+  const card = (path: string) => ({path, x:0, y:0, w:320, h:400})
+  const shared = {version:1,selected:'books',groups:[
+    {id:'books',name:'Books',color:0,items:[card('other.md'),card('guide.md')],active:'guide.md',hops:[],snapshots:[]},
+    {id:'plans',name:'Plans',color:1,items:[card('plan.md')],active:'plan.md',hops:[],snapshots:[]},
+  ]}
+  const writes: string[] = []
+  let hash = 'first'
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url !== '/api/workspace/portable') return original(url, init)
+    const body = JSON.parse(String(init.body))
+    if (body.content) {
+      writes.push(body.expected_hash)
+      Object.assign(shared, JSON.parse(body.content))
+      hash += '-saved'
+    }
+    return Response.json({content:JSON.stringify(shared),content_hash:hash})
+  })
+  await render('/?view=notes')
+  await tick()
+  expect(el('.mdeck-open-row [aria-current]').textContent).toContain('guide')
+  expect(el('.mdeck-group-head').textContent).toContain('Books')
+  await click('.mdeck-open-row [aria-label="关闭 guide"]')
+  expect(shared.groups[0].items.map(c => c.path)).toEqual(['other.md'])
+  expect(writes).toEqual(['first'])
+  shared.selected = 'plans'
+  hash = 'remote'
+  await tick(4100)
+  await tick()
+  expect(el('.mdeck-group-head').textContent).toContain('Plans')
+  expect(el('.mdeck-open-row [aria-current]').textContent).toContain('plan')
+  expect(writes).toEqual(['first'])
+  await click('.mdeck-group-head .ui-selc__trigger')
+  await click('.ui-selc__option', 'Books')
+  expect(writes).toEqual(['first', 'remote'])
+  expect(shared.selected).toBe('books')
+  expect(requests).not.toContain('/api/graph')
+})
+
 test('notes use a bounded search and return from Markdown to the same search', async () => {
   await render()
   await click('.mobile-tabs button','笔记')
@@ -461,9 +512,12 @@ test('notes use a bounded search and return from Markdown to the same search', a
   expect(requests).not.toContain('/api/graph')
 })
 
-test('canvas mode is per tab and the responsive boundary still follows viewport changes', async () => {
+test('the full workspace opens in tabs and canvas is an optional view', async () => {
   await render()
-  await click('.mobile-canvas')
+  await click('.mobile-workspace')
+  expect(el('.tab-workspace')).toBeTruthy()
+  expect(el('.global-plot')).toBeNull()
+  await click('.tw-heading button', '无限画布')
   expect(el('.global-plot')).toBeTruthy()
   expect(sessionStorage.getItem('wuwei.mobile.canvas')).toBe('1')
   await click('.mobile-return')
@@ -1069,8 +1123,8 @@ test('Android uses the notification worker and taps open the feed from another t
     await tick(4100)
     await tick()
     expect(showNotification).toHaveBeenCalledOnce()
-    await click('.mobile-canvas')
-    expect(el('.global-plot')).toBeTruthy()
+    await click('.mobile-workspace')
+    expect(el('.tab-workspace')).toBeTruthy()
     await act(async () => { worker.dispatchEvent(new MessageEvent('message',{data:'wuwei:open-inbox'})) })
     await tick()
     expect(el('.mobile-switch [aria-checked=true]').textContent).toContain('通知')
@@ -1447,9 +1501,9 @@ test('tool rows fold when completed and can reopen with redacted input and resul
   const first = el('.console-toggle')
   expect(first.getAttribute('aria-expanded')).toBe('false')
   expect(getComputedStyle(first).fontVariantNumeric).toBe('tabular-nums')
-  expect(buttons('.call-name').map(b => b.textContent)).toEqual(['exec_command', 'Read', 'Grep', 'apply_patch'])
-  expect(first.querySelector('.call-name')?.textContent).toBe('exec_command')
-  expect(first.textContent).toContain('go test ./...1.2s')
+  expect(buttons('.call-name').map(b => b.textContent)).toEqual(['Read', 'Grep', 'apply_patch'])
+  expect(first.textContent).toContain('运行 Go 测试1.2s')
+  expect(first.textContent).not.toContain('go test')
   expect(el('.console-call[data-tone=active]').textContent).toContain('src/App.tsx…')
   expect(el('.console-call:last-child .console-duration').textContent).toBe('446ms')
   expect(el('.mobile-controls .console-latest span').textContent).toBe('R src/App.tsx')
@@ -1457,7 +1511,8 @@ test('tool rows fold when completed and can reopen with redacted input and resul
   expect(el('.console-call[data-tone=error] .console-error').textContent).toBe('permission denied •••')
   expect(el('.mobile-thread').textContent).not.toContain('second line')
   expect(el('.execution-events')).toBeNull()
-  await click('.console-toggle', 'go test')
+  await click('.console-toggle', '运行 Go 测试')
+  expect(el('.console-detail .call-actions').textContent).toContain('exec_command')
   expect(el('.console-detail time').textContent).toBe(activityTime(2000))
   expect(el('.console-detail').textContent).toContain('命令')
   expect(el('.console-detail pre').textContent).toBe('go test ./...')
@@ -1473,7 +1528,7 @@ test('tool rows fold when completed and can reopen with redacted input and resul
     await tick(1900)
     expect(el('.console-copy').textContent).toBe('复制')
   } finally { Reflect.deleteProperty(navigator, 'clipboard') }
-  await click('.console-toggle', 'go test')
+  await click('.console-toggle', '运行 Go 测试')
   expect(el('.console-detail').closest('[inert]')).toBeTruthy()
   await tick(220)
   expect(el('.console-detail')).toBeNull()
@@ -1518,7 +1573,7 @@ test('bare hooks fold across idle flips within a turn and link to the read-only 
   await render()
   await click('.mobile-row','Review release')
   expect(buttons('.console-turn').map(b => b.textContent)).toEqual(
-    ['turn 3 · ' + activityTime(1000).slice(0,5), 'turn 4 · ' + activityTime(111000).slice(0,5)])
+    ['第 3 轮 · ' + activityTime(1000).slice(0,5), '第 4 轮 · ' + activityTime(111000).slice(0,5)])
   expect(el('.mobile-thread').textContent).not.toMatch(/工作中|空闲|调用完成|开始调用/)
   expect(buttons('.console-fold')).toHaveLength(1)
   expect(el('.console-fold').textContent).toBe('2 × exec · 1m 48s · 查看终端 →')
@@ -1546,10 +1601,12 @@ test('agy shows only the current command as active, with terse file, web and tas
   ]
   await render()
   await click('.mobile-row','Review release')
-  expect(buttons('.call-name').map(b => b.textContent)).toEqual(['view_file','write_to_file','web_search','manage_task','run_command'])
+  expect(buttons('.call-name').map(b => b.textContent)).toEqual(['view_file','write_to_file','web_search','manage_task'])
   expect(buttons('.console-duration').map(b => b.textContent)).toEqual(['','14.0s','40.5s','','…'])
   expect(buttons('.console-call[data-tone=active]')).toHaveLength(1)
-  expect(el('.console-call[data-tone=active] .console-summary').textContent).toBe('git status --short')
+  expect(el('.console-call[data-tone=active] .console-action').textContent).toBe('执行中… 检查 Git 工作区状态')
+  await click('.console-toggle', '检查 Git 工作区状态')
+  expect(el('.console-detail pre').textContent).toBe('git status --short')
   expect(el('.console-activity').textContent).toContain('2 refs')
 })
 
@@ -1571,7 +1628,7 @@ test('adjacent turns share one live reply and never append the opening prompt as
   await render()
   await click('.mobile-row','Review release')
   expect(buttons('.console-turn')).toHaveLength(1)
-  expect(el('.console-turn').textContent).toContain('turn 84')
+  expect(el('.console-turn').textContent).toContain('第 84 轮')
   expect(buttons('.console-event')).toHaveLength(1)
   expect(el('.console-event strong').textContent).toBe('已部署')
   expect(el('.console-event a').getAttribute('href')).toBe('https://example.org/')
@@ -1583,11 +1640,11 @@ test('adjacent turns share one live reply and never append the opening prompt as
   expect(el('.console-event button').getAttribute('aria-expanded')).toBe('false')
   expect(document.activeElement).toBe(el('.console-event button'))
   expect(el('.mobile-thread').textContent).not.toContain(items[1].message)
-  expect(el('.console-latest span').textContent).toBe("$ node --input-type=module <<'NODE'")
+  expect(el('.console-latest span').textContent).toBe('Capture screenshots')
   expect(el('.console-latest small').textContent).toBe('运行中')
-  await click('.console-toggle', 'node')
+  await click('.console-toggle', 'Capture screenshots')
   await loadMobileStyles()
-  expect(el('.console-summary').textContent).toBe('Capture screenshots')
+  expect(el('.console-action').textContent).toContain('Capture screenshots')
   expect(el('.console-detail pre').textContent).toBe(command)
   expect(getComputedStyle(el('.console-detail pre')).whiteSpace).toBe('pre-wrap')
   expect(el('.console-detail pre .hljs-keyword').textContent).toBe('import')
@@ -1711,7 +1768,7 @@ test('keyboard viewport tracks height and offset while the dialog is open and de
   expect(dialog.style.getPropertyValue('--vv-height')).toBe('')
 })
 
-test('desktop HerdrActivity keeps its grouped timeline, original labels and duration formatting', async () => {
+test('desktop HerdrActivity keeps its grouped timeline, command details and duration formatting', async () => {
   execution.events = [{kind:'status', state:'working', at:1000, turn:3},
     {kind:'tool', title:'exec', state:'completed', at:1200}, {kind:'tool', title:'exec', state:'completed', at:1500}]
   execution.tools = [{name:'run_command', state:'completed', started_ms:2000, completed_ms:2446, summary:'git status'}]
@@ -1719,8 +1776,10 @@ test('desktop HerdrActivity keeps its grouped timeline, original labels and dura
   expect(buttons('.execution-events li')).toHaveLength(4)
   expect(el('.execution-events').textContent).toContain('工作中')
   expect(el('.execution-events').textContent).toContain('exec 调用完成')
-  expect(el('.execution-events .console-toggle').textContent).toContain('run_command')
-  expect(el('.execution-events .console-toggle').textContent).toContain('git status')
+  expect(el('.execution-events .console-toggle').textContent).toBe('检查 Git 工作区状态446ms')
+  await click('.execution-events .console-toggle')
+  expect(el('.console-detail .call-actions').textContent).toContain('run_command')
+  expect(el('.console-detail pre').textContent).toBe('git status')
   expect(el('.console-activity')).toBeNull()
   await click('.herdr-activity-toggle')
   expect(el('.execution-events')).toBeNull()

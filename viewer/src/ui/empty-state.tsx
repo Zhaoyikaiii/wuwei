@@ -87,8 +87,8 @@ const css = /* css */ `
   --ui-estc-title: var(--aui-ink);
   --ui-estc-text: var(--aui-muted);
   --ui-estc-icon: var(--aui-muted);
-  --ui-estc-tile: var(--aui-subtle);
-  --ui-estc-frame: var(--aui-subtle);
+  --ui-estc-tile: var(--aui-row-hover);
+  --ui-estc-frame: var(--aui-row-hover);
 
   display: flex;
   flex-direction: column;
@@ -98,9 +98,9 @@ const css = /* css */ `
   padding: 20px 16px;
   border-radius: var(--aui-radius-lg);
   background: var(--ui-estc-frame);
-  box-shadow: var(--aui-shadow-inset);
+  outline: 1px solid var(--aui-border-strong);
   font-family: var(--aui-font);
-  font-size: 13px;
+  font-size: var(--aui-text-sm);
   line-height: 20px;
   text-align: center;
   -webkit-font-smoothing: antialiased;
@@ -109,7 +109,7 @@ const css = /* css */ `
 .ui-estc[data-bare] {
   padding: 0;
   background: none;
-  box-shadow: none;
+  outline: none;
 }
 /* tall: fills its parent's height, the content in the middle */
 .ui-estc[data-tall] {

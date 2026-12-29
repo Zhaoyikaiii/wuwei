@@ -146,11 +146,11 @@ const css = /* css */ `
   height: var(--h);
   margin: 0;
   padding: 0 var(--pad);
-  border-radius: var(--aui-radius-sm);
+  border-radius: var(--aui-radius);
   background: var(--ui-kbdc-bg);
-  box-shadow: var(--aui-shadow-inset);
+  outline: 1px solid var(--aui-border-strong);
   font-family: var(--aui-font);
-  font-size: 10.5px;
+  font-size: var(--aui-text-xs);
   font-weight: 500;
   font-style: normal;
   line-height: 1;
@@ -164,8 +164,8 @@ const css = /* css */ `
 .ui-kbdc[data-size="md"] {
   --h: 20px;
   --pad: 5px;
-  border-radius: var(--aui-radius-sm);
-  font-size: 12px;
+  border-radius: var(--aui-radius);
+  font-size: var(--aui-text-xs);
 }
 
 /* A combo sits in one chip: ⌘K close together, "Ctrl K" with a small space – left to right even in RTL text, like

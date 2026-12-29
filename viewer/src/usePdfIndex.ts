@@ -1,5 +1,6 @@
 import {useQuery} from '@tanstack/react-query'
 import {errorText, pdfBytes, pdfIndex} from './api'
+import {loadPdfRuntime, pdfAssets} from './pdfRuntime'
 import {tr} from './i18n'
 import type {PDFJob} from './mygo'
 
@@ -7,7 +8,8 @@ type Batch = {pages: string[]; complete: boolean; failed: number; error?: string
 
 type LocalIndex = {extract(from:number, budget:number):Batch; close():void}
 
-function extract(worker: Worker, from: number, signal: AbortSignal, bytes?: Uint8Array) {
+type PdfRuntime = Awaited<ReturnType<typeof loadPdfRuntime>>
+function extract(worker: Worker, from: number, signal: AbortSignal, bytes?: Uint8Array, runtime?: PdfRuntime) {
   return new Promise<Batch | undefined>((resolve, reject) => {
     signal.throwIfAborted()
     const abort = () => { cleanup(); reject(signal.reason) }
@@ -24,24 +26,28 @@ function extract(worker: Worker, from: number, signal: AbortSignal, bytes?: Uint
       if (data.error) reject(Error(data.error))
       else resolve(data)
     }
-    worker.postMessage({bytes, from}, bytes ? [bytes.buffer] : [])
+    try { worker.postMessage({bytes, from, runtime}, bytes ? [bytes.buffer] : []) }
+    catch { cleanup(); resolve(undefined) } // Some WebViews cannot clone a compiled module.
   })
 }
 
 type Extractor = {url: URL; worker?: Worker | null}
 
 async function indexBook(root: string, job: PDFJob, signal: AbortSignal, engine: Extractor) {
-  let bytes: Uint8Array | undefined = await pdfBytes(root, job.path, signal)
+  const [file, runtime] = await Promise.all([pdfBytes(root, job.path, signal), loadPdfRuntime()])
+  let bytes: Uint8Array | undefined = file
   let local: LocalIndex | undefined
+  let initialize = false
   if (engine.worker === undefined) {
-    try { engine.worker = new Worker(engine.url, {type:'module'}) }
+    try { engine.worker = new Worker(engine.url, {type:'module'}); initialize = true }
     catch { engine.worker = null } // This WebView blocks module workers.
   }
   try {
     let from = job.from, failed = 0
     for (;;) {
       signal.throwIfAborted()
-      let batch = engine.worker && await extract(engine.worker, from, signal, bytes)
+      let batch = engine.worker && await extract(engine.worker, from, signal, bytes, initialize ? runtime : undefined)
+      initialize = false
       if (!batch) {
         // If startup failed after transferring the buffer, read a fresh copy.
         // Yield between short batches in webviews without worker support.
@@ -49,7 +55,7 @@ async function indexBook(root: string, job: PDFJob, signal: AbortSignal, engine:
           engine.worker?.terminate()
           engine.worker = null
           const {openIndex} = await import(engine.url.href)
-          local = await openIndex(bytes?.length ? bytes : await pdfBytes(root,job.path,signal)) as LocalIndex
+          local = await openIndex(bytes?.length ? bytes : await pdfBytes(root,job.path,signal), runtime) as LocalIndex
         }
         await new Promise(resolve => setTimeout(resolve, 0))
         signal.throwIfAborted()
@@ -73,7 +79,7 @@ export function usePdfIndex(root: string) {
       const {jobs} = await pdfIndex(root,{action:'scan'},signal)
       const errors: string[] = []
       // Keep one WASM runtime and font bundle per scan, not one per file.
-      const engine: Extractor = {url:new URL('assets/darkline/index.worker.js', document.baseURI)}
+      const engine: Extractor = {url:new URL(pdfAssets + 'index.worker.js', document.baseURI)}
       try {
         for (const job of jobs ?? []) {
           signal.throwIfAborted()

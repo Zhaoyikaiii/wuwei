@@ -184,7 +184,7 @@ export function SchemaGraph({overview, selection, onSelect}: {
               <path d="M0 1.5L9 5L0 8.5L2 5Z" fill="currentColor" />
             </marker>
             <marker id="schema-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0 1.5L9 5L0 8.5L2 5Z" fill="var(--aui-accent)" />
+              <path d="M0 1.5L9 5L0 8.5L2 5Z" fill="var(--aui-ink)" />
             </marker>
           </defs>
           {layout.edges.map(edge => {

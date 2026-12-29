@@ -27,7 +27,7 @@ async function openVault() {
   await act(async () => { await vi.advanceTimersByTimeAsync(32) })
 }
 const board = () => document.querySelector<HTMLButtonElement>(`button[aria-label="${tr('打开默认看板')}"]`)!
-const navButton = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('.nav-sidebar .nav-item')).find(b => b.textContent?.includes(label))!
+const navButton = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('.nav-sidebar .nav-item')).find(b => (b.ariaLabel || b.textContent)?.includes(label))!
 
 beforeEach(async () => {
   vi.useFakeTimers()
@@ -89,12 +89,37 @@ test('the welcome screen exposes settings until a vault opens into the Agent-Fir
   expect(document.querySelector('.mw-avatar, .status-bar')).toBeNull()
   expect(document.querySelector('.mw-switch')).not.toBeNull()
   expect(document.querySelectorAll('.personal-top')).toHaveLength(0)
-  expect(document.querySelectorAll('.nav-section .nav-item')).toHaveLength(6)
+  expect(document.querySelectorAll('.nav-section .nav-item')).toHaveLength(5)
+})
+
+test('settings returns to the welcome form without a vault', async () => {
+  await act(async () => navButton(tr('设置')).click())
+  expect(document.querySelector('.settings-page')).not.toBeNull()
+  await act(async () => navButton(tr('返回')).click())
+  expect(document.querySelector('.vault-open input')).not.toBeNull()
+})
+
+test('search has one entry in the sidebar and remains available when collapsed', async () => {
+  await openVault()
+  await act(async () => navButton(tr('设置')).click())
+  expect(document.querySelector('.stage-bar, .stage-subtitle')).toBeNull()
+  expect(document.querySelectorAll('.nav-search-btn')).toHaveLength(1)
+  const toggle = document.querySelector<HTMLButtonElement>('.nav-brand-row button')!
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(document.querySelectorAll('.nav-section .nav-item')).toHaveLength(5)
+  expect(navButton(tr('工作区')).textContent).toBe(tr('工作区'))
+  const search = document.querySelector<HTMLButtonElement>(`.nav-sidebar button[aria-label="${tr('搜索与命令')}"]`)!
+  await act(async () => search.click())
+  expect(document.querySelector('.search-modal')).not.toBeNull()
+  await act(async () => toggle.click())
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
 })
 
 test('switching to canvas enables board and inbox shortcuts in an empty vault', async () => {
   await openVault()
-  await act(async () => { navButton(tr('无限画布')).click() })
+  await act(async () => { navButton(tr('工作区')).click() })
+  expect(document.querySelector('.tab-workspace')).not.toBeNull()
+  await act(async () => Array.from(document.querySelectorAll<HTMLButtonElement>('.tw-heading button')).find(b => b.textContent===tr('无限画布'))!.click())
   expect(board().dataset.active).toBe('false')
   await press('KeyG')
   await press('KeyB')

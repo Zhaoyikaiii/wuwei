@@ -27,7 +27,7 @@ test('the locked dependency graph stays free of banned UI packages, including al
 test('the shared UI components and global design tokens pass the strict audit', () => {
   const cwd = fileURLToPath(new URL('../', import.meta.url))
   const result = spawnSync(process.execPath, ['scripts/ui-slop-lint.mjs', 'src/ui', 'src/styles/tokens.css',
-    'src/styles/globals.css', 'src/styles/primitives.css', 'package.json'], {cwd, encoding: 'utf8'})
+    'src/styles/reset.css', 'src/styles/primitives.css', 'package.json'], {cwd, encoding: 'utf8'})
   assert.equal(result.status, 0, result.stderr || result.stdout)
 })
 

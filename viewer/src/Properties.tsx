@@ -1,3 +1,4 @@
+import {PropRow} from './ui/prop-row'
 import {PathLabel} from './ui/path-label'
 import {tr} from './i18n.ts'
 import {useId, useMemo, useState, useRef, useEffect} from 'react'
@@ -82,7 +83,8 @@ export function Field({name, value, change, entity = '', notePath = '', required
   )
 }
 
-export function Properties({content, entity = '', notePath = '', change}: {
+export function Properties({content, entity = '', notePath = '', change, compact}: {
+  compact?: boolean
   content: string; entity?: string; notePath?: string; change?: (next: string) => void
 }) {
   const {schema, info, setIssue} = useDesk(), fieldList = useId(), source = frontmatter(content).source
@@ -91,22 +93,26 @@ export function Properties({content, entity = '', notePath = '', change}: {
     catch (e) { return {error: errorText(e)} }
   }, [source])
   const [name, setName] = useState('')
+  const [focused, setFocused] = useState('')
   if (!parsed.fields) return <p className="inline-error">{parsed.error}</p>
   const fields = parsed.fields
+  const entries = Object.entries(fields).filter(([key, value]) => !compact || key === focused ||
+    (value != null && (typeof value !== 'string' || value.trim()) && (typeof value !== 'object' || Object.keys(value).length)))
+  if (compact && !entries.length) return null
   const options = [...new Set([...allPropertyKeys(schema), ...(schema.relations || []).map((r) => r.name), ...(schema.keys || []), ...info.relations, 'tags', 'aliases'])].filter((k) => !Object.hasOwn(fields, k))
   const update = (key: string, val: unknown) => { try { change?.(updateField(content, key, val)) } catch (e) { setIssue(errorText(e)) } }
   return (
-    <div className="properties">
-      {Object.entries(fields).map(([key, value]) => (
-        <div key={key} className="property-row">
-          <span title={key}>{key}</span>
+    <div className="properties" data-compact={compact}
+      onFocus={e => setFocused(e.target.getAttribute('aria-label') || '')} onBlur={() => setFocused('')}>
+      {entries.map(([key, value]) => (
+        <PropRow key={key} label={key} actions={change && !compact &&
+          <button type="button" className="icon-button row-actions" aria-label={tr('移除 {0}', key)} onClick={() => update(key, undefined)}><Icon name="close" /></button>}>
           {change && (!value || typeof value !== 'object' || (Array.isArray(value) && value.every((v) => typeof v === 'string')))
             ? <Field name={key} entity={entity} notePath={notePath} value={value} change={(v) => update(key, v)} />
             : <code>{typeof value === 'string' ? value : JSON.stringify(value)}</code>}
-          {change && <button type="button" className="icon-button row-actions" aria-label={tr('移除 {0}', key)} onClick={() => update(key, undefined)}><Icon name="close" /></button>}
-        </div>
+        </PropRow>
       ))}
-      {change && (
+      {change && !compact && (
         <div className="property-row">
           <span>{tr('添加属性')}</span>
           <input aria-label={tr('属性名称')} placeholder={tr('选择或输入名称')} list={fieldList} value={name} onChange={(e) => setName(e.target.value)} />

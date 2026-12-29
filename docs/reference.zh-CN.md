@@ -210,11 +210,13 @@ Wuwei 内置可自定义的 Neovim 风格键位体系、实时 **which-key** 提
 
 打开或切换知识库时，Wuwei 会对仓库根目录的当前跟踪分支执行快进拉取。分支分叉或本地改动阻止更新时，在状态栏重试或打开 Git 面板处理。没有上游的知识库跳过拉取。
 
-在「工作区历史 → 跨设备」选择「写入知识库」单次保存，或勾选「本机自动写入」。勾选后立即保存，后续变更静置 5 秒后写入，正常关闭桌面或切库前再检查一次。浏览器按标签页启用。自动写入不执行 Git 提交。
+Wuwei 默认开启「自动同步工作区」。打开或关闭卡片、切换工作组后立即写入 `.wuwei/workspace.json`。拖动卡片、缩放画布或滚动阅读后，稍作停顿再写入。关闭最后一张卡片会保存空工作组，笔记文件和命名快照仍保留。
 
-将 `.wuwei/workspace.json` 纳入 Git 同步范围。打开知识库或点击「拉取并刷新」时，Wuwei 在 Git 拉取成功后直接使用文件中的工作组、活动卡片、阅读位置和画布视角。即使本机有同名组，也按文件中的布局打开。本机原有卡片布局保留在恢复快照中。文件不存在时使用本机记录。终端和启动配置仍由各设备管理。
+电脑和手机访问同一台服务器上的同一知识库时，前台页面每 4 秒检查一次共享布局。回到前台或打开手机的「笔记」页时也会检查。有未保存的草稿时暂缓载入远端布局。手机可以直接打开 `/?view=notes` 查看当前工作组、当前笔记和已打开的卡片。点击笔记可继续阅读，返回列表会保留卡片，点击卡片旁的关闭按钮会在各端关闭它。
 
-桌面版对已用分支配置 `wuweiPushOnClose` 指定当前上游的知识库默认开启自动写入，可在「跨设备」关闭。其他设备可在「跨设备」开启本机自动写入。
+在「工作区历史 → 跨设备」可关闭自动同步，浏览器按标签页记住选择。选择「写入知识库」可单次保存，选择「拉取并刷新」可重新载入文件中的工作组、活动卡片、阅读位置和画布视角。原有卡片布局保留在本机恢复快照中。文件不存在时使用本机记录。离开页面时会尝试保存待写入的更改，断网或布局较大时可能无法在关闭前完成。
+
+使用不同的本地知识库副本时，需要将 `.wuwei/workspace.json` 纳入 Git 同步范围。自动同步工作区不会执行 Git 提交或推送。远端改动到达本地副本后，Wuwei 会自动载入。
 
 文件记录当前组、活动和归档工作组、归档时间、笔记相对路径、固定状态、位置尺寸、标签、连线、活动卡片、画布视角、阅读位置、命名快照和任务清单。只记录保存时仍在组内的卡片，更早的布局可从命名快照恢复。文件中已保存的主题、阅读偏好和快捷键会随工作区一起应用。组名和任务正文会进入 Git，请勿填写凭据。笔记正文保存在原文件里，私有路径、终端、启动配置、访问历史和草稿不写入工作区文件。同步前请更新各设备的 Wuwei。
 
@@ -989,7 +991,8 @@ flowchart TD
 | `POST /api/agent/policy`、`POST /api/agent/permission` | 设置会话权限策略或回应 ACP 授权请求。 |
 | `GET /api/agent/herdr`、`POST /api/agent/herdr/focus` | 列出活跃终端、聚焦或预览终端。启动会话时用 `terminal` 指定要连接的终端地址。 |
 | `GET /api/agent/herdr/inbox` | 列出各机器的终端。保留选中行的快照，供观察和发送输入时使用。 |
-| `GET /api/personal/execution?id=…&replies=1` | 读取会话动态。可选的 `replies=1` 会带上主机上报的近期助手回复。`tools` 列出最近最多 40 次工具调用的状态、时间及脱敏后的参数和输出预览。`tools_issue` 说明详情不可用的原因（`unidentified`、`ambiguous`、`missing` 或 `reader`）。 |
+| `GET /api/personal/config` | 读取个人助手配置。`local_bot_clis` 按工具名标记服务端能否找到对应的可执行文件。此检测不检查登录状态。 |
+| `GET /api/personal/execution?id=…&replies=1` | 读取会话动态。传入 `replies=1` 时，`replies` 包含主机上报的近期助手回复，以及可用时从已核实的 Codex 会话补充的最多 12 条公开进度说明。`tools` 列出最近最多 40 次工具调用的状态、时间及脱敏后的参数和输出预览。`tools_issue` 说明详情不可用的原因（`unidentified`、`ambiguous`、`missing` 或 `reader`）。 |
 | `GET /api/agent/herdr/watch` | 将收件箱选中行的 `terminal.address`、`terminal.pid` 和 `created_ms` 分别作为 `terminal`、`pid` 和 `created_ms` 传入，缺失的数值填零。只读 SSE 流先发送含 `cols` 和 `rows` 的 JSON 帧，随后用 `data` 传递 Base64 数据。收到 `ended` 或断开时关闭流，重新连接前刷新会话。 |
 | `POST /api/agent/herdr/keys` | 从收件箱操作时，传入 `terminal` 地址和 `instance` 快照（`pid`、`created_ms`、`turn`、`status`、`group_id`、`vault`、`kind`、`message`）。另传非空白的 `text`（必须带 `instance`，按原文粘贴并回车提交）或 `keys` 数组（如 `["esc"]`），二选一。终端实例或提示已变化时，请刷新并核对后再试。 |
 | `POST /api/agent/herdr/watch` | 传入 `card_id`、`generation`、每次连接唯一的 `watch_id` 和 `action`。先 `open`，再依次 `read`，最后 `close`。按返回的 `cols` 和 `rows` 创建终端，依次写入 Base64 解码后的 `data`。空帧继续读，`ended` 表示结束。共享事件流只传递 Herdr 会话状态。默认只读。尺寸帧带有 `can_control: true` 时，可用新的 ID 和 `control: true`、`cols`、`rows` 重新 `open` 接管同一终端。接管期间可按顺序发送 `input`（Base64 编码的 `data`，解码后每次最多 32 KiB）和 `resize`（`cols`、`rows`）。`close` 仅断开连接。 |

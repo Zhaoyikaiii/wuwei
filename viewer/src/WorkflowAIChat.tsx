@@ -47,7 +47,7 @@ function WorkflowMsg({msg, providerLabel, retry}: {msg: AgentMessage; providerLa
       ? {path: 'WorkflowAI.md', title: '', content: /^\uFEFF?---[ \t]*\r?\n/.test(msg.text) ? '\n' + msg.text : msg.text, content_hash: '', links: [], headings: []}
       : null
   ), [msg.role, msg.text])
-  if (msg.role === 'user') return <div className="agent-msg user"><div className="agent-bubble">{msg.text}</div></div>
+  if (msg.role === 'user') return <div className="agent-msg user">{msg.text}</div>
   return <div className="agent-msg assistant">
     <AgentTools tools={msg.tools} retry={retry}/>
     {doc ? <div className="agent-markdown"><Reading doc={doc} open={() => {}} messageLink={() => undefined} /></div> : !msg.done && !msg.error ? <div className="agent-typing">{tr('正在处理…')}</div> : null}

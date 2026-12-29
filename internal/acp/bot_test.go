@@ -11,7 +11,12 @@ func TestMachineBotUsesSelectedPeer(t *testing.T) {
 		t.Fatal("offline machine should not use this host")
 	}
 	key := pairEventDevice(t, hub, "box")
-	box := dialEventClient(t, hub, key)
+	legacy := dialEventClient(t, hub, key, "host.tools")
+	if _, err := hub.BotRunner("box", "codex", "", Config{}); err == nil || err.Error() != "请升级目标机器的 wuwei-hostd 后使用 Personal Bot" {
+		t.Fatalf("expected an upgrade prompt before sending anything to a legacy client, got %v", err)
+	}
+	legacy.close()
+	box := dialEventClient(t, hub, key, "host.bot")
 	run, err := hub.BotRunner("box", "claude", "sonnet", Config{})
 	if err != nil {
 		t.Fatal(err)

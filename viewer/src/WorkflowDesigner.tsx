@@ -1,11 +1,11 @@
-import {useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent} from 'react'
+import {useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent} from 'react'
 import {TraceWaterfall} from './TraceWaterfall'
 import {defaultKeymap, history, historyKeymap, indentWithTab} from '@codemirror/commands'
 import {yaml as yamlLang} from '@codemirror/lang-yaml'
 import {editorHighlight} from './editorHighlight.ts'
 import {Compartment, EditorState} from '@codemirror/state'
 import {EditorView, highlightActiveLine, keymap, lineNumbers} from '@codemirror/view'
-import {copyText, errorText, readStorage, workflowApi} from './api'
+import {copyText, errorText, workflowApi} from './api'
 import {useDesk} from './desk'
 import {Icon} from './Icon'
 import {tr} from './i18n.ts'
@@ -15,9 +15,9 @@ import {WorkflowInspector, entities, Field, relations, values} from './WorkflowI
 import {useWorkflowApprovalRecords, useWorkflowRoot, useWorkflowSnapshot} from './WorkflowControls'
 import {WorkflowRunsView} from './WorkflowRunsView'
 import {
-  buildTraces, buildWorkflowAIPrompt, clampWindowFrame, copyPositions, defaultWindowFrame, describeCron, describeRun, dragWindowFrame, duplicateFlow,
-  formatUpcomingRun, freshID, hasTrigger, ids, placeBlock, readDraft, removeNode, resizeWindowFrame, start, toFlow, writeDraft,
-  type Block, type Draft, type Flow, type Position, type ResizeEdge, type WindowFrame, type WorkflowTrace, type WorkflowFocusRequest,
+  buildTraces, buildWorkflowAIPrompt, copyPositions, describeCron, describeRun, duplicateFlow,
+  formatUpcomingRun, freshID, hasTrigger, ids, placeBlock, readDraft, removeNode, start, toFlow, writeDraft,
+  type Block, type Draft, type Flow, type Position, type WorkflowTrace, type WorkflowFocusRequest,
 } from './workflows'
 import type {ScheduledJob, WorkflowPlan, WorkflowRecord, WorkflowSimulation, WorkflowView} from './mygo'
 
@@ -25,29 +25,7 @@ type LocateAction = (record: WorkflowRecord) => (() => void) | undefined
 
 const setupBlocks: Block[] = ['trigger', 'guard']
 const actionBlocks: Block[] = ['scaffold', 'set_property', 'agent_prompt']
-const windowStorageKey = 'wuwei.workflow.window'
-const resizeEdges: ResizeEdge[] = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']
-
 const yamlReadOnly = new Compartment()
-
-function boundsOf(el: HTMLElement | null) {
-  const parent = el?.parentElement
-  return parent && parent.clientWidth > 0 && parent.clientHeight > 0
-    ? {w: parent.clientWidth, h: parent.clientHeight}
-    : {w: window.innerWidth, h: Math.max(360, window.innerHeight - 104)}
-}
-
-function initialWindowFrame(bw = window.innerWidth, bh = Math.max(360, window.innerHeight - 104)): WindowFrame {
-  const saved = readStorage<Partial<WindowFrame> | null>(windowStorageKey, null)
-  if (saved && typeof saved.x === 'number' && typeof saved.y === 'number' && typeof saved.w === 'number' && typeof saved.h === 'number') {
-    return clampWindowFrame({x: saved.x, y: saved.y, w: saved.w, h: saved.h}, bw, bh)
-  }
-  return defaultWindowFrame(bw, bh)
-}
-
-function persistWindowFrame(frame: WindowFrame) {
-  try { localStorage.setItem(windowStorageKey, JSON.stringify(frame)) } catch {}
-}
 
 function YamlEditor({value, disabled, onChange}: {value: string; disabled: boolean; onChange: (next: string) => void}) {
   const host = useRef<HTMLDivElement>(null)
@@ -201,12 +179,23 @@ function Simulation({flow, plan, run, runNow, dirty, busy, reset, locate}: {
   </section>
 }
 
-export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onMinimize, onOpenNote, onDirtyChange, close}: {
-  focused: boolean
-  minimized: boolean
+function navigateTabs(e: KeyboardEvent<HTMLDivElement>) {
+  const tabs = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]:enabled')]
+  const current = tabs.indexOf(e.target as HTMLButtonElement)
+  if (current < 0) return
+  let next: number
+  if (e.key === 'Home') next = 0
+  else if (e.key === 'End') next = tabs.length - 1
+  else if (e.key === 'ArrowRight') next = (current + 1) % tabs.length
+  else if (e.key === 'ArrowLeft') next = (current + tabs.length - 1) % tabs.length
+  else return
+  e.preventDefault()
+  tabs[next].focus()
+  tabs[next].click()
+}
+
+export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close}: {
   focusRequest?: WorkflowFocusRequest
-  onFocus: () => void
-  onMinimize: () => void
   onOpenNote?: (path: string) => void
   onDirtyChange: (dirty: boolean) => void
   close: () => void
@@ -215,15 +204,10 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
   const snapshot = useWorkflowSnapshot(root)
   const rootRef = useWorkflowRoot(root)
   const winRef = useRef<HTMLDivElement>(null)
-  const [frame, setFrame] = useState<WindowFrame>(() => initialWindowFrame())
-  const [maximized, setMaximized] = useState(false)
-  const [windowAction, setWindowAction] = useState<'drag' | 'resize' | null>(null)
-  const [leftOpen, setLeftOpen] = useState(() => initialWindowFrame().w >= 760)
+  const [leftOpen, setLeftOpen] = useState(true)
+  const [filter, setFilter] = useState('')
   const [rightOpen, setRightOpen] = useState(true)
   const [rightWidth, setRightWidth] = useState<number>()
-  const frameRef = useRef(frame)
-  frameRef.current = frame
-  const winDrag = useRef<{kind: 'drag' | 'resize'; edge?: ResizeEdge; atX: number; atY: number; base: WindowFrame; current: WindowFrame} | null>(null)
   const splitDrag = useRef<{atX: number; baseW: number} | null>(null)
 
   const [view, setView] = useState<WorkflowView>()
@@ -270,71 +254,6 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
     }
   }, [focusRequest?.seq, ready])
 
-  useEffect(() => {
-    const parent = winRef.current?.parentElement
-    if (!parent) return
-    const sync = () => {
-      if (parent.clientWidth > 0 && parent.clientHeight > 0) {
-        setFrame(prev => clampWindowFrame(prev, parent.clientWidth, parent.clientHeight))
-      }
-    }
-    sync()
-    const obs = new ResizeObserver(sync)
-    obs.observe(parent)
-    return () => obs.disconnect()
-  }, [])
-
-  function beginWindowMove(e: PointerEvent<HTMLElement>) {
-    if (e.button !== 0 || (e.target as HTMLElement).closest('button,input,select,a,[role="tab"]')) return
-    e.preventDefault()
-    const area = boundsOf(winRef.current)
-    let base = frameRef.current
-    if (maximized) {
-      const parentRect = winRef.current?.parentElement?.getBoundingClientRect()
-      const localX = parentRect ? e.clientX - parentRect.left : e.clientX
-      const localY = parentRect ? e.clientY - parentRect.top : e.clientY
-      const restored = clampWindowFrame({...base, x: Math.round(localX - base.w / 2), y: Math.max(6, Math.round(localY - 22))}, area.w, area.h)
-      base = restored
-      setMaximized(false)
-      setFrame(restored)
-    }
-    e.currentTarget.setPointerCapture(e.pointerId)
-    winDrag.current = {kind: 'drag', atX: e.clientX, atY: e.clientY, base, current: base}
-    setWindowAction('drag')
-  }
-
-  function beginWindowResize(e: PointerEvent<HTMLElement>, edge: ResizeEdge) {
-    if (e.button !== 0) return
-    e.stopPropagation()
-    e.preventDefault()
-    const area = boundsOf(winRef.current)
-    const base = maximized ? {x: 10, y: 10, w: area.w - 20, h: area.h - 20} : frameRef.current
-    if (maximized) { setMaximized(false); setFrame(base) }
-    e.currentTarget.setPointerCapture(e.pointerId)
-    winDrag.current = {kind: 'resize', edge, atX: e.clientX, atY: e.clientY, base, current: base}
-    setWindowAction('resize')
-  }
-
-  function onWindowPointerMove(e: PointerEvent<HTMLElement>) {
-    const d = winDrag.current
-    if (!d) return
-    const area = boundsOf(winRef.current)
-    const dx = e.clientX - d.atX, dy = e.clientY - d.atY
-    const next = d.kind === 'drag'
-      ? dragWindowFrame(d.base, dx, dy, area.w, area.h)
-      : resizeWindowFrame(d.base, d.edge!, dx, dy, area.w, area.h)
-    d.current = next
-    setFrame(next)
-  }
-
-  function endWindowPointer() {
-    const d = winDrag.current
-    if (!d) return
-    winDrag.current = null
-    setWindowAction(null)
-    persistWindowFrame(d.current)
-  }
-
   function toggleAIChat() {
     if (!switchMode('canvas')) return
     if (rightOpen && panel === 'ai' && viewMode === 'canvas') {
@@ -345,19 +264,40 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
     }
   }
 
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
+    observer.observe(winRef.current!)
+    return () => observer.disconnect()
+  }, [])
+  const minRight = 240
+  const maxRight = Math.max(280, Math.min(620, Math.round(width * 0.56)))
+  const defaultRight = panel === 'ai' ? Math.max(320, Math.min(430, width * 0.34)) : Math.max(284, Math.min(380, width * 0.28))
+  const clampRight = (size: number) => Math.round(Math.max(minRight, Math.min(maxRight, size)))
+  const panelWidth = clampRight(rightWidth ?? defaultRight)
+
+  function resizeFromKey(e: KeyboardEvent<HTMLDivElement>) {
+    const step = e.shiftKey ? 64 : 16
+    if (e.key === 'ArrowLeft') setRightWidth(clampRight(panelWidth + step))
+    else if (e.key === 'ArrowRight') setRightWidth(clampRight(panelWidth - step))
+    else if (e.key === 'Home') setRightWidth(minRight)
+    else if (e.key === 'End') setRightWidth(maxRight)
+    else if (e.key === 'Enter') setRightWidth(undefined)
+    else return
+    e.preventDefault()
+    e.stopPropagation()
+  }
   function beginSplitResize(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0) return
     e.stopPropagation()
     e.preventDefault()
-    const aside = e.currentTarget.parentElement!
     e.currentTarget.setPointerCapture(e.pointerId)
-    splitDrag.current = {atX: e.clientX, baseW: aside.offsetWidth}
+    splitDrag.current = {atX: e.clientX, baseW: panelWidth}
   }
   function onSplitResize(e: PointerEvent<HTMLDivElement>) {
     const d = splitDrag.current
     if (!d) return
-    const maxW = Math.max(280, Math.min(620, Math.round(frameRef.current.w * 0.56)))
-    setRightWidth(Math.round(Math.max(240, Math.min(maxW, d.baseW + (d.atX - e.clientX)))))
+    setRightWidth(clampRight(d.baseW + d.atX - e.clientX))
   }
   function endSplitResize() { splitDrag.current = null }
 
@@ -608,7 +548,6 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
   function dismiss() {
     if (confirm) setConfirm(null)
     else if (!busy && dirty) {
-      if (minimized) onFocus()
       setConfirm('discard')
     } else if (!busy) close()
   }
@@ -625,23 +564,9 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
     </button>
   }
 
-  const windowStyle = maximized ? undefined : {left: frame.x, top: frame.y, width: frame.w, height: frame.h}
-
-  return <>
-    {minimized && <div className="wf-minimized">
-      <button className="wf-minimized-open" onClick={onFocus} title={tr('展开工作流设计器')}>
-        <span>{flow?.name || tr('工作流设计器')}</span>
-        {dirty && <i className="wf-mini-dot" aria-label={tr('未保存')} />}
-      </button>
-      <button className="icon-button" title={tr('关闭')} aria-label={tr('关闭')} onClick={dismiss}><Icon name="close" /></button>
-    </div>}
-    <div ref={winRef} className="wf-window" role="dialog" aria-label={tr('工作流设计器')}
-      hidden={minimized}
-      data-focused={focused}
-      data-maximized={maximized}
-      data-moving={!!windowAction}
-      style={windowStyle}
-      onPointerDownCapture={() => { if (!focused) onFocus() }}>
+  const matches = draft.workflows.map((workflow, i) => ({workflow, i})).filter(({workflow}) =>
+    [workflow.name, workflow.id].join(' ').toLowerCase().includes(filter.trim().toLowerCase()))
+  return <div ref={winRef} className="wf-window" role="region" aria-label={tr('工作流设计器')}>
     <div className="wf-designer" onKeyDown={e => {
       if (confirm) return
       const mod = e.metaKey || e.ctrlKey
@@ -660,15 +585,7 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
       if (viewMode === 'canvas' && !inField && mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return }
       if (viewMode === 'canvas' && selected && ['Backspace', 'Delete'].includes(e.key) && !inField) { e.preventDefault(); remove() }
     }}>
-      <header className="wf-head" inert={!!confirm}
-        title={tr('拖动移动窗口 · 双击最大化')}
-        onPointerDown={beginWindowMove}
-        onPointerMove={onWindowPointerMove}
-        onPointerUp={endWindowPointer}
-        onLostPointerCapture={endWindowPointer}
-        onDoubleClick={e => {
-          if (!(e.target as HTMLElement).closest('button,input,select,a,[role="tab"]')) setMaximized(v => !v)
-        }}>
+      <header className="wf-head" inert={!!confirm}>
         <div className="wf-brand">
           {viewMode === 'canvas' && <button className="icon-button" aria-pressed={leftOpen} title={leftOpen ? tr('收起左侧列表') : tr('展开左侧列表')} aria-label={tr('切换左侧列表')}
             onClick={() => setLeftOpen(v => !v)}><Icon name="menu" /></button>}
@@ -676,15 +593,15 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
           {dirty && <small>{tr('未保存')}</small>}
           <span role="status">{!dirty && (synced ? tr('已从磁盘同步') : saved ? tr('已保存') : '')}</span>
         </div>
-        <div className="wf-mode-switch" role="tablist" aria-label={tr('编辑模式')}>
-          <button role="tab" aria-label={tr('画布')} aria-selected={viewMode === 'canvas'} disabled={!view || busy} onClick={() => switchMode('canvas')}>
+        <div className="wf-mode-switch" role="tablist" onKeyDown={navigateTabs} aria-label={tr('编辑模式')}>
+          <button role="tab" aria-label={tr('画布')} aria-selected={viewMode === 'canvas'} tabIndex={viewMode === 'canvas' ? 0 : -1} disabled={!view || busy} onClick={() => switchMode('canvas')}>
             <span>{tr('画布')}</span>
           </button>
-          <button role="tab" aria-label={tr('运行')} aria-selected={viewMode === 'runs'} disabled={!view || busy} onClick={() => switchMode('runs')}>
+          <button role="tab" aria-label={tr('运行')} aria-selected={viewMode === 'runs'} tabIndex={viewMode === 'runs' ? 0 : -1} disabled={!view || busy} onClick={() => switchMode('runs')}>
             <span>{tr('运行')}</span>
             {alertCount > 0 && <small className="wf-mode-count" title={tr('提醒、警告和异常')}>{alertCount}</small>}
           </button>
-          <button role="tab" aria-label="YAML" aria-selected={viewMode === 'yaml'} disabled={!view || busy} onClick={() => switchMode('yaml')}>
+          <button role="tab" aria-label="YAML" aria-selected={viewMode === 'yaml'} tabIndex={viewMode === 'yaml' ? 0 : -1} disabled={!view || busy} onClick={() => switchMode('yaml')}>
             <span>YAML</span>
           </button>
         </div>
@@ -704,9 +621,6 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
           </>}
           <i className="divider" />
           <button className="primary-button" aria-label={tr('保存')} disabled={!view || busy || !dirty} onClick={save}><span>{tr('保存')}</span></button>
-          <button className="icon-button" title={tr('最小化窗口')} aria-label={tr('最小化窗口')} onClick={onMinimize}><Icon name="minus" /></button>
-          <button className="icon-button" title={maximized ? tr('还原窗口大小') : tr('最大化窗口')} aria-label={maximized ? tr('还原窗口大小') : tr('最大化窗口')}
-            onClick={() => setMaximized(v => !v)}><Icon name={maximized ? 'shrink' : 'expand'} /></button>
           <button className="icon-button" title={tr('关闭')} aria-label={tr('关闭')} onClick={dismiss}><Icon name="close" /></button>
         </div>
       </header>
@@ -760,8 +674,8 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
         )}
       {!view ? !error && <p className="wf-empty">{tr('正在读取工作流…')}</p>
         : viewMode === 'yaml' ? <YamlEditor value={source} disabled={busy || !!confirm} onChange={next => { modified(); setSource(next) }} />
-        : viewMode === 'runs' ? null : <div className="wf-workspace" data-left={leftOpen} data-right={rightOpen} data-ai={panel === 'ai'}
-          style={rightWidth ? {'--wf-right': rightWidth + 'px'} as CSSProperties : undefined}
+        : viewMode === 'runs' ? null : <div className="wf-workspace" data-left={leftOpen} data-right={rightOpen}
+          style={{'--ui-wf-right': panelWidth + 'px'} as CSSProperties}
           inert={busy || !!confirm}>
           {leftOpen && <aside className="wf-library">
             <div className="wf-rail-section">
@@ -769,8 +683,11 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
                 <span>{tr('工作流')}<em>{draft.workflows.length}</em></span>
                 <button className="icon-button" title={tr('新建工作流')} aria-label={tr('新建工作流')} onClick={create}><Icon name="plus" /></button>
               </h3>
+              <input type="search" value={filter} aria-label={tr('搜索工作流')} placeholder={tr('搜索工作流')}
+                onChange={e => setFilter(e.target.value)}/>
               <div className="wf-list">
-                {draft.workflows.map((r, i) => (
+                {!matches.length && !!filter && <p role="status">{tr('没有匹配的工作流')}</p>}
+                {matches.map(({workflow: r, i}) => (
                   <div className="wf-list-item" key={r.id + ':' + i} data-active={index === i}>
                     <button aria-pressed={index === i} onClick={() => choose(i)}>
                       <i data-enabled={r.enabled !== false} />
@@ -826,18 +743,20 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
           </main>
 
           {rightOpen && <aside className="wf-details">
-            <div className="wf-right-split" role="separator" aria-orientation="vertical" title={tr('拖动调整右侧宽度，双击恢复')}
+            <div className="wf-right-split" role="separator" aria-orientation="vertical" tabIndex={0}
+              aria-label={tr('属性栏宽度')} aria-valuemin={minRight} aria-valuemax={maxRight} aria-valuenow={panelWidth}
+              title={tr('拖动调整右侧宽度，双击恢复')} onKeyDown={resizeFromKey}
               onPointerDown={beginSplitResize} onPointerMove={onSplitResize} onPointerUp={endSplitResize} onLostPointerCapture={endSplitResize}
               onDoubleClick={() => setRightWidth(undefined)} />
-            <div className="wf-tabs wf-tabs-3" role="tablist" aria-label={tr('侧栏视图')}>
-              <button role="tab" aria-selected={panel === 'inspect'} onClick={() => setPanel('inspect')}>
+            <div className="wf-tabs wf-tabs-3" role="tablist" onKeyDown={navigateTabs} aria-label={tr('侧栏视图')}>
+              <button role="tab" aria-selected={panel === 'inspect'} tabIndex={panel === 'inspect' ? 0 : -1} onClick={() => setPanel('inspect')}>
                 {tr('配置')}
               </button>
-              <button role="tab" aria-selected={panel === 'simulate'} disabled={!flow || !hasTrigger(flow)}
+              <button role="tab" aria-selected={panel === 'simulate'} tabIndex={panel === 'simulate' ? 0 : -1} disabled={!flow || !hasTrigger(flow)}
                 onClick={() => { setPanel('simulate'); setSelected(null) }}>
                 {tr('模拟')}
               </button>
-              <button role="tab" aria-selected={panel === 'ai'} onClick={() => setPanel('ai')}>
+              <button role="tab" aria-selected={panel === 'ai'} tabIndex={panel === 'ai' ? 0 : -1} onClick={() => setPanel('ai')}>
                 AI
               </button>
             </div>
@@ -856,15 +775,5 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
           </aside>}
         </div>}
     </div>
-    {resizeEdges.map(edge => (
-      <div key={edge} className={'wf-resize wf-resize-' + edge} aria-hidden="true"
-        onPointerDown={e => beginWindowResize(e, edge)}
-        onPointerMove={onWindowPointerMove}
-        onPointerUp={endWindowPointer}
-        onLostPointerCapture={endWindowPointer}>
-        {edge === 'se' && <Icon name="resize" />}
-      </div>
-    ))}
   </div>
-  </>
 }

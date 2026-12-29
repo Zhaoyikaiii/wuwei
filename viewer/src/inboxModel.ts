@@ -55,7 +55,7 @@ function statusOf(item: HerdrInboxItem, card?: Card): InboxStatus {
     if (code || term.status === 'error') return 'error'
     return term.state === 'finished' || code === 0 ? 'finished' : 'unknown'
   }
-  if (term.status === 'blocked' || card?.status === 'blocked' || card?.permissions.length) return 'blocked'
+  if (term.status === 'blocked' || term.status === 'permission' || card?.status === 'blocked' || card?.permissions.length) return 'blocked'
   if (term.status === 'error') return 'error'
   if (term.status === 'working' || term.status === 'running' || card?.turnId || card?.status === 'running') return 'working'
   return term.status === 'done' || term.status === 'idle' ? term.status : 'unknown'

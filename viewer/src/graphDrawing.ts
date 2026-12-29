@@ -14,7 +14,7 @@ export function readPalette(canvas: HTMLElement): ThemePalette {
     grid: s.borderLeftColor,
     accent: s.caretColor,
     nodes: nodeColors.map(name => s.getPropertyValue(name).trim()),
-    accentOnFocus: document.documentElement.dataset.palette === 'silver35',
+    accentOnFocus: true,
   }
 }
 

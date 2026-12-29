@@ -36,7 +36,7 @@ function terminalHost(grid: HTMLElement) {
     *,*::before,*::after{box-sizing:border-box}
     textarea{font:inherit;color:inherit}
     .xterm-scrollable-element>.scrollbar{display:none!important}
-    .xterm .xterm-viewport{background:var(--aui-ansi-dark-background)}
+    .xterm .xterm-viewport{background:var(--aui-ansi-background)}
   `
   root.replaceChildren(style, host)
   return host
@@ -154,7 +154,7 @@ const ansiKeys = [
 
 function terminalTheme(grid: HTMLElement) {
   const styles = getComputedStyle(grid)
-  return Object.fromEntries(ansiKeys.map(key => [key, styles.getPropertyValue('--aui-ansi-dark-' + key.toLowerCase()).trim()]))
+  return Object.fromEntries(ansiKeys.map(key => [key, styles.getPropertyValue('--aui-ansi-' + key.toLowerCase()).trim()]))
 }
 
 function panelSize(t: Terminal, grid: HTMLElement, box: HTMLElement) {

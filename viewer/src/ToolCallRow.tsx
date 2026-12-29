@@ -2,7 +2,9 @@ import {useEffect, useId, useRef, useState, type ReactNode} from 'react'
 import {copyText, type PersonalToolCall} from './api'
 import type {TimedTool} from './agentState'
 import {ConsoleCode} from './ConsoleMarkdown'
+import {Icon} from './Icon'
 import {displayIdentity} from './agentLabels'
+import {executionLabel} from './toolActivity'
 import {tr} from './i18n'
 
 function toolArgs(text: string): Record<string, unknown> {
@@ -71,7 +73,7 @@ function consoleInput(name: string, args: string | undefined, parsed: Record<str
   }
   const command = take(commandKeys)
   const path = take(pathKeys)
-  const description = take(['toolSummary'])
+  const description = take(consoleToken(name) === '$' ? ['toolSummary', 'description'] : ['toolSummary'])
   if (command) sections.push({label:tr('命令'), text:command, language:'bash'})
   if (path) sections.push({label:'Path', text:path, language:'plaintext'})
   const extension = path.match(/\.([\w-]+)$/)?.[1]
@@ -85,7 +87,7 @@ function consoleInput(name: string, args: string | undefined, parsed: Record<str
     sections.push({label:tr(shell ? '命令' : '参数'), text:raw, language})
   }
   if (Object.keys(fields).length) sections.push({label:tr('参数'), text:JSON.stringify(fields, null, 2), language:'json'})
-  return {command, path, description, sections}
+  return {command, path, description, sections, raw}
 }
 
 export function consoleTool(tool: PersonalToolCall) {
@@ -94,8 +96,8 @@ export function consoleTool(tool: PersonalToolCall) {
   const parsed = args ? toolArgs(args) : {}
   const output = tool.output && unquote(tool.output)
   const token = consoleToken(name)
-  const {command, path, description, sections} = consoleInput(name, args, parsed)
-  let summary = command || unquote(tool.summary?.trim() || '') || path || description
+  const {command, path, description, sections, raw} = consoleInput(name, args, parsed)
+  let summary = command || path || unquote(tool.summary?.trim() || '') || description
   if (!summary && args) {
     const value = ['pattern', 'query', 'Query', 'url'].map(key => parsed[key]).find(v => typeof v === 'string' && v)
     const {urls} = parsed
@@ -105,9 +107,13 @@ export function consoleTool(tool: PersonalToolCall) {
   if (summary.length > 160) summary = summary.slice(0, 159) + '…'
   const short = summary && ['R','W','E'].includes(token) && /^(?:[A-Z]:)?[/\\]/i.test(summary)
     ? summary.split(/[/\\]/).at(-1) : summary
+  const activity = token === '$' ? executionLabel(name, command || raw || summary, description) : ''
+  if (activity && !sections.length && summary && summary !== description) {
+    sections.push({label: tr('命令'), text: summary, language: name === 'exec' ? 'javascript' : 'bash'})
+  }
   const {started_ms: started, completed_ms: end} = tool
   return {
-    id: tool.call_id, name, token, sections, output, summary: description || summary, short, started, end,
+    id: tool.call_id, name, token, sections, output, summary: description || summary, short, activity, started, end,
     copy: [command || args || summary, output].filter(Boolean).join('\n\n'),
     failed: tool.state === 'failed', stopped: tool.state === 'stopped',
     bare: !summary && !args && !output,
@@ -193,7 +199,7 @@ export function ToolCallRow({tool, active, terminal, retry, extra}: {
   const open = mode === 'watching' || mode === 'open'
   const trigger = useRef<HTMLButtonElement>(null)
   const id = useId()
-  const {name, summary, sections, copy, output, failed, stopped, started, end} = tool
+  const {name, summary, sections, copy, output, failed, stopped, started, end, activity} = tool
   const status = failed ? tr('失败') : stopped ? tr('已停止') : active ? tr('执行中…') : tr('完成')
   const error = failed && output?.trim().split(/\r?\n/, 1)[0]
   useEffect(() => {
@@ -231,19 +237,24 @@ export function ToolCallRow({tool, active, terminal, retry, extra}: {
     <style href="wuwei-tool-call" precedence="default">{styles}</style>
     <button type="button" ref={trigger} className="console-toggle" aria-expanded={open} aria-controls={id}
       onClick={() => setMode(open ? 'folding' : active ? 'watching' : 'open')}>
-      <span className="call-name" title={status}>{displayIdentity(name)}</span>
-      {summary && summary !== name && <span className="console-summary">{displayIdentity((open ? summary : tool.short) || '')}</span>}
+      {activity ? <span className="console-action">
+        {active && <span>{tr('执行中…')} </span>}{displayIdentity(activity)}
+      </span> : <>
+        <span className="call-name" title={status}>{displayIdentity(name)}</span>
+        {summary && summary !== name && <span className="console-summary">{displayIdentity((open ? summary : tool.short) || '')}</span>}
+      </>}
       {error && !open && <span className="console-error">{displayIdentity(error)}</span>}
       <span className="console-duration">
         {(failed || stopped) && <span>{status} </span>}
         {active ? <LiveDuration started={started}/> : started && end != null && end >= started ? elapsed(end - started) : ''}
       </span>
+      {activity && <Icon name={open ? 'down' : 'right'}/>}
     </button>
     <div className="console-tool-fold" id={id} inert={!open}>
       <div>{mode !== 'closed' && <div className="console-detail">
         <div className="call-actions">
+          {activity && <span>{displayIdentity(name)}</span>}
           {started > 0 && <time title={new Date(started).toLocaleString()}>{new Date(started).toTimeString().slice(0, 8)}</time>}
-          <code>{displayIdentity(name)}</code>
           {copy && <CopyTool text={copy}/>}
           {failed && retry && <button type="button" disabled={sending || receipt === tr('已发送')}
             title={tr('请当前 Agent 重试这一步')} onClick={() => void requestRetry()}>{tr('重试')}</button>}
@@ -264,28 +275,33 @@ export function ToolCallRow({tool, active, terminal, retry, extra}: {
 
 const styles = `
 .console-call{min-width:0;container-type:inline-size;color:var(--aui-muted)}
-.console-call+.console-call{margin-top:var(--aui-row-gap)}
-.console-call .console-toggle{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:0;text-align:left;background:transparent;color:inherit;font:13px/1.5 var(--aui-font);border:0;border-radius:var(--aui-radius);font-variant-numeric:tabular-nums}
+.console-call[data-tone=error] .console-duration{color:var(--aui-danger)}
+.console-call[data-tone=stopped] .console-duration{color:var(--aui-warning)}
+.console-call .console-toggle{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 4px;text-align:left;background:transparent;color:inherit;font:var(--aui-text-xs)/1.5 var(--font-mono);border:0;border-radius:var(--aui-radius);font-variant-numeric:tabular-nums}
 .console-call .console-toggle:is(:hover,[aria-expanded=true]){color:var(--aui-ink)}
-.console-detail button:hover{background:var(--aui-subtle)}
-.console-call button:focus-visible{outline:2px solid var(--aui-focus);outline-offset:-2px}
-.console-duration,.call-actions{font:12px/1.5 var(--aui-font-mono);font-variant-numeric:tabular-nums;color:var(--aui-muted);white-space:nowrap}
-.console-duration{flex:none}
-.console-duration:not(:empty)::before{content:"· "}
-.console-call .call-name,.console-summary,.console-error,.call-actions code{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.console-call .console-toggle:has(.console-action){height:auto;min-height:34px;white-space:normal;padding-block:6px}
+.console-action{min-width:0;overflow-wrap:anywhere;font:var(--aui-text-sm)/1.55 var(--aui-font);color:var(--aui-nav)}
+.console-call[data-tone=active] .console-action,.console-toggle:is(:hover,[aria-expanded=true]) .console-action{color:var(--aui-ink)}
+.console-action>span{font-weight:500}
+.console-toggle>.icon{flex:none;width:14px;height:14px}
+.console-detail button:hover{background:var(--aui-row-hover)}
+.console-call button:focus-visible{outline:2px solid var(--aui-muted);outline-offset:-2px}
+.console-duration,.call-actions{font:12px/1.5 var(--font-mono);font-variant-numeric:tabular-nums;color:var(--aui-muted);white-space:nowrap}
+.console-duration{flex:none;margin-inline-start:auto}
+.console-call .call-name,.console-summary,.console-error{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .console-call .call-name{flex-shrink:0;max-width:55%}
-.console-summary{max-width:44ch}
-.console-error{flex:0 1 32%;font-size:12.5px}
+.console-summary{flex:1}
+.console-error{flex:0 1 32%;color:var(--aui-danger)}
 .console-tool-fold{display:grid;grid-template-rows:1fr;transition:grid-template-rows 200ms var(--aui-ease)}
 .console-tool-fold[inert]{grid-template-rows:0fr}
 .console-tool-fold>div{min-height:0;overflow:hidden}
-.console-detail{padding:12px 0 var(--aui-inset);color:var(--aui-muted);font:12.5px/20px var(--aui-font);user-select:text}
-.console-detail pre{margin:4px 0 8px;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;padding:var(--aui-inset);background:var(--aui-subtle);border-radius:var(--aui-radius);font:12px/1.55 var(--aui-font-mono);color:var(--aui-text);max-height:min(288px,36dvh);overscroll-behavior:contain}
+.console-detail{padding:12px 0 var(--aui-inset);color:var(--aui-muted);font:var(--aui-text-sm)/20px var(--aui-font);user-select:text}
+.console-detail pre{margin:4px 0 8px;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;padding:var(--aui-inset);background:var(--aui-row-hover);border-radius:var(--aui-radius-sm);font:var(--aui-text-xs)/1.55 var(--font-mono);color:var(--aui-ink);max-height:min(288px,36dvh);overscroll-behavior:contain}
 .call-actions,.console-detail button{display:flex;gap:8px;align-items:center}
-.console-detail button{height:32px;padding:0 8px;border-radius:var(--aui-radius);flex:none;font:12.5px var(--aui-font);color:var(--aui-ink)}
+.console-detail button{height:32px;padding:0 8px;border-radius:var(--aui-radius);flex:none;font:var(--aui-text-sm) var(--aui-font);color:var(--aui-ink)}
 .console-copy{margin-left:auto}
 .console-selection{position:fixed;inset:0 auto auto 0;opacity:0;pointer-events:none}
 @container(max-width:460px){.console-call .console-error{display:none}.console-call .console-toggle{gap:5px;padding:0 4px}}
-@container(max-width:290px){.call-actions code{display:none}.console-call .console-duration{font-size:12px}}
+@media(pointer:coarse){.console-call .console-toggle{min-height:40px}}
 @media(prefers-reduced-motion:reduce){.console-tool-fold{transition:none}}
 `

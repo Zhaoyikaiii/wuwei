@@ -1,13 +1,13 @@
 import {parseLeaderKey, parseStoredKeybindings, type ShortcutSettings} from './commands.ts'
 import {current, readPlan, restoreGroup, restoreGroups, retainGroups, type Group} from './groupState.ts'
-import {parsePalette, type Palette, type Theme} from './palettes.ts'
+import {type Theme} from './theme.ts'
 import {sanitizePrefs, type Preferences} from './writingPreferences.ts'
 import {encodeSnapshots, readSnapshots, snapshotsKey, type Snapshot} from './workspaceHistory.ts'
-import type {WalkState} from './walkState'
+import {dissolveSoloTabs, type WalkState} from './walkState.ts'
 import type {Camera} from './graphDrawing'
 import {tr} from './i18n.ts'
 
-type Settings = ShortcutSettings & {theme: Theme; palette: Palette; writing: Pick<Preferences, 'font' | 'family' | 'leading' | 'width'>}
+type Settings = ShortcutSettings & {theme: Theme; writing: Pick<Preferences, 'font' | 'family' | 'leading' | 'width'>}
 type Layout = Pick<WalkState, 'items' | 'hops'>
 type Saved = Layout & {name: string; time: number}
 type PortableGroup = Layout & Pick<Group, 'id' | 'name' | 'color' | 'plan' | 'archivedAt' | 'tiling'> & {
@@ -41,8 +41,8 @@ function layout(walk: Layout): Layout {
 
 function settings(raw: Settings): Settings {
   const {font, family, width, leading} = sanitizePrefs(raw.writing)
-  return {writing: {font, family, width, leading}, theme: raw.theme === 'light' || raw.theme === 'dark' ? raw.theme : 'system',
-    palette: parsePalette(raw.palette), leaderKey: parseLeaderKey(raw.leaderKey), keybindings: parseStoredKeybindings(JSON.stringify(raw.keybindings))}
+  return {writing: {font, family, width, leading}, theme: raw.theme === 'system' || raw.theme === 'dark' ? raw.theme : 'light',
+    leaderKey: parseLeaderKey(raw.leaderKey), keybindings: parseStoredKeybindings(JSON.stringify(raw.keybindings))}
 }
 
 export function encodePortable(groups: Group[], storage: Storage, prefs?: Settings, selected?: string, views = storage, live?: {id: string; cam: Camera}) {
@@ -100,6 +100,58 @@ export function decodePortable(root: string, content: string) {
 }
 
 type Imported = ReturnType<typeof decodePortable>
+
+// Replay only changes made since this device last saw the file. A removal
+// wins over a concurrent edit (e.g. a stale tab moving a closed card).
+function mergeRows<T>(base: T[], local: T[], remote: T[], id: (row: T) => string,
+  merge: (before: T, left: T, right: T) => T) {
+  const prior = new Map(base.map(row => [id(row), row]))
+  const edits = new Map(local.map(row => [id(row), row]))
+  const result: T[] = []
+  for (const row of remote) {
+    const key = id(row), before = prior.get(key), edit = edits.get(key)
+    edits.delete(key)
+    if (before && edit) result.push(merge(before, edit, row))
+    else if (!before) result.push(row)
+  }
+  for (const [key, edit] of edits) if (!prior.has(key)) result.push(edit)
+  return result
+}
+
+function changed<T>(before: T, local: T, remote: T) {
+  return JSON.stringify(before) === JSON.stringify(local) ? remote : local
+}
+
+function mergeGroup(base: PortableGroup, local: PortableGroup, remote: PortableGroup): PortableGroup {
+  const path = (row: {path: string}) => row.path
+  const items = mergeRows(base.items, local.items, remote.items, path, changed)
+  const paths = new Set(items.map(path))
+  const active = changed(base.active, local.active, remote.active)
+  const hops = mergeRows(base.hops, local.hops, remote.hops, h => JSON.stringify([h.from, h.to]), changed)
+  const reading = mergeRows(base.reading ?? [], local.reading ?? [], remote.reading ?? [], path, changed)
+  return {...remote,
+    name: changed(base.name, local.name, remote.name), color: changed(base.color, local.color, remote.color),
+    archivedAt: changed(base.archivedAt, local.archivedAt, remote.archivedAt),
+    tiling: changed(base.tiling, local.tiling, remote.tiling), plan: changed(base.plan, local.plan, remote.plan),
+    camera: changed(base.camera, local.camera, remote.camera),
+    snapshots: mergeRows(base.snapshots, local.snapshots, remote.snapshots, s => s.name, changed).slice(0, 12),
+    items: dissolveSoloTabs(items), hops: hops.filter(h => paths.has(h.from) && paths.has(h.to)),
+    reading: reading.filter(r => paths.has(r.path)),
+    active: active && paths.has(active) ? active : items.at(-1)?.path,
+  }
+}
+
+export function mergePortable(baseContent: string, localContent: string, remoteContent: string) {
+  const base: Portable = JSON.parse(baseContent), local: Portable = JSON.parse(localContent)
+  const remote: Portable = JSON.parse(remoteContent)
+  const groups = mergeRows(base.groups, local.groups, remote.groups, g => g.id, mergeGroup)
+  const selected = changed(base.selected, local.selected, remote.selected)
+  const active = groups.find(g => g.id === selected && !g.archivedAt) ?? groups.find(g => !g.archivedAt)
+  if (!active) throw Error(tr('工作区文件格式无效或版本不受支持'))
+  return JSON.stringify({...remote, selected: active.id, groups,
+    preferences: changed(base.preferences, local.preferences, remote.preferences)}, null, 2) + '\n'
+}
+
 export function installPortable(root: string, data: Imported, local: Group[], storage: Storage) {
   const groups = data.groups.map(g => g.group)
   const extra = local.filter(g => !groups.some(next => next.id === g.id))

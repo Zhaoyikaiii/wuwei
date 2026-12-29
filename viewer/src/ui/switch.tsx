@@ -75,11 +75,11 @@ const css = /* css */ `
   --ui-swc-subtle: var(--aui-muted);
   --ui-swc-off: var(--aui-border-strong);
   --ui-swc-off-hover: var(--aui-placeholder);
-  --ui-swc-on: var(--aui-primary);
+  --ui-swc-on: var(--aui-ink);
   --ui-swc-on-hover: var(--aui-ink);
-  --ui-swc-thumb: light-dark(var(--aui-surface), var(--aui-primary));
-  --ui-swc-thumb-shadow: none;
-  --ui-swc-focus: var(--aui-focus);
+  --ui-swc-thumb: light-dark(var(--aui-panel), var(--aui-ink));
+
+  --ui-swc-focus: var(--aui-muted);
   --ui-swc-ease: var(--aui-ease);
 
   /* The track: --w × --h, the thumb --h minus 4px */
@@ -88,7 +88,7 @@ const css = /* css */ `
 
   min-width: 0;
   font-family: var(--aui-font);
-  font-size: 13px;
+  font-size: var(--aui-text-sm);
   line-height: 20px;
   color: var(--ui-swc-ink);
   -webkit-font-smoothing: antialiased;
@@ -121,11 +121,11 @@ const css = /* css */ `
   height: calc(var(--h) - 4px);
   border-radius: var(--aui-radius-lg);
   background: var(--ui-swc-thumb);
-  box-shadow: var(--ui-swc-thumb-shadow);
+
   transition: transform 260ms var(--ui-swc-ease), width 160ms var(--ui-swc-ease);
 }
 .ui-swc__row:hover .ui-swc__input:not(:disabled):not(:checked) + .ui-swc__track { background: var(--ui-swc-off-hover); }
-.ui-swc__input:checked + .ui-swc__track { --ui-swc-thumb: var(--aui-on-primary); background: var(--ui-swc-on); }
+.ui-swc__input:checked + .ui-swc__track { --ui-swc-thumb: var(--aui-surface); background: var(--ui-swc-on); }
 .ui-swc__row:hover .ui-swc__input:not(:disabled):checked + .ui-swc__track { background: var(--ui-swc-on-hover); }
 .ui-swc__input:checked + .ui-swc__track .ui-swc__thumb { transform: translateX(calc(var(--w) - var(--h))); }
 /* Pressed: the thumb stretches toward where it's going */
@@ -135,11 +135,11 @@ const css = /* css */ `
 
 .ui-swc__text { display: grid; flex: 1; min-width: 0; }
 .ui-swc__label { color: var(--ui-swc-ink); overflow-wrap: anywhere; }
-.ui-swc__desc { font-size: 12px; line-height: 16px; color: var(--ui-swc-subtle); overflow-wrap: anywhere; }
+.ui-swc__desc { font-size: var(--aui-text-xs); line-height: 16px; color: var(--ui-swc-subtle); overflow-wrap: anywhere; }
 
 /* Touch screens: a bigger switch and 15px text */
 @media (pointer: coarse) {
-  .ui-swc { --w: 40px; --h: 24px; font-size: 15px; line-height: 22px; }
+  .ui-swc { --w: 40px; --h: 24px; font-size: var(--aui-text-base); line-height: 22px; }
   .ui-swc[data-size="sm"] { --w: 34px; --h: 20px; }
   .ui-swc__control { height: max(var(--h), 22px); }
 }

@@ -246,7 +246,7 @@ export interface WorkflowBanner {
 
 export type PaletteMode = 'search' | 'commands' | 'files'
 
-export function Search({
+export function CommandPalette({
   initialTag, initialView = null, initialQuickView = '', initialExpanded = false, initialMode = 'search', initialTextMode, activeNote = '',
   openPaths, vectors, nodes, commands = [], workflowBanner, close, choose, openIndex, nodeTypes, revision, board, chooseWorkspace,
 }: {

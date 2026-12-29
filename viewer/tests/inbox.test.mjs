@@ -5,6 +5,12 @@ import {canVisit, canLink, sameCandidate, inboxRows, matchTerminal, emptyInbox, 
 const term = {address:'m/t1', pid:42, machine:'m', group_id:'g', state:'live'}
 const item = (status, changes = {}, extra = {}) => ({current_vault:true, terminal:{...term, status, ...changes}, ...extra})
 
+test('未打开的工作组内的授权请求同样需要确认', () => {
+  const [row] = inboxRows([item('permission')], 'other', [])
+  assert.equal(row.status, 'blocked')
+  assert.equal(row.filter, 'attention')
+})
+
 test('机器归属独立于工作组，失联的远端不能落到本机', () => {
   const machines = [{name:'home',local:true}, {name:'workspace',host:'office',state:'connected'},
     {name:'lab',state:'disconnected'}, {name:'busy',state:'connecting'}]

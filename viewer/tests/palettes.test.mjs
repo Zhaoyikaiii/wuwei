@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import test from 'node:test'
-import {palettes, parsePalette} from '../src/palettes.ts'
+import {palettes, parsePalette} from '../src/theme.ts'
 import {nodeColor, nodeColorIndex, nodeColors, typeColor} from '../src/globalTypes.ts'
 
 test('only known palette IDs are restored from local preferences', () => {

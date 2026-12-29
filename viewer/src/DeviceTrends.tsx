@@ -46,7 +46,7 @@ function TrendChart({report, metric, since, label}: {
       }}>
       <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
         <path d="M0 0H100M0 50H100M0 100H100" stroke="var(--aui-border)" vectorEffect="non-scaling-stroke" />
-        <path d={path} stroke="var(--aui-accent)" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" fill="none" />
+        <path d={path} stroke="var(--aui-ink)" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" fill="none" />
         <line x1={sample.x} x2={sample.x} y1="0" y2="100" stroke="var(--aui-muted)" strokeDasharray="2 3" vectorEffect="non-scaling-stroke" />
       </svg>
       <i style={{left:sample.x + '%', top:sample.y + '%'}} />

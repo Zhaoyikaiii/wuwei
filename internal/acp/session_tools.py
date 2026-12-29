@@ -1,4 +1,4 @@
-"""Read a bounded tail on the owning machine. Only emit sanitized tool fields."""
+"""Read a bounded tail. Project tool fields and opt-in public progress only."""
 import datetime
 import subprocess
 import time
@@ -453,6 +453,7 @@ def records(path, codex_id):
 
 def collect(path, req, sid, markers):
     messages = []
+    progress = []
     provider = req["provider"]
     calls = {}
 
@@ -480,8 +481,20 @@ def collect(path, req, sid, markers):
                 raise ValueError("ambiguous")
             if kind not in ("response_item", "event_msg") or not isinstance(p, dict):
                 continue
-            if markers and kind == "response_item" and p.get("type") == "message" and p.get("role") == "assistant":
-                messages.append(at)
+            if kind == "response_item" and p.get("type") == "message" and p.get("role") == "assistant":
+                if markers:
+                    messages.append(at)
+                # Only explicit public updates. Do not infer progress from reasoning,
+                # tool inputs, final answers, or older records without a phase.
+                if (req.get("progress") is True and at >= req["created_ms"] and p.get("phase") == "commentary"
+                        and p.get("channel") in (None, "commentary") and p.get("recipient") in (None, "all")
+                        and isinstance(p.get("content"), list)):
+                    text = "\n".join(b["text"] for b in p["content"] if isinstance(b, dict)
+                                     and b.get("type") == "output_text" and isinstance(b.get("text"), str))
+                    text = clip(redact(text), 600)
+                    if text and MASK not in text:
+                        progress.append(dict(at=at, text=text))
+                        progress = progress[-12:]
             key, typ = p.get("call_id"), p.get("type")
             if typ in ("function_call", "custom_tool_call"):
                 begin(key, p.get("name"), p.get("arguments", p.get("input")), at)
@@ -531,7 +544,7 @@ def collect(path, req, sid, markers):
     if markers and (len(messages) < len(markers) or
                     any(abs(a - b) > 100 for a, b in zip(markers, messages[-len(markers):]))):
         raise ValueError("ambiguous")
-    return list(calls.values())
+    return list(calls.values()), progress
 
 
 def read(req):
@@ -561,13 +574,15 @@ def read(req):
     path = locate(provider, sid)
     if path is None:
         return dict(result, tools_issue="missing")
-    calls = collect(path, dict(req, provider=provider), sid, markers)
+    calls, progress = collect(path, dict(req, provider=provider), sid, markers)
     if binding:
         try:
             if foreground(req) != binding:
                 raise ValueError("ambiguous")
         except (OSError, subprocess.SubprocessError):
             raise ValueError("ambiguous")
+    if progress:
+        result["progress"] = progress
     return dict(result, tools=calls)
 
 
