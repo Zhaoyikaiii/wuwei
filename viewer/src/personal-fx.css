@@ -24,7 +24,7 @@
 .personal-card-group button.personal-link:hover{background:var(--aui-subtle)}
 .personal-card-group li:last-child .personal-link{padding-bottom:8px}
 .personal-card-group .personal-link span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
-.personal-card-group .personal-link code{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--aui-muted)}
+.personal-card-group .personal-link .ui-path{flex:0 0 45%;text-align:right}
 .personal-sessions{min-width:0;font-variant-numeric:tabular-nums}
 .personal-sessions .session-disclosure{
   display:flex;align-items:center;gap:8px;height:36px;max-width:100%;padding:0;
@@ -40,7 +40,7 @@
 .personal-agent .bot-open{display:block;flex:1;text-align:left;padding:0;font-size:14px}
 .personal-agent .bot-open:enabled:hover{background:none}
 .personal-agent i{flex:none;width:6px;height:6px;border-radius:var(--aui-radius-round);background:var(--aui-placeholder)}
-.personal-agent[data-tone=active] i{background:var(--aui-muted)}
+.personal-agent:is([data-state=working],[data-state=running]) i{background:var(--wuwei-accent)}
 .personal-agent[data-tone=blocked] i{background:var(--aui-warning)}
 .personal-agent[data-tone=error] i{background:var(--aui-danger)}
 

@@ -76,10 +76,10 @@ export function focusCanvasTerminalById(id: string): boolean {
 
 export function focusLeftSidebar(): boolean {
   const target =
-    document.querySelector<HTMLElement>('.library[data-open=true] .library-results button[aria-current=true]') ||
-    document.querySelector<HTMLElement>('.library[data-open=true] .library-results button') ||
-    document.querySelector<HTMLElement>('.library[data-open=true] .folder-tree button') ||
-    document.querySelector<HTMLElement>('.library[data-open=true] button')
+    document.querySelector<HTMLElement>('.canvas-explorer .sidebar-note-open[aria-current=true]') ||
+    document.querySelector<HTMLElement>('.canvas-explorer .sidebar-note-open') ||
+    document.querySelector<HTMLElement>('.canvas-explorer .folder-choice') ||
+    document.querySelector<HTMLElement>('.canvas-explorer button')
   if (target) {
     target.focus()
     return true

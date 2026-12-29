@@ -65,7 +65,7 @@ export function MachineList({herdr, mcp, inbox, sessions, startSession, configur
       {canRun && startSession && <button type="button" className="machine-new" aria-label={tr('在 {0} 新建会话', name)}
         aria-haspopup="dialog" onClick={() => startSession(id)}>{tr('新建会话')}</button>}
       <div className="machine-meta">
-        <span>{info || (isServer ? 'Wuwei' : m?.host || 'WebSocket')}</span>
+        <span className="ui-meta">{info || (isServer ? 'Wuwei' : m?.host || 'WebSocket')}</span>
         {missing && !busy && m?.last_seen_ms && <ForgetDevice key={m.last_seen_ms} name={name} lastSeen={m.last_seen_ms} />}
         {active && !m?.collect_only && skills && <button type="button" className="machine-skill" aria-label={tr('管理 {0} 的 Skill',name)}
           onClick={() => skills(id)}>Skill<Icon name="right"/></button>}

@@ -102,7 +102,7 @@ function SpanTurn({span, latest, now, onOpenNote}: OpenNote & {span: FollowUpSpa
       <Icon name="right" /><time>{new Date(span.started).toLocaleTimeString()}</time>
       {span.provider && <code>{[span.provider, span.model].filter(Boolean).join(' · ')}</code>}
       {!latest && span.status !== 'ok' && <small>{spanLabel(span)}</small>}
-      <span>{span.request}</span><small>{duration}</small>
+      <span>{span.request}</span><small className="ui-meta">{duration}</small>
     </summary>
     <p className="wf-follow-request">{span.request}</p>
     {span.activity && <div className="wf-follow-activity" role="status">

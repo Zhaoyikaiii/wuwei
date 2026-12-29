@@ -1,4 +1,4 @@
-use reader_rune_view::{Fit, PdfView, RETURN, reader_core};
+use reader_rune_view::{Fit, PdfView, PdfViewTheme, RETURN, reader_core};
 use rune::{App, AppHandle, AppSpec, Color, Cx, El, Tx, el};
 use wasm_bindgen::prelude::*;
 
@@ -351,6 +351,13 @@ impl Reader {
         let handle = app.handle();
         app.try_run().map_err(|e| JsError::new(&e))?;
         Ok(Reader(handle, document))
+    }
+
+    // Change only the surround and page shadow. Keep document colors and tiles intact.
+    pub fn set_appearance(&self, dark: bool) {
+        self.0.update(move |s, _| {
+            s.pdf.set_theme(PdfViewTheme::for_appearance(dark));
+        });
     }
 
     pub fn outline(&self) -> Vec<JsValue> {

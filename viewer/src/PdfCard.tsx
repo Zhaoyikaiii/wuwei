@@ -21,6 +21,7 @@ const actions = ['highlight', 'note', 'terminal', 'append', 'choose', 'translate
 const autoAppend = actions.length
 interface PdfPosition {page: number; zoom?: number; left: number; top: number}
 interface Reader extends PdfNavigator {
+  set_appearance(dark: boolean): void
   page_box(page:number): Float32Array
   set_ocr(page:number, texts:string[], boxes:Float32Array): void
   crop(page: number, rect: Float32Array): ImageData
@@ -367,6 +368,17 @@ function PdfReader({positionKey, groupId, path, viewKey = path, duplicate, page:
     })
     return () => { ctl.abort(); flush(); setReader(undefined) }
   }, [frameLoad, root, path, positionKey, saved])
+
+  useEffect(() => {
+    if (!reader) return
+    // Darkline paints the space between pages inside its own canvas.
+    const root = document.documentElement
+    const sync = () => reader.set_appearance(getComputedStyle(root).colorScheme === 'dark')
+    sync()
+    const observer = new MutationObserver(sync)
+    observer.observe(root, {attributes: true, attributeFilter: ['class', 'data-theme']})
+    return () => observer.disconnect()
+  }, [reader])
 
   useEffect(() => {
     reader?.set_marks(packPdfMarks(marks, state.flash, state.sourceHash))

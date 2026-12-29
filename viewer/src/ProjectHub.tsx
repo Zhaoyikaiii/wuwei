@@ -1,6 +1,6 @@
 import {useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode} from 'react'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
-import {SegmentedControl} from './ui'
+import {PathLabel, SegmentedControl} from './ui'
 import {errorText, projectFeed, type BoardTracking} from './api'
 import {displayIdentity} from './agentLabels'
 import {completion} from './briefing'
@@ -115,7 +115,7 @@ export function ProjectHub({children, inbox, active, navigate, ...actions}: Acti
   return <ProjectControls value={controls}>
     {children}
     {subject && latest && !tab && (!inbox.alert || managed.has(inbox.alert.key)) && <button type="button" className="inbox-banner project-banner" aria-live="polite"
-      onClick={()=>show('任务提醒')}>{tr(latest.reason)} · {subject.item.title || latest.path}{unread.length>1 && ' +' + (unread.length-1)}</button>}
+      onClick={()=>show('任务提醒')}>{tr(latest.reason)} · {subject.item.title || latest.path.split('/').at(-1)}{unread.length>1 && ' +' + (unread.length-1)}</button>}
     {(!children || active == null) && overview}
   </ProjectControls>
 }
@@ -190,8 +190,8 @@ function Overview({closable,tab,show,rows,byPath,projects,loading,error,refresh,
   }
   const title = tr('项目总览')
   const content = <>
-      <header>
-        <h2>{title}</h2>
+      <header className="editorial-header">
+        <h1>{title}</h1>
         <select aria-label={tr('筛选项目')} value={project} disabled={move.isPending || !!handoff} onChange={e=>setProject(e.target.value)}>
           {!common && <option value="">{tr('全部项目')}</option>}
           {Object.entries(projects).map(([path,name])=><option key={path} value={path}>{name || path}</option>)}
@@ -273,14 +273,16 @@ function ProjectRow({row,project,byPath,busy,inspect,handover,move}:{
   const targets = rule?.values?.filter(v=>canMove(rule,value,v) && !(links.length && v==='done') && !(waiting && ['in_progress','done'].includes(v)))
   return <section className="project-row">
     <div className="project-inline">
-      <button type="button" className="project-name" title={path} disabled={busy} onClick={()=>inspect(row)}>{title || path}</button>
-      <small>{tr(phase)}</small>
-      {!!targets?.length && content_hash && <select value="" aria-label={tr('更改状态 · {0}',title)} disabled={busy}
-        onChange={e=>move({field:'status',moves:[{path,entity,from:value,to:e.target.value,expected_hash:content_hash}]})}>
-        <option value="" disabled>{tr('移至')}</option>
-        {targets.map(v=><option value={v} key={v}>{v==='todo'?tr('待办'):v==='in_progress'?tr('进行中'):v==='blocked'?tr('已阻塞'):v==='done'?tr('已完成'):v}</option>)}
-      </select>}
-      <DelayTask item={item} />
+      <button type="button" className="project-name" title={path} disabled={busy} onClick={()=>inspect(row)}>{title || <PathLabel path={path}/>}</button>
+      <div className="row-actions">
+        {!!targets?.length && content_hash && <select value="" aria-label={tr('更改状态 · {0}',title)} disabled={busy}
+          onChange={e=>move({field:'status',moves:[{path,entity,from:value,to:e.target.value,expected_hash:content_hash}]})}>
+          <option value="" disabled>{tr('移至')}</option>
+          {targets.map(v=><option value={v} key={v}>{v==='todo'?tr('待办'):v==='in_progress'?tr('进行中'):v==='blocked'?tr('已阻塞'):v==='done'?tr('已完成'):v}</option>)}
+        </select>}
+        <DelayTask item={item} />
+      </div>
+      <small className="project-phase">{tr(phase)}</small>
     </div>
     {(project || !!log.later[path]) && <small>{[project,log.later[path] && tr('推迟至 {0}',localTime(log.later[path]))].filter(Boolean).join(' · ')}</small>}
     {(item.unresolved || !!item.dependencies?.length) && <div className="project-deps">{tr('前置任务')}
@@ -292,7 +294,7 @@ function ProjectRow({row,project,byPath,busy,inspect,handover,move}:{
     </div>}
     {links.map(l=><div className="project-inline project-session" key={l.agent_id}>
       <button type="button" disabled={busy} onClick={()=>inspect(row,l)}><code>@{displayIdentity(l.agent_id)}</code> · {trackingLabel(l)}
-        {!!l.progress && l.state==='working' && ' '+l.progress+'%'}</button>
+        {!!l.progress && l.state==='working' && <code> {l.progress}%</code>}</button>
       {l.state==='permission' && !l.stale && !l.failed && <>
         <PermissionTerminal key={JSON.stringify([l.machine,l.agent_id,l.created_ms])} root={desk.root} link={l} disabled={busy} />
         <TaskPermission root={desk.root} link={l} disabled={busy} /></>}

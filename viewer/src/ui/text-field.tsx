@@ -42,7 +42,7 @@ export function TextField({value, onEdit, leading, clearLabel, error, onKeyDown,
 
 const css = `
 .ui-field {
-  --ui-field-edge: var(--aui-border-strong);
+  --ui-field-edge: var(--aui-border);
   container: ui-field / inline-size;
   width: 100%; min-width: 0;
   font: 400 13px/1.45 var(--aui-font);
@@ -54,7 +54,7 @@ const css = `
   min-height: 34px;
   padding-inline: 10px 4px;
   color: var(--aui-muted);
-  background: var(--aui-surface);
+  background: var(--aui-control);
   border: 1px solid var(--ui-field-edge);
   border-radius: var(--aui-radius);
   transition: border-color 120ms var(--aui-ease);

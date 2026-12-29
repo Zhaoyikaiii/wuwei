@@ -101,7 +101,7 @@ export function FileComparison({kind, machine, client, name, keys, source = '', 
     {pair.isPending ? <p role="status">{tr('读取中…')}</p> : pair.isError ?
       <div role="alert">{errorText(pair.error)} <button className="text-button" type="button" onClick={() => void pair.refetch()}>{tr('重试')}</button></div> : <>
       <div className="agent-columns">{pair.data.map((file, i) => <div className="agent-preview-location" key={i}>
-        <strong>{(i ? machine : source) || tr('服务端')}</strong>{file.path && <code>{file.path}</code>}
+        <strong className="ui-meta">{(i ? machine : source) || tr('服务端')}</strong>{file.path && <code>{file.path}</code>}
         {kind === 'skill' && <small>{skillVersion(file.preview || '') || tr('未声明版本')} · SKILL.md {file.fingerprint}</small>}
       </div>)}</div>
       <div className="agent-diff" tabIndex={0}>

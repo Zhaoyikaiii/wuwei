@@ -1,5 +1,5 @@
 import {useMemo, useState} from 'react'
-import {Button, EmptyState, IconButton, SegmentedControl, SplitPane, TextField, TreeView, type TreeNode} from '../ui'
+import {Button, EmptyState, IconButton, PathLabel, SegmentedControl, SplitPane, TextField, TreeView, type TreeNode} from '../ui'
 import {Icon} from '../Icon'
 import {tr} from '../i18n.ts'
 import {SchemaOverview} from '../SchemaOverview'
@@ -100,55 +100,53 @@ export function KnowledgeWorkspace({
       .sort((a, b) => (a.title || a.path).localeCompare(b.title || b.path))
   }, [data.nodes, folder, kind, query])
 
+  const heading = (
+    <header className="editorial-header">
+      <h1>{tr('知识库')}</h1>
+      <SegmentedControl<KnowledgeTab>
+        aria-label={tr('知识库')}
+        selected={tab}
+        onSelect={setTab}
+        items={[
+          {id: 'explorer', label: tr('目录与视图')},
+          {id: 'schema', label: tr('Schema 结构')},
+        ]}
+      />
+      <div className="stage-actions">
+        <Button appearance="solid" onClick={onNewNote}>
+          {tr('新建笔记')}
+        </Button>
+        <Button onClick={onOpenCanvas}>
+          {tr('在画布打开')}
+        </Button>
+      </div>
+    </header>
+  )
+
   return (
     <section className="stage" aria-label={tr('知识库与结构')}>
-      <header className="stage-header">
-        <div className="stage-title-group">
-          <h1 className="stage-title">{tr('知识库')}</h1>
-        </div>
-        <div className="stage-center">
-          <SegmentedControl<KnowledgeTab>
-            aria-label={tr('知识库')}
-            selected={tab}
-            onSelect={setTab}
-            items={[
-              {id: 'explorer', label: tr('目录与视图')},
-              {id: 'schema', label: tr('Schema 结构')},
-            ]}
-          />
-        </div>
-        <div className="stage-actions">
-          <Button appearance="solid" onClick={onNewNote}>
-            {tr('新建笔记')}
-          </Button>
-          <Button onClick={onOpenCanvas}>
-            {tr('在画布打开')}
-          </Button>
-        </div>
-      </header>
-
-      <div className="knowledge-workspace">
-        {tab === 'explorer' ? (
-          <SplitPane aria-label={tr('调整侧栏宽度')} initialPercent={26} maxPercent={55}>
-            <aside className="know-sidebar" aria-label={tr('目录树')}>
-              {views.length > 0 && (
-                <>
-                  <div className="know-section">
-                    <span>{tr('快捷视图')}</span>
-                    <span>{views.length}</span>
+      <div className="knowledge-workspace" data-tab={tab}>
+        <SplitPane aria-label={tr('调整侧栏宽度')} heading={heading} initialPercent={26} minWidth={204} maxPercent={55}>
+          <aside className="know-sidebar" aria-label={tr('目录树')}>
+            {views.length > 0 && (
+              <div>
+                <div className="know-section">
+                  <span>{tr('快捷视图')}</span>
+                  <span>{views.length}</span>
+                </div>
+                {views.map(v => (
+                  <div key={v.name} className="know-view">
+                    <button type="button" onClick={() => onEditView(v)}>
+                      <span>{v.name}</span>
+                    </button>
+                    {v.layout === 'kanban' && (
+                      <IconButton className="row-actions" size="sm" label={tr('打开看板')} onClick={() => onBoard(v)} icon={<Icon name="kanban" />} />
+                    )}
                   </div>
-                  {views.map(v => (
-                    <div key={v.name} className="know-view">
-                      <button type="button" onClick={() => onEditView(v)}>
-                        <span>{v.name}</span>
-                      </button>
-                      {v.layout === 'kanban' && (
-                        <IconButton className="row-actions" size="sm" label={tr('打开看板')} onClick={() => onBoard(v)} icon={<Icon name="kanban" />} />
-                      )}
-                    </div>
-                  ))}
-                </>
-              )}
+                ))}
+              </div>
+            )}
+            <div>
               <div className="know-section">
                 <span>{tr('文件夹')}</span>
                 <span>{data.nodes.length}</span>
@@ -160,11 +158,13 @@ export function KnowledgeWorkspace({
                 onSelect={id => selectFolder(id)}
                 aria-label={tr('知识库文件夹')}
               />
-            </aside>
+            </div>
+          </aside>
 
-            <div className="know-documents">
+          <div className="know-documents">
+            {tab === 'explorer' ? <>
               <div className="know-doc-bar">
-                <div style={{flex: 1, maxWidth: 380}}>
+                <div style={{flex: 1, minWidth: 0, maxWidth: 320}}>
                   <TextField
                     placeholder={tr('过滤笔记')}
                     value={query}
@@ -183,8 +183,8 @@ export function KnowledgeWorkspace({
                 {filteredNotes.length > 0 ? filteredNotes.slice(0, 300).map(node => (
                   <div key={node.path} className="know-doc-row">
                     <button type="button" className="know-doc-open" onClick={() => onOpenNote(node.path)}>
-                      <span className="know-doc-title">{node.title || node.path}</span>
-                      <span className="know-doc-path">{node.path}</span>
+                      <span className="know-doc-title" title={node.title || node.path}>{node.title || node.path.split('/').at(-1)}</span>
+                      <PathLabel className="know-doc-path" path={node.path} />
                     </button>
                     <IconButton className="row-actions"
                       size="sm"
@@ -206,17 +206,17 @@ export function KnowledgeWorkspace({
                   />
                 )}
               </div>
-            </div>
-          </SplitPane>
-        ) : (
-          <SchemaOverview
-            explainPath={explainPath}
-            close={() => setTab('explorer')}
-            filterEntity={nextKind => { setKind(nextKind); setTab('explorer') }}
-            filterFolder={nextFolder => { selectFolder(nextFolder); setTab('explorer') }}
-            runView={nextView => { onEditView(nextView) }}
-          />
-        )}
+            </> : (
+              <SchemaOverview
+                explainPath={explainPath}
+                close={() => setTab('explorer')}
+                filterEntity={nextKind => { setKind(nextKind); setTab('explorer') }}
+                filterFolder={nextFolder => { selectFolder(nextFolder); setTab('explorer') }}
+                runView={nextView => { onEditView(nextView) }}
+              />
+            )}
+          </div>
+        </SplitPane>
       </div>
     </section>
   )

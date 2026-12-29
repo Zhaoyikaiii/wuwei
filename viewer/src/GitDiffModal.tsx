@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
 import {useQuery} from '@tanstack/react-query'
 import {Modal} from './Search'
+import {PathLabel} from './ui/path-label'
 import {Icon} from './Icon'
 import {tr} from './i18n.ts'
 import {copyText, errorText, gitApi} from './api'
@@ -591,7 +592,7 @@ export function GitDiffModal({
                     <code className="git-file-status" data-code={f.status}>{f.status}</code>
                     <span className="git-diff-file-copy">
                       <strong>{name}</strong>
-                      {dir && <small>{dir}</small>}
+                      {dir && <PathLabel path={dir}/>}
                     </span>
                     <span className="git-diff-file-stats">
                       {f.additions > 0 && <em className="diff-add-stat">+{f.additions}</em>}

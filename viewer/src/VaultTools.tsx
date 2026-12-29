@@ -1,3 +1,4 @@
+import {PathLabel} from './ui/path-label'
 import {useEffect, useState} from 'react'
 import {useQuery, useMutation, useQueryClient} from '@tanstack/react-query'
 import {copyText, createDocument, errorText, lintDocument, native, reviewVault} from './api'
@@ -52,10 +53,10 @@ function Recover({source}: {source: Source}) {
     <div className="vault-results">
       {list.isPending ? tr('读取中…') : list.data?.length === 0 ? tr('暂无记录') : list.data?.filter(e => e.path.includes(search)).map((e, i) =>
         <button key={i} type="button" disabled={busy} aria-pressed={preview.variables === e}
-          onClick={() => { restore.reset(); preview.mutate(e) }}>{e.path} {e.time && <small>{new Date(e.time).toLocaleString()}</small>}</button>)}
+          onClick={() => { restore.reset(); preview.mutate(e) }}><PathLabel path={e.path} /> {e.time && <time>{new Date(e.time).toLocaleString()}</time>}</button>)}
     </div>
     {preview.data && <>
-      <strong>{preview.data.path}</strong>
+      <strong className="ui-meta">{preview.data.path}</strong>
       {preview.data.current && !restore.isSuccess
         ? <VersionDiff current={preview.data.current.content} previous={preview.data.content} />
         : <pre>{preview.data.content}</pre>}

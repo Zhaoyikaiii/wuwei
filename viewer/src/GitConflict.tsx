@@ -49,7 +49,7 @@ export function GitConflict({path, editable, busy, lock, done}: {
     finally { lock(false) }
   }
   return <details className="merge-note" onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary>{path}</summary>
+    <summary className="ui-meta">{path}</summary>
     {open && sides.data && <>
       <p>{tr('整文件选择会替换工作区内容并暂存')}</p>
       <div className="git-sync-row">

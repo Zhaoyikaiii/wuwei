@@ -133,7 +133,7 @@ function Trace({trace, newest, locate}: {trace: WorkflowTrace; newest: boolean; 
       : trace.trigger
   return <details className="wf-trace" data-running={trace.running > 0} open={open} onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>
-      <Icon name="right" /><b>{trace.path}</b>
+      <Icon name="right" /><b className="ui-meta">{trace.path}</b>
       <time dateTime={trace.time}>{new Date(trace.time).toTimeString().slice(0, 8)}</time>
       <span className="wf-trace-meta">
         {triggerText && <span>{triggerText}</span>}
@@ -777,7 +777,7 @@ export function WorkflowDesigner({focused, minimized, focusRequest, onFocus, onM
                       <span>{r.name || r.id}</span>
                       {r.trigger.type === 'schedule' ? <Icon name="clock" /> : <small>{r.actions.length}</small>}
                     </button>
-                    <button className="icon-button wf-list-copy" title={tr('复制工作流')} aria-label={tr('复制工作流')}
+                    <button className="icon-button wf-list-copy row-actions" title={tr('复制工作流')} aria-label={tr('复制工作流')}
                       onClick={e => { e.stopPropagation(); duplicate(i) }}><Icon name="copy" /></button>
                   </div>
                 ))}

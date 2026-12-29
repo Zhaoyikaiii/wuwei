@@ -55,7 +55,7 @@ const agentName = (a: HostAgent) => sessionName(a.name, a.title, a.address, a.ag
 
 function MachineHeader({machine, local, count}: {machine: string; local: boolean; count: number}) {
   return <div className="host-monitor-line">
-    <strong className="host-monitor-fill" title={machine}>{local ? tr('服务端 · {0}', machine) : tr('客户端 · {0}', machine)}</strong>
+    <strong className="host-monitor-fill ui-meta" title={machine}>{local ? tr('服务端 · {0}', machine) : tr('客户端 · {0}', machine)}</strong>
     <code>{count}</code>
   </div>
 }

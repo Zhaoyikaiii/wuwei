@@ -82,36 +82,41 @@ export function SegmentedControl<T extends string>({items, selected, onSelect, d
 
 const css = `
 .ui-seg {
-  --ui-seg-mark: var(--aui-subtle);
-  display: inline-block;
+  --ui-seg-mark: var(--aui-selected);
+  display: inline-flex;
+  width: fit-content;
+  background: var(--aui-control);
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
   vertical-align: middle;
-  border-radius: var(--aui-radius);
+  border-radius: var(--aui-radius-sm);
 }
 .ui-seg-track {
   display: flex; position: relative; align-items: stretch; isolation: isolate;
-  width: max-content; min-width: 100%; padding: 3px;
+  flex: none; width: max-content; padding: 4px;
 }
 .ui-seg-mark {
-  position: absolute; pointer-events: none; left: 0; inset-block: 3px; z-index: -1;
+  position: absolute; pointer-events: none; left: 0; inset-block: 4px; z-index: -1;
   background: var(--ui-seg-mark);
+  box-shadow: var(--aui-shadow-specular);
   border-radius: var(--aui-radius-sm);
   transition: transform 200ms var(--aui-ease), width 200ms var(--aui-ease);
 }
 .ui-seg-track > button {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  flex: 1 0 auto; min-height: 36px; padding: 0 10px; border: 0;
-  color: var(--aui-muted); font: 500 13px/1.4 var(--aui-font);
+  flex: none; padding: 6px 14px; border: 0;
+  color: var(--aui-nav); font: 400 13px/18px var(--aui-font);
   background: transparent; border-radius: var(--aui-radius-sm);
+  white-space: nowrap;
   transition: color 120ms var(--aui-ease);
 }
-.ui-seg-track > button:is([aria-checked=true], :enabled:hover) { color: var(--aui-ink); }
-.ui-seg-track > button:focus-visible { outline: 2px solid var(--aui-focus); outline-offset: -1px; }
+.ui-seg-track > button:enabled:hover { color: var(--aui-ink); }
+.ui-seg-track > button[aria-checked=true] { color: var(--aui-selected-ink); font-weight: 500; }
+.ui-seg-track > button:focus-visible { outline: none; box-shadow: var(--aui-shadow-outline); }
 .ui-seg-count {
-  font: 500 11.5px/16px var(--aui-font-mono); font-variant-numeric: tabular-nums;
+  font: 500 12px/16px var(--aui-font-mono); font-variant-numeric: tabular-nums;
   padding-inline: 4px; color: var(--aui-muted);
 }
 @container (max-width: 400px) {

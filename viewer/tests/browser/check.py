@@ -983,6 +983,267 @@ def check_kanban_tracking_after_close(page):
     assert page.evaluate("personalWrites.map(w => w.path)") == ["/api/personal/chat"]
 
 
+def check_shell(page):
+    page.emulate_media(color_scheme="dark", reduced_motion="reduce")
+    page.set_viewport_size({"width": 1440, "height": 820})
+    page.goto("http://reader.test/index.html?kanban&projects&briefing&shell#personal")
+
+    def navigate(name):
+        item = page.locator(".nav-item").filter(has_text=name).first
+        item.click()
+        expect(item).to_have_attribute("aria-current", "page")
+        return item
+
+    def tab(name):
+        return page.locator(f".settings-tab[data-tab={name}]")
+
+    def row(selector):
+        item = page.locator(selector).first
+        expect(item).to_be_visible()
+        box = item.bounding_box()
+        assert box["width"] == 820 and 44 <= box["height"] <= 48, (selector, box)
+        return item
+
+    def heading(title):
+        header = page.locator(".editorial-header")
+        h1 = header.locator("h1")
+        expect(h1).to_have_text(title)
+        expect(h1).to_have_css("font-size", "26px")
+        expect(h1).to_have_css("font-weight", "600")
+        expect(header).to_have_css("border-bottom-width", "0px")
+        assert header.bounding_box()["width"] == 820
+        assert 44 <= header.bounding_box()["y"] - shell.bounding_box()["y"] <= 56
+
+    def mono(item):
+        expect(item).to_have_css("font-size", "12px")
+        expect(item).to_have_css("font-variant-numeric", "tabular-nums")
+        assert item.evaluate("e => getComputedStyle(e).fontFamily.startsWith('\"JetBrains Mono\"')")
+
+    def path_label(selector):
+        path = page.locator(selector).first
+        mono(path)
+        expect(path).to_have_text("projects/…/unifyQuery/00.esMappingCache.md")
+        expect(path).to_have_attribute("title", "projects/company/tencent/datalink/unifyQuery/00.esMappingCache.md")
+        expect(path).to_have_css("white-space", "nowrap")
+        assert path.evaluate("el => el.scrollWidth <= el.clientWidth")
+
+    shell = page.locator(".app-shell")
+    navigate("Personal Bot")
+    expect(shell).to_have_css("margin", "8px 8px 8px 0px")
+    expect(shell).to_have_css("border-radius", "12px")
+    expect(shell).to_have_css("border-top", "1px solid rgba(255, 255, 255, 0.06)")
+    assert shell.evaluate("el => getComputedStyle(el).boxShadow.includes('0px 8px 24px')")
+    expect(page.locator(".nav-sidebar")).to_have_css("background-color", "rgb(13, 13, 15)")
+    expect(page.locator(".mw-bar")).to_have_css("background-color", "rgb(21, 21, 24)")
+    expect(page.locator(".mw-bar")).to_have_css("height", "52px")
+    mono(page.locator(".mw-switch span"))
+    mono(page.locator(".bot-engine"))
+    mono(page.locator(".nav-connection"))
+    expect(page.locator(".nav-connection")).to_have_text("main · 1 MCP")
+    rail_toggle = page.get_by_role("button", name="机器和会话")
+    if rail_toggle.get_attribute("aria-expanded") == "false":
+        rail_toggle.click()
+    expect(page.locator(".bot-rail .agent-running")).to_have_count(1)
+    expect(page.locator(".personal-user").first).to_have_css("padding", "10px 16px")
+    expect(page.locator(".personal-user").first).to_have_css("border-radius", "12px")
+    chip = page.locator(".personal-composer .personal-context")
+    expect(chip).to_be_visible()
+    assert page.locator(".personal-composer").evaluate("el => getComputedStyle(el).boxShadow.includes('inset')")
+    stream = page.locator(".personal-transcript").bounding_box()
+    composer = page.locator(".personal-composer").bounding_box()
+    assert stream["width"] == composer["width"] == 740 and stream["x"] == composer["x"]
+    more = page.locator(".mw-tools").get_by_role("button", name="更多操作")
+    more.press("ArrowDown")
+    expect(page.get_by_role("menuitem", name="记忆与设置")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(more).to_be_focused()
+
+    inbox = navigate("Agent")
+    expect(inbox).to_have_css("outline-style", "none")
+    expect(inbox).to_have_css("box-shadow", "none")
+    expect(inbox).to_have_css("background-color", "rgba(255, 255, 255, 0.07)")
+    expect(inbox).to_have_css("font-weight", "500")
+    assert inbox.evaluate("""el => {
+        const mark = getComputedStyle(el,'::before')
+        return [mark.width,mark.height,mark.backgroundColor]
+    }""") == ["2px", "14px", "rgb(224, 90, 71)"]
+    page.keyboard.press("Tab")
+    assert page.locator(".nav-item:focus-visible").evaluate("""e => {
+        const shadow = getComputedStyle(e).boxShadow
+        return shadow.includes('inset') && shadow.includes('0px 1px')
+    }""")
+    bar = page.locator(".ai-heading")
+    heading("Agent 收件箱")
+    assert bar.locator(".ui-seg-mark").evaluate("el => getComputedStyle(el).boxShadow.includes('inset')")
+    assert bar.locator(".mw-primary").evaluate("el => getComputedStyle(el).boxShadow.includes('inset')")
+    expect(page.locator(".ai-lane")).to_have_count(2)
+    expect(page.locator(".ai-row .agent-running")).to_have_count(1)
+    expect(page.locator(".ai-row .agent-running")).to_have_css("background-color", "rgb(224, 90, 71)")
+    path_label(".ai-open .ui-path")
+    assert len(set(page.locator(".ai-row").evaluate_all("rows => rows.map(e=>e.offsetHeight)"))) == 1
+    count = page.locator(".ai-lane > header span")
+    expect(count).to_have_text(["1", "19"])
+    mono(count.first)
+    assert count.first.bounding_box()["x"] - page.locator(".ai-lane").first.bounding_box()["x"] < 90
+    item = row(".ai-row")
+    expect(item).to_have_css("border-bottom-width", "0px")
+    item.hover()
+    expect(item).to_have_css("background-color", "rgba(255, 255, 255, 0.03)")
+    page.mouse.move(0, 0)
+    assert page.locator(".ai-content").evaluate("""e => e.scrollHeight > e.clientHeight &&
+        getComputedStyle(e, '::-webkit-scrollbar').width === '6px' &&
+        getComputedStyle(e, '::-webkit-scrollbar-button').display === 'none' &&
+        getComputedStyle(e, '::-webkit-scrollbar-thumb').backgroundColor === 'rgba(255, 255, 255, 0.12)'""")
+    bar.get_by_role("radio", name="列表").press("ArrowLeft")
+    expect(page.locator(".ai-content")).to_have_attribute("data-list", "false")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".ai-content")).to_have_attribute("data-list", "true")
+    bar.get_by_role("button", name="更多操作").press("ArrowUp")
+    expect(page.get_by_role("menuitem", name="事件日志")).to_be_visible()
+    expect(page.get_by_role("menuitem", name="批量删除")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(item.get_by_role("checkbox")).to_be_visible()
+    page.locator(".ai-filters").get_by_role("button", name="取消").click()
+    page.get_by_role("searchbox", name="搜索会话").fill("无匹配")
+    expect(page.locator(".ai-lane")).to_have_count(0)
+    expect(page.locator(".ai-content [role=status]")).to_have_text("没有匹配的会话")
+
+    navigate("设置")
+    for name in ("appearance", "agent"):
+        tab(name).click()
+        expect(tab(name)).to_have_css("background-color", "rgba(255, 255, 255, 0.07)")
+        segment = page.locator(".settings-body .ui-seg").first
+        assert segment.bounding_box()["width"] < 360
+        expect(segment.get_by_role("radio").first).to_have_css("padding", "6px 14px")
+    expect(page.locator(".terminal-settings select").first).to_have_css("width", "320px")
+    tab("writing").click()
+    expect(page.locator(".writing-fields input").first).to_have_css("width", "320px")
+    tab("machines").click()
+    row(".machine-row")
+    navigate("工作流")
+    switch = page.locator(".wf-switch input")
+    expect(switch).to_be_checked()
+    assert switch.evaluate("e => getComputedStyle(e,'::after').backgroundColor") == "rgb(224, 90, 71)"
+    switch.uncheck()
+    assert switch.evaluate("e => getComputedStyle(e,'::after').backgroundColor") != "rgb(224, 90, 71)"
+    switch.check()
+    mono(page.locator(".wf-cron-adv-toggle code"))
+    for width in (760, 680):
+        page.set_viewport_size({"width": width, "height": 820})
+        assert page.locator(".wf-head").evaluate("e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight")
+        assert page.locator(".wf-main").bounding_box()["width"] >= 480
+    page.set_viewport_size({"width": 1440, "height": 820})
+    navigate("项目")
+    heading("项目总览")
+    project = row(".project-row")
+    actions = project.locator(".row-actions")
+    expect(actions).to_have_css("opacity", "0")
+    expect(actions).to_have_css("transition-duration", "0s")
+    page.emulate_media(reduced_motion="no-preference")
+    expect(actions).to_have_css("transition-property", "opacity")
+    expect(actions).to_have_css("transition-duration", "0.12s")
+    bounds = project.bounding_box()
+    project.hover()
+    expect(actions).to_have_css("opacity", "1")
+    expect(project.locator(".project-name")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    page.mouse.move(0, 0)
+    expect(actions).to_have_css("opacity", "0")
+    page.emulate_media(reduced_motion="reduce")
+    project.locator(".project-name").focus()
+    page.keyboard.press("Tab")
+    expect(actions.locator("select")).to_be_focused()
+    expect(actions).to_have_css("opacity", "1")
+    assert project.bounding_box() == bounds
+    navigate("知识库")
+    heading("知识库")
+    row(".know-doc-row")
+    path_label(".know-doc-path[title^=projects]")
+    assert len(set(page.locator(".know-doc-row").evaluate_all("rows => rows.map(e=>e.offsetHeight)"))) == 1
+    page.get_by_role("radio", name="目录与视图").press("ArrowRight")
+    expect(page.locator(".schema-workspace .schema-graph-split")).to_be_visible()
+    expect(page.get_by_role("radio", name="Schema 结构")).to_be_focused()
+    page.get_by_role("radio", name="Schema 结构").press("ArrowLeft")
+    split = page.locator(".ui-split-handle")
+    expect(split).to_be_empty()
+    assert split.evaluate("e => getComputedStyle(e, '::after').width") == "1px"
+    page.set_viewport_size({"width": 680, "height": 820})
+    expect(split).to_have_attribute("aria-orientation", "horizontal")
+    narrow_heading = page.locator(".editorial-header").bounding_box()
+    assert 44 <= narrow_heading["y"] - shell.bounding_box()["y"] <= 56
+    assert narrow_heading["y"] + narrow_heading["height"] <= page.locator(".know-sidebar").bounding_box()["y"]
+    split.press("ArrowDown")
+    expect(split).to_have_attribute("aria-valuenow", "31")
+    split.press("ArrowUp")
+    expect(split).to_have_attribute("aria-valuenow", "26")
+    page.get_by_role("radio", name="目录与视图").press("ArrowRight")
+    expect(page.locator(".schema-workspace .schema-graph-split")).to_be_visible()
+    assert page.locator(".schema-workspace-head").evaluate("el=>el.scrollWidth <= el.clientWidth")
+    page.get_by_role("radio", name="Schema 结构").press("ArrowLeft")
+    assert page.locator(".ui-split-pane").evaluate_all("panes => panes.every(e => e.scrollWidth <= e.clientWidth)")
+    expect(page.locator(".know-doc-path[title^=projects]")).to_have_text("…/00.esMappingCache.md")
+
+    page.set_viewport_size({"width": 1440, "height": 820})
+    navigate("无限画布")
+    explorer = page.locator(".canvas-explorer")
+    if not explorer.count():
+        page.get_by_role("button", name="展开目录栏").click()
+    grip = explorer.get_by_role("separator")
+    expect(grip).to_be_empty()
+    expect(explorer).to_have_css("border-right-width", "1px")
+    width = explorer.bounding_box()["width"]
+    grip.press("ArrowLeft")
+    expect(explorer).to_have_css("width", f"{width - 24:g}px")
+    grip.hover()
+    x = grip.bounding_box()["x"] + 5
+    page.mouse.down()
+    page.mouse.move(x + 32, 300)
+    page.mouse.up()
+    expect(explorer).to_have_css("width", f"{width + 8:g}px")
+    explorer.locator(".sidebar-note-open").filter(has_text="验证移列").first.click()
+    expect(page.locator(".walk-card:visible .card-handle h2")).to_contain_text("验证移列")
+
+    def check_reading():
+        page.wait_for_function("""() => {
+            const plot = document.querySelector('.map-area').getBoundingClientRect()
+            const note = document.querySelector('.walk-card[data-note-path="demo.md"]').getBoundingClientRect()
+            const title = document.querySelector('.walk-card .card-handle h2')
+            const body = document.querySelector('.walk-card .card-body-scroll')
+            const left = document.querySelector('.sidebar-browser')
+            const start = body.getBoundingClientRect().left + parseFloat(getComputedStyle(body).paddingLeft)
+            return Math.abs(start - title.getBoundingClientRect().left) < 1 &&
+                note.left >= plot.left + 12 && note.right <= plot.right - 12 &&
+                note.width >= Math.min(800, plot.width - 40) && title.scrollWidth <= title.clientWidth &&
+                left.scrollWidth <= left.clientWidth
+        }""")
+
+    for width in (740, 680, 1440):
+        page.set_viewport_size({"width": width, "height": 820})
+        check_reading()
+    page.get_by_role("button", name="助手", exact=True).click()
+    drawer = page.locator(".assistant-drawer")
+    expect(drawer).to_be_visible()
+    assert page.locator(".map-area").bounding_box()["width"] >= 320
+    check_reading()
+    page.emulate_media(color_scheme="light")
+    expect(page.locator(".nav-sidebar")).to_have_css("background-color", "rgb(243, 242, 238)")
+    expect(page.locator(".global-plot")).to_have_css("background-color", "rgb(252, 251, 249)")
+    assert drawer.evaluate("el => getComputedStyle(el).backgroundColor !== getComputedStyle(document.querySelector('.nav-sidebar')).backgroundColor")
+    for mode, title in [("Agent", "Agent 收件箱"), ("项目", "项目总览"), ("知识库", "知识库")]:
+        item = navigate(mode)
+        heading(title)
+        assert item.evaluate("el => getComputedStyle(el,'::before').backgroundColor") == "rgb(201, 74, 56)"
+    page.locator(".know-doc-open").filter(has_text="Kubernetes 读书笔记").click()
+    navigate("Personal Bot")
+    expect(chip.locator("code")).to_have_text("Kubernetes in Action, Second Edition — Chapter 12.md")
+    expect(chip.locator("svg")).to_have_count(2)
+    assert chip.bounding_box()["width"] <= 280
+    assert chip.locator("code").evaluate("el => el.scrollWidth > el.clientWidth")
+    expect(chip.locator("code")).to_have_css("text-overflow", "ellipsis")
+    chip.get_by_role("button").click()
+    expect(chip).not_to_be_attached()
+    expect(page.locator(".personal-composer textarea")).to_be_focused()
+
+
 def check_personal(page):
     page.emulate_media(reduced_motion="reduce")
     page.set_viewport_size({"width": 1280, "height": 800})
@@ -1050,9 +1311,9 @@ def check_personal(page):
           }
           const reply = getComputedStyle(panel.querySelector('.personal-assistant .personal-markdown'))
           swatch.style.color = 'var(--aui-ink)'
-          const ok = matches(panel, 'surface') && getComputedStyle(panel.querySelector('.personal-composer')).backgroundColor === 'rgba(0, 0, 0, 0)'
+          const ok = matches(panel, 'inspector') && matches(panel.querySelector('.personal-composer'), 'control')
             && reply.color === getComputedStyle(swatch).color && reply.backgroundColor === 'rgba(0, 0, 0, 0)'
-            && matches(panel.querySelector('.personal-user'), 'subtle') && matches(panel.querySelector('.personal-send'), 'subtle')
+            && matches(panel.querySelector('.personal-user'), 'selected') && matches(panel.querySelector('.personal-send'), 'selected')
           swatch.remove()
           return ok
         }""", {"palette": palette, "theme": theme})
@@ -1519,6 +1780,13 @@ def check(page, url):
         expect(button.locator("svg")).to_have_count(1)
     original = page.viewport_size
     frame = page.locator(".pdf-window iframe")
+    assert page.locator(".pdf-primary").evaluate("e => parseFloat(getComputedStyle(e).paddingInline) >= 8")
+    expect(page.locator(".pdf-window")).to_have_css("border-radius", "8px")
+    expect(page.locator(".pdf-window")).not_to_have_css("box-shadow", "none")
+    for theme, mat in [("dark", "rgb(32, 32, 35)"), ("light", "rgb(232, 230, 225)")]:
+        page.evaluate("theme => document.documentElement.dataset.theme = theme", theme)
+        expect(page.locator(".pdf-primary")).to_have_css("background-color", mat)
+        page.wait_for_function("dark => window.pdfDark === dark", arg=theme == "dark")
     # The first page count reveals the toolbar without resizing the reader.
     assert frame.evaluate("el => el.contentWindow.initialHeight > 0 && el.contentWindow.innerHeight === el.contentWindow.initialHeight")
     # Recheck search membership, but only re-read changed Markdown.
@@ -2041,6 +2309,7 @@ def check(page, url):
     check_kanban_batch(page)
     check_personal(page)
     check_kanban_tracking_after_close(page)
+    check_shell(page)
     assert not errors, errors
 
 
@@ -2071,6 +2340,7 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
           report(initial,3,1,!!text,initial,initial,true,0,0,false,false)
         }
         return {
+          set_appearance:dark=>{parent.pdfDark=dark},
           outline:()=>parent.noOutline ? [] : [{title:'Chapter',depth:0,page:1},{title:'1.2 Deploy',depth:1,page:3,top:120}],
           jump:(page,top=0)=>{ parent.target=[page,top]; stack.splice(++pos,Infinity,[page,top-24]); show(...stack[pos]) },
           history:forward=>{ pos+=forward?1:-1; show(...stack[pos]) },
@@ -2090,17 +2360,25 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
     index.write_text('<meta charset="utf-8"><link rel="stylesheet" href="app.css">'
                      '<div id="app"></div><script src="app.js"></script>', encoding="utf8")
     browser = playwright.chromium.launch()
-    page = browser.new_page(locale="zh-CN")
-    page.route("http://reader.test/assets/wuwei.svg",
+    def open_page(*, touch=False):
+        page = browser.new_page(locale="zh-CN", has_touch=touch)
+        page.route("http://reader.test/assets/wuwei.svg",
                lambda route: route.fulfill(path=Path(__file__).resolve().parents[2] / "wuwei.svg", content_type="image/svg+xml"))
-    # The card fetches the runtime before the simulated iframe opens the document.
-    page.route("http://reader.test/assets/darkline/reader_bg.wasm",
-               lambda route: route.fulfill(body=b"\x00asm\x01\x00\x00\x00", content_type="application/wasm"))
-    page.route("http://reader.test/assets/darkline/{standard-fonts.bin,cmaps.brotli}", lambda route: route.fulfill(body=b""))
-    page.route("http://reader.test/personal*", lambda route: route.fulfill(path=index, content_type="text/html"))
-    for file, mime in [(index,"text/html"), (frame,"text/html"), (output / "app.css","text/css"), (output / "app.js","text/javascript")]:
-        page.route("http://reader.test/" + file.relative_to(output).as_posix() + ("*" if file == index else ""),
-                   lambda route, request, f=file, m=mime: route.fulfill(path=f, content_type=m))
+        # The card fetches the runtime before the simulated iframe opens the document.
+        page.route("http://reader.test/assets/darkline/reader_bg.wasm",
+                   lambda route: route.fulfill(body=b"\x00asm\x01\x00\x00\x00", content_type="application/wasm"))
+        page.route("http://reader.test/assets/darkline/{standard-fonts.bin,cmaps.brotli}", lambda route: route.fulfill(body=b""))
+        page.route("http://reader.test/personal*", lambda route: route.fulfill(path=index, content_type="text/html"))
+        for file, mime in [(index,"text/html"), (frame,"text/html"), (output / "app.css","text/css"), (output / "app.js","text/javascript")]:
+            page.route("http://reader.test/" + file.relative_to(output).as_posix() + ("*" if file == index else ""),
+                       lambda route, request, f=file, m=mime: route.fulfill(path=f, content_type=m))
+        return page
+
+    page = open_page()
     check(page, index.as_uri())
+    touch = open_page(touch=True)
+    touch.goto("http://reader.test/index.html?kanban&projects&briefing&shell#personal")
+    touch.locator(".nav-item").filter(has_text="项目").first.tap()
+    expect(touch.locator(".project-row .row-actions").first).to_have_css("opacity", "1")
     browser.close()
     print("Browser checks passed")

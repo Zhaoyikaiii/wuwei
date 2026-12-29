@@ -350,9 +350,9 @@ function PromptEditor({value = '', placeholder, set}: {value?: string; placehold
   </>
 }
 
-type FieldProps = {label: string; value?: string; set: (v: string) => void; options?: string[]; empty?: string; placeholder?: string; multiline?: boolean}
-export function Field({label, value = '', set, options, empty, placeholder, multiline}: FieldProps) {
-  const props = {value, onChange: (e: {target: {value: string}}) => set(e.target.value)}
+type FieldProps = {label: string; value?: string; set: (v: string) => void; options?: string[]; empty?: string; placeholder?: string; multiline?: boolean; mono?: boolean}
+export function Field({label, value = '', set, options, empty, placeholder, multiline, mono}: FieldProps) {
+  const props = {value, className: mono ? 'ui-meta' : undefined, onChange: (e: {target: {value: string}}) => set(e.target.value)}
   if (multiline) {
     return <div className="wf-field">
       <div className="wf-field-head">
@@ -705,16 +705,16 @@ export function WorkflowInspector({flow, change, selected, remove, duplicate, ma
             <label className="wf-field">
               <span>{tr('Herdr 目标机器')}</span>
               {machineOptions.length > 0 ? (
-                <select value={a.machine || ''} onChange={e => action({machine: optional(e.target.value)})}>
+                <select className="ui-meta" value={a.machine || ''} onChange={e => action({machine: optional(e.target.value)})}>
                   {!machineOptions.some(m => m.value === '') && <option value="">{tr('本机（默认）')}</option>}
                   {machineOptions.map(m => <option key={m.value || '__local__'} value={m.value}>{m.label}</option>)}
                 </select>
               ) : (
-                <input placeholder={tr('机器名称')} value={a.machine || ''}
+                <input className="ui-meta" placeholder={tr('机器名称')} value={a.machine || ''}
                   onChange={e => action({machine: optional(e.target.value)})} />
               )}
             </label>
-            <Field label={tr('执行智能体')} value={a.agent} options={agentOptions}
+            <Field mono label={tr('执行智能体')} value={a.agent} options={agentOptions}
               set={v => {
                 const nextAgent = optional(v)
                 const oldPresets = presetsForAgent(a.agent)
@@ -723,7 +723,7 @@ export function WorkflowInspector({flow, change, selected, remove, duplicate, ma
               }} />
             <div className="wf-field">
               <span>{tr('指定模型（可选）')}</span>
-              <input
+              <input className="ui-meta"
                 value={a.model || ''}
                 aria-invalid={!validModelId(a.model ?? '')}
                 placeholder={tr('模型名')}
@@ -743,7 +743,7 @@ export function WorkflowInspector({flow, change, selected, remove, duplicate, ma
                 </div>
               )}
             </div>
-            <Field label={tr('工作目录（可选）')} value={a.cwd} placeholder="/data/workspace" set={v => action({cwd: optional(v)})} />
+            <Field mono label={tr('工作目录（可选）')} value={a.cwd} placeholder="/data/workspace" set={v => action({cwd: optional(v)})} />
             <NodeCapabilities key={JSON.stringify([root, flow.id, a.id, a.agent])} root={root || ''} workflow={flow.id} node={a.id} agent={a.agent} />
             <Segmented label={tr('权限审批')} value={a.permission === 'yolo' ? 'yolo' : 'ask'}
               options={[{value: 'ask', label: tr('人工审批')}, {value: 'yolo', label: tr('YOLO 自动允许')}]}

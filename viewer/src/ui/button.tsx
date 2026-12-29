@@ -43,7 +43,8 @@ const css = `
   transition: background-color 120ms var(--aui-ease), opacity 120ms var(--aui-ease);
 }
 .ui-btn[data-appearance=solid] {
-  --ui-btn-bg: var(--aui-subtle);
+  --ui-btn-bg: var(--aui-selected);
+  box-shadow: var(--aui-shadow-specular);
 }
 .ui-btn[data-appearance=quiet] { --ui-btn-ink: var(--aui-muted); }
 .ui-btn > svg { flex: none; width: 15px; height: 15px; }
@@ -52,6 +53,7 @@ const css = `
   color: var(--aui-ink);
 }
 .ui-btn:enabled:active { opacity: 0.76; }
+.ui-btn[data-appearance=solid]:enabled:hover { background: var(--aui-border-strong); }
 .ui-btn:focus-visible { outline: 2px solid var(--aui-focus); outline-offset: 1px; }
 .ui-btn:is(:disabled, [aria-disabled=true]) { cursor: default; opacity: 0.5; }
 .ui-btn[aria-busy=true] { cursor: progress; }

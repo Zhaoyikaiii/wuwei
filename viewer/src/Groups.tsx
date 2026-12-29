@@ -318,7 +318,7 @@ function GroupForm({action, walk, group, cards, close}: GroupDialogProps & {grou
                   {items.map(({path, minimized}) => (
                     <label key={path} title={path}>
                       <input type="checkbox" checked={paths.has(path)} onChange={(e) => { const next = new Set(paths); e.target.checked ? next.add(path) : next.delete(path); setPaths(next) }} />
-                      <span>{cards.get(path)?.title || path}</span>
+                      <span>{cards.get(path)?.title || path.split('/').at(-1)}</span>
                       {minimized && <small>Dock</small>}
                     </label>
                   ))}

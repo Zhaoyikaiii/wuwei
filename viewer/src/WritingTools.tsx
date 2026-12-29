@@ -44,7 +44,7 @@ function NoteVersions({session, close}: {session: CanvasDraft; close: () => void
     finally { setRestoring(false) }
   }
   return <Modal className="block-dialog history-dialog" title={tr('笔记版本')} close={() => { if (!restoring) close() }}>
-    <header><h2>{tr('笔记版本')}</h2><span>{path}</span>
+    <header><h2>{tr('笔记版本')}</h2><span className="ui-meta">{path}</span>
       <button className="icon-button" aria-label={tr('关闭')} disabled={restoring} onClick={close}><Icon name="close" /></button>
     </header>
     {list.isPending ? <p>{tr('读取中…')}</p> : list.data?.length === 0 ? <p>{tr('保存修改后，这里会保留之前的版本。')}</p> :

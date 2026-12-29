@@ -158,7 +158,7 @@ function Embed({path, line, ancestors, open}: {path: string; line?: number; ance
   }, [path, line, revision])
   return (
     <span className="note-embed">
-      <button className="reading-link" onClick={() => open(path)}>{note?.title || path}</button>
+      <button className="reading-link" onClick={() => open(path)}>{note?.title || <span className="ui-meta">{path}</span>}</button>
       {error || (note && <Reading doc={note} open={open} ancestors={ancestors} />)}
     </span>
   )

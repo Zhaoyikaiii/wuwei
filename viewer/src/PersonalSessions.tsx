@@ -13,6 +13,7 @@ type Tone = 'active' | 'blocked' | 'idle' | 'done' | 'error'
 const agentState: Record<string, {label: Parameters<typeof tr>[0]; tone: Tone}> = {
   pending: {label: '等待新一轮', tone: 'active'},
   working: {label: '工作中', tone: 'active'}, live: {label: '进程在运行', tone: 'active'},
+  running: {label: '运行中', tone: 'active'},
   blocked: {label: '等待处理', tone: 'blocked'}, permission: {label: '等待授权', tone: 'blocked'},
   question: {label: '等待回答', tone: 'blocked'}, auth: {label: '等待登录', tone: 'blocked'}, needs_login: {label: '需要登录', tone: 'blocked'},
   idle: {label: '空闲', tone: 'idle'}, done: {label: '本轮完成', tone: 'done'}, finished: {label: '会话已结束', tone: 'done'},
@@ -84,7 +85,7 @@ export function SessionTitle({agent}: {agent: PersonalChatAgent}) {
 }
 
 export function SessionState({agent, state = sessionState(agent.state)}: {agent: PersonalChatAgent; state?: ReturnType<typeof sessionState>}) {
-  return <small className="personal-session-state" data-tone={state.tone}>
+  return <small className="personal-session-state" data-tone={state.tone} data-state={agent.state}>
     {tr(state.label)}{state.tone === 'active' && !!agent.progress && <code>{agent.progress}%</code>}
   </small>
 }

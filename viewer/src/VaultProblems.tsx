@@ -90,7 +90,7 @@ export function VaultProblems({issues, review, busy}: {issues: LintIssue[]; revi
 
 const styles = `
 .vault-problems{--ui-vp-line:var(--aui-border);container-type:inline-size;width:100%;min-width:0;max-width:var(--aui-flow);margin-inline:auto;font-size:14px}
-.vault-problems ul{list-style:none;padding:0;margin:0;max-height:440px;overflow:auto;scrollbar-width:thin;}
+.vault-problems ul{list-style:none;padding:0;margin:0;max-height:440px;overflow:auto;}
 .problems-head{display:flex;align-items:center;gap:8px;padding:4px 0}
 .problems-head input{height:32px;min-width:0;flex:1;background:var(--aui-subtle);color:var(--aui-ink);border:1px solid var(--ui-vp-line);border-radius:var(--aui-radius);font:13px var(--aui-font);padding:0 8px}
 .problems-head input:focus-visible{outline:2px solid var(--aui-focus);outline-offset:-2px}

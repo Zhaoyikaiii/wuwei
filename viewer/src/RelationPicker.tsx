@@ -1,3 +1,4 @@
+import {PathLabel} from './ui/path-label'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {Modal} from './Search'
 import {Icon} from './Icon'
@@ -359,11 +360,11 @@ export function RelationPicker({initialPath, nodes, edges, openPaths, onOpen, cl
                                 {entry.node.title}
                                 {entry.isOpen && <em>{tr('已打开')}</em>}
                               </strong>
-                              <small>{entry.node.path}</small>
+                              <PathLabel path={entry.node.path} />
                             </span>
                             <button
                               type="button"
-                              className="icon-button rel-tree-drill"
+                              className="icon-button rel-tree-drill row-actions"
                               title={tr('下钻查看该笔记的关系 (l)')}
                               aria-label={tr('下钻查看 {0} 的关系', entry.node.title)}
                               onClick={e => { e.stopPropagation(); drillInto(entry.node.path) }}
@@ -392,7 +393,7 @@ export function RelationPicker({initialPath, nodes, edges, openPaths, onOpen, cl
                   {selected.node.status && <em className="rel-preview-type">{selected.node.status}</em>}
                 </div>
                 <h3>{selected.node.title}</h3>
-                <p className="rel-preview-path" title={selected.node.path}>{selected.node.path}</p>
+                <p className="rel-preview-path ui-meta" title={selected.node.path}>{selected.node.path}</p>
                 <div className="rel-preview-actions">
                   <button type="button" className="primary-button" onClick={openSelected}>
                     {tr('打开笔记')} <kbd>g SPC</kbd>

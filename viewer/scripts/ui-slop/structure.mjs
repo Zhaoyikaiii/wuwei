@@ -1,6 +1,7 @@
 import ts from 'typescript'
 import * as css from 'css-tree'
 import {BOX, CHROME, COPY, ICON, ID, PLACEHOLDER, DIVIDER} from './rules.mjs'
+import {signature} from './signature.mjs'
 
 const fillerEnglish = /^(?:(?:easily|quickly|seamlessly)\s+)?(?:manage (?:your|all your)|overview of|monitor and (?:configure|manage)|view and manage|configure your|here you can|this (?:page|panel|section) (?:allows|lets|helps) you)\b/i
 const fillerChinese = /^(?:(?:在这里|在此)(?:您|你)?(?:可以)?(?:管理|查看|监控|配置)|(?:管理|轻松管理)(?:您的|你的)|(?:点击|选择)(?:左侧|右侧).{1,32}即可(?:查看|预览|实时预览)|(?:您|你)?可以在输入框.{1,24}(?:选择|输入)|(?:集中|一站式|统一)管理(?:所有|全部|你的|您的))/
@@ -84,7 +85,9 @@ function paint(target, prop, value) {
   const enabled = !/^(?:none|hidden|transparent|unset|initial|0(?:px)?)(?:\s|$)|\btransparent$/.test(value)
   if (/^border(?:-width|-style)?$/.test(prop)) target.frame = enabled
   if (/^background(?:-color)?$/.test(prop)) target.fill = enabled
-  if (/^border-(?:top|bottom|block(?:-start|-end)?)(?:-width|-style)?$/.test(prop)) target[prop] = enabled
+  if (/^border-(?:top|bottom|block(?:-start|-end)?)(?:-width|-style)?$/.test(prop)) {
+    target[prop] = enabled && value
+  }
 }
 
 // Match static class/type compounds from the subject back to its ancestors.
@@ -122,7 +125,7 @@ function surface(item, rules) {
     const c = name.replace(/^(?:(?:sm|md|lg|xl|2xl|dark):)+/, '').replace(/^!|!$/g, '')
     if (/^border(?:-[1-9]\d*)?$/.test(c)) values.frame = true
     if (/^bg-(?!transparent|none)/.test(c)) values.fill = true
-    if (/^border-[tby](?:-[1-9]\d*)?$/.test(c)) values.divider = true
+    if (/^border-[tby](?:-[1-9]\d*)?$/.test(c)) values[c] = /^border-[tb](?:-1)?$/.test(c) ? '1px' : true
   }
   variants(attr(item.el, 'style'), obj => {
     if (ts.isObjectLiteralExpression(obj)) for (const p of obj.properties) {
@@ -133,8 +136,24 @@ function surface(item, rules) {
   })
   const panel = /^(?:Card|Panel|Box|Surface|StatCard)$/.test(item.name)
   const frame = values.frame ?? panel
-  const divider = item.name === 'hr' || Object.keys(values).some(k => /^(?:divider|border-)/.test(k) && values[k])
-  return {frame, filled: frame || values.fill, divider}
+  // A canvas or landmark with one open edge is not the first level of a card.
+  // A real enclosing border always starts a new level, including on landmarks.
+  const role = attr(item.el, 'role')?.text
+  const landmark = /^(?:main|aside|nav|header|footer)$/.test(item.name) ||
+    /^(?:main|navigation|complementary|banner|contentinfo|toolbar)$/.test(role) ||
+    item.names.some(c => /(?:^|-)(?:app|shell|canvas|sidebar|workspace|rail|toolbar|topbar|header|layout|stage)$/.test(c))
+  const card = item.names.some(c => /(?:^|-)(?:panel|card|box)$/.test(c))
+  const filled = frame || (values.fill && (card || !landmark))
+
+  // A single hairline between list items is a reading guide. Keep detecting
+  // stacked bars, double rules and heavy edges even when a list contains them.
+  const edges = Object.entries(values).filter(([key, value]) => key.startsWith('border-') && value)
+  const listItem = /^(?:li|tr|.*(?:Row|ListItem))$/.test(item.name) || /^(?:row|listitem)$/.test(role) ||
+    item.names.some(c => /(?:^|-)(?:row|item)$/.test(c))
+  const guide = listItem && edges.length === 1 && !/^border-block(?:-width|-style)?$/.test(edges[0][0]) &&
+    /(?:^|\s)1px(?:\s|$)/.test(edges[0][1])
+  const divider = item.name === 'hr' || (edges.length > 0 && !guide)
+  return {frame, filled, divider}
 }
 
 function checkText(item, translations, report) {
@@ -205,12 +224,14 @@ function checkText(item, translations, report) {
 }
 
 export function structure() {
+  const design = signature()
   const rules = new Map()
   const sources = []
   const translations = new Map()
   return {
-    rule(node) {
+    rule(node, base, report, atRule) {
       if (node.prelude.type !== 'SelectorList') return
+      design.rule(node, base, report, atRule)
       const values = {}
       for (const d of node.block.children) if (d.type === 'Declaration') paint(values, d.property, css.generate(d.value))
       if (!Object.keys(values).length) return
@@ -275,12 +296,14 @@ export function structure() {
             row.used = true
           }
           checkText(item, translations, report)
+          design.element(item, report, attr, variants)
           const scope = container && filled ? label : box
           for (const child of node.children ?? []) walk(child, item, scope, row)
           for (const prop of el.attributes.properties) if (prop.initializer) walk(prop.initializer, item, scope, row)
         }
         walk(file)
       }
+      design.finish()
     },
   }
 }

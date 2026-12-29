@@ -185,8 +185,8 @@ const styles = `
 .trace-track{position:relative;height:8px;overflow:hidden;background:var(--aui-subtle);border-radius:var(--aui-radius-sm)}
 .trace-track i{position:absolute;height:100%;min-width:2px;background:var(--ui-trace-bar);border-radius:inherit}
 .trace-branch[data-state=running] .trace-track i{background:var(--aui-ink)}
-.trace-state,.trace-duration,.trace-path{color:var(--aui-muted);text-align:right;font-size:12.5px}
-.trace-duration,.trace-path code{font:11.5px var(--aui-font-mono);font-variant-numeric:tabular-nums}
+.trace-state,.trace-duration,.trace-path{color:var(--aui-muted);text-align:right;font-size:12px}
+.trace-duration,.trace-path code{font:12px var(--aui-font-mono);font-variant-numeric:tabular-nums}
 .trace-main .icon{width:13px;height:13px}
 .trace-fold{grid-column:1/-1;display:grid;grid-template-rows:1fr;transition:grid-template-rows 200ms var(--aui-ease)}
 .trace-fold[inert]{grid-template-rows:0fr}

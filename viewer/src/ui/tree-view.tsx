@@ -356,17 +356,16 @@ const css = /* css */ `
   --ui-tvc-meta: var(--aui-muted);
   --ui-tvc-faint: var(--aui-placeholder);
   --ui-tvc-wash: var(--aui-subtle);
-  --ui-tvc-fill: var(--aui-subtle);
+  --ui-tvc-fill: var(--aui-selected);
   --ui-tvc-guide: var(--aui-border);
   --ui-tvc-guide-on: var(--aui-placeholder);
-  --ui-tvc-focus: var(--aui-focus);
   --ui-tvc-ease: var(--aui-ease);
-  /* Sizes: 28px rows, 16px per level */
+  /* Minimum row height and indentation per level */
   --ui-tvc-h: 38px;
   --ui-tvc-pad: 6px;
   --ui-tvc-indent: 16px;
   --ui-tvc-chev: 16px;
-  --ui-tvc-r: var(--aui-radius);
+  --ui-tvc-r: var(--aui-radius-sm);
 
   display: block;
   box-sizing: border-box;
@@ -378,19 +377,20 @@ const css = /* css */ `
   font-size: 13px;
   font-weight: 400;
   line-height: 20px;
-  color: var(--ui-tvc-ink);
+  color: var(--aui-nav);
   -webkit-font-smoothing: antialiased;
 }
 .ui-tvc *, .ui-tvc *::before, .ui-tvc *::after { box-sizing: border-box; }
 .ui-tvc__group { position: relative; min-height: 0; margin: 0; padding: 0; list-style: none; overflow: hidden; }
 .ui-tvc__item { display: block; margin: 0; padding: 0; }
 
-/* A row: chevron, glyph, name, meta – one fixed height; deeper levels indent (at most to 45% of the width) */
+/* Leave room for the label even in deeply nested branches. */
 .ui-tvc__row {
   display: flex;
   align-items: center;
   gap: 4px;
-  height: var(--ui-tvc-h);
+  min-height: var(--ui-tvc-h);
+  padding-block: 4px;
   margin-block-end: var(--aui-row-gap);
   padding-inline: calc(var(--ui-tvc-pad) + min(var(--ui-tvc-d, 0) * var(--ui-tvc-indent), 45%)) var(--ui-tvc-pad);
   overflow: hidden;
@@ -401,7 +401,7 @@ const css = /* css */ `
   -webkit-tap-highlight-color: transparent;
   transition: background-color 90ms var(--aui-ease);
 }
-.ui-tvc__item[aria-selected="true"] > .ui-tvc__row { background: var(--ui-tvc-fill); }
+.ui-tvc__item[aria-selected="true"] > .ui-tvc__row { background: var(--ui-tvc-fill); color: var(--aui-selected-ink); font-weight: 500; }
 @media (hover: hover) {
   .ui-tvc__item:not([aria-selected="true"]):not([aria-disabled="true"]) > .ui-tvc__row:hover { background: var(--ui-tvc-wash); }
   .ui-tvc__row:hover .ui-tvc__chev { color: var(--ui-tvc-meta); }
@@ -410,7 +410,7 @@ const css = /* css */ `
 
 /* The ring sits on the row, inside it – never around the open branch below */
 .ui-tvc__item:focus { outline: none; }
-.ui-tvc__item:focus-visible > .ui-tvc__row { outline: 2px solid var(--ui-tvc-focus); outline-offset: -2px; }
+.ui-tvc__item:focus-visible > .ui-tvc__row { box-shadow: var(--aui-shadow-outline); }
 
 .ui-tvc__chev {
   display: grid;
@@ -430,9 +430,9 @@ const css = /* css */ `
 .ui-tvc__icon svg, .ui-tvc__icon img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .ui-tvc__item[aria-selected="true"] > .ui-tvc__row .ui-tvc__icon { color: var(--ui-tvc-ink); }
 
-/* Long names end in … – the full name on hover */
-.ui-tvc__label { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ui-tvc__label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .ui-tvc__meta {
+  font-family: var(--aui-font-mono);
   flex: none;
   max-width: 45%;
   margin-inline-start: 8px;
@@ -471,7 +471,8 @@ const css = /* css */ `
 .ui-tvc__empty {
   display: flex;
   align-items: center;
-  height: var(--ui-tvc-h);
+  min-height: var(--ui-tvc-h);
+  padding-block: 4px;
   margin-block-end: var(--aui-row-gap);
   padding-inline: calc(var(--ui-tvc-pad) + min(var(--ui-tvc-d, 0) * var(--ui-tvc-indent), 45%) + var(--ui-tvc-chev) + 4px) var(--ui-tvc-pad);
   font-size: 12px;

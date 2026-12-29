@@ -145,7 +145,7 @@ function AssignmentForm({items, handoff, busy, draft, update:edit, discard, init
           <input type="checkbox" checked={!!a} disabled={locked || !!handoff} onChange={e => {
             if (e.target.checked) update(path,{address:'', hash:item.content_hash || '',text:tr('请完成「{0}」，说明交付内容和验证结果。',item.title)})
             else {const next = {...assign}; delete next[path]; edit({assign:next})}
-          }} />{item.title || path}</label>
+          }} />{item.title || <span className="ui-meta">{path}</span>}</label>
         {a?.accepted ? <ProjectReceipt ticket={a.accepted} receipt={receipts.data?.get(a.accepted.id)} offline={receipts.isError} /> : a && <>
           <select value={a.address} aria-label={tr('执行会话 · {0}',item.title)} disabled={locked} onChange={e=>update(path,{address:e.target.value})}>
             <option value="">{tr('选择执行会话')}</option>

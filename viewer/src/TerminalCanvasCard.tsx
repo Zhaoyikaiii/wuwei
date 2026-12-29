@@ -1,4 +1,4 @@
-import {displayIdentity, sessionName} from './agentLabels'
+import {displayIdentity, isLiveTerminal, sessionName} from './agentLabels'
 import {resumeAgent} from './workspaceTerminal'
 import {tr} from './i18n.ts'
 import {useMemo, useRef, useState, type MouseEvent} from 'react'
@@ -86,10 +86,10 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
       onFocusCapture={() => { if (!active) onActivate() }}>
       <div className="card-handle terminal-handle" onPointerDown={(e) => frame.down(e)} {...frame.bind}
         onDoubleClick={(e) => { if (!(e.target as Element).closest('button')) onToggleFullscreen() }}>
-        <span className="herdr-machine-tag">
+        <span className="herdr-machine-tag ui-meta">
           {card.machine || tr('本机')}
         </span>
-        <i className="herdr-status-dot" data-status={status} title={status} />
+        <i className="herdr-status-dot" data-status={status} data-running={liveTerm && isLiveTerminal(liveTerm) && (status === 'working' || status === 'running')} title={status} />
         <h2 title={displayIdentity([title, cwd].filter(Boolean).join(' · '))}>{title}</h2>
         {lockLabel && <button className="icon-button card-size-lock" aria-pressed="true" aria-label={lockLabel} title={lockLabel}
           onClick={() => onMove(card, false)}><Icon name="lock" /></button>}
@@ -112,12 +112,12 @@ export function TerminalCanvasCard({card, liveTerm, active, overview, otherGroup
 
       {overview ? (
         <div className="terminal-overview" onClick={onActivate}>
-          <span className="herdr-machine-tag">
+          <span className="herdr-machine-tag ui-meta">
             {card.machine || tr('本机')}
           </span>
           <strong>{title}</strong>
           <code>{displayIdentity(card.terminal)}</code>
-          {cwd && <p>{cwd}</p>}
+          {cwd && <p className="ui-meta">{cwd}</p>}
         </div>
       ) : card.status === 'ready' && card.generation ? (
         <HerdrScreen key={card.generation} id={card.id} generation={card.generation} live={liveTerm}

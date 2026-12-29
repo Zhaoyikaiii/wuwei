@@ -77,7 +77,7 @@ function TerminalRow({term, title, status, active, current, disabled, sourceGrou
           const rect = e.currentTarget.getBoundingClientRect()
           setMenu({x: rect.left + 16, y: rect.bottom})
         }}>
-        <i className="herdr-status-dot" data-status={status} />
+        <i className="herdr-status-dot" data-status={status} data-running={term.status === 'working' || term.status === 'running'} />
         <strong>{name}</strong>
         {sourceGroupName && <small>{displayIdentity(sourceGroupName)}</small>}
         {active && <Icon name="layers" />}

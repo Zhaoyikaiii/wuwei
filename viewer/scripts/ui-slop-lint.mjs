@@ -2,7 +2,7 @@ import {readFileSync, readdirSync, statSync, writeFileSync} from 'node:fs'
 import {basename, join, relative, resolve, sep} from 'node:path'
 import {parseArgs} from 'node:util'
 import ts from 'typescript'
-import {DEP, TOKEN, DENSITY, LAYOUT, BOX, CHROME, COPY, ICON, ID, PLACEHOLDER, DIVIDER, numericClasses} from './ui-slop/rules.mjs'
+import {DEP, TOKEN, DENSITY, LAYOUT, BOX, CHROME, COPY, ICON, ID, PLACEHOLDER, DIVIDER, CANVAS, META, ACTIONS, numericClasses} from './ui-slop/rules.mjs'
 import {structure} from './ui-slop/structure.mjs'
 import {stylesheet} from './ui-slop/styles.mjs'
 import {manifest, typescript} from './ui-slop/typescript.mjs'
@@ -33,7 +33,7 @@ export function lint(files) {
   const diagnostics = []
   const numeric = numericClasses()
   const ui = structure()
-  const byRule = Object.fromEntries([DEP, TOKEN, DENSITY, LAYOUT, BOX, CHROME, COPY, ICON, ID, PLACEHOLDER, DIVIDER]
+  const byRule = Object.fromEntries([DEP, TOKEN, DENSITY, LAYOUT, BOX, CHROME, COPY, ICON, ID, PLACEHOLDER, DIVIDER, CANVAS, META, ACTIONS]
     .map(rule => [rule, 0]))
   let filesScanned = 0
   for (const [file, text] of files) {

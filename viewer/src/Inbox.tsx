@@ -5,7 +5,8 @@ import {agentApi, onHerdrEvent, readStorage, type HerdrTerminal} from './api'
 import {canLink, sameCandidate, inboxMachine} from './inboxModel'
 import {machineAccent} from './HerdrHub'
 import {platform} from './machineModel'
-import {terminalName, herdrSummary, isLiveTerminal, terminalLabels} from './agentLabels'
+import {PathLabel} from './ui/path-label'
+import {displayIdentity, terminalName, herdrSummary, isLiveTerminal, terminalLabels} from './agentLabels'
 import {groupLabel} from './groupState'
 import {tr} from './i18n.ts'
 import {canVisit, inboxRows, matchTerminal, emptyInbox, inboxKey, markInboxRead, observeInbox, type InboxEvent, type InboxLog, type InboxFilter, type InboxRow} from './inboxModel'
@@ -369,7 +370,8 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
         const expanded = selected === inboxKey(t)
         const since = times.get(inboxKey(t))
         return <div key={inboxKey(t)} data-match={expanded}>
-          <button className="inbox-row" data-status={row.status} aria-expanded={jump ? undefined : expanded}
+          <button className="inbox-row" data-status={row.status}
+          data-running={row.status === 'working' && row.exit_code == null && reachable(row) && isLiveTerminal(t)} aria-expanded={jump ? undefined : expanded}
           title={[action, origin.detail, detail, t.cwd, row.message].filter(Boolean).join('\n')}
           disabled={busy} onClick={() => visit(row)}>
           <strong>{name}</strong>
@@ -377,7 +379,8 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
             {row.status === 'done' ? <Icon name="check" /> : <i />}
             {labels[row.status]}{row.exit_code != null && ' (' + row.exit_code + ')'}
           </span>
-          <small><MachineTag info={origin} /><span>{detail}{row.status === 'working' && since && ' · ' + tr('已观察 {0} 秒', Math.max(0, Math.round((query.dataUpdatedAt - since) / 1000)))}{t.cwd && <code> · {t.cwd}</code>}</span></small>
+          <small><MachineTag info={origin} /><span>{detail}{row.status === 'working' && since && ' · ' + tr('已观察 {0} 秒', Math.max(0, Math.round((query.dataUpdatedAt - since) / 1000)))}</span>
+            {t.cwd && <PathLabel path={displayIdentity(t.cwd)}/>}</small>
           {row.message && row.message !== name && <span className="inbox-message">{row.message}</span>}
           <span className="inbox-action">{action}</span>
           </button>

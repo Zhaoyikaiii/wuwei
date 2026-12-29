@@ -31,7 +31,7 @@ function implicitEasing(value, base, report) {
   endLayer()
 }
 
-function shadowLayers(value, base, report, checkTokens) {
+function shadowLayers(value, base, report, checkTokens, canvas = false) {
   let lengths = []
   for (const part of value.children) {
     if (part.type === 'Operator' && part.value === ',') lengths = []
@@ -40,7 +40,8 @@ function shadowLayers(value, base, report, checkTokens) {
       report(TOKEN, base + part.loc.start.offset, 'shadow', 'literal shadow layer', 'Reference the entire shadow with var(--aui-shadow-popover) or a scoped shadow token.')
     }
     lengths.push(pixels(part.value, part.unit || ''))
-    if (lengths.length === 3 && lengths[2] >= 15) {
+    const deskShadow = canvas && lengths[0] === 0 && lengths[1] === 8 && lengths[2] === 24
+    if (lengths.length === 3 && lengths[2] >= 15 && !deskShadow) {
       report(DENSITY, base + part.loc.start.offset, 'heavy-shadow', css.generate(part), densityFix)
     }
   }
@@ -60,7 +61,7 @@ function inspectValue(prop, value, base, {file, report}, inline = false) {
 
   css.walk(value, function (node) {
     const at = base + node.loc.start.offset
-    if (shadow && node.type === 'Value') shadowLayers(node, base, report, !literalsAllowed)
+    if (shadow && node.type === 'Value') shadowLayers(node, base, report, !literalsAllowed, literalsAllowed && prop === '--aui-shadow-canvas')
     if (node.type === 'Function' && node.name === 'drop-shadow') shadowLayers(node, base, report, !literalsAllowed)
     if (backdrop && node.type === 'Function' && node.name.toLowerCase() === 'blur' &&
         node.children.first && !/^0(?:px|r?em)?$/.test(css.generate(node.children.first))) {
@@ -111,7 +112,7 @@ export function inlineValue(key, text, base, ctx) {
 
 export function isNumericStyle(prop, value) {
   return (prop === 'font-variant-numeric' && /\btabular-nums\b/.test(value)) ||
-    (prop === 'font-family' || prop === 'font') && /var\(\s*--aui-font-mono\s*[,)]/.test(value)
+    (prop === 'font-family' || prop === 'font') && /var\(\s*--(?:aui-)?font-mono\s*[,)]/.test(value)
 }
 
 function selectors(list, stable, base, {report, numeric}) {
@@ -152,10 +153,10 @@ export function stylesheet(text, base, ctx, context = 'stylesheet') {
     context, positions: true, parseCustomProperty: true, parseAtrulePrelude: false,
     onParseError(error) { throw error },
   })
-  css.walk(tree, node => {
+  css.walk(tree, function (node) {
     if (node.type === 'Atrule') atRule(node, base, ctx)
     if (node.type === 'Rule') {
-      ctx.ui.rule(node)
+      ctx.ui.rule(node, base, ctx.report, this.atrule)
       const stable = node.block.children.some(n => n.type === 'Declaration' && isNumericStyle(n.property, css.generate(n.value)))
       selectors(node.prelude, stable, base, ctx)
     }

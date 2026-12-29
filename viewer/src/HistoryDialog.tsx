@@ -3,6 +3,7 @@ import {emptyInbox, type InboxLog} from './inboxModel'
 import {useMemo, useState} from 'react'
 import {useQuery} from '@tanstack/react-query'
 import {Modal} from './Search'
+import {PathLabel} from './ui/path-label'
 import {Icon} from './Icon'
 import {tr} from './i18n'
 import {useDesk} from './desk'
@@ -78,7 +79,7 @@ function TaskPanel({walk, live, git, cards, close}: Pick<Props, 'walk' | 'live' 
       <button className="text-button" onClick={() => setPlan({...plan, archived: !archived})}>{archived ? tr('解锁清单') : tr('锁定清单')}</button>
       <button className="text-button" onClick={summarize}>{tr('预览工作组总结')}</button>
     </div>
-    <p>{[group.launch?.machine || tr('本机'), group.launch?.cwd, git?.branch && git.branch + ' ↑' + git.ahead + ' ↓' + git.behind,
+    <p className="ui-meta">{[group.launch?.machine || tr('本机'), group.launch?.cwd, git?.branch && git.branch + ' ↑' + git.ahead + ' ↓' + git.behind,
       tr('知识库变更 · {0}', git?.files?.length || 0)].filter(Boolean).join(' · ')}</p>
     {group.launch?.repository && <p>Git · {group.launch.repository}</p>}
     {terminalOrder.map(s => running[s].length ? <p key={s}>{terminalLabels()[s]} · {running[s].map(t => t.title || t.program || t.address).join('、')}</p> : null)}
@@ -270,7 +271,7 @@ export function WorkspaceHistory({walk, terminals, cards, close, portable, live,
         {tab === 'edited' && edits.error ? <p role="alert">{errorText(edits.error)}</p>
           : tab === 'edited' && edits.isPending ? <p>{tr('读取中…')}</p> : !matches.length && <p>{tr('暂无记录')}</p>}
         {matches.map(({path, time}) => <button key={path} type="button" title={path} onClick={() => { close(); desk.canvasOpen(path) }}>
-          <span className="history-info"><strong>{cards.get(path)?.title || path}</strong><code>{path}</code></span>
+          <span className="history-info"><strong>{cards.get(path)?.title || path.split('/').at(-1)}</strong><PathLabel path={path}/></span>
           <time>{new Date(time).toLocaleString()}</time>
         </button>)}
       </div>

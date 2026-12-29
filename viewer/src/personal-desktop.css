@@ -18,7 +18,6 @@
 .personal-panel[data-desktop] .personal-session-state[data-tone=error]{color:var(--aui-danger)}
 .personal-panel[data-desktop] .personal-session-state code{font-size:12px;font-variant-numeric:tabular-nums}
 @container personal (width < 600px){
-  .personal-panel[data-desktop] :is(.personal-entry,.personal-transcript,.personal-examples){padding-inline:12px}
   .execution-bar .personal-session-focus small,.execution-line>code,.execution-line .execution-step{display:none}
   .execution-bar .execution-line{gap:0;padding-inline:4px;max-width:55%}
   .personal-panel .execution-bar{padding-inline:4px;gap:0}
@@ -34,7 +33,7 @@
   display:flex;align-items:center;gap:8px;flex:none;min-height:44px;padding:8px 16px;color:var(--aui-muted);
 }
 .execution-head strong{color:var(--aui-ink);font-size:13px;font-weight: 500;letter-spacing:-.015em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.execution-head :is(code,time){font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.execution-head :is(code,time){font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .execution-head .icon-button,.execution-refresh{margin-left:auto;flex:none}
 .execution-refresh{display:flex;align-items:center;gap:8px;color:var(--aui-muted);font-size:12px}
 .execution-refresh time{font-size:12px}
@@ -46,7 +45,7 @@
 .execution-message,.execution-exit{font-size:13px;color:var(--aui-text);padding:0 16px 12px;overflow-wrap:anywhere;user-select:text}
 .execution-events{
   list-style:none;flex:none;margin:0;padding:0 16px 12px;overflow:auto;
-  scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--aui-ink) 16%,transparent) transparent;
+
 }
 .execution-events li:not(.console-call){
   display:flex;gap:12px;position:relative;height:34px;align-items:center;padding-left:16px;font-size:13px;font-variant-numeric:tabular-nums;

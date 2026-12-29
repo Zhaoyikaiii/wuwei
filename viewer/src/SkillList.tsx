@@ -196,7 +196,7 @@ export function SkillList({machine, client, peers, group, root}: Props) {
             </button>
             {canSend && <button type="button" className="text-button" disabled={blocked}
               onClick={() => setReview([change('sync',name)])}>{items[name] ? tr('同步') : tr('安装')}</button>}
-            {!sync && !unavailable(name) && <button type="button" className="icon-button agent-remove" title={tr('移除 {0}',name)}
+            {!sync && !unavailable(name) && <button type="button" className="icon-button agent-remove row-actions" title={tr('移除 {0}',name)}
               aria-label={tr('移除 {0}',name)} disabled={blocked} onClick={() => setReview([change('remove',name)])}><Icon name="trash"/></button>}
           </div>
         })}

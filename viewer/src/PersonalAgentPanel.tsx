@@ -1,7 +1,8 @@
+import {PathLabel} from './ui/path-label'
 import {useBotMachine} from './machineBot'
-import {MachineModelDialog, hostLabel} from './shell/MachineBar'
+import {MachineBar, MachineModelDialog, hostLabel} from './shell/MachineBar'
 import {useFollowOutput} from './useFollowOutput'
-import {memo, useMemo, useEffect, useLayoutEffect, useContext, useRef, useState, useSyncExternalStore} from 'react'
+import {type ReactNode, memo, useMemo, useEffect, useLayoutEffect, useContext, useRef, useState, useSyncExternalStore} from 'react'
 import {useIsMutating, useMutation, useQuery, useQueryClient, type UseQueryResult} from '@tanstack/react-query'
 import {
   bindPersonalTimeline, clearPersonalChat, newPersonalTopic, copyText, errorText, getPersonalChat, getPersonalConfig, getPersonalContext, getPersonalSkills,
@@ -48,6 +49,8 @@ function isIgnored(path: string, ignoredPaths: string[]) {
 }
 
 type PanelProps = Ambient & {
+  tools?: ReactNode
+  onNew?: (kind: 'agent' | 'terminal') => void
   close?: () => void
   openNote?: (path: string) => void
   followTask?: FollowTask
@@ -56,7 +59,7 @@ type PanelProps = Ambient & {
   hasPendingNote?: (path: string) => boolean
 }
 
-export function PersonalAgentPanel({close, followTask, openNote, vaultRoot, activeNote: canvasNote, groupId, selection: canvasSelection, clearSelection, drafts: sharedDrafts, hasPendingNote}: PanelProps) {
+export function PersonalAgentPanel({tools, onNew, close, followTask, openNote, vaultRoot, activeNote: canvasNote, groupId, selection: canvasSelection, clearSelection, drafts: sharedDrafts, hasPendingNote}: PanelProps) {
   const {host} = useBotMachine()
   const canvas = useContext(PersonalCanvas)
   const desktop = useDesktopLayout()
@@ -252,26 +255,33 @@ export function PersonalAgentPanel({close, followTask, openNote, vaultRoot, acti
         <PersonalSkills value={{catalog, selected: draft.skill, choose: chooseSkill}}>
         <ExecutionProvider request={latestSession?.status === 'stopped' || latestSession?.status === 'error' ? undefined : latestSession}>
         <div className="personal-chat" data-empty={empty}>
-          <div className="bot-tools">
-            <span role="status" data-connection={connection} data-working={working}>
-              {!host.online || connection === 'offline' ? tr('连接恢复后可发送草稿') :
-                connection === 'polling' ? tr('定时刷新') : working ? tr('处理中…') : connection === 'connecting' ? tr('连接中…') : ''}
-              {host.online && chat.queued_count > 0 && tr('排队 {0}', chat.queued_count)}
-            </span>
-            <ProjectButton />
-            {host.online && vaultRoot && openNote && followTask && info && !config.error && !draft.excludeContext && !draft.board && !draft.target && !voice.preview &&
-              <PersonalBriefing config={info.config} openNote={openNote} follow={(note, agent) => {
-                setBoardIssue('')
-                send.reset()
-                followTask(note, agent)
-                composer.current?.focus({preventScroll: true})
-              }} />}
-            {empty && !draft.skill && !draft.board && !draft.target && host.online &&
-              <button type="button" aria-expanded={suggestions} onClick={() => setSuggestions(!suggestions)}>{tr('对话建议')}</button>}
-            {!!chat.messages.length && chat.messages.at(-1)?.status !== 'topic' && <button type="button"
-              disabled={disabled || working || !!voice.preview} onClick={() => historyAction('new', true)}>{tr('新话题')}</button>}
-            <button type="button" aria-haspopup="dialog" onClick={() => {voice.finish(); setSettings('settings')}}>{tr('记忆与设置')}</button>
-          </div>
+          <MachineBar title="Personal Bot" tools={tools} actions={[
+            ...(empty && !draft.skill && !draft.board && !draft.target && host.online
+              ? [{label: tr('对话建议'), run: () => setSuggestions(!suggestions)}] : []),
+            ...(chat.messages.length && chat.messages.at(-1)?.status !== 'topic'
+              ? [{label: tr('新话题'), disabled: disabled || working || !!voice.preview, run: () => historyAction('new', true)}] : []),
+            ...(onNew ? [
+              {label: tr('新建 Agent'), disabled: !host.online, run: () => onNew('agent')},
+              {label: tr('新建终端'), disabled: !host.online, run: () => onNew('terminal')},
+            ] : []),
+            {label: tr('记忆与设置'), run: () => {voice.finish(); setSettings('settings')}},
+          ]}>
+            <div className="bot-tools">
+              <span role="status" data-connection={connection} data-working={working}>
+                {!host.online || connection === 'offline' ? tr('连接恢复后可发送草稿') :
+                  connection === 'polling' ? tr('定时刷新') : working ? tr('处理中…') : connection === 'connecting' ? tr('连接中…') : ''}
+                {host.online && chat.queued_count > 0 && tr('排队 {0}', chat.queued_count)}
+              </span>
+              <ProjectButton />
+              {host.online && vaultRoot && openNote && followTask && info && !config.error && !draft.excludeContext && !draft.board && !draft.target && !voice.preview &&
+                <PersonalBriefing config={info.config} openNote={openNote} follow={(note, agent) => {
+                  setBoardIssue('')
+                  send.reset()
+                  followTask(note, agent)
+                  composer.current?.focus({preventScroll: true})
+                }} />}
+            </div>
+          </MachineBar>
           {empty ? <div className="bot-intro">
             <strong>{hostLabel(host)}</strong>
             <span>{host.online ? [host.device?.os, host.device?.arch, overview && tr('{0} 个会话', overview.sessions)].filter(Boolean).join(' · ') : tr('离线')}</span>
@@ -323,6 +333,7 @@ export function PersonalAgentPanel({close, followTask, openNote, vaultRoot, acti
                 {tr('恢复上下文')}
               </button>}
               {(attached || vaultOnly) && <span className="personal-context" title={[contextName, attached && tr('附带笔记路径、选文和工作组上下文'), tr('可按需检索当前知识库和长期记忆，移除后本轮不检索')].filter(Boolean).join(' · ')}>
+                <Icon name={attached ? 'file' : 'folder'} />
                 <code>{contextName.split(/[\\/]/).at(-1)}</code>
                 <button type="button" aria-label={tr('移除 {0}', contextName)} title={tr('移除 {0}', contextName)}
                   onClick={() => { setDraft({...draft, excludeContext: true}); composer.current?.focus() }}><Icon name="close" /></button>
@@ -452,7 +463,7 @@ function AssistantTurn({message, question, live}: {message: PersonalChatMessage;
   const label = copy.isSuccess ? tr('已复制') : copy.error ? tr('复制失败') : tr('复制 Markdown')
   const actions = message.content && !message.review && !message.review_hint && !message.draft_list && !message.skill_list && <footer>
       <time dateTime={message.time} title={new Date(message.time).toLocaleString()}>{new Date(message.time).toTimeString().slice(0, 5)}</time>
-      {message.bot_engine && <span>{message.bot_engine.model || message.bot_engine.provider}</span>}
+      {message.bot_engine && <span className="ui-meta">{message.bot_engine.model || message.bot_engine.provider}</span>}
       {canvas && <button className="personal-place" draggable title={tr('拖到画布上，或点击自动定位')}
         onDragStart={e => {
           e.dataTransfer.effectAllowed = 'copy'
@@ -572,7 +583,7 @@ function Memory({info, groupId, refresh, busy, expanded}: Actions & {
           <li className="personal-draft" key={item.path}>
             <DraftReview path={item.path} busy={busy} title={item.title}
               onReview={(action, version) => review.mutate({path: item.path, version, action})} />
-            <code>{item.path}</code>
+            <PathLabel path={item.path} />
             {item.created_at && <time dateTime={item.created_at} title={tr('创建时间')}>{item.created_at.replace('T', ' ')}</time>}
           </li>
         )}</ul>

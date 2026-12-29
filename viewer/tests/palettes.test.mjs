@@ -68,7 +68,8 @@ test('every palette defines readable foregrounds for light and dark surfaces', (
       const base = css.match(new RegExp('\\[data-theme="' + mode + '"\\]\\s*\\{([^}]+)\\}'))[1]
       const colors = Object.fromEntries([...base.matchAll(/--aui-(\w+):\s*([^;]+);/g)].map(m => [m[1], m[2]]))
       for (const token of tokens) colors[token[1]] = token[index]
-      assert.equal(colors.surface, colors.graph, id + ' uses one page color')
+      assert.equal(colors.surface, colors.graph, id + ' uses the canvas color behind the graph')
+      assert.ok(luminance(colors.shell) < luminance(colors.surface), id + ' ' + mode + ' has a distinct sunken shell')
       const channel = mode === 'light' ? '0' : '255'
       for (const [key, alpha] of [['ink',0.88],['muted',0.48],['placeholder',0.28],['subtle',0.025]]) {
         assert.ok(base.includes('--aui-' + key + ': rgba(' + [channel, channel, channel, alpha].join(', ') + ')'))

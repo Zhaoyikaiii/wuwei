@@ -1,22 +1,15 @@
 import type {Camera} from './graphDrawing.ts'
-import {bounds, cardFitZoom, type canvasViewport, type Rect} from './boardGeometry.ts'
+import {bounds, cardFitZoom, noteSize, type Rect} from './boardGeometry.ts'
 import type {Card, Walk} from './useWalk.ts'
 
-// Only explicit framing reserves space for the overlay. Toggling the
-// directory itself must not move the graph or the user's camera.
-function libraryInset(plot: Element) {
-  const library = plot.parentElement!.querySelector<HTMLElement>('.library:not([hidden])')
-  if (!library || plot.clientWidth < 800) return 0
-  if (library.dataset?.open === 'false' || library.dataset?.peek === 'true') return 0
-  return library.offsetLeft + library.offsetWidth
-}
-
-// Place new cards in the exposed part of the canvas without moving existing ones.
-export function placementViewport(plot: Element | null, view: ReturnType<typeof canvasViewport>) {
-  const inset = plot && libraryInset(plot)
-  if (!inset) return view
-  const reserved = inset * view.width / plot.clientWidth
-  return {...view, x: view.x + reserved / 2, width: view.width - reserved}
+// The plot is already the space between the two sidebars. Keep the centre
+// and the saved board geometry when a single unlocked note needs to reflow.
+export function readingCard(card: Card, width: number, height: number) {
+  if (card.lockedSize || card.originalSize) return card
+  const w = Math.min(card.w, Math.max(noteSize.minW, width - 32))
+  const h = Math.min(card.h, Math.max(noteSize.minH, height - 108))
+  if (w === card.w && h === card.h) return card
+  return {...card, w, h, x: card.x + (card.w - w) / 2, y: card.y + (card.h - h) / 2}
 }
 
 function headerHeight(plot: Element) {
@@ -25,7 +18,7 @@ function headerHeight(plot: Element) {
 
 // Corner overlays can cover a corner of a tile, but never reserve a whole row.
 export function tilingArea(plot: Element) {
-  const left = libraryInset(plot) + 12
+  const left = 12
   const top = Math.round(headerHeight(plot)) + (plot.parentElement!.querySelector('.scope-tools') ? 44 : 12)
   const controls = plot.querySelector<HTMLElement>('.canvas-toolbar')
   const bottom = controls ? controls.offsetTop - 10 : plot.clientHeight - 64
@@ -34,16 +27,15 @@ export function tilingArea(plot: Element) {
 
 export function readingArea(plot: Element, cardWidth: number) {
   const {clientHeight: height, clientWidth: width} = plot
-  const left = libraryInset(plot)
-  const top = headerHeight(plot) + (width - left - cardWidth < 144 ? 72 : plot.parentElement!.querySelector('.scope-tools') ? 54 : 20)
+  const top = headerHeight(plot) + (width - cardWidth < 144 ? 72 : plot.parentElement!.querySelector('.scope-tools') ? 54 : 20)
   const controls = plot.querySelector<HTMLElement>('.canvas-toolbar')
   let bottom = controls ? controls.offsetTop - 14 : height - 74
   const mini = plot.querySelector<HTMLElement>('.minimap')
-  if (mini?.offsetHeight && mini.offsetLeft <= (width + left + cardWidth) / 2 + 10) bottom = Math.min(bottom, mini.offsetTop - 14)
+  if (mini?.offsetHeight && mini.offsetLeft <= (width + cardWidth) / 2 + 10) bottom = Math.min(bottom, mini.offsetTop - 14)
   const actions = plot.closest('.workspace-body')?.querySelector('.canvas-actions')?.getBoundingClientRect()
   const bounds = plot.getBoundingClientRect()
   if (actions && actions.right > bounds.left) bottom = Math.min(bottom, actions.top - bounds.top - 12)
-  return {left: left + 16, top, bottom, width: width - left - 32, height: Math.max(80, bottom - top)}
+  return {left: 16, top, bottom, width: width - 32, height: Math.max(80, bottom - top)}
 }
 
 export function cardCamera(plot: Element, rect: Rect & Pick<Card, 'originalSize'>, tiled = !!rect.originalSize) {
@@ -77,17 +69,13 @@ export function walkCamera(plot: Element, {visible, active, jump}: Pick<Walk, 'v
   return current && cardCamera(plot, current)
 }
 
-// Keep the current passage visible when the right panel narrows the canvas.
+// Keep the current passage visible as either side of the canvas moves.
 // Pan only as far as necessary. Scale down only if the card itself is wider.
-export function besideAssistant(camera: Camera, card: Rect, width: number, inset: number) {
-  const available = Math.max(1, width - inset - 32)
+export function fitReadingWidth(camera: Camera, card: Rect, width: number) {
+  const available = Math.max(1, width - 32)
   const zoom = Math.min(camera.zoom, available / card.w)
-  const left = inset + 16 - width / 2 - card.x * zoom
+  const left = 16 - width / 2 - card.x * zoom
   const right = width / 2 - 16 - (card.x + card.w) * zoom
   const x = Math.max(left, Math.min(right, camera.x))
   return {x, y: camera.y * zoom / camera.zoom, zoom}
-}
-
-export function assistantCamera(plot: Element, camera: Camera, card: Rect) {
-  return besideAssistant(camera, card, plot.clientWidth, libraryInset(plot))
 }

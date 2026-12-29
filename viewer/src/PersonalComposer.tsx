@@ -341,7 +341,6 @@ export function PersonalComposer({composer, voice, text, change, send, openSetti
   const engine = modelsFor(config, host.id).bot
   return <>
     <ExecutionBar bar={bar} input={mention?.input} show={showSessions} disabled={!!preview} />
-    {!direct && <div className="personal-attachments">{children}</div>}
     {skill && <div className="personal-pin">
       <button type="button" title={skill.description} aria-label={tr('更换技能')} onClick={showSkills}>
         <span>{skillLabel(skill)}</span>
@@ -358,6 +357,7 @@ export function PersonalComposer({composer, voice, text, change, send, openSetti
         setWaiting('')
       }
     }}>
+    {!direct && <div className="personal-attachments">{children}</div>}
     {picking && <div className="personal-commands personal-skill-menu" data-sessions={sessionMode} ref={menu}>
       {browsing && <div className="personal-skill-search">
         <Icon name="search" />

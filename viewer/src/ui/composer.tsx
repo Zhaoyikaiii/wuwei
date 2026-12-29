@@ -74,11 +74,12 @@ export function Composer({ref, className, 'aria-label': label, placeholder, valu
 
 const css = `
 .ui-compose {
-  --ui-compose-edge: var(--aui-input-edge);
+  --ui-compose-edge: var(--aui-border);
   container: ui-compose / inline-size;
   min-width: 0;
-  background: var(--aui-surface);
+  background: var(--aui-control);
   border: 1px solid var(--ui-compose-edge);
+  box-shadow: var(--aui-shadow-specular);
   border-radius: var(--aui-radius-lg);
   color: var(--aui-ink);
   transition: border-color 120ms var(--aui-ease);
@@ -96,6 +97,7 @@ const css = `
 .ui-compose-body footer { align-items: center; min-width: 0; color: var(--aui-muted); }
 .ui-compose-body footer > button { min-width: 40px; min-height: 40px; border-radius: var(--aui-radius); font-size: 20px; }
 .ui-compose-body .ui-compose-send {
+  box-shadow: var(--aui-shadow-specular);
   display: grid; place-items: center;
   flex: none; width: 32px; height: 32px; padding: 0; margin-inline-start: auto;
   background: var(--aui-subtle); color: var(--aui-ink);

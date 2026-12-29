@@ -5,6 +5,7 @@ export {DropdownMenu, type MenuAction, type DropdownMenuProps} from './dropdown-
 export {EmptyState, type EmptyStateProps} from './empty-state'
 export {IconButton, type IconButtonProps} from './icon-button'
 export {Kbd, type KbdPlatform, type KbdProps} from './kbd'
+export {PathLabel} from './path-label'
 export {Popover, type PopoverProps} from './popover'
 export {SegmentedControl, type Segment, type SegmentedControlProps} from './segmented-control'
 export {Select, type SelectOption, type SelectProps} from './select'

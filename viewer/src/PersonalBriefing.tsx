@@ -3,6 +3,7 @@ import {createPortal} from 'react-dom'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
 import {errorText, getTaskBriefing, type PersonalConfig} from './api'
 import {useDesk} from './desk'
+import {PathLabel} from './ui/path-label'
 import {getLocale, tr} from './i18n'
 import {Icon} from './Icon'
 import {canMove} from './kanban'
@@ -131,7 +132,7 @@ export function PersonalBriefing({config, openNote, follow}: BriefingProps) {
               return <div className="briefing-row" key={item.path}>
                 <button type="button" className="briefing-task" title={item.path} disabled={move.isPending}
                   onClick={() => link ? setReview({item, link, field: 'status'}) : openNote(item.path)}>
-                  <span>{item.title || item.path}
+                  <span>{item.title || <PathLabel path={item.path}/>}
                     {change && <small className="briefing-change">{tr(change)}
                       {change !== '新增' && change !== '有更新' && ' → ' + tr(section)}</small>}
                   </span>

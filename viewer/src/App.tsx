@@ -97,9 +97,13 @@ function buildLinks(data: GlobalData) {
   return {incoming: new Map([...incoming].map(([k, v]) => [k, [...v]])), outgoing: new Map([...outgoing].map(([k, v]) => [k, [...v]]))}
 }
 
-function MapArea(props: React.ComponentProps<'section'>) {
+function CanvasExplorer({children}: {children: React.ReactNode}) {
   const width = useView(state => state.sidebarWidth)
-  return <section {...props} className="map-area" style={width ? {'--sidebar-width': `clamp(276px, ${width}px, 100cqw - 320px)`} as React.CSSProperties : undefined} />
+  return <aside className="canvas-explorer" aria-label={tr('快捷视图与目录')}
+    style={width ? {'--sidebar-width': width + 'px'} as React.CSSProperties : undefined}>
+    {children}
+    <SidebarResize />
+  </aside>
 }
 
 export default function App() {
@@ -720,7 +724,7 @@ function Workspace() {
       focusCanvasFromTerminal()
       return
     }
-    if (activeEl?.closest('.library')) {
+    if (activeEl?.closest('.canvas-explorer')) {
       if (!focusActiveTerminal()) focusCanvasFromTerminal()
       return
     }
@@ -832,7 +836,7 @@ function Workspace() {
       return
     }
     if (targetEl?.closest('.personal-panel') && !matchesCombo(e, 'Mod+KeyK') && !matchesCombo(e, 'Mod+Shift+KeyP')) return
-    if (e.key === 'Escape' && mode === 'settings' && document.querySelector<HTMLElement>('.settings-sidebar .agent-model-menu')?.offsetHeight) return
+    if (e.key === 'Escape' && mode === 'settings' && document.querySelector<HTMLElement>('.settings-page .agent-model-menu')?.offsetHeight) return
 
     const inTerminal = !!targetEl?.closest('.herdr-screen[data-control=true],.terminal-card')
     if (desk.root && !dialog && inTerminal && matchesCombo(e, 'Mod+Shift+ArrowLeft')) {
@@ -1310,7 +1314,7 @@ function Workspace() {
     replies.openSource(path)
   }, [closeDrawer, setMode, replies])
 
-  const makeAssistant = (drawer: boolean) => (
+  const makeAssistant = (drawer: boolean, tools: React.ReactNode) => (
     walk.root ? (
       <PersonalCanvas value={{...replies, placeReply: message => { setMode('canvas'); replies.placeReply(message) }}}>
         <PersonalAgentPanel
@@ -1321,6 +1325,8 @@ function Workspace() {
           selection={personalSelection}
           clearSelection={() => setPersonalSelection('')}
           drafts={draftsFor(botId)}
+          tools={tools}
+          onNew={launchSession}
           followTask={followTask}
           hasPendingNote={desk.drafts.hasPending}
           close={drawer ? closeAssistant : undefined}
@@ -1334,14 +1340,13 @@ function Workspace() {
 
   const botView = (drawer = false) => (
     <CommandCenterView
-      assistant={makeAssistant(drawer)}
+      assistant={tools => makeAssistant(drawer, tools)}
       opsOpen={!drawer && opsRailOpen}
       onToggleOps={() => setOpsRailOpen(!opsRailOpen)}
       close={drawer ? closeAssistant : undefined}
       inbox={inbox}
       onOpenSession={openInboxSession}
       onOpenAgents={() => {setSelectedAgentKey(''); setMode('agents')}}
-      onNew={launchSession}
     />
   )
 
@@ -1390,7 +1395,8 @@ function Workspace() {
           onMobile={canvas ? switchView : undefined}
           isDark={isDark}
           indexIssue={!!indexIssue}
-          connection={mcpStatus.snapshot || mcpStatus.summary.tone === 'error' ? mcpStatus.summary.label : undefined}
+          connection={mcpStatus.snapshot || mcpStatus.summary.tone === 'error'
+            ? [gitBar?.is_repo && gitBar.branch, mcpStatus.summary.label].filter(Boolean).join(' · ') : undefined}
           onOpenMcp={() => openSettings('mcp')}
         />
 
@@ -1404,38 +1410,34 @@ function Workspace() {
               />
             ) : mode === 'settings' ? (
               <section className="stage" aria-label={tr('应用设置')}>
-                <header className="stage-header">
-                  <div className="stage-title-group">
-                    <h1 className="stage-title">{tr('设置')}</h1>
-                    {vaultLabel && <span className="stage-subtitle">{vaultLabel}</span>}
-                  </div>
+                <header className="editorial-header">
+                  <h1>{tr('设置')}</h1>
+                  {vaultLabel && <span className="stage-subtitle">{vaultLabel}</span>}
                   <div className="stage-actions">
                     <Button appearance="quiet" onClick={() => setDialog('help')}>
                       {tr('快捷键说明')}
                     </Button>
                   </div>
                 </header>
-                <div className="settings-page">
-                  <SettingsPanel
-                    key={'settings-' + desk.root}
-                    tab={settingsTab}
-                    setTab={setSettingsTab}
-                    walk={walk}
-                    agents={agents}
-                    mcpStatus={mcpStatus}
-                    inbox={inbox}
-                    openSessions={machine => { inbox.setTarget(''); inbox.setTargetMachine(machine); setDialog('inbox') }}
-                    vault={{
-                      ...indexProps,
-                      ...vaultControls,
-                      error: vaultError,
-                      openGit: () => setDialog('git'),
-                      openSchema: () => openSchema(),
-                      openHelp: () => setDialog('help'),
-                    }}
-                    appearance={<Appearance />}
-                  />
-                </div>
+                <SettingsPanel
+                  key={'settings-' + desk.root}
+                  tab={settingsTab}
+                  setTab={setSettingsTab}
+                  walk={walk}
+                  agents={agents}
+                  mcpStatus={mcpStatus}
+                  inbox={inbox}
+                  openSessions={machine => { inbox.setTarget(''); inbox.setTargetMachine(machine); setDialog('inbox') }}
+                  vault={{
+                    ...indexProps,
+                    ...vaultControls,
+                    error: vaultError,
+                    openGit: () => setDialog('git'),
+                    openSchema: () => openSchema(),
+                    openHelp: () => setDialog('help'),
+                  }}
+                  appearance={<Appearance />}
+                />
               </section>
             ) : mode === 'command' ? (
               botView()
@@ -1547,14 +1549,17 @@ function Workspace() {
                 {!!(walk.docked.length || canvasTerminals.docked.length || panel?.docked) && <WalkDock board={board} />}
 
                 <div className="workspace-body">
-                  {canvasExplorer && (
-                    <aside className="canvas-explorer" aria-label={tr('快捷视图与目录')}>
-                      <div className="library" data-open="true">
+                  <div className="canvas-split">
+                    {canvasExplorer && (
+                      <CanvasExplorer>
                         <Library
                           key={JSON.stringify([walk.root, group.id])}
                           data={data}
                           active={walk.active}
-                          openNote={addCard}
+                          openNote={path => {
+                            addCard(path)
+                            if (walk.items.length) walk.locate(path)
+                          }}
                           focus={local}
                           view={sidebarView ?? undefined}
                           viewDays={viewDays}
@@ -1568,84 +1573,83 @@ function Workspace() {
                           onEditView={v => { openView(v); setSearchExpand(true) }}
                           onNewView={() => search('', true)}
                         />
-                        <SidebarResize />
-                      </div>
-                    </aside>
-                  )}
-
-                  <MapArea
-                    aria-label={tr('无限画布')}
-                    data-grid={grid}
-                    onPointerDownCapture={e => {
-                      if (pendingStrokes.length && !(e.target as HTMLElement).closest('.which-key-hud')) clearPendingSeq()
-                    }}
-                  >
-                    {(center || folder || hasFilter) && (
-                      <div className="scope-tools">
-                        {(center || folder) && (
-                          <button className="scope-pill" title={tr('上一步')} onClick={() => center ? back() : chooseFolder('')}>
-                            <span>{scopeTitle}</span>
-                          </button>
-                        )}
-                        {center && <button className="scope-pill" onClick={() => chooseFolder('')}>{tr('返回全局')}</button>}
-                        {hasFilter && (
-                          <button className="scope-pill" title={tr('清除筛选')} aria-label={tr('清除筛选')} onClick={clear}>
-                            <span>{!visible.nodes.length && tr('无匹配 · ')}{[query, kind && nodeTypeLabel(kind), relation, connected && !relation && tr('隐藏孤立节点')].filter(Boolean).join(' · ')}</span>
-                            <Icon name="close" />
-                          </button>
-                        )}
-                      </div>
+                      </CanvasExplorer>
                     )}
 
-                    {loadError ? (
-                      <div className="plot-message" role="alert">
-                        <Icon name="network" />
-                        <p>{loadError}</p>
-                        <Button onClick={() => setGraphRetry(v => v + 1)}>{tr('重新读取')}</Button>
-                      </div>
-                    ) : pulling ? (
-                      <div className="plot-message" role="status">{tr('正在拉取…')}</div>
-                    ) : loadingGraph ? (
-                      <div className="plot-message" role="status">{status?.indexing ? tr('正在索引当前文件夹…') : tr('正在读取图谱…')}</div>
-                    ) : (
-                      <>
-                        <KanbanTasks
-                          root={walk.root}
-                          visible={!!panel?.rect}
-                          open={(task, target) => {
-                            if (target) followTask(task, target)
-                            else draftsFor(botId).openBoardNote(task, tr('请梳理「{0}」的进展和下一步。', task.title))
-                            setPersonalSelection('')
-                            setMenu(null)
-                            setCanvasDrawer(true)
-                            window.requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.personal-composer textarea')?.focus())
-                          }}
-                        >
-                          <GlobalCanvas
-                            key={walk.root}
-                            markTarget={markTarget}
-                            setMarkTarget={setMarkTarget}
-                            {...visible}
-                            center={center}
-                            board={board}
-                            canvasControls={canvasControls}
-                            motion={motion}
-                            showGraph={graph}
-                            labels={labels}
-                            minimap={minimap}
-                            grid={grid}
-                          />
-                        </KanbanTasks>
-                        {!visible.nodes.length && !walk.items.length && !replies.items.length && (
-                          <div className="plot-message">
-                            <Icon name="network" />
-                            <h2>{data.nodes.length ? tr('没有匹配的笔记') : tr('还没有已索引的笔记')}</h2>
-                            {!!data.nodes.length && <Button onClick={() => (hasFilter ? clear() : chooseFolder(''))}>{tr('清除筛选')}</Button>}
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </MapArea>
+                    <section className="map-area"
+                      aria-label={tr('无限画布')}
+                      data-grid={grid}
+                      onPointerDownCapture={e => {
+                        if (pendingStrokes.length && !(e.target as HTMLElement).closest('.which-key-hud')) clearPendingSeq()
+                      }}
+                    >
+                      {(center || folder || hasFilter) && (
+                        <div className="scope-tools">
+                          {(center || folder) && (
+                            <button className="scope-pill" title={tr('上一步')} onClick={() => center ? back() : chooseFolder('')}>
+                              <span>{scopeTitle}</span>
+                            </button>
+                          )}
+                          {center && <button className="scope-pill" onClick={() => chooseFolder('')}>{tr('返回全局')}</button>}
+                          {hasFilter && (
+                            <button className="scope-pill" title={tr('清除筛选')} aria-label={tr('清除筛选')} onClick={clear}>
+                              <span>{!visible.nodes.length && tr('无匹配 · ')}{[query, kind && nodeTypeLabel(kind), relation, connected && !relation && tr('隐藏孤立节点')].filter(Boolean).join(' · ')}</span>
+                              <Icon name="close" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {loadError ? (
+                        <div className="plot-message" role="alert">
+                          <Icon name="network" />
+                          <p>{loadError}</p>
+                          <Button onClick={() => setGraphRetry(v => v + 1)}>{tr('重新读取')}</Button>
+                        </div>
+                      ) : pulling ? (
+                        <div className="plot-message" role="status">{tr('正在拉取…')}</div>
+                      ) : loadingGraph ? (
+                        <div className="plot-message" role="status">{status?.indexing ? tr('正在索引当前文件夹…') : tr('正在读取图谱…')}</div>
+                      ) : (
+                        <>
+                          <KanbanTasks
+                            root={walk.root}
+                            visible={!!panel?.rect}
+                            open={(task, target) => {
+                              if (target) followTask(task, target)
+                              else draftsFor(botId).openBoardNote(task, tr('请梳理「{0}」的进展和下一步。', task.title))
+                              setPersonalSelection('')
+                              setMenu(null)
+                              setCanvasDrawer(true)
+                              window.requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.personal-composer textarea')?.focus())
+                            }}
+                          >
+                            <GlobalCanvas
+                              key={walk.root}
+                              markTarget={markTarget}
+                              setMarkTarget={setMarkTarget}
+                              {...visible}
+                              center={center}
+                              board={board}
+                              canvasControls={canvasControls}
+                              motion={motion}
+                              showGraph={graph}
+                              labels={labels}
+                              minimap={minimap}
+                              grid={grid}
+                            />
+                          </KanbanTasks>
+                          {!visible.nodes.length && !walk.items.length && !replies.items.length && (
+                            <div className="plot-message">
+                              <Icon name="network" />
+                              <h2>{data.nodes.length ? tr('没有匹配的笔记') : tr('还没有已索引的笔记')}</h2>
+                              {!!data.nodes.length && <Button onClick={() => (hasFilter ? clear() : chooseFolder(''))}>{tr('清除筛选')}</Button>}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </section>
+                  </div>
 
                   {canvasDrawer && (
                     <aside className="assistant-drawer" aria-label={tr('个人助手侧边栏')}>

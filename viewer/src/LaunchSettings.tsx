@@ -79,7 +79,7 @@ export function LaunchSettings({walk, agents, back}: {
     }}>
       {walk.root && <>
         <label>{tr('目标机器')}
-          <select autoFocus={!!back} value={profile.machine} onChange={e => setProfile({...profile, machine: e.target.value, cwd: '', repository: undefined, yolo: false})}>
+          <select className="ui-meta" autoFocus={!!back} value={profile.machine} onChange={e => setProfile({...profile, machine: e.target.value, cwd: '', repository: undefined, yolo: false})}>
             <option value="" disabled={!server}>{tr('服务端')}</option>
             {missing && <option disabled value={profile.machine}>{profile.machine} · {tr('不可用')}</option>}
             {remotes.map(m => <option key={m.name} value={m.name}>{machineOption(m)}</option>)}

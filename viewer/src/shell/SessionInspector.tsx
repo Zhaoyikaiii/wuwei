@@ -23,6 +23,7 @@ type InspectorTab = 'activity' | 'terminal'
 
 export interface SessionInspectorProps {
   row: InboxRow
+  stale?: boolean
   initialTab?: InspectorTab
   board: Board
   agents: AgentController
@@ -32,7 +33,7 @@ export interface SessionInspectorProps {
 }
 
 export function sessionBadge(row: InboxRow): {tone: 'warning' | 'danger' | 'info' | 'success' | 'neutral'; label: string; live: boolean} {
-  if (!isLiveTerminal(row.terminal)) {
+  if (!isLiveTerminal(row.terminal) || row.exit_code != null) {
     const code = row.exit_code
     return {
       tone: 'neutral',
@@ -47,7 +48,7 @@ export function sessionBadge(row: InboxRow): {tone: 'warning' | 'danger' | 'info
   return {tone: 'neutral', label: tr('空闲'), live: false}
 }
 
-export function SessionInspector({row, initialTab, board, agents, onRefresh, onDismiss, onRemove}: SessionInspectorProps) {
+export function SessionInspector({row, stale, initialTab, board, agents, onRefresh, onDismiss, onRemove}: SessionInspectorProps) {
   const t = row.terminal
   const sessionKey = inboxKey(t)
   const {hosts} = useBotMachine()
@@ -79,6 +80,8 @@ export function SessionInspector({row, initialTab, board, agents, onRefresh, onD
   const canAttach = live && !offline && !ended && row.current_vault && !!t.group_id
 
   const state = data?.agent.state || row.kind || t.status || row.status
+  const running = badge.live && !stale && !offline && !ended && !exec.isError &&
+    (!data || data.agent.state === 'working' || data.agent.state === 'running')
   const working = live && !ended && (state === 'working' || state === 'running' || state === 'pending')
   const waiting = live && !ended && state !== 'auth' && state !== 'needs_login' &&
     (sessionState(state).tone === 'blocked' || state === 'waiting' || state === 'attention')
@@ -200,7 +203,7 @@ export function SessionInspector({row, initialTab, board, agents, onRefresh, onD
     <style>{styles}</style>
     <header className="si-head">
       <div className="si-name">
-        <strong title={title}>{title}</strong>
+        <strong title={title}>{running && <i className="agent-running" role="img" aria-label={badge.label}/>}{title}</strong>
         {(offline || !live || row.filter === 'attention') && <small>{offline ? tr('离线') : badge.label}</small>}
         <code>{[machineLabel, t.cwd && displayIdentity(t.cwd)].filter(Boolean).join(' / ')}</code>
       </div>
@@ -302,15 +305,15 @@ const styles = `
 .si-name{flex:1;flex-wrap:wrap;gap:3px 10px}
 .si-name strong,.si-name code,.si-compose footer span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .si-name strong{font-size:13.5px;font-weight:500;color:var(--aui-ink);max-width:100%}
-.si-name code{width:100%;font:11.5px var(--aui-font-mono)}
+.si-name code{width:100%;font:12px var(--aui-font-mono);font-variant-numeric:tabular-nums}
 .si-actions{flex-wrap:wrap;gap:3px}
 .si-actions button{padding-inline:7px}
-.si-usage{display:flex;width:min(var(--aui-flow),100% - 40px);margin-inline:auto;overflow:auto;align-items:center;height:32px;flex:none;gap:8px;padding:0 12px;font:11.5px var(--aui-font-mono);font-variant-numeric:tabular-nums;color:var(--aui-muted);white-space:nowrap}
+.si-usage{display:flex;width:min(var(--aui-flow),100% - 40px);margin-inline:auto;overflow:auto;align-items:center;height:32px;flex:none;gap:8px;padding:0 12px;font:12px var(--aui-font-mono);font-variant-numeric:tabular-nums;color:var(--aui-muted);white-space:nowrap}
 .si-usage code{min-width:0;max-width:35%;overflow:hidden;text-overflow:ellipsis}
 .si-scroll{overflow:auto;overscroll-behavior:contain}
 .si-log,.si-bottom{width:min(var(--aui-flow),100% - 40px);margin:0 auto;gap:var(--aui-inset)}
 .si-log{padding:var(--aui-space) 0;gap:var(--aui-section-gap);user-select:text;font:15px/var(--aui-leading) var(--aui-font);overflow-wrap:anywhere}
-.si-meta{font-size:11.5px;font-variant-numeric:tabular-nums;margin-bottom:4px}
+.si-meta{font-size:12px;font-variant-numeric:tabular-nums;margin-bottom:4px}
 .si-meta time{font-family:var(--aui-font-mono)}
 .si-log article[data-role=user]{align-self:flex-end;max-width:86%}
 .si-log article[data-role=user] .si-meta{justify-content:flex-end}
@@ -321,7 +324,7 @@ const styles = `
 .si-log>p{color:var(--aui-muted)}
 .si-jump{position:sticky;bottom:8px;align-self:center;background:var(--aui-surface)}
 .si-bottom:not(:empty){padding:8px 0 14px;max-height:55%;overflow:auto}
-.si-compose footer button[type=button]{padding:0 6px;font:11.5px var(--aui-font-mono)}
+.si-compose footer button[type=button]{padding:0 6px;font:12px var(--aui-font-mono)}
 .si-compose footer span{margin-left:auto;padding-right:6px}
 .si-pty .herdr-info{height:34px;font-variant-numeric:tabular-nums}
 .si-pty .herdr-info button{border-radius:var(--aui-radius)}

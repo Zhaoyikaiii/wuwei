@@ -1,9 +1,12 @@
 import {useState} from 'react'
+import {DropdownMenu, PathLabel, SegmentedControl} from '../ui'
+import {Icon} from '../Icon'
 import type {WorkflowRecord} from '../mygo'
 import {useWorkflowApprovalRecords, WorkflowDecisions} from '../WorkflowControls'
 import {InboxApprovals} from '../AgentPermissions'
 import {errorText, type HerdrTerminal} from '../api'
 import {displayIdentity, isLiveTerminal, terminalName} from '../agentLabels'
+import {looksLikePath} from '../pathLabel'
 import {tr} from '../i18n'
 import type {Board} from '../WalkLayer'
 import type {useHerdrInbox} from '../Inbox'
@@ -50,7 +53,8 @@ export function AgentsWorkspace({board, agents, inbox, workflows, refreshWorkflo
     setSelected(initialKey)
     setOpened(undefined)
   }
-  const row = inbox.rows.find(r => keyOf(r) === selected) ?? (opened && keyOf(opened.row) === selected ? opened.row : undefined)
+  const currentRow = inbox.rows.find(r => keyOf(r) === selected)
+  const row = currentRow ?? (opened && keyOf(opened.row) === selected ? opened.row : undefined)
   const names = new Set([...hosts.map(h => h.id), ...inbox.rows.map(r => r.terminal.machine || 'local')])
   const visible = inbox.rows.filter(r => {
     const t = r.terminal
@@ -95,49 +99,61 @@ export function AgentsWorkspace({board, agents, inbox, workflows, refreshWorkflo
     {issue && <p role="alert">{issue}</p>}
     {selected && <div className="ai-back"><button type="button" onClick={() => open()}>{tr('Agent 收件箱')}</button></div>}
     {selected === 'agent' || selected === 'terminal' ? <Launcher kind={selected} agents={agents} inbox={inbox} open={open} change={setSelected}/> :
-      row ? <SessionInspector key={selected} row={row} initialTab={opened?.tab} board={board} agents={agents} onRefresh={refresh}
+      row ? <SessionInspector key={selected} row={row} stale={!currentRow || inbox.query.isError} initialTab={opened?.tab} board={board} agents={agents} onRefresh={refresh}
         onDismiss={() => {dismissed.dismiss(selected); open()}} onRemove={() => remove([row])}/> :
-      <>
-        <header className="ai-heading">
-          <strong>{tr('Agent 收件箱')}</strong>
-          <div className="ai-toggle">
-            <button type="button" aria-pressed={!list} title={tr('看板')} aria-label={tr('看板')} onClick={() => setList(false)}><span>{tr('看板')}</span></button>
-            <button type="button" aria-pressed={list} title={tr('列表')} aria-label={tr('列表')} onClick={() => setList(true)}><span>{tr('列表')}</span></button>
+      <div className="ai-content" data-list={list}>
+        <header className="editorial-header ai-heading">
+          <h1>{tr('Agent 收件箱')}</h1>
+          <SegmentedControl aria-label={tr('Agent 收件箱')} selected={list ? 'list' : 'board'}
+            items={[{id: 'board', label: tr('看板')}, {id: 'list', label: tr('列表')}]}
+            onSelect={view => setList(view === 'list')} />
+          <div className="stage-actions">
+            <button type="button" className="mw-primary" onClick={() => launch('agent')}>{tr('新建 Agent')}</button>
+            <DropdownMenu label={tr('更多操作')} button={{className: 'icon-button', children: <Icon name="more" />}}
+              actions={[
+                {label: tr('新建终端'), run: () => launch('terminal')},
+                {label: tr('事件日志'), run: onOpenInboxDialog},
+                {label: tr('用量'), run: onOpenUsage},
+                ...(dismissed.count ? [{label: tr('恢复全部'), run: dismissed.restoreAll}] : []),
+                {label: tr('批量删除'), disabled: busy || !!batch || !visible.length, run: () => setBatch(new Set())},
+              ]} />
           </div>
-          <button type="button" aria-label={tr('新建终端')} title={tr('新建终端')} onClick={() => launch('terminal')}><span>{tr('终端')}</span></button>
-          <button type="button" className="mw-primary" aria-label={tr('新建 Agent')} title={tr('新建 Agent')} onClick={() => launch('agent')}><span>Agent</span></button>
         </header>
         <div className="ai-filters">
+          <input value={search} type="search" placeholder={tr('搜索会话')} aria-label={tr('搜索会话')} onChange={e => setSearch(e.target.value)}/>
           <select aria-label={tr('目标机器')} value={machine} onChange={e => {setMachine(e.target.value); setBatch(undefined)}}>
             <option value="">{tr('全部机器')}</option>
             {Array.from(names, id => <option key={id} value={id}>{id === 'local' ? tr('本机') : id}</option>)}
           </select>
-          <input value={search} type="search" placeholder={tr('搜索会话')} aria-label={tr('搜索会话')} onChange={e => setSearch(e.target.value)}/>
-          <button type="button" onClick={onOpenInboxDialog}>{tr('事件日志')}</button>
-          <button type="button" onClick={onOpenUsage}>{tr('用量')}</button>
-          {dismissed.count > 0 && <button type="button" onClick={dismissed.restoreAll}>{tr('恢复全部')}</button>}
-          <button type="button" onClick={() => setBatch(batch ? undefined : new Set())}>{batch ? tr('取消') : tr('批量删除')}</button>
+          {batch && <>
+            <button type="button" disabled={busy} onClick={() => setBatch(new Set(visible.filter(r => lane(r) === 2 && !sessionOffline(r, hosts)).map(keyOf)))}>{tr('选已完成/空闲')}</button>
+            <button type="button" className="danger" disabled={!picked.length || busy} onClick={() => void remove(picked)}>{tr('删除所选 ({0})', picked.length)}</button>
+            <button type="button" disabled={busy} onClick={() => setBatch(undefined)}>{tr('取消')}</button>
+          </>}
         </div>
-        {batch && <div className="ai-filters">
-          <button type="button" onClick={() => setBatch(new Set(visible.filter(r => lane(r) === 2 && !sessionOffline(r, hosts)).map(keyOf)))}>{tr('选已完成/空闲')}</button>
-          <button type="button" disabled={!picked.length || busy} onClick={() => void remove(picked)}>{tr('删除所选 ({0})', picked.length)}</button>
-        </div>}
         <WorkflowDecisions records={workflows} onSent={() => void refreshWorkflows()}/>
         <InboxApprovals rows={visible.filter(row => !sessionOffline(row, hosts) &&
           !workflows.some(r => r.status === 'blocked' && !r.finished_at && r.terminal === row.terminal.address))}
           refresh={refresh} disabled={inbox.query.isError || busy}/>
-        <div className="ai-board" data-list={list}>
+        {!visible.length && <p className="empty-inline" role="status">
+          {inbox.query.isError ? tr('无法读取 Herdr 终端') : inbox.query.isPending ? tr('正在读取终端…') :
+            search || machine ? tr('没有匹配的会话') : tr('Herdr 暂无终端')}
+        </p>}
+        <div className="ai-board">
           {[tr('待处理'),tr('运行中'),tr('已完成')].map((name, index) => {
             const items = visible.filter(r => lane(r) === index)
+            if (!items.length) return null
             return <section className="ai-lane" key={name}>
-              <header>{name}<span>{items.length}</span></header>
+              <header aria-live="polite">{name}<span>{items.length}</span></header>
               {items.map((r, i) => {
                 const key = keyOf(r)
                 const t = r.terminal
                 const status = sessionBadge(r)
                 const offline = sessionOffline(r, hosts)
                 const title = terminalName(t)
-                const summary = displayIdentity(r.message || t.cwd || '')
+                const message = r.message?.trim()
+                const directory = !message || message === t.cwd || looksLikePath(message)
+                const summary = displayIdentity(message || t.cwd || '')
                 return <div className="ai-row" key={key}>
                   {batch && <input type="checkbox" disabled={offline} aria-label={title} checked={batch.has(key)} onChange={() => {
                     const next = new Set(batch)
@@ -146,11 +162,14 @@ export function AgentsWorkspace({board, agents, inbox, workflows, refreshWorkflo
                     setBatch(next)
                   }}/>}
                   <button type="button" className="ai-open" onClick={() => open(r)}>
-                    <strong title={title}>{title}</strong>
-                    <span title={summary}>{summary}</span>
+                    <strong title={title}>
+                      {status.live && !offline && !inbox.query.isError && <i className="agent-running" role="img" aria-label={status.label}/>}
+                      {title}
+                    </strong>
+                    {directory ? <PathLabel path={summary}/> : <span className="ai-summary" title={summary}>{summary}</span>}
                     <small>
                       {(offline || index === 0) && (offline ? tr('离线') : status.label)}
-                      <code>{t.machine || tr('本机')}</code>
+                      <code title={t.machine}>{t.machine || tr('本机')}</code>
                     </small>
                     {index === 1 && !i && !list && !batch && !offline && <RunningSteps row={r}/>}
                   </button>
@@ -161,7 +180,7 @@ export function AgentsWorkspace({board, agents, inbox, workflows, refreshWorkflo
             </section>
           })}
         </div>
-      </>}
+      </div>}
   </MachineWorkspace>
 }
 
@@ -213,10 +232,8 @@ function Launcher({kind, agents, inbox, open, change}: Pick<AgentsWorkspaceProps
   return <>
     <MachineBar title={tr('新建会话')}/>
     <form className="ai-launch" onSubmit={e => {e.preventDefault(); void start()}}>
-      <div className="ai-toggle">
-        <button type="button" disabled={busy} aria-pressed={agent} onClick={() => change('agent')}>Agent</button>
-        <button type="button" disabled={busy} aria-pressed={!agent} onClick={() => change('terminal')}>{tr('终端')}</button>
-      </div>
+      <SegmentedControl aria-label={tr('新建会话')} selected={kind} disabled={busy} onSelect={change}
+        items={[{id: 'agent', label: 'Agent'}, {id: 'terminal', label: tr('终端')}]} />
       <div className="ai-compose">
         {agent && <textarea rows={3} value={tasks[host.id] || ''} placeholder={tr('任务（可选）')} aria-label={tr('输入消息')}
           onChange={e => setTasks({...tasks, [host.id]: e.target.value})}
@@ -233,47 +250,54 @@ function Launcher({kind, agents, inbox, open, change}: Pick<AgentsWorkspaceProps
 }
 
 const styles = `
-.ai-heading,.ai-filters,.ai-back,.ai-toggle,.ai-lane>header,.ai-row,.ai-open small,.ai-compose :is(footer,label){display:flex;align-items:center;gap:6px;min-width:0}
-.ai-heading{padding:14px var(--aui-gutter);flex-wrap:wrap}
-.ai-heading>strong{margin-right:auto;white-space:nowrap}
-.ai-toggle{width:max-content;gap:6px}
-.ai-toggle button{color:var(--aui-muted)}
-.ai-toggle button[aria-pressed=true]{background:var(--aui-subtle);color:var(--aui-ink);box-shadow: none}
-.ai-filters{padding:4px 16px 10px;color:var(--aui-muted);flex-wrap:wrap}
-.ai-filters :is(select,input){height:30px;max-width:160px;background:none;color:inherit;border:none;border-radius:var(--aui-radius);font:inherit;padding:0 6px;min-width:0}
-.ai-filters input{flex:1;max-width:none;min-width:90px}
-.ai-filters select:hover,.ai-filters input:focus{background:var(--aui-subtle)}
+.ai-filters,.ai-back,.ai-lane>header,.ai-row,.ai-open small,.ai-compose :is(footer,label){display:flex;align-items:center;gap:8px;min-width:0}
+.ai-content{flex:1;min-height:0;overflow:auto;padding:0 var(--aui-gutter) var(--aui-space)}
+.ai-content>.ai-heading{width:100%;margin-bottom:var(--aui-gutter)}
+.ai-content>*{max-width:var(--aui-list);margin-inline:auto}
+.ai-content[data-list=false]>.ai-board{max-width:none}
+.ai-filters{margin-bottom:var(--aui-inset);color:var(--aui-muted);flex-wrap:wrap}
+.ai-filters :is(select,input){height:34px;max-width:160px;color:var(--aui-ink);font-size:13px;padding-inline:10px;min-width:0}
+.ai-filters input{flex:1;max-width:var(--aui-control-width);min-width:min(120px,100%)}
+.ai-filters select{max-width:min(44%,180px);font:12px var(--aui-font-mono);font-variant-numeric:tabular-nums}
+.ai-filters input:focus,.ai-filters select:focus{border-color:var(--aui-focus);outline:none}
 .ai-back{padding:5px 10px;color:var(--aui-muted)}
-.ai-board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;padding:var(--aui-gutter);gap:var(--aui-section-gap);overflow:auto}
+.ai-board{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(264px,100%),1fr));align-items:start;gap:var(--aui-section-gap)}
 .ai-lane{min-width:0}
-.ai-lane>header{justify-content:space-between;padding:0 11px;height:34px;color:var(--aui-muted);font-weight:500}
-.ai-row{position:relative;padding-left:11px;border-radius:var(--aui-radius)}
-.ai-row+.ai-row{margin-top:var(--aui-row-gap)}
-.ai-row:hover,.ai-row:focus-within{background:var(--aui-subtle)}
+.ai-lane>header{padding:0 10px;margin-bottom:6px;min-height:32px;color:var(--aui-nav);font-size:13px;font-weight:500}
+.ai-lane>header span{font:12px var(--aui-font-mono);font-variant-numeric:tabular-nums;color:var(--aui-muted)}
+.ai-row{position:relative;padding-left:10px}
+[data-list=false] .ai-row:is(:hover,:focus-within){background:var(--aui-row-hover);border-radius:var(--aui-radius-sm)}
 .ai-row .ai-open{display:grid;grid-template-columns:minmax(0,1fr);width:100%;min-width:0;text-align:left;gap:3px;align-items:start;padding:12px 11px 12px 0;height:auto}
 .ai-row .ai-open:hover{background:none}
 .ai-open :is(strong,span,code),.ai-compose code{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.ai-open strong{font-weight:500;font-size:13px;padding-right:22px}
-.ai-open span{color:var(--aui-muted);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
+.ai-open strong{font-weight:500;font-size:14px;padding-right:22px}
+.ai-open .ai-summary{color:var(--aui-muted);font-size:13px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
 .ai-open small{font-size:12px;color:var(--aui-muted)}
-.ai-open code,.ai-compose code{margin-left:auto;color:var(--aui-muted);font:11.5px var(--aui-font-mono);font-variant-numeric:tabular-nums}
+.ai-open code,.ai-compose code{margin-left:auto;color:var(--aui-muted);font:12px var(--aui-font-mono);font-variant-numeric:tabular-nums}
 .ai-open .ai-steps{display:grid;gap:3px;margin-top:4px;padding-top:6px}
 .ai-steps small{align-items:baseline;min-height:22px}
 .ai-steps small:before{content:"";height:4px;width:4px;flex:none;align-self:center;border-radius:var(--aui-radius-round);background:currentColor;opacity:.5}
 .ai-steps small:last-child,.ai-steps small:last-child span{color:var(--aui-ink)}
-.ai-steps time{font:11.5px var(--aui-font-mono);font-variant-numeric:tabular-nums;margin-left:auto;color:var(--aui-muted)}
+.ai-steps time{font:12px var(--aui-font-mono);font-variant-numeric:tabular-nums;margin-left:auto;color:var(--aui-muted)}
 .ai-row .ai-remove{position:absolute;top:6px;right:4px;padding:0 6px;color:var(--aui-muted)}
-.ai-row:hover .ai-remove,.ai-row:focus-within .ai-remove{opacity:1}
-.ai-board[data-list=true]{display:flex;flex-direction:column;align-items:stretch;width:min(100%,var(--aui-flow));margin-inline:auto}
-.ai-board[data-list=true] .ai-open{grid-template-columns:1fr 1.5fr 1fr;height:44px;align-items:center;padding:0 34px 0 0}
-.ai-board[data-list=true] .ai-open span{display:block;white-space:nowrap}
+[data-list=true] .ai-board{grid-template-columns:minmax(0,1fr)}
+[data-list=true] .ai-open{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,.75fr);min-height:46px;align-items:center;padding:6px 36px 6px 0;gap:12px}
+[data-list=true] .ai-open strong{padding-right:0}
+[data-list=true] .ai-open .ai-summary{display:block;white-space:nowrap}
+[data-list=true] .ai-row .ai-remove{top:calc(50% - 17px)}
 .ai-launch{width:min(100% - 32px,600px);margin:auto;min-height:0;overflow:auto}
-.ai-compose{margin:10px 0;border-radius:var(--aui-radius-lg);overflow:hidden;border:1px solid var(--aui-input-edge)}
+.ai-compose{background:var(--aui-control);margin:10px 0;border-radius:var(--aui-radius-lg);overflow:hidden;border:1px solid var(--aui-border)}
 .ai-compose textarea,.ai-compose input{font:inherit;color:inherit;width:100%;padding:12px;border:0;background:none;min-width:0;resize:none}
-.ai-compose input{padding:0;height:32px;font:11.5px var(--aui-font-mono)}
+.ai-compose input{padding:0;height:32px;font:12px var(--aui-font-mono)}
 .ai-compose label{padding:0 12px;color:var(--aui-muted)}
 .ai-compose footer{padding:6px 9px 6px 12px}
 .ai-compose code{margin:0 auto 0 0}
-@container(max-width:740px){.ai-board{display:flex;flex-direction:column;align-items:stretch}.ai-board[data-list=true] .ai-open span{display:none}.ai-board[data-list=true] .ai-open{grid-template-columns:1fr 1fr}.ai-heading button{padding:0 6px}.ai-heading,.ai-filters{padding-inline:8px}}
-@container(max-width:390px){.ai-heading{gap:2px}.ai-board[data-list=true] .ai-open code{display:none}.ai-filters button{padding:0 5px}}
+@container(max-width:660px){
+  .ai-content{padding-inline:var(--aui-inset)}
+  [data-list=true] .ai-open{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);row-gap:2px}
+  [data-list=true] .ai-open>span{grid-row:2;grid-column:1/-1;min-height:20px}
+  [data-list=true] .ai-open small{grid-row:1;grid-column:2}
+}
+@container(max-width:460px){.ai-filters{gap:6px}.ai-heading>h1{flex-basis:100%}.ai-heading>.ui-seg{order:0;margin-right:auto}}
+@container(max-width:390px){.ai-content{padding-inline:12px}.ai-heading{gap:8px}.ai-heading .mw-primary{padding-inline:8px}}
 `

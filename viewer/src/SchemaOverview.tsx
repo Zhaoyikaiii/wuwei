@@ -1,3 +1,4 @@
+import {PathLabel} from './ui/path-label'
 import {tr} from './i18n.ts'
 import {useEffect, useMemo, useState} from 'react'
 import {useMutation} from '@tanstack/react-query'
@@ -334,7 +335,7 @@ export function SchemaOverview({explainPath = '', close, filterEntity, filterFol
                     <div className="schema-explain-head">
                       <div>
                         <span className="schema-explain-kicker">{tr('当前笔记分类解释')}</span>
-                        <strong>{explain.path}</strong>
+                        <strong className="ui-meta">{explain.path}</strong>
                       </div>
                       <span className="schema-entity-pill">
                         <i className="note-dot" style={{background: typeColor(explain.entity)}} />
@@ -663,7 +664,7 @@ export function SchemaOverview({explainPath = '', close, filterEntity, filterFol
                       <div className="schema-file-list">
                         {overview.files.map((f) => (
                           <div className="schema-file-row" key={f.path}>
-                            <code>{f.path}</code>
+                            <PathLabel path={f.path} />
                             <small>{tr('{0} 实体 · {1} 属性 · {2} 保留键', f.entity_count, f.prop_count, f.key_count)}</small>
                           </div>
                         ))}

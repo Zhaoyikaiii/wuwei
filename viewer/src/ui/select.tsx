@@ -372,12 +372,10 @@ const css = /* css */ `
   --ui-selc-subtle: var(--aui-muted);
   --ui-selc-faint: var(--aui-placeholder);
   --ui-selc-icon: var(--aui-muted);
-  --ui-selc-surface: var(--aui-surface);
+  --ui-selc-surface: var(--aui-control);
   --ui-selc-menu: var(--aui-surface);
   --ui-selc-glow: var(--aui-subtle);
   --ui-selc-readonly: var(--aui-subtle);
-  --ui-selc-shadow: var(--aui-shadow-popover);
-  --ui-selc-shadow-hover: none;
   --ui-selc-shadow-open: var(--aui-shadow-focus);
   --ui-selc-shadow-menu: var(--aui-shadow-popover);
   --ui-selc-danger: var(--aui-danger);
@@ -412,7 +410,6 @@ const css = /* css */ `
 .ui-selc__label { min-width: 0; font-weight: 500; color: var(--ui-selc-title); overflow-wrap: anywhere; cursor: default; }
 .ui-selc__optional { flex: none; font-size: 12px; line-height: 16px; color: var(--ui-selc-subtle); }
 
-/* The field: the Text Field's look – white, a hairline edge that firms up on hover and while open */
 .ui-selc__trigger {
   display: flex;
   align-items: center;
@@ -423,10 +420,9 @@ const css = /* css */ `
   min-width: 0;
   margin: 0;
   padding: 0 calc(var(--px) - 2px) 0 var(--px);
-  border: 0;
+  border: 1px solid var(--aui-border);
   border-radius: var(--aui-radius);
   background: var(--ui-selc-surface);
-  box-shadow: var(--ui-selc-shadow);
   font: inherit;
   font-size: var(--fs);
   color: var(--ui-selc-ink);
@@ -435,7 +431,7 @@ const css = /* css */ `
   -webkit-tap-highlight-color: transparent;
   transition: box-shadow 140ms var(--aui-ease), background-color 140ms var(--aui-ease);
 }
-.ui-selc__trigger:hover { box-shadow: var(--ui-selc-shadow-hover); }
+.ui-selc__trigger:hover { border-color: var(--aui-border-strong); }
 .ui-selc[data-open] .ui-selc__trigger { box-shadow: var(--ui-selc-shadow-open); }
 .ui-selc__trigger:focus-visible { outline: 2px solid var(--ui-selc-focus); outline-offset: 2px; }
 .ui-selc[data-invalid] .ui-selc__trigger { box-shadow: var(--aui-shadow-danger); }
@@ -465,7 +461,6 @@ const css = /* css */ `
   font: inherit;
   overflow-x: hidden; overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
   transform-origin: top center;
   animation: ui-selc-in 200ms var(--ui-selc-ease) both;
 }

@@ -52,7 +52,7 @@ afterEach(async () => {
 
 test('PDF and runtime start before iframe load, and backlinks wait for the initialized reader', async () => {
   const file = deferred<Uint8Array>(), engine = deferred<Awaited<ReturnType<typeof runtime.loadPdfRuntime>>>()
-  const handle = {set_marks:vi.fn(), search_quote:vi.fn(), jump:vi.fn()}
+  const handle = {set_marks:vi.fn(), set_appearance:vi.fn(), search_quote:vi.fn(), jump:vi.fn()}
   const opened = deferred<typeof handle>()
   const bytes = vi.spyOn(api,'pdfBytes').mockReturnValue(file.promise)
   const compile = vi.spyOn(runtime,'loadPdfRuntime').mockReturnValue(engine.promise)
@@ -84,6 +84,7 @@ test('PDF and runtime start before iframe load, and backlinks wait for the initi
   await act(async () => opened.resolve(handle))
   expect(grep).toHaveBeenCalledWith('query', expect.objectContaining({mode:'grep'}), expect.any(AbortSignal))
   expect(handle.set_marks).toHaveBeenCalled()
+  expect(handle.set_appearance).toHaveBeenCalledWith(false)
 })
 
 test.each([true,false])('two simultaneous bookmarks stay independent with randomUUID available = %s', async available => {

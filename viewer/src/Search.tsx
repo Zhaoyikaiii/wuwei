@@ -101,7 +101,7 @@ function WhereBuilder({schema, entity, where, propertyOptions, showTypes = false
               <input aria-label={tr('属性值')} type={prop?.type === 'date' ? 'date' : 'text'} inputMode={prop?.type === 'integer' ? 'numeric' : prop?.type === 'number' ? 'decimal' : undefined}
                 placeholder={prop?.type === 'datetime' ? 'YYYY-MM-DDThh:mm' : tr('值…')} value={cond.value} onChange={(e) => update(idx, {...cond, value: e.target.value})} />
             )}
-            <button type="button" className="icon-button" aria-label={tr('移除条件')} onClick={() => onChange(where.filter((_, i) => i !== idx))}><Icon name="close" /></button>
+            <button type="button" className="icon-button row-actions" aria-label={tr('移除条件')} onClick={() => onChange(where.filter((_, i) => i !== idx))}><Icon name="close" /></button>
           </div>
         )
       })}

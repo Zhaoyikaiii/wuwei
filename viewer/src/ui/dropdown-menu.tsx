@@ -146,7 +146,7 @@ const css = `
 }
 .ui-dm > button > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ui-dm > button:is(:enabled:hover, :focus-visible) { background: var(--aui-subtle); }
-.ui-dm > button:focus-visible { outline: 2px solid var(--aui-focus); outline-offset: -2px; }
+.ui-dm > button:focus-visible { outline: none; box-shadow: var(--aui-shadow-outline); }
 .ui-dm > small {
   display: block; padding: 6px 8px; margin-top: 4px;
   font-size: 12px; color: var(--aui-muted); overflow-wrap: anywhere;

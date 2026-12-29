@@ -4,6 +4,8 @@ import {errorText, getPersonalConfig, savePersonalConfig, type Engine, type Mach
 import {modelsFor, useBotMachine, type BotHost} from '../machineBot'
 import {tr} from '../i18n'
 import {Modal} from '../Search'
+import {DropdownMenu, type MenuAction} from '../ui'
+import {Icon} from '../Icon'
 
 const paths = {
   plus: 'M8 2.5v11M2.5 8h11', back: 'M9.5 3 4.5 8l5 5', down: 'M3.5 6 8 10.5 12.5 6',
@@ -23,7 +25,9 @@ export function hostLabel(host: BotHost) {
   return host.id === 'local' ? host.device?.host || tr('本机') : host.id
 }
 
-export function MachineBar({children, title}: {title: string; children?: ReactNode}) {
+export function MachineBar({title, children, actions = [], tools}: {
+  title: string; children?: ReactNode; actions?: MenuAction[]; tools?: ReactNode
+}) {
   const {host, hosts, select} = useBotMachine()
   const [models, showModels] = useState(false)
   return <header className="mw-bar">
@@ -36,8 +40,10 @@ export function MachineBar({children, title}: {title: string; children?: ReactNo
     </label>
     {!host.online && <span className="mw-presence" role="status">{tr('离线')}</span>}
     <div className="mw-tools">
-      <button type="button" title={tr('机器模型')} aria-label={tr('机器模型')} onClick={() => showModels(true)}><span>{tr('模型')}</span></button>
       {children}
+      <DropdownMenu label={tr('更多操作')} button={{className: 'icon-button', children: <Icon name="more" />}}
+        actions={[...actions, {label: tr('机器模型'), run: () => showModels(true)}]} />
+      {tools}
     </div>
     {models && <MachineModelDialog key={host.id} close={() => showModels(false)}/>}
   </header>
@@ -64,7 +70,7 @@ export function MachineModelDialog({close, machine}: {close: () => void; machine
       e.preventDefault()
       save.mutate({machines: {[host.id]: models}})
     }}>
-      <header><strong>{tr('机器模型')} · {hostLabel(host)}</strong>
+      <header><strong>{tr('机器模型')} · <code>{hostLabel(host)}</code></strong>
         <button type="button" aria-label={tr('关闭')} onClick={close}><Glyph name="close"/></button>
       </header>
       <p>{tr('使用这台机器上已登录的命令行工具。模型留空时使用工具默认值。')}</p>
@@ -98,11 +104,11 @@ const dialogStyles = `
 .mw-models :is(small,p){color:var(--aui-muted);font-size:12px}
 .mw-models p{margin:5px 0 14px}
 .mw-models form>div{display:grid;grid-template-columns:92px 110px 1fr;gap:8px;align-items:center;margin-block:8px}
-.mw-models :is(select,input){font:inherit;min-width:0;width:100%;height:32px;padding:0 8px;border-radius:var(--aui-radius);border:1px solid var(--aui-border);color:inherit;background:var(--aui-subtle)}
-.mw-models input{font:11.5px var(--aui-font-mono)}
+.mw-models :is(select,input){font:inherit;min-width:0;width:100%;height:32px;padding:0 8px;border-radius:var(--aui-radius);border:1px solid var(--aui-border);color:inherit;background:var(--aui-control)}
+.mw-models :is(input,select,code){font:12px var(--aui-font-mono);font-variant-numeric:tabular-nums}
 .mw-models footer{margin-top:16px}
 .mw-models button{height:34px;display:inline-flex;align-items:center;border:0;padding:0 6px;background:transparent;color:inherit;border-radius:var(--aui-radius);font:inherit;white-space:nowrap}
-.mw-models footer button{padding:0 10px;background:var(--aui-primary);color:var(--aui-on-primary)}
+.mw-models footer button{padding:0 10px;background:var(--aui-primary);color:var(--aui-on-primary);box-shadow:var(--aui-shadow-specular)}
 .mw-models :focus-visible{outline:1.5px solid currentColor;outline-offset:-2px}
 @container(max-width:390px){.mw-models form>div{grid-template-columns:108px 1fr}.mw-models form>div>span{grid-column:1/-1}}
 `
@@ -116,24 +122,39 @@ const workspaceStyles = `
   container-type:inline-size;min-height:0;min-width:0;flex:1;display:flex;flex-direction:column;overflow:hidden;
   background:var(--aui-surface);color:var(--aui-ink);font:14px/1.55 var(--aui-font);font-variant-numeric:tabular-nums}
 .mw :where(strong,h1,h2,h3){font-size:13.5px;font-weight:500}
-.mw :where(button){color:inherit;background:none;border:none;font:inherit;display:inline-flex;align-items:center;gap:6px;justify-content:center;height:34px;padding:0 10px;border-radius:var(--aui-radius);white-space:nowrap}
-.mw :where(button):enabled:hover{background:var(--aui-subtle)}
+:where(.mw) :where(button:not(.icon-button, [role=radio], [role=menuitem])){color:inherit;background:none;border:none;font:inherit;display:inline-flex;align-items:center;gap:6px;justify-content:center;height:34px;padding:0 10px;border-radius:var(--aui-radius);white-space:nowrap}
+:where(.mw) :where(button:enabled:hover){background:var(--aui-subtle)}
 .mw :where(button):disabled{opacity:.45}
-.mw :focus-visible,.mw-switch:focus-within{outline:1.5px solid currentColor;outline-offset:-2px}
-.mw .mw-primary{color:var(--aui-ink);font-weight:500}
-.mw-bar,.mw-tools,.mw-switch{display:flex;align-items:center;gap:8px;min-width:0}
-.mw-bar{padding:14px var(--aui-gutter);flex-wrap:wrap;min-height:64px}
-.mw-bar>strong{white-space:nowrap;font-size:16px;margin-right:12px}
-.mw-switch{height:34px;position:relative;white-space:nowrap;border-radius:var(--aui-radius);padding:0 6px;cursor:pointer}
-.mw-switch:hover{background:var(--aui-subtle)}
-.mw-switch>span{min-width:0;overflow:hidden;text-overflow:ellipsis;max-width:200px;font-weight:500}
+.mw-switch:has(select:focus-visible){box-shadow:var(--aui-shadow-outline)}
+.mw .mw-primary{color:var(--aui-selected-ink);font-weight:500;font-size:13px;background:var(--aui-selected);padding-inline:14px;box-shadow:var(--aui-shadow-specular)}
+.mw .mw-primary:enabled:hover{background:var(--aui-border-strong)}
+.mw-tools,.mw-switch,.bot-tools{display:flex;align-items:center;gap:6px;min-width:0}
+.mw-bar>strong{white-space:nowrap;font-size:16px}
+.mw-switch{height:32px;position:relative;white-space:nowrap;border-radius:var(--aui-radius-sm);padding:0 8px;cursor:pointer;background:var(--aui-control);border:1px solid var(--aui-border)}
+.mw-switch:hover{border-color:var(--aui-border-strong)}
+.mw-switch>span{min-width:0;overflow:hidden;text-overflow:ellipsis;max-width:200px}
+.mw-switch :is(span,select){font:12px var(--aui-font-mono);font-variant-numeric:tabular-nums}
 .mw-switch select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .mw-switch svg,.mw-presence,.mw-tools{color:var(--aui-muted);flex:none}
-.mw-tools{margin-left:auto;gap:3px}
- .mw-dot{display:inline-block;width:6px;height:6px;border-radius:var(--aui-radius-round);background:var(--aui-muted);flex:none}
+.mw-tools{margin-left:auto}
+.bot-tools{font-size:13px}
+.bot-tools>span{color:var(--aui-nav);font-size:12px;white-space:nowrap}
+.bot-tools>span:empty{display:none}
+.bot-tools .personal-brief{width:auto;height:32px;margin:0;padding:0 6px}
+.bot-tools .personal-brief strong{color:inherit;font:inherit}
+.bot-tools .personal-brief :is(.icon,span){display:none}
+.mw-dot{display:inline-block;width:6px;height:6px;border-radius:var(--aui-radius-round);background:var(--aui-muted);flex:none}
 .mw-dot[data-tone=warning]{background:var(--aui-warning)}
 .mw-dot[data-tone=info]{background:var(--aui-muted)}
 .mw-dot[data-tone=danger]{background:var(--aui-danger)}
-@container(max-width:680px){.mw-tools{flex-wrap:wrap}.mw-tools button{padding:0 7px}.mw-bar{padding:10px 12px;gap:4px}}
-@container(max-width:445px){.mw-bar>strong{display:none}.mw-switch{padding:0 3px;gap:4px}}
+@container(max-width:640px){
+  .mw-bar>strong{display:none}
+  .mw-tools,.bot-tools{gap:2px}
+  .mw-bar .mw-presence{display:none}
+}
+@container(max-width:460px){
+  .mw-switch{padding:0 4px;gap:3px}
+  .bot-tools>span{max-width:16cqi;overflow:hidden;text-overflow:ellipsis}
+  .mw-tools .icon-button{width:28px}
+}
 `

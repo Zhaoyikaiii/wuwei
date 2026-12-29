@@ -135,9 +135,9 @@ test('tiling and camera fit share all four screen edges at any zoom', () => {
     },
     {
       // Dock 与工具栏共用上沿 1389。平铺留 10px，普通阅读留 14px，不再扣第二行。
-      name: 'sidebar, scope tools and inline dock', width: 2561, height: 1441, header: 40, scope: true,
-      library: {offsetLeft: 8, offsetWidth: 320}, toolbar: 1389, readingBottom: 1375, locks: [{w: 360, h: 300}], hops: [[0, 1]],
-      expected: [{x: 340, y: 84, w: 360, h: 300}, {x: 756, y: 84, w: 1793, h: 1295}],
+      name: 'sidebar, scope tools and inline dock', width: 2233, height: 1441, header: 40, scope: true,
+      toolbar: 1389, readingBottom: 1375, locks: [{w: 360, h: 300}], hops: [[0, 1]],
+      expected: [{x: 12, y: 84, w: 360, h: 300}, {x: 428, y: 84, w: 1793, h: 1295}],
     },
     {
       // 用非默认高度验证两种取景都读取工具栏的实际位置。
@@ -208,8 +208,8 @@ test('tiling and camera fit share all four screen edges at any zoom', () => {
     },
   ]
   for (const tc of cases) {
-    const {name, width, height, header = 0, library, scope, toolbar, readingBottom, locks, hops, count = 2, columns, zoom = 1, expected} = tc
-    const parent = {'.library:not([hidden])': library, '.scope-tools': scope}
+    const {name, width, height, header = 0, scope, toolbar, readingBottom, locks, hops, count = 2, columns, zoom = 1, expected} = tc
+    const parent = {'.scope-tools': scope}
     const panels = {
       '.canvas-toolbar': toolbar && {offsetTop: toolbar},
       '.minimap': {offsetTop: height - 112, offsetLeft: width - 164, offsetHeight: 96},
@@ -255,32 +255,18 @@ test('tiling and camera fit share all four screen edges at any zoom', () => {
   }
 })
 
-test('tilingArea ignores collapsed or hover-peeking sidebars so tiles fill the full canvas width', () => {
-  const makePlot = (library) => {
-    const parent = {
-      getBoundingClientRect: () => ({top: 0}),
-      querySelector: sel => (sel === '.library:not([hidden])' ? library : null),
+test('tiling and reading use the actual plot width between the side panels', () => {
+  for (const width of [1440, 1440 - 332, 1440 - 332 - 400]) {
+    const plot = {
+      clientWidth: width, clientHeight: 900,
+      parentElement: {getBoundingClientRect: () => ({top: 52}), querySelector: () => null},
+      getBoundingClientRect: () => ({top: 52}),
+      querySelector: () => null, closest: () => null,
     }
-    return {
-      clientWidth: 1440,
-      clientHeight: 900,
-      parentElement: parent,
-      getBoundingClientRect: () => ({top: 0}),
-      querySelector: () => ({offsetTop: 850}),
-      closest: () => null,
-    }
+    const area = tilingArea(plot), reading = readingArea(plot, 720)
+    assert.deepEqual([area.left, area.width], [12, width - 24])
+    assert.deepEqual([reading.left, reading.width], [16, width - 32])
   }
-  const closed = tilingArea(makePlot({offsetLeft: 8, offsetWidth: 340, dataset: {open: 'false', peek: 'false'}}))
-  assert.equal(closed.left, 12)
-  assert.equal(closed.width, 1440 - 24)
-
-  const peeking = tilingArea(makePlot({offsetLeft: 8, offsetWidth: 340, dataset: {open: 'true', peek: 'true'}}))
-  assert.equal(peeking.left, 12)
-  assert.equal(peeking.width, 1440 - 24)
-
-  const pinned = tilingArea(makePlot({offsetLeft: 8, offsetWidth: 340, dataset: {open: 'true', peek: 'false'}}))
-  assert.equal(pinned.left, 348 + 12)
-  assert.equal(pinned.width, 1440 - 360 - 12)
 })
 
 test('tile fills each row and column while respecting minimum sizes and gutters', () => {

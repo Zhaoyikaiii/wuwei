@@ -8,10 +8,25 @@
   text-rendering: optimizelegibility;
 }
 
-code, kbd, pre, samp, time {
+/* Non-auto standard scrollbar properties override the WebKit pseudo-elements in Blink. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--aui-scroll-thumb) transparent;
+  }
+}
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-thumb { background: var(--aui-scroll-thumb); border-radius: var(--aui-radius-sm); }
+::-webkit-scrollbar-thumb:hover { background: var(--aui-placeholder); }
+
+code, kbd, pre, samp, time, .ui-meta {
   font-family: var(--aui-font-mono);
   font-variant-numeric: tabular-nums;
 }
+
+time, .ui-meta { font-size: 12px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, *::backdrop {
@@ -29,5 +44,7 @@ code, kbd, pre, samp, time {
     opacity: 0;
     transition: opacity var(--aui-dur-fast) var(--aui-ease);
   }
-  :is(:hover, :focus-within) > .row-actions, .row-actions:focus-visible { opacity: 1; }
+  :is(:hover, :focus-within) > .row-actions,
+  .project-row:is(:hover, :focus-within) .row-actions,
+  .row-actions:focus-visible { opacity: 1; }
 }

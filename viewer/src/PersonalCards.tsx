@@ -1,3 +1,4 @@
+import {PathLabel} from './ui/path-label'
 import {createContext, useContext, useMemo, useState, type CSSProperties, type ReactNode} from 'react'
 import DOMPurify from 'dompurify'
 import {marked} from 'marked'
@@ -79,7 +80,7 @@ export function TaskCards({tasks}: {tasks: PersonalChatTask[]}) {
       <ul>{items.map(task => <li key={task.path} style={stagger(index++)} data-tone={taskStatus[status]?.tone ?? 'idle'}>
         <NoteLink path={task.path}>
           <span>{task.title || task.path.split('/').at(-1)?.replace(/\.md$/i, '')}</span>
-          <code>{task.path}</code>
+          <PathLabel path={task.path} />
         </NoteLink>
       </li>)}</ul>
     </div>)}
@@ -108,9 +109,13 @@ export function AgentCards({agents: saved, refresh, total, active, detail, actio
     refetchInterval: query => query.state.error ? 15000 : query.state.data?.agents?.some(a => !settled.has(a.state)) ? refreshMs : false,
   })
   const current = new Map(refresh ? live.data?.agents?.map(a => [a.id, a]) : undefined)
-  const agents = fullList && refresh && live.data?.agents ? live.data.agents : saved.map(a => {
+  function currentSession(a: PersonalChatAgent) {
     const next = current.get(a.id)
-    if (!next || (a.created_ms && next.created_ms && a.created_ms !== next.created_ms)) return a
+    return next && (!a.created_ms || !next.created_ms || a.created_ms === next.created_ms) ? next : undefined
+  }
+  const agents = fullList && refresh && live.data?.agents ? live.data.agents : saved.map(a => {
+    const next = currentSession(a)
+    if (!next) return a
     if (next.state === 'removed') return {...a, state: next.state, progress: undefined, linked_note: undefined}
     return {...a, ...next, progress: next.progress, title: next.title || a.title, linked_note: next.linked_note}
   })
@@ -126,7 +131,8 @@ export function AgentCards({agents: saved, refresh, total, active, detail, actio
         const state = sessionState(agent.state)
         const label = sessionName(agent.title, agent.directory, agent.workspace, agent.provider, agent.id)
         const addressable = host.online && sessions && agent.herdr && !['finished', 'removed'].includes(agent.state)
-        return <li key={agent.id} className="personal-agent" data-tone={host.online ? state.tone : 'idle'}>
+        return <li key={agent.id} className="personal-agent" data-tone={host.online ? state.tone : 'idle'}
+          data-state={host.online && !live.isError ? currentSession(agent)?.state : undefined}>
           <i aria-label={host.online ? tr(state.label) : tr('离线')} role="img" />
           {openSession ? <button type="button" className="bot-open" onClick={() => openSession(agent)}>{label}</button>
             : <span>{label}</span>}

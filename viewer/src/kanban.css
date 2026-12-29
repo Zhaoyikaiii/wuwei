@@ -1,9 +1,8 @@
 .view-layout-row,.view-layout-options,.kb-controls,.kb-lanes,.kb-lanes header{display:flex;align-items:center}
-.view-layout-row{border-radius:var(--aui-radius-lg);padding-right:4px;min-height:34px;}
-.view-layout-row:has(.type-choice[aria-pressed=true]){background:var(--aui-subtle)}
+.view-layout-row{border-radius:var(--aui-radius-sm);padding-right:4px;min-height:38px;}
+.view-layout-row:has(.type-choice[aria-pressed=true]){background:var(--aui-selected)}
 .view-layout-row:not(:has(.type-choice[aria-pressed=true])):hover{background:var(--aui-subtle)}
 .view-layout-row>.type-choice[aria-pressed]{flex:1;min-width:0;background:transparent}
-.view-layout-row>.type-choice span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .view-layout-row .icon-button{width:28px;height:28px;color:var(--aui-muted)}
 .view-layout-row .icon-button:hover,.view-layout-row .icon-button[aria-expanded=true]{color:var(--aui-ink);background:var(--aui-subtle)}
 @media (hover:hover) and (pointer:fine){
@@ -18,7 +17,7 @@
 .kanban-sheet .card-handle>.icon{width:16px;height:16px;color:var(--aui-accent);margin-right:8px}
 .kanban-sheet .card-handle>small{margin-right:8px}
 .kanban-sheet small{color:var(--aui-muted);font-size:12px;font-variant-numeric:tabular-nums}
-.kanban-sheet .card-handle small,.kb-lanes header small,.kb-tabs small,.kb-follow small,.kb-open small[data-path=true]{font:11.5px/1.5 var(--aui-font-mono);font-variant-numeric:tabular-nums}
+.kanban-sheet .card-handle small,.kb-lanes header small,.kb-tabs small,.kb-follow small{font:12px/1.5 var(--aui-font-mono);font-variant-numeric:tabular-nums}
 .kanban-sheet .card-handle button[aria-pressed=true],.kb-controls button[aria-pressed=true]{color:var(--aui-accent);background:var(--aui-subtle)}
 .kb-controls{flex:none;flex-wrap:wrap;gap:var(--aui-row-gap);padding:12px var(--aui-inset)}
 .kb-controls :is(input,select),.view-layout-select{height:28px;min-width:0;border:1px solid var(--aui-border-strong);background:var(--aui-surface);padding:0 8px;border-radius:var(--aui-radius-sm);color:var(--aui-text);font-size:12px}
@@ -38,7 +37,7 @@
 .kb-error,.kb-notice{flex:none;font-size:12px;line-height:1.5;padding:4px 12px;max-height:56px;overflow:auto;overflow-wrap:anywhere;color:var(--aui-muted)}
 .kb-error{color:var(--aui-danger);max-height:80px}
 .kb-error code{display:inline-block;max-width:min(100% - 8px,360px);vertical-align:bottom;margin-inline-start:8px;font:11.5px/1.5 var(--aui-font-mono);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.kb-lanes{flex:1;align-items:stretch;min-height:0;overflow:auto;overscroll-behavior:contain;gap:var(--aui-gutter);padding:var(--aui-inset);scrollbar-width:thin;scroll-padding:8px;user-select:none}
+.kb-lanes{flex:1;align-items:stretch;min-height:0;overflow:auto;overscroll-behavior:contain;gap:var(--aui-gutter);padding:var(--aui-inset);scroll-padding:8px;user-select:none}
 .kb-lanes>section{flex:1 0 187px;display:flex;flex-direction:column;min-width:0;padding:0}
 .kb-lanes>section[data-over=true]{background:var(--aui-subtle)}
 .kb-lanes>section[data-blocked=true]{opacity:.55}
@@ -46,13 +45,10 @@
 .kb-lanes header strong{font-size:13px;font-weight: 500;color:var(--aui-text);letter-spacing:-.015em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .kb-lanes header button{margin-left:auto;color:var(--aui-muted)}
 .kb-lanes .icon{width:14px;height:14px}
-.kb-stack{flex:1;min-height:0;padding:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;scrollbar-width:thin;scroll-padding-block:4px}
+.kb-stack{flex:1;min-height:0;padding:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;scroll-padding-block:4px}
 .kb-item{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;border-radius:var(--aui-radius);margin-bottom:var(--aui-row-gap);padding:6px;transition:background-color var(--aui-dur-fast) var(--aui-ease)}
 .kb-item:hover,.kb-item[data-selected=true]{background:var(--aui-subtle)}
 .kb-item:is(:hover,:focus-within){background:var(--aui-subtle)}
-@media (hover:hover) and (pointer:fine){
-  .kb-item:not(:hover,:focus-within) :is(.kb-assist,.kb-assign,.kb-move){opacity:0}
-}
 .kb-item :focus-visible{outline:2px solid var(--aui-focus);outline-offset:-2px}
 .kb-open:disabled{opacity:.55}
 .kb-open[aria-pressed]{position:relative;padding-inline-start:28px}
@@ -69,7 +65,7 @@
 .kb-item[draggable=true] .kb-open{cursor:grab}
 .kb-open strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight: 500;line-height:1.48;letter-spacing:-.015em}
 .kb-item small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.5}
-.kb-open small{font:11.5px/1.5 var(--aui-font-mono);margin-top:3px}
+.kb-open small{font:12px/1.5 var(--aui-font-mono);font-variant-numeric:tabular-nums;margin-top:3px}
 .kb-item :is(.kb-assist,.kb-assign,.kb-move){grid-row:2;align-self:end;display:grid;place-items:center;color:var(--aui-muted);border-radius:var(--aui-radius-sm);width:28px;height:28px}
 .kb-item .kb-assign{grid-column:2;font-size:14px;font-weight:500}
 .kb-item .kb-assist{grid-column:3}
@@ -80,7 +76,7 @@
 .kb-item:not(:has(.kb-groups)):has(.kb-assist):has(.kb-move,.kb-assign) .kb-open small{margin-right:56px}
 .kb-item:not(:has(.kb-groups)):has(.kb-assign):has(.kb-move) .kb-open small{margin-right:84px}
 .kb-progress{display:flex;align-items:center;gap:8px;grid-row:3;grid-column:1/-1;min-width:0;padding:0 4px;height:28px;font-size:12px;white-space:nowrap;color:var(--aui-muted);border-radius:var(--aui-radius-sm)}
-.kb-progress code,.kb-progress b{font:11.5px/1.5 var(--aui-font-mono);font-variant-numeric:tabular-nums}
+.kb-progress code,.kb-progress b{font:12px/1.5 var(--aui-font-mono);font-variant-numeric:tabular-nums}
 .kb-progress code{overflow:hidden;text-overflow:ellipsis;margin-right:auto}
 .kb-progress span{font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;flex-shrink:0;max-width:60%}
 .kb-progress>.icon{flex:none}
@@ -118,7 +114,7 @@
   .kanban-sheet .card-handle>.icon{display:none}
 }
 @container kanban (height < 330px){
-  .kb-controls{display:flex;flex-wrap:nowrap;overflow-x:auto;padding:4px 8px;scrollbar-width:thin}
+  .kb-controls{display:flex;flex-wrap:nowrap;overflow-x:auto;padding:4px 8px;}
   .kb-controls>*{flex:none;max-width:160px}
   .kb-controls :is(input,select){width:auto;max-width:160px}
   .kb-controls input{flex:1 0 120px}

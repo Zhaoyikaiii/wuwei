@@ -770,7 +770,7 @@ export function CardContent({active, ...props}: NoteContentProps & {active: bool
   const {prefs} = useDesk()
   return (
     <div className="card-content" data-active={active} style={{'--reading-family': prefs.family ? '"' + prefs.family + '", sans-serif' : undefined,
-      '--reading-leading': prefs.leading / 100, '--writing-font': prefs.font + 'px', '--writing-width': prefs.width + 'px'} as CSSProperties}>
+      '--reading-leading': prefs.leading / 100, '--writing-font': prefs.font + 'px'} as CSSProperties}>
       <NotePanels key={props.note.path} {...props} active={active} />
     </div>
   )

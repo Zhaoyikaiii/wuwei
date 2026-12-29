@@ -18,7 +18,7 @@ import {usePdfImport} from './PdfImport'
 import {ExcerptProvider} from './ExcerptPicker'
 import {GroupAnnotations} from './GroupAnnotations'
 import {canvasPoint, canvasViewport} from './boardGeometry.ts'
-import {assistantCamera, cardCamera, walkCamera, type CardAction} from './boardViewport.ts'
+import {fitReadingWidth, readingCard, cardCamera, walkCamera, type CardAction} from './boardViewport.ts'
 import {stepCameraZoom, wheelZoom, zoomAround} from './cameraZoom'
 import {useView} from './store'
 
@@ -95,9 +95,32 @@ function createSnapshot({root, allGroups: groups}: Board['walk']) {
   }
 }
 
+function soloReader({walk, kanban, terminals, replies}: Board) {
+  return walk.visible.length === 1 && !kanban?.rect && !terminals?.visible.length && !replies?.items.length
+}
+
 export default function GlobalCanvas(props: Props) {
+  const {walk} = props.board
+  const solo = soloReader(props.board)
+  const [size, setSize] = useState<{width: number; height: number}>()
+  useLayoutEffect(() => {
+    const plot = walk.plot.current
+    if (!plot || !solo) return
+    const measure = () => setSize({width: plot.clientWidth, height: plot.clientHeight})
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(plot)
+    return () => observer.disconnect()
+  }, [walk.plot, solo])
+  const board = useMemo(() => {
+    if (!solo || !size) return props.board
+    const source = walk.visible[0], card = readingCard(source, size.width, size.height)
+    if (source === card) return props.board
+    const sheets = walk.sheets.map(sheet => sheet.card === source ? {...sheet, card} : sheet)
+    return {...props.board, walk: {...walk, visible: [card], sheets}}
+  }, [props.board, walk, solo, size])
   // 缩略图和导航状态只在画布内部变化，避免摘录上下文触发所有已打开的笔记和 PDF 重绘。
-  return <ExcerptProvider board={props.board}><CanvasViewport {...props} /></ExcerptProvider>
+  return <ExcerptProvider board={board}><CanvasViewport {...props} board={board} /></ExcerptProvider>
 }
 
 function CanvasViewport(props: Props) {
@@ -400,7 +423,7 @@ function CanvasViewport(props: Props) {
       applyPlane(); cursor(); draw()
     }
     let resizeFrame: number | undefined, ratio = pixelRatio()
-    let assistantView: {before: Camera; applied: Camera; path: string} | undefined
+    let readingView: {before: Camera; applied: Camera; path: string} | undefined
     function resize(restoring = false) {
       resizeFrame = undefined
       origin = el.getBoundingClientRect()
@@ -415,16 +438,14 @@ function CanvasViewport(props: Props) {
         const next = project(result, w, h), scaled = (c: Camera) => ({zoom: c.zoom, x: (c.x * w) / p.width, y: (c.y * h) / p.height})
         for (const i of moved) { next.x[i] = (p.x[i] * w) / p.width; next.y[i] = (p.y[i] * h) / p.height }
         const current = sheets().find(c => c.path === live.current.board.walk.active)
-        const right = live.current.board.agents?.assistantMode === 'right' && live.current.board.agents?.bubbleId && innerWidth > 760
-        if (assistantView && (assistantView.path !== current?.path || assistantView.applied.x !== cam.x ||
-          assistantView.applied.y !== cam.y || assistantView.applied.zoom !== cam.zoom)) assistantView = undefined
-        if (current && right && !restoring) {
-          const before = assistantView?.before ?? cam
-          cam = assistantCamera(plot, before, current)
-          assistantView = {before, applied: {...cam}, path: current.path}
-        } else if (assistantView && !right) {
-          cam = assistantView.before
-          assistantView = undefined
+        if (readingView && (readingView.path !== current?.path || readingView.applied.x !== cam.x ||
+          readingView.applied.y !== cam.y || readingView.applied.zoom !== cam.zoom)) readingView = undefined
+        if (current && !live.current.board.walk.jump?.fit && (readingView || w < p.width)) {
+          const before = readingView?.before ?? cam
+          // A frame can arrive before React has committed the reflowed sheet.
+          const card = soloReader(live.current.board) ? readingCard(current, w, h) : current
+          cam = fitReadingWidth(before, card, w)
+          readingView = {before, applied: {...cam}, path: current.path}
         } else if (!hasSheets()) cam = scaled(cam)
         p = next; schedule()
         if (!restoring) {

@@ -3,6 +3,7 @@ import {useQuery, useQueryClient} from '@tanstack/react-query'
 import {boardItems, errorText, readStorage, saveSharedView, type BoardTracking} from './api'
 import {CardResizeHandles, useCardDrag} from './WalkLayer'
 import {useDesk} from './desk'
+import {PathLabel} from './ui/path-label'
 import {groupColors, groupLabel, noteGroups} from './groupState'
 import {Icon} from './Icon'
 import {AddToLane, KanbanLanes} from './KanbanLanes'
@@ -503,8 +504,8 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
                 <button className="kb-open" data-path={item.path} tabIndex={tabIndex} aria-pressed={selected} disabled={selecting && (disabled || !eligible)}
                   title={selecting ? item.path : hint + '\n' + item.path} onClick={() => selecting ? mode.toggle([item]) : openNote(item.path)}>
                   {selecting && eligible && <span className="kb-check" aria-hidden="true">{selected && <Icon name="check" />}</span>}
-                  <strong title={item.title || item.path}>{item.title || item.path}</strong>
-                  <small data-path={!meta.length}>{meta.length ? meta.join(' · ') : item.path}</small>
+                  <strong title={item.title || item.path}>{item.title || item.path.split('/').at(-1)}</strong>
+                  <small>{meta.length ? meta.join(' · ') : <PathLabel path={item.path} />}</small>
                 </button>
                 {!selecting && groups && <div className="kb-groups">
                   {groups.map(group => {
@@ -518,7 +519,7 @@ function KanbanCard({sheet, rect, view, data, walk, change, days, docked, focus,
                 </div>}
                 {!selecting && <KanbanTask item={item} field={field} disabled={disabled} search={q} tabIndex={tabIndex}
                   links={links?.get(item.path)} inspect={link => setReview({item, field, link})} />}
-                {!selecting && targets.length > 0 && <label className="kb-move"><Icon name="more" />
+                {!selecting && targets.length > 0 && <label className="kb-move row-actions"><Icon name="more" />
                   <select tabIndex={tabIndex} aria-label={tr('移动「{0}」', item.title || item.path)} title={tr('移动到其他列')} disabled={disabled}
                     value="" onChange={e => void move(item, e.target.value)}>
                     <option disabled value="">{tr('移至…')}</option>

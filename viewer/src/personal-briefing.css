@@ -2,7 +2,7 @@
   display:flex;align-items:center;gap:8px;min-width:0;
 }
 .personal-brief{
-  width:100%;max-width:var(--thread-width);margin-inline:auto;flex:none;height:34px;
+  width:100%;max-width:var(--aui-chat);margin-inline:auto;flex:none;height:34px;
   padding-inline:16px;color:var(--aui-muted);font-size:12px;font-variant-numeric:tabular-nums;
 }
 .personal-brief strong{font-size:13px;font-weight:500;color:var(--aui-text)}
@@ -45,7 +45,7 @@
 .briefing-filter button[aria-pressed=true]{font-weight: 500}
 .briefing-filter small{margin-left:auto;font-size:12px}
 .briefing-list .briefing-change{display:block;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
-.briefing-list{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:4px 8px 12px}
+.briefing-list{overflow:auto;overscroll-behavior:contain;padding:4px 8px 12px}
 .briefing-list h3{margin:12px 8px 4px;color:var(--aui-muted);font-size:12px;font-weight:500}
 .briefing-list h3 code{margin-left:4px}
 .briefing-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px}

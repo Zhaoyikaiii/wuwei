@@ -1,3 +1,4 @@
+import {PathLabel} from './ui/path-label'
 import {useEffect, useRef, useState} from 'react'
 import {checkEntry} from './agentHealth'
 import {FileComparison, FilePreview} from './AgentFilePreview'
@@ -284,7 +285,7 @@ function FileList({machine, client, peer, snapshot, root, group, openVault}: Pro
               aria-label={hint} title={hint} onClick={() => setPreview(name)}>
               <strong>{title}</strong>
               <Icon name="eye" />
-              {path && <code>~/{path}</code>}
+              {path && <PathLabel path={'~/' + path} />}
               {!sync && checked && <small data-changed={!!checked.issue}>
                 {[checked.issue || tr('入口配置完整'), disabled.has(name) && tr('已停用')].filter(Boolean).join(' · ')}</small>}
               {sync && <small data-changed={different}>{state}{compare && different && ' · ' + tr('对比')}</small>}
@@ -299,7 +300,7 @@ function FileList({machine, client, peer, snapshot, root, group, openVault}: Pro
                 aria-label={target + ' · ' + name} aria-checked={!disabled.has(name)}
                 title={disabled.has(name) ? tr('启用服务') : tr('停用')}
                 onClick={() => run({action:disabled.has(name) ? 'enable' : 'disable', name})} />}
-              <button type="button" className="icon-button agent-remove" title={remove} aria-label={remove} disabled={busy}
+              <button type="button" className="icon-button agent-remove row-actions" title={remove} aria-label={remove} disabled={busy}
                 onClick={() => run({action:'remove', name})}><Icon name="trash" /></button>
             </>}
           </div>

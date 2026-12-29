@@ -1,4 +1,5 @@
 import {machineOption} from './machineModel'
+import {PathLabel} from './ui/path-label'
 import {useToolbarBubble} from './useToolbarBubble'
 import {LaunchSettings, commands} from './LaunchSettings'
 import {launchers, launchRequest, localShell, resumeArgs, type LaunchProfile} from './workspaceTerminal'
@@ -266,7 +267,7 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
     {noteDraft && <div className="terminal-picker-head"><strong>{tr('选择接收终端')}</strong><span title={noteDraft}>{noteDraft}</span></div>}
     {!groups && !noteDraft && <div className="terminal-picker-head terminal-launch">
       <button type="button" disabled={busy} title={tr('启动设置') + ' · ' + destination} aria-label={tr('启动设置')} onClick={() => setPage('settings')}>
-        <span>{profile.machine || tr('服务端')}</span>
+        <span className="ui-meta">{profile.machine || tr('服务端')}</span>
         {profile.yolo && <small className="terminal-yolo-mark">YOLO</small>}
       </button>
       {commands.map(command => <button key={command} type="button" disabled={busy || !canLaunch}
@@ -280,8 +281,8 @@ function TerminalChoices({walk, agents, terminals, notes, move, close}: Props & 
         <div key={row.key} role="option" id={id + '-' + i} aria-selected={active === i}
           title={[row.detail, row.status && labels[row.status]].filter(Boolean).join(' · ')}
           onPointerMove={() => setIndex(i)} onMouseDown={e => e.preventDefault()} onClick={e => void choose(row, e.shiftKey)}>
-          {row.term ? <i className="herdr-status-dot" data-status={row.status} /> : <Icon name={row.group ? 'groups' : 'plus'} />}
-          <span>{row.title}{row.detail && <small>{row.detail}</small>}</span>
+          {row.term ? <i className="herdr-status-dot" data-status={row.status} data-running={row.term.status === 'working' || row.term.status === 'running'} /> : <Icon name={row.group ? 'groups' : 'plus'} />}
+          <span>{row.title}{row.detail && <PathLabel path={row.detail}/>}</span>
           {row.hint && <code>{row.hint}</code>}
           {row.group === walk.group.id && <Icon name="check" />}
         </div>

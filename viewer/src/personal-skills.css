@@ -33,7 +33,7 @@
   width:min(448px,100%);
   display:flex;flex-direction:column;overflow:hidden;
 }
-.personal-skill-menu [role=listbox]{min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.personal-skill-menu [role=listbox]{min-height:0;overflow:auto;overscroll-behavior:contain}
 .personal-skill-search{display:flex;align-items:center;gap:8px;padding:0 8px;height:34px;flex:none;color:var(--aui-muted);margin-bottom:4px}
 .personal-skill-search input,.personal-skill-list input{
   min-width:0;flex:1;background:transparent;border:0;outline-offset:-2px;color:var(--aui-ink);font:inherit;height:30px;

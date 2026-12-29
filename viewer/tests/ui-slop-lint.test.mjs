@@ -204,7 +204,8 @@ test('requires stable numeric classes across stylesheets and JSX without chargin
   assert.deepEqual(summary, {filesScanned: 3, filesWithViolations: 2, total: 3,
     byRule: {'SLOP-DEP-01': 0, 'SLOP-TOKEN-02': 0, 'SLOP-DENSITY-03': 0, 'SLOP-LAYOUT-04': 3,
       'SLOP-BOX-05': 0, 'SLOP-CHROME-06': 0, 'SLOP-COPY-07': 0, 'SLOP-ICON-08': 0,
-      'SLOP-ID-09': 0, 'SLOP-PLACEHOLDER-10': 0, 'SLOP-DIVIDER-11': 0}})
+      'SLOP-ID-09': 0, 'SLOP-PLACEHOLDER-10': 0, 'SLOP-DIVIDER-11': 0, 'SLOP-CANVAS-12': 0,
+      'SLOP-META-13': 0, 'SLOP-ACTIONS-14': 0}})
 })
 
 test('CLI is deterministic, fails on violations and never ignores input errors in report-only mode', t => {
@@ -242,6 +243,74 @@ test('structural checks resolve external, embedded, inline and utility paint acr
   const d = lint(files).diagnostics
   assert.deepEqual(d.map(v => v.rule), Array(4).fill('SLOP-BOX-05'))
   clean('const v = <section className="outer"><section className="inner"/></section>; const css=".outer:hover{background:var(--aui-subtle)}.inner{border:0}"')
+})
+
+test('shell boundaries and list hairlines do not add box depth or stack dividers', () => {
+  clean(`const ui = <main className="canvas">
+    <aside className="rail"><article className="framed"/></aside>
+    <header className="heading"/><div className="result-row"/><div className="result-row"/>
+    <ul><li className="border-b"/><li style={{borderBlockEnd:'1px solid var(--aui-row-edge)'}}/></ul>
+  </main>
+  const css = ".canvas{background:var(--aui-surface)}.rail{background:var(--aui-shell);border-inline-end:1px solid var(--aui-shell-edge)}.heading{border-bottom:1px solid var(--aui-header-edge)}.result-row{border-bottom:1px solid var(--aui-row-edge)}.framed{border:1px solid var(--aui-border)}"`)
+  clean('const ui = <div className="app-shell"><div className="sidebar"><article className="border"/></div></div>; const css = ".app-shell{background:var(--aui-surface)}.sidebar{background:var(--aui-shell);border-right:1px solid var(--aui-shell-edge)}"')
+  const filled = scan('const ui = <main><aside className="info-panel"><div><article className="border"/></div></aside></main>; const css = ".info-panel{background:var(--aui-surface)}"')
+  assert.deepEqual(filled.map(d => d.rule), ['SLOP-BOX-05'])
+  const nested = scan(`const ui = <main className="canvas"><aside className="framed">
+    <div className="canvas"><article className="framed"/></div></aside></main>
+    const css = ".canvas{background:var(--aui-surface)}.framed{border:1px solid var(--aui-border)}"`)
+  assert.deepEqual(nested.map(d => d.rule), ['SLOP-BOX-05'])
+  const stacked = scan('const ui = <ul><li className="border-b-2"/><li className="border-b-2"/></ul>')
+  assert.deepEqual(stacked.map(d => d.rule), ['SLOP-DIVIDER-11'])
+})
+
+test('a single inset workspace owns the desk shadow and page headings', () => {
+  const ui = 'const v = <div className="app"><aside/><main className="app-shell"><header className="editorial-header"/></main></div>'
+  const sheet = `.app{background:var(--aui-shell)}
+    .app-shell{margin:8px 8px 8px 0;border-radius:var(--aui-radius-lg);border:1px solid var(--aui-shell-edge);
+      background:var(--aui-surface);box-shadow:var(--aui-shadow-canvas)}`
+  const audit = (jsx, css) => lint([['screen.tsx', jsx], ['screen.css', css]]).diagnostics
+  assert.deepEqual(audit(ui, sheet), [])
+  const broken = audit(ui.replace('<aside/>', '<header/>'), sheet.replace('8px 8px 8px 0','0').replace('border-radius:var(--aui-radius-lg);',''))
+  assert.deepEqual(broken.map(d => d.kind), ['canvas-edge','global-header','missing-canvas-edge'])
+  assert.ok(broken.every(d => d.rule === 'SLOP-CANVAS-12'))
+  assert.equal(scan('const v = <div className="app"><main/></div>')[0].kind, 'canvas-base')
+  assert.equal(audit(ui.replace('<aside/>','<aside className="app-shell"/>'), sheet)[0].kind, 'duplicate-canvas')
+  assert.equal(scan('.panel{box-shadow:var(--aui-shadow-canvas)}', 'css')[0].kind, 'canvas-shadow')
+  const tokens = ':root{--aui-shadow-canvas:0 8px 24px #0004;--aui-shadow-page:0 8px 24px #0004}'
+  assert.deepEqual(findings(lint([['viewer/src/styles/tokens.css', tokens]]).diagnostics), [['heavy-shadow', '24px']])
+})
+
+test('engineering metadata stays mono and list paths use a single-line PathLabel', () => {
+  const ui = `const v = <li><span className="ui-meta">{row.host} · {model}</span>
+    <PathLabel path={row.path}/><button onClick={()=>open(row.path)}>Open</button></li>`
+  const sheet = `.ui-meta,.ui-path{font:12px/1.5 var(--aui-font-mono);font-variant-numeric:tabular-nums}
+    .ui-path{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`
+  assert.deepEqual(lint([['view.tsx',ui],['view.css',sheet]]).diagnostics, [])
+  const fields = scan('const v = <li><span>{row.host}</span><code>{row.path}</code><div>{model}</div></li>')
+  assert.deepEqual(findings(fields), [['metadata-field','row.host'],['raw-list-path','row.path'],['metadata-field','model']])
+  assert.ok(fields.every(d => d.rule === 'SLOP-META-13'))
+  assert.equal(scan('const v = <li>{active && (row.title || row.path)}</li>')[0].kind, 'raw-list-path')
+  for (const wrong of ['12px','var(--aui-font-mono)','tabular-nums']) {
+    assert.deepEqual(scan(sheet.replace(wrong, 'inherit'), 'css').map(d => d.kind), ['metadata-type','metadata-type'])
+  }
+  assert.deepEqual(findings(scan(sheet.replace('nowrap', 'normal'), 'css')), [['multiline-path','.ui-path']])
+})
+
+test('row controls reserve their space, reveal on focus and hover, and remain visible on touch', () => {
+  const row = 'const v = <li><span className="row-actions"><button aria-label="Move to"/></span></li>'
+  const sheet = `@media(hover:hover) and (pointer:fine) {
+    .row-actions {opacity:0;transition:opacity 120ms var(--aui-ease)}
+    li:is(:hover,:focus-within) > .row-actions {opacity:1}
+  }`
+  assert.deepEqual(lint([['row.tsx',row],['row.css',sheet]]).diagnostics, [])
+  assert.equal(scan(row.replace('row-actions','actions'))[0].kind, 'persistent-action')
+  assert.equal(scan('const v = <div className="note-row"><button className="note-remove"/></div>')[0].rule, 'SLOP-ACTIONS-14')
+  assert.equal(scan('const v = <li><button>移除</button></li>')[0].kind, 'persistent-action')
+  for (const [wrong, replacement] of [[':hover,',':active,'],[':focus-within',':active'],['transition:opacity','transition:color'],['pointer:fine','pointer:coarse']]) {
+    const d = scan(sheet.replace(wrong, replacement), 'css')
+    assert.ok(d.some(f => f.kind === 'action-reveal'), wrong)
+  }
+  assert.ok(scan('.row-actions{opacity:0}', 'css').some(d => d.kind === 'action-visibility'))
 })
 
 test('chrome checks count simultaneous markers, including wrapped markers and normal translations', () => {

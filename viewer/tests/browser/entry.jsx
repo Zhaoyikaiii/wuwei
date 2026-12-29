@@ -129,7 +129,7 @@ function TestCanvas() {
     <div style={{position:'relative',height:'calc(100dvh - 26px)'}}>
       <GlobalCanvas board={{walk,cards,links,revision:1,agents}} nodes={[note]} edges={[]} motion showGraph={false} />
     </div>
-    {settings === 'auxiliary' && <aside className="settings-sidebar" style={{position:'fixed',top:0,left:0,width:340,zIndex:10}}>
+    {settings === 'auxiliary' && <aside className="settings-page" style={{position:'fixed',top:0,left:0,width:340,zIndex:10}}>
       <AuxiliarySettings root={walk.root} />
     </aside>}
   </Desk.Provider>
@@ -178,7 +178,7 @@ function kanbanFixture(responses, history, agent) {
   const review = params.has('review')
   const briefing = params.has('briefing')
   const projects = params.has('projects')
-  const root = projects ? 'fixture-projects' : params.has('permission') ? 'fixture-permission' : briefing ? 'fixture-briefing' : 'fixture-kanban'
+  const root = params.has('shell') ? 'fixture-shell' : projects ? 'fixture-projects' : params.has('permission') ? 'fixture-permission' : briefing ? 'fixture-briefing' : 'fixture-kanban'
   const others = batch || params.has('tracking') ? [
     {path:'build.md', title:batch ? '核对构建' : '验证构建', entity:'task', value:batch ? 'todo' : 'in_progress', content_hash:'build.md-v1'},
     {path:'docs.md', title:batch ? '核对文档' : '整理文档', entity:'task', value:'todo', content_hash:'docs.md-v1'},
@@ -441,6 +441,47 @@ if (location.hash === '#personal') {
       events:[{kind:'status',state:'working',at:Date.now()}],controls:{version:'v1',pause:true,fork:'brief'}},
   }
   const fixture = new URLSearchParams(location.search).has('kanban') ? kanbanFixture(responses, history, agent) : undefined
+  if (new URLSearchParams(location.search).has('shell')) {
+    const longPath = 'projects/company/tencent/datalink/unifyQuery/00.esMappingCache.md'
+    const attachment = {path: 'Books/Kubernetes in Action, Second Edition — Chapter 12.md', title: 'Kubernetes 读书笔记', node_type: 'note'}
+    responses['/api/graph'].nodes.push(attachment)
+    responses['/api/note'] = {...attachment, links: [], content_hash: 'book-v1', content: '# Kubernetes 读书笔记'}
+    responses['/api/git/status'] = {is_repo: true, available: true, branch: 'main', files: []}
+    const workflows = [{
+      id: 'release', name: '每周发布检查', enabled: true, trigger: {type: 'schedule', cron: '0 9 * * 1'},
+      actions: [{id: 'review', type: 'agent_prompt', agent: 'codex', prompt: '核对发布日志'}],
+    }]
+    responses['/api/workflows'] = {workflows, content_hash: 'release-v1', recent: [], scheduled: [], yaml: JSON.stringify({workflows})}
+    const sessions = [
+      ['核对索引映射', ''],
+      ['验证安装包', '已核对构建日志和检查结果'],
+      ['检查数据同步', '/srv/workspaces/services/sync'],
+      ['更新发布记录', '已补齐三个平台的安装步骤'],
+      ['整理阅读笔记', attachment.path],
+      ['复核变更', '检查目录与筛选器的键盘导航'],
+      ['部署测试环境', '服务已就绪'],
+      ['检查本地仓库', '/Users/yk/work/wuwei'],
+      ['同步项目文档', '已将变更写入工作区'],
+      ['校验配置', 'config/deployment/production/settings.yaml'],
+    ]
+    responses['/api/agent/herdr/inbox'] = Array.from({length: 20}, (_, i) => ({
+      current_vault: true, message: sessions[i]?.[1] ?? '已核对构建日志和检查结果',
+      terminal: {title: sessions[i]?.[0] ?? '验证安装包 ' + (i + 1), group_id: 'test', address: 'local/t' + i,
+        cwd: i === 0 ? longPath : '/Users/yk/work/wuwei', machine: i % 2 ? 'vm-0-8-ubuntu' : 'local',
+        state: i === 0 ? 'live' : 'finished', status: i < 2 ? 'working' : 'done'},
+    }))
+    responses['/api/graph'].nodes.push({path: longPath, title: '索引映射与缓存', node_type: 'note'})
+    responses['/api/graph'].nodes.push({
+      path: '团队/产品研发与设计规范/Release.md', title: '跨平台应用桌面布局与无障碍检查记录', node_type: 'note',
+    })
+    responses['/api/canvas/workspace'].views.push({name: '需要跟进的项目任务与会议记录', entity: 'task'})
+    responses['/api/canvas/schema'] = {
+      has_root_schema: false, enforce_lint: false, entity_counts: {}, folder_counts: {'.': 5, projects: 1, Books: 1, 团队: 1},
+      total_notes: responses['/api/graph'].nodes.length, fallback_note_count: 0,
+      entities: [], properties: [], relations: [], hierarchies: [], guidelines: [], files: [],
+      views: responses['/api/canvas/workspace'].views, ignore_paths: [], raw_root_yaml: '',
+    }
+  }
   window.requests = []
   window.personalWrites = []
   window.fetch = async (path, init = {}) => {

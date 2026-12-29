@@ -1,3 +1,4 @@
+import {PathLabel} from './ui/path-label'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {Modal} from './Search'
 import {Icon} from './Icon'
@@ -412,11 +413,11 @@ export function QuickViewPicker({
                                 {entry.node.title}
                                 {entry.isOpen && <em>{tr('已打开')}</em>}
                               </strong>
-                              <small>{entry.node.path}</small>
+                              <PathLabel path={entry.node.path} />
                             </span>
                             <button
                               type="button"
-                              className="icon-button rel-tree-drill"
+                              className="icon-button rel-tree-drill row-actions"
                               title={tr('查看该笔记的关系树 (r)')}
                               aria-label={tr('查看 {0} 的关系树', entry.node.title)}
                               onClick={e => { e.stopPropagation(); onInspectRelations(entry.node.path) }}
@@ -444,7 +445,7 @@ export function QuickViewPicker({
                   {currentView && <code>{currentView.name}</code>}
                 </div>
                 <h3>{selected.node.title}</h3>
-                <p className="rel-preview-path" title={selected.node.path}>{selected.node.path}</p>
+                <p className="rel-preview-path ui-meta" title={selected.node.path}>{selected.node.path}</p>
                 <div className="rel-preview-actions">
                   <button type="button" className="primary-button" onClick={() => openSelected(false)}>
                     {tr('打开笔记')} <kbd>g SPC</kbd>

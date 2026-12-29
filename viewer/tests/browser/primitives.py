@@ -11,10 +11,10 @@ def check_controls(page):
         return page.get_by_role("button", name=name, exact=True)
 
     root = page.locator("main")
-    expect(root).to_have_css("background-color", "rgb(255, 255, 255)")
+    expect(root).to_have_css("background-color", "rgb(252, 251, 249)")
     for attr, value in [("class", "dark"), ("data-theme", "dark")]:
         root.evaluate("(el, pair) => el.setAttribute(...pair)", [attr, value])
-        expect(root).to_have_css("background-color", "rgb(23, 23, 23)")
+        expect(root).to_have_css("background-color", "rgb(21, 21, 24)")
         expect(button("Details")).to_have_css("color", "rgba(255, 255, 255, 0.88)")
         root.evaluate("(el, name) => el.removeAttribute(name)", attr)
     expect(button("Details")).to_have_css("border-radius", "9px")

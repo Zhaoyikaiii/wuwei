@@ -105,7 +105,7 @@ function renderWorkspace(rows: InboxRow[], initialKey = '') {
 
 beforeEach(() => {
   HTMLElement.prototype.hidePopover = vi.fn()
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   setLanguage('zh-CN')
   localStorage.clear()
   restoreDismissedSessions()
@@ -157,6 +157,19 @@ afterEach(async () => {
   client.clear()
   document.body.replaceChildren()
   vi.unstubAllGlobals()
+})
+
+test('only a working session on a reachable machine without an exit code gets the running mark', async () => {
+  await renderWorkspace([
+    makeRow('workspace/t1', {status: 'working'}),
+    makeRow('windows/t2', {status: 'working', machine_state: 'disconnected'}),
+    makeRow('workspace/t3', {status: 'working', exit_code: 0}),
+    makeRow('workspace/t4', {status: 'blocked'}),
+    makeRow('workspace/t5', {status: 'idle'}),
+  ])
+  const dots = document.querySelectorAll('.ai-open .agent-running')
+  expect(dots).toHaveLength(1)
+  expect(dots[0].parentElement?.textContent).toBe('t1')
 })
 
 test('single-row delete kills immediately without confirmation', async () => {

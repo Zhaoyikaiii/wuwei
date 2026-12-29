@@ -49,15 +49,6 @@
   background-color: var(--aui-graph);
 }
 
-@container (min-width: 800px) {
-  .library[data-open=true]:not([data-peek=true]) ~ .scope-tools {
-    left: calc(var(--sidebar-width) + 16px);
-  }
-  .library[data-open=true]:not([data-peek=true]) ~ .global-plot .canvas-toolbar {
-    left: min(calc(var(--sidebar-width) + 16px), 100% - var(--toolbar-right) - 432px);
-  }
-}
-
 .global-gl, .global-stage { position: absolute; z-index: 0; }
 .global-gl { inset: 0 auto auto 0; pointer-events: none; }
 .global-stage {
@@ -106,18 +97,6 @@
 @container (width > 680px) {
   .canvas-toolbar:has(+ .minimap:not([hidden])[data-visible=true]) {
     --toolbar-right: calc(var(--mini-right) + var(--mini-width) + 8px);
-  }
-}
-@container workspace (min-width: 848px) {
-  .canvas-toolbar { left: 16px; }
-  @container map (min-width: 800px) {
-    .library[data-open=true]:not([data-peek=true]) ~ .global-plot .canvas-toolbar {
-      left: calc(var(--sidebar-width) + 12px);
-      --toolbar-right: var(--mini-right);
-    }
-    .library[data-open=true]:not([data-peek=true]) ~ .global-plot .minimap {
-      bottom: calc(var(--canvas-toolbar-height) + 22px);
-    }
   }
 }
 
@@ -339,10 +318,9 @@
   width: min(244px, calc(100cqw - 44px));
 
   margin: 4px 0 0;
-  padding: 4px 0 0;
+  padding: 4px;
   list-style: none;
   overflow: auto;
-  scrollbar-width: thin;
   overscroll-behavior: contain;
 }
 .outline-sections button {
@@ -352,16 +330,8 @@
   padding: 3px 9px;
   border-radius: var(--aui-radius-sm);
   text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   font-size: 12px;
-}
-.outline-sections button[aria-current=location]:enabled {
-  background: var(--aui-subtle);
-  color: var(--aui-ink);
-  font-weight: 500;
-  box-shadow: var(--aui-shadow-marker);
 }
 .map-area:has(.note-outline) .scope-tools { right: 68px; }
 
@@ -399,6 +369,7 @@
 .walk-card[data-active=false]:not(.terminal-card, :focus-within, [data-dragging], :has(.source-editor, .inline-source, .diagram)) {
   content-visibility: auto;
 }
+.walk-card[data-note-path] { container: sheet / inline-size; }
 .walk-card[data-dragging=true] { will-change: transform; }
 .walk-card[data-active=true] { z-index: 1; }
 .walk-card:is(:hover, :focus-within, [data-dragging=true]), .walk-plane:has(.walk-card:not([hidden]) ~ .walk-card:not([hidden])) .walk-card {
@@ -446,10 +417,33 @@
   font-weight: 500;
 }
 .walk-card:has(> .card-tab-body:not([hidden]) .card-content) > .card-handle {
-  height: 56px;
-  padding: 12px 12px 0 max(clamp(12px, calc(10% - 22px), 56px), calc((100% - var(--aui-reading)) / 2 - 8px));
+  --ui-note-gutter: clamp(48px, 7cqi, 64px);
+  min-height: 56px;
+  height: auto;
+  padding: 12px 12px 0 max(var(--ui-note-gutter), calc((100% - min(var(--writing-width), var(--aui-reading))) / 2));
 }
-.walk-card:has(> .card-tab-body:not([hidden]) .card-content) > .card-handle h2 { font-size: 20px; letter-spacing: -0.02em; }
+.walk-card:has(> .card-tab-body:not([hidden]) .card-content) > .card-handle h2 {
+  font-size: 20px;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 0;
+}
+@container sheet (max-width: 560px) {
+  .walk-card:has(> .card-tab-body:not([hidden]) .card-content) > .card-handle {
+    --ui-note-gutter: var(--aui-gutter);
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .walk-card:has(> .card-tab-body:not([hidden]) .card-content) > .card-handle h2 {
+    flex-basis: 100%;
+    padding-right: 8px;
+  }
+}
+@container sheet (max-width: 380px) {
+  .walk-card:has(> .card-tab-body:not([hidden]) .card-content) > .card-handle { --ui-note-gutter: var(--aui-inset); }
+}
 .card-handle .icon-button { width: 28px; height: 28px; }
 .card-handle .icon { width: 13.5px; height: 13.5px; }
 @media (hover: hover) and (pointer: fine) {
@@ -619,7 +613,7 @@
   font-size: 13px;
 }
 .dock-note:hover { background: var(--aui-subtle); color: var(--aui-ink); }
-.dock-note:focus-visible { outline: 1.5px solid var(--aui-accent); outline-offset: 1px; background: var(--aui-subtle); color: var(--aui-ink); }
+.dock-note:focus-visible { outline: none; box-shadow: var(--aui-shadow-outline); background: var(--aui-subtle); color: var(--aui-ink); }
 .dock-note span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dock-close {
   position: absolute;

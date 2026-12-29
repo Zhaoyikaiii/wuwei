@@ -96,7 +96,7 @@ function MessageItem({msg, vaultRoot, cards, sourcePath, providerLabel, openNote
         const paths = extractNotePaths(tool, cards)
         return paths.length ? <div className="agent-tool-notes">{paths.map(path =>
           <button key={path} type="button" className="agent-note-chip" onClick={() => openNote(path)} title={tr('在画布打开 {0}', path)}>
-            <span>{cards.get(path)?.title || path}</span>
+            <span>{cards.get(path)?.title || path.split('/').at(-1)}</span>
           </button>)}</div> : null
       }}/>
       {doc ? <div className="agent-markdown"><Reading doc={doc} open={openNote} /></div> : !msg.done && !msg.error ? <div className="agent-typing">{tr('正在处理…')}</div> : null}

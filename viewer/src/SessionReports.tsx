@@ -89,7 +89,7 @@ export function SessionHighlights({root, group, append}: {root: string; group: s
         </label>)}
       </section>)}
       {rows.filter(row => !row.highlights?.length).map(row =>
-        <p key={row.address}>{row.machine || tr('本机')} · {displayIdentity(row.title)} · {issue(row)}</p>)}
+        <p key={row.address}><span className="ui-meta">{row.machine || tr('本机')}</span> · {displayIdentity(row.title)} · {issue(row)}</p>)}
     </>}
   </div>
 }

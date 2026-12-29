@@ -18,7 +18,8 @@ export function summarizeMCPStatus(snapshot: MCPStatusSnapshot | null): MCPSumma
   for (const peer of clients) {
     lines.push([peer.name, 'WS', peer.mcp_port && '127.0.0.1:' + peer.mcp_port].filter(Boolean).join(' · '))
   }
-  const label = clients.length ? 'MCP · ' + tr('{0} 台客户端', clients.length) : 'MCP'
+  const count = clients.filter(peer => !peer.state || peer.state === 'connected').length
+  const label = count ? count + ' MCP' : 'MCP'
   return {tone: snapshot.available ? 'ok' : 'error', label: snapshot.available ? label : tr('MCP 离线'), tooltip: lines.join('\n')}
 }
 

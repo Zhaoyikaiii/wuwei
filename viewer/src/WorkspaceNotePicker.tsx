@@ -1,3 +1,4 @@
+import {PathLabel} from './ui/path-label'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {Modal} from './Search'
 import {Icon} from './Icon'
@@ -331,11 +332,11 @@ export function WorkspaceNotePicker({
                                 {entry.isActive && <em>{tr('当前')}</em>}
                                 {entry.card.pinned && <em>{tr('已固定')}</em>}
                               </strong>
-                              <small>{entry.node.path}</small>
+                              <PathLabel path={entry.node.path} />
                             </span>
                             <button
                               type="button"
-                              className="icon-button rel-tree-drill"
+                              className="icon-button rel-tree-drill row-actions"
                               title={tr('从工作区移除该卡片 (d)')}
                               aria-label={tr('从工作区移除 {0}', entry.node.title)}
                               onClick={e => { e.stopPropagation(); onDelete(entry.node.path) }}
@@ -363,7 +364,7 @@ export function WorkspaceNotePicker({
                   {selected.card.pinned && <em className="rel-preview-type">{tr('已固定')}</em>}
                 </div>
                 <h3>{selected.node.title}</h3>
-                <p className="rel-preview-path" title={selected.node.path}>{selected.node.path}</p>
+                <p className="rel-preview-path ui-meta" title={selected.node.path}>{selected.node.path}</p>
                 <div className="rel-preview-actions">
                   <button type="button" className="primary-button" onClick={focusSelected}>
                     {tr('聚焦笔记')} <kbd>↩</kbd>

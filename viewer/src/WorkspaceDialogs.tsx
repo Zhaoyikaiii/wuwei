@@ -1,3 +1,4 @@
+import {SegmentedControl} from './ui'
 import {SessionHighlights} from './SessionReports'
 import {AuxiliarySettings} from './AuxiliaryModel'
 import {AgentFiles} from './AgentFiles'
@@ -215,7 +216,7 @@ function FileDialog({job, moved}: {job: Job; moved: (from: string, to: string) =
           </select>
         </label>
       )}
-      {(needsHash || action === 'folder') && <p className="index-root">{path}</p>}
+      {(needsHash || action === 'folder') && <p className="index-root ui-meta">{path}</p>}
       {action !== 'trash' && (
         <label>{taskFolder ? tr('任务名称') : ai ? tr('笔记路径') : action === 'create' ? tr('标题或库内路径') : tr('库内路径')}
           <input readOnly={job.missing} autoFocus required value={target} placeholder={taskFolder ? tr('输入任务名称') : tr('文件夹/名称')} onChange={(e) => setTarget(e.target.value)} />
@@ -361,14 +362,9 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpStatus, inbox, open
   }, [tab])
 
   return (
-    <aside id="settings-panel" className="settings-sidebar" aria-label={tr('设置')}>
+    <section id="settings-panel" className="settings-page" aria-label={tr('设置')}>
       <div className="settings-form" onKeyDown={e => { if (finding) e.stopPropagation() }}>
         <header className="settings-header">
-          <div className="settings-header-top">
-            <h2>{tr('设置')}</h2>
-            <button type="button" className="icon-button" title={tr('搜索设置')} aria-label={tr('搜索设置')}
-              onClick={() => setFinding(true)}><Icon name="search" /></button>
-          </div>
           <div className="settings-tabs" role="tablist" aria-label={tr('设置分组')}
             onKeyDown={e => {
               const index = tabs.findIndex(item => item.id === active)
@@ -388,6 +384,8 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpStatus, inbox, open
               </button>
             ))}
           </div>
+          <button type="button" className="icon-button" title={tr('搜索设置')} aria-label={tr('搜索设置')}
+            onClick={() => setFinding(true)}><Icon name="search" /></button>
         </header>
         <div key={files ? 'agent-files' : tab} className="settings-body" data-files={files || undefined}>
           {tab === 'vault' && <VaultSettings {...vault} />}
@@ -396,16 +394,14 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpStatus, inbox, open
           {tab === 'shortcuts' && <ShortcutsSettings />}
           {tab === 'writing' && (
             <div id="settings-content" className="settings-pane" role="tabpanel" aria-label={tr('写作与搜索')}>
-              <section className="settings-section">
+              <section className="settings-section writing-fields">
                 <h3>{tr('写作与阅读')}</h3>
                 <WritingInput field="folder" label={tr('附件目录')} />
                 <WritingInput field="family" label={tr('正文字体 · 留空使用默认字体')} />
-                <div className="settings-grid two">
-                  <WritingInput field="leading" label={tr('行高 · %')} />
-                  <WritingInput field="font" label={tr('字号 · px')} />
-                  <WritingInput field="width" label={tr('行宽 · px')} />
-                  <WritingInput field="delay" label={tr('自动保存 · ms')} />
-                </div>
+                <WritingInput field="leading" label={tr('行高 · %')} />
+                <WritingInput field="font" label={tr('字号 · px')} />
+                <WritingInput field="width" label={tr('行宽 · px')} />
+                <WritingInput field="delay" label={tr('自动保存 · ms')} />
               </section>
               {native && (
                 <section className="settings-section">
@@ -427,15 +423,17 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpStatus, inbox, open
 
           {active === 'agent' && (
             <div id="settings-content" className="settings-pane" role="tabpanel" aria-label={tr('Agent')}>
-              <div className="agent-settings-nav" role="group" aria-label={tr('Agent')}>
-                {(['agent', 'mcp', 'skill', 'agent-rules'] as const).map(id =>
-                  <button type="button" key={id} aria-pressed={tab === id} onClick={() => {
-                    if (id === 'agent-rules' && (tab === 'skill' || tab === 'mcp')) setRuleKind(tab)
-                    setTab(id)
-                  }}>
-                    {id === 'agent' ? tr('启动设置') : id === 'mcp' ? 'MCP' : id === 'skill' ? 'Skill' : tr('加载规则')}
-                  </button>)}
-              </div>
+              <SegmentedControl aria-label={tr('Agent')} selected={tab}
+                items={[
+                  {id: 'agent', label: tr('启动设置')},
+                  {id: 'mcp', label: 'MCP'},
+                  {id: 'skill', label: 'Skill'},
+                  {id: 'agent-rules', label: tr('加载规则')},
+                ] as const}
+                onSelect={id => {
+                  if (id === 'agent-rules' && (tab === 'skill' || tab === 'mcp')) setRuleKind(tab)
+                  setTab(id)
+                }} />
               {tab === 'agent' && <section className="settings-section">
                 {walk.root && <h3>{tr('工作组 · {0}', groupLabel(group))}</h3>}
                 <LaunchSettings key={group.id} walk={walk} agents={agents} />
@@ -465,7 +463,7 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpStatus, inbox, open
           })
         }} />}
       </div>
-    </aside>
+    </section>
   )
 }
 
@@ -514,7 +512,7 @@ export function VaultControls({root, recent, removeRecent, busy, choose}: VaultC
                   <span>{recent.some(other => other !== r && folderName(other) === folderName(r)) ? <code>{r}</code> : folderName(r)}</span>
                   {r === root && <Icon name="check" />}
                 </button>
-                <button type="button" className="icon-button vault-recent-remove" title={tr('从列表移除（不删除本地文件）')}
+                <button type="button" className="icon-button vault-recent-remove row-actions" title={tr('从列表移除（不删除本地文件）')}
                   aria-label={tr('从最近打开移除 {0}', folderName(r))} aria-description={r} onClick={() => removeRecent(r)}>
                   <Icon name="close" />
                 </button>

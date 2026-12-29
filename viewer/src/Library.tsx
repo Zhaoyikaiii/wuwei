@@ -28,7 +28,7 @@ export function SidebarResize() {
     return () => { observer.disconnect(); drag.current?.cancel() }
   }, [])
   function resize(handle: HTMLElement, width: number, max: number) {
-    const next = Math.max(320, Math.min(width, max))
+    const next = Math.max(224, Math.min(width, max))
     setWidth(next)
     handle.setAttribute('aria-valuenow', String(Math.round(next)))
   }
@@ -37,11 +37,12 @@ export function SidebarResize() {
     drag.current.finish(e.type === 'pointerup' ? e : undefined)
     drag.current = null
   }
-  return <div ref={handleRef} className="panel-resize" role="separator" aria-valuemin={320} aria-orientation="vertical" aria-label={tr('调整侧栏宽度')}
+  return <div ref={handleRef} className="panel-resize" role="separator" aria-valuemin={224} aria-orientation="vertical" aria-label={tr('调整侧栏宽度')}
     tabIndex={0} onDoubleClick={() => setWidth()}
     onKeyDown={e => {
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
       e.preventDefault()
+      e.stopPropagation()
       const sidebar = e.currentTarget.parentElement!
       resize(e.currentTarget, sidebar.offsetWidth + (e.key === 'ArrowRight' ? 24 : -24), sidebar.parentElement!.clientWidth - 320)
     }}
@@ -151,10 +152,9 @@ function NoteList({nodes, edges, groups, active, openNote, focus, context, view,
           <span>{tr('查询结果')}</span>
           {!loading && !error && <small data-filtered={filtered}>{format(items.length)}</small>}
         </h2>
-        <label className="sidebar-sort" title={tr('笔记排序')}>
-          {tr(sort.label)} {sort.direction < 0 ? '↓' : '↑'}<Icon name="chevrons" />
-          <select aria-label={tr('笔记排序')} value={order} onChange={(e) => setOrder(Number(e.target.value))}>{orders.map(({label, direction}, i) => <option key={i} value={i}>{tr(label)} · {direction < 0 ? tr('降序') : tr('升序')}</option>)}</select>
-        </label>
+        <select className="sidebar-sort" aria-label={tr('笔记排序')} value={order} onChange={e => setOrder(Number(e.target.value))}>
+          {orders.map(({label, direction}, i) => <option key={i} value={i}>{tr(label)} · {direction < 0 ? tr('降序') : tr('升序')}</option>)}
+        </select>
       </header>
       {view && (
         <div className="sidebar-view-time" role="group" aria-label={tr('更新时间')}>
@@ -182,7 +182,7 @@ function NoteList({nodes, edges, groups, active, openNote, focus, context, view,
                   <i className="note-dot" style={{background: nodeColor(node)}} /><span>{title}</span>
                   {group && node.status && <em data-status={node.status}>{statusLabels.has(node.status) ? tr(statusLabels.get(node.status)!) : node.status}</em>}<small>{linkCount}</small>
                 </button>
-                <button className="sidebar-note-focus" title={tr('查看局部关系')} aria-label={tr('查看「{0}」的局部关系', title)} tabIndex={tabIndex} onClick={() => focus(node.path)}><Icon name="focus" /></button>
+                <button className="sidebar-note-focus row-actions" title={tr('查看局部关系')} aria-label={tr('查看「{0}」的局部关系', title)} tabIndex={tabIndex} onClick={() => focus(node.path)}><Icon name="focus" /></button>
               </li>
             )
           })}

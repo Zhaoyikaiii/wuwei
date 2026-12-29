@@ -85,9 +85,9 @@ export function KanbanTask({item, field, disabled, search, tabIndex, links, insp
   const assign = tr('为「{0}」选择执行会话', title)
   return <>
     {!current && item.entity === 'task' && !(field === 'status' && item.value === 'done') &&
-      <button type="button" className="kb-assign" aria-label={assign} title={assign} aria-haspopup="dialog"
+      <button type="button" className="kb-assign row-actions" aria-label={assign} title={assign} aria-haspopup="dialog"
         tabIndex={tabIndex} disabled={disabled} onClick={() => inspect()}>@</button>}
-    <button type="button" className="kb-assist icon-button" tabIndex={tabIndex} disabled={disabled} aria-label={action} title={action}
+    <button type="button" className="kb-assist icon-button row-actions" tabIndex={tabIndex} disabled={disabled} aria-label={action} title={action}
       onClick={() => tasks.open(note)}><Icon name="message" /></button>
     {current && <button type="button" className="kb-progress" data-stage={boardStage(current)}
       tabIndex={tabIndex} disabled={disabled} aria-haspopup="dialog" onClick={() => inspect(current)}

@@ -103,7 +103,7 @@ dialog.modal.focus-reader.focus-writer[open]{
 }
 .cm-tooltip.writing-completion.slash-menu>ul[role=listbox]{
   width:min(282px,calc(100vw - 20px));max-height:min(440px,60dvh);padding:5px;
-  scrollbar-width:thin;scrollbar-color:var(--aui-border) transparent
+
 }
 .cm-tooltip.slash-menu ul[role=listbox]>completion-section{
   display:block;padding:5px 10px 6px;border:0;color:var(--aui-muted);user-select:none;opacity:1;font-size:11.5px;line-height:16px;font-weight:500

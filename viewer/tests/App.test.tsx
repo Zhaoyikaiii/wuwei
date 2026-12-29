@@ -37,6 +37,7 @@ beforeEach(async () => {
   vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), {matches: false}))
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   Element.prototype.scrollIntoView = vi.fn()
+  HTMLElement.prototype.hidePopover = vi.fn()
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   HTMLDialogElement.prototype.close = function () { this.open = false }
   useView.setState({mode: 'command', sidebar: null, canvasExplorer: false, canvasDrawer: false})
@@ -213,7 +214,9 @@ test('saving Bot and Agent models changes only the selected machine and never se
     return original(url, init)
   })
   await chooseMachine('lab')
-  await act(async () => document.querySelector<HTMLButtonElement>('.mw-tools button')!.click())
+  const models = Array.from(document.querySelectorAll<HTMLButtonElement>('.mw-tools [role=menuitem]'))
+    .find(button => button.textContent === tr('机器模型'))!
+  await act(async () => models.click())
   const inputs = document.querySelectorAll<HTMLInputElement>('.mw-models input')
   expect(inputs).toHaveLength(2)
   await enter(inputs[0], 'bot-model')

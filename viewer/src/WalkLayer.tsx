@@ -2,7 +2,7 @@ import {sessionName, displayIdentity} from './agentLabels'
 import {tr} from './i18n.ts'
 import {useLanguage} from './Language'
 import {useNearCanvas} from './useNearCanvas'
-import {memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject} from 'react'
+import {memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type RefObject} from 'react'
 import {CardContent, type Connections} from './CardContent'
 import {isPdf, pdfPath, pdfTitle} from './pdf'
 import {MarkRequest} from './Annotations'
@@ -471,7 +471,8 @@ const Sheet = memo(function Sheet({walk, groupId, groupItems, sheetTabGroup, lin
       tabIndex={active && jump?.focusNote ? -1 : undefined}
       data-tab-drop-target={termDragOver || undefined}
       aria-label={headerTitle} data-active={active || !!activeTerm} data-expanded={!!card.originalSize} hidden={!!card.minimized}
-      style={frame.style} onPointerDownCapture={(e) => selectCard(e.target)} onFocusCapture={(e) => selectCard(e.target)}
+      style={{...frame.style, '--writing-width': desk.prefs.width + 'px'} as CSSProperties}
+      onPointerDownCapture={(e) => selectCard(e.target)} onFocusCapture={(e) => selectCard(e.target)}
       onDragOver={(e) => {
         if (!terminals || !e.dataTransfer.types.includes('application/x-wuwei-terminal')) return
         e.preventDefault()

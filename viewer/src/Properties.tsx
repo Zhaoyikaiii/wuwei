@@ -1,3 +1,4 @@
+import {PathLabel} from './ui/path-label'
 import {tr} from './i18n.ts'
 import {useId, useMemo, useState, useRef, useEffect} from 'react'
 import {useDesk} from './desk'
@@ -39,7 +40,7 @@ export function Field({name, value, change, entity = '', notePath = '', required
                 const link = '[[/' + n.path + ']]'
                 change(list ? [...new Set([...value, link])] : !required && value ? [value, link] : link)
                 setQuery(''); setShow(false)
-              }}>{n.title} <small>{n.path}</small></button>
+              }}>{n.title} <PathLabel path={n.path} /></button>
             ))}
           </div>
         )}
@@ -102,7 +103,7 @@ export function Properties({content, entity = '', notePath = '', change}: {
           {change && (!value || typeof value !== 'object' || (Array.isArray(value) && value.every((v) => typeof v === 'string')))
             ? <Field name={key} entity={entity} notePath={notePath} value={value} change={(v) => update(key, v)} />
             : <code>{typeof value === 'string' ? value : JSON.stringify(value)}</code>}
-          {change && <button type="button" className="icon-button" aria-label={tr('移除 {0}', key)} onClick={() => update(key, undefined)}><Icon name="close" /></button>}
+          {change && <button type="button" className="icon-button row-actions" aria-label={tr('移除 {0}', key)} onClick={() => update(key, undefined)}><Icon name="close" /></button>}
         </div>
       ))}
       {change && (

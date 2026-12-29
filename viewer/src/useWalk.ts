@@ -1,7 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {native, syncWorkspaceState, type HerdrMachine, type WorkspaceTerminalSnapshot} from './api.ts'
 import {place, placeInView, type Rect} from './boardGeometry.ts'
-import {placementViewport} from './boardViewport.ts'
 import {readVisits, recordVisits, snapshotsKey, visitChanges, visitsKey} from './workspaceHistory.ts'
 import {readingKey} from './portableWorkspace.ts'
 import type {Camera, Point} from './graphDrawing'
@@ -117,7 +116,7 @@ export function useWalk(root: string) {
     const walk = (apply: (s: WalkState) => WalkState) => update((p) => groups.updateWalk(p, apply))
     const reveal = (path: string, {from, point, reverse}: Placement, anchor?: Point) => {
       const {w, h} = noteSize(plot.current)
-      const view = placementViewport(plot.current, viewportCenter.current)
+      const view = viewportCenter.current
       walk((prev) => openCard(prev, path, from, (list, src) => {
         if (point) return {x: point.x - w / 2, y: point.y - h / 2, w, h}
         if (src) return place(list, src, w, h)

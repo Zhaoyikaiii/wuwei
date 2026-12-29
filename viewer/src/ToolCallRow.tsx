@@ -286,6 +286,6 @@ const styles = `
 .console-copy{margin-left:auto}
 .console-selection{position:fixed;inset:0 auto auto 0;opacity:0;pointer-events:none}
 @container(max-width:460px){.console-call .console-error{display:none}.console-call .console-toggle{gap:5px;padding:0 4px}}
-@container(max-width:290px){.call-actions code{display:none}.console-call .console-duration{font-size:11.5px}}
+@container(max-width:290px){.call-actions code{display:none}.console-call .console-duration{font-size:12px}}
 @media(prefers-reduced-motion:reduce){.console-tool-fold{transition:none}}
 `

@@ -1,3 +1,4 @@
+import {PathLabel} from './ui/path-label'
 import {useEffect, useRef, useState} from 'react'
 import type {UseQueryResult} from '@tanstack/react-query'
 import {Modal} from './Search'
@@ -339,7 +340,7 @@ export function GitCommitModal({
                       <label>
                         <input type="checkbox" disabled={merging || !!scopeDraft || !!busy} checked={merging ? f.staged : checked} onChange={() => toggleFile(f.path)} />
                         <code className="git-file-status" data-code={f.status}>{f.status}</code>
-                        <span className="git-file-path" title={f.path}>{f.path}</span>
+                        <PathLabel className="git-file-path" path={f.path} />
                         {(f.size || 0) > 10 * 1048576 && <small className="git-large">{((f.size || 0) / 1048576).toFixed(1)} MiB</small>}
                         {!inScope(preview, f) && <small>{tr('范围外')}</small>}
                       </label>

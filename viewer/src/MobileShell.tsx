@@ -1,3 +1,4 @@
+import {PathLabel} from './ui/path-label'
 import {Activity, useEffect, useMemo, useState, type ReactNode} from 'react'
 import {useQuery} from '@tanstack/react-query'
 import {queryVault, readVaultNote, type PersonalChatAgent} from './api'
@@ -503,7 +504,7 @@ function NoteList({search, setSearch, open}: {search: string; setSearch: (text: 
               <strong>{title}</strong>
               {recent.has(path) && <time>{localTime(recent.get(path)!)}</time>}
             </div>
-            <code>{path}</code>
+            <PathLabel path={path} />
           </button>)}
         </div>}
     </div>

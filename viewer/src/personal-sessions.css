@@ -19,10 +19,10 @@
 .personal-session-state,.personal-session-live{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none;font-size:12px}
 .personal-session-state{color:var(--aui-muted);font-variant-numeric:tabular-nums}
 .personal-session-state::before{content:"";height:6px;width:6px;border-radius:var(--aui-radius-round);background:var(--aui-muted);flex:none}
-.personal-session-state[data-tone=active]::before{background:var(--aui-accent)}
+.personal-session-state:is([data-state=working],[data-state=running])::before{background:var(--wuwei-accent)}
 .personal-session-state[data-tone=blocked]::before{background:var(--aui-warning)}
 .personal-session-state[data-tone=error]::before{background:var(--aui-danger)}
-.personal-session-state code{font-size:11px}
+.personal-session-state code{font-size:12px}
 .personal-direct-mode{flex:1;font-size:12px;color:var(--aui-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @container personal (width < 400px){
   .personal-session-bar .personal-session-focus{gap:4px}
