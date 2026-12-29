@@ -47,10 +47,10 @@
   align-items: center;
   flex: none;
   gap: 8px;
-  min-height: 52px;
+  min-height: 48px;
   padding: 0 12px 0 14px;
   background: var(--aui-panel);
-
+  border-bottom: 1px solid var(--ui-mc-rule);
   z-index: 3;
 }
 
@@ -117,7 +117,7 @@
 .mdeck-header-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   flex: none;
 }
 
@@ -149,9 +149,9 @@
   flex-direction: column;
   gap: 8px;
   flex: none;
-  padding: 10px 12px 10px;
+  padding: 8px 12px 10px;
   background: var(--aui-panel);
-
+  border-bottom: 1px solid var(--ui-mc-rule);
 }
 
 .mdeck-toolbar-row {
@@ -240,13 +240,13 @@
   text-align: center;
 }
 
-.mdeck-scroll { background: var(--aui-inspector); }
+.mdeck-scroll { background: var(--ui-mc-sunken); }
 .mobile-shell { padding-bottom: env(safe-area-inset-bottom); }
 .mdeck-spotlight {
   margin-bottom: 12px;
-  border-radius: var(--aui-radius-lg);
+  border-radius: var(--aui-radius);
   background: var(--aui-panel);
-
+  box-shadow: var(--ui-mc-card-shadow);
   overflow: hidden;
 }
 
@@ -255,6 +255,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 9px 12px 6px;
+  background: var(--aui-control);
 }
 
 .mdeck-spotlight-kicker {
@@ -262,9 +263,9 @@
   align-items: center;
   gap: 6px;
   font-size: var(--aui-text-xs);
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: 0.01em;
-  color: var(--aui-muted);
+  color: var(--aui-warning);
 }
 
 .mdeck-spotlight-dot {
@@ -443,6 +444,7 @@
   min-width: 0;
 }
 
+.mdeck-run-title { flex: 1; }
 .mdeck-run-title,
 .mdeck-notif-card strong,
 .mdeck-note-head strong {
@@ -613,27 +615,29 @@
 .mobile-tabs {
   display: grid;
   flex: none;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  padding: 4px 12px 8px;
-  background: var(--aui-panel);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  margin: 8px 12px 2px;
+  padding: 3px;
+  border-radius: var(--aui-radius);
+  background: var(--ui-mc-sunken);
 }
 .mobile-tabs button {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
+  min-height: 36px;
   gap: 6px;
-  color: var(--aui-nav);
+  color: var(--aui-muted);
   font-size: var(--aui-text-sm);
-  border-radius: var(--aui-radius);
+  border-radius: var(--aui-radius-sm);
+  transition: background-color 150ms var(--ui-mc-ease-std), color 150ms var(--ui-mc-ease-std), box-shadow 150ms var(--ui-mc-ease-std);
 }
 .mobile-tabs button[aria-current=page] {
-  background: var(--aui-primary);
-  color: var(--aui-on-primary);
-  font-weight: 500;
+  color: var(--ui-mc-nav-projects-ink);
+  font-weight: 600;
 }
-.mobile-tabs .mobile-badge { font-size: 12px; color: inherit; }
+.mobile-tabs .mobile-badge { font-size: 12px; color: inherit; opacity: 0.82; }
 
 /* Machine Status / Skills / Reader Detail Sheets */
 .mobile-info,
@@ -1002,6 +1006,7 @@
 
 /* Mobile Session Console — keep 40px touch targets & keyboard visual viewport */
 .modal.mobile-session[open] {
+  --ui-session-gutter: max(16px,env(safe-area-inset-left),env(safe-area-inset-right));
   padding-bottom: 0;
   background: var(--aui-panel);
   --ui-console-error: color-mix(in srgb, var(--aui-danger) 84%, var(--aui-ink));
@@ -1020,7 +1025,7 @@
 .mobile-session .mobile-header {
   gap: 2px;
   min-height: 50px;
-  padding: 0 4px;
+  padding: 4px 8px;
 }
 
 .mobile-session .mobile-back {
@@ -1074,6 +1079,7 @@
   font-size: var(--aui-text-xs);
 }
 
+.mobile-title code .mdeck-address { flex:none; white-space:pre }
 .mobile-title code span,
 .console-meta code,
 .console-latest span {
@@ -1127,9 +1133,7 @@
 }
 
 .mobile-session .mobile-switch button[aria-pressed=true] {
-  background: var(--aui-panel);
-
-  color: var(--aui-ink);
+  color: var(--aui-highlight);
   font-weight: 500;
 }
 
@@ -1152,12 +1156,12 @@
 
 .mobile-thread .mobile-scroll {
   user-select: text;
-  padding: 0;
+  padding: 8px var(--ui-session-gutter) 16px;
 }
 
 .mobile-thread .mobile-step,
 .mobile-message {
-  padding: 12px 16px;
+  padding: 12px 4px;
   line-height: 1.6;
 
   font-size: var(--aui-text-sm);
@@ -1455,7 +1459,14 @@
   color: var(--aui-ink);
 }
 
-.mobile-compose { margin: 10px; }
+.mobile-compose { margin: 10px var(--ui-session-gutter) 16px; }
+.mobile-compose .ui-compose-body { padding: 14px 16px 10px; }
+.mobile-message[data-user=true] {
+  margin: 8px 0 8px auto;
+  width: fit-content; max-width: 94%;
+  background:var(--aui-highlight-bg);
+  border-radius:var(--aui-radius-lg); padding:12px 16px;
+}
 .mobile-compose .ui-compose-body :is(button, textarea) { min-height: 40px; }
 
 @container (width < 380px) {
@@ -1471,4 +1482,98 @@
 }
 
 .mobile-availability{display:flex;align-items:center;justify-content:space-between;padding:0 12px;color:var(--aui-muted);font-size:var(--aui-text-sm)}
-:is(.mobile-title,.mdeck-run-card)[data-offline=true] .ui-avtc{filter:grayscale(1);opacity:.5}
+:is(.mobile-title,.mdeck-run-card)[data-offline=true] .ap-face{filter:grayscale(1);opacity:.5}
+
+.mdeck-run-link {
+  padding: 8px 16px;
+  min-height: 40px;
+  text-align: left;
+  color: var(--aui-nav);
+  font-size: var(--aui-text-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-detail .sw-link {
+  padding-inline: 12px;
+  flex: none;
+}
+.mobile-detail .sw-link button { min-height: 40px; }
+
+.mdeck-agent {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding-inline-start: 10px;
+  min-width: 0;
+  border-radius: var(--aui-radius-lg);
+  background: var(--aui-panel);
+}
+.mdeck-agent .mdeck-run-card { flex: 1; padding-inline: 8px 14px; background: transparent; }
+.mdeck-agent:has(.mdeck-run-card:active) { background:var(--aui-row-hover) }
+.mdeck-agent[data-offline=true] .ap-face { filter:grayscale(1); opacity:.55 }
+.mdeck-header { position:relative; border:0; }
+.mdeck-header[data-compact] { background:var(--aui-control); padding-inline:8px; margin:4px 10px; min-height:40px; border-radius:var(--aui-radius-lg); }
+.mdeck-drop {
+  position:relative;
+  align-self:flex-start;
+  margin:6px 16px 2px;
+  max-width:calc(100% - 32px);
+  border-radius:var(--aui-radius);
+  background:var(--ui-mc-sunken);
+  overflow:visible;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .mdeck-header { transition: margin .3s var(--aui-ease), min-height .3s var(--aui-ease), border-radius .3s var(--aui-ease) }
+  .mdeck-drop,.mobile-session .mobile-info { transform-origin:30% top; animation:mdeck-release .34s var(--ui-mc-ease-fly) }
+}
+@keyframes mdeck-release {
+  from { transform:translateY(-13px) scale(.44,.36); opacity:0 }
+  45% { transform:translateY(-4px) scale(.88,1.11); opacity:1 }
+  78% { transform:translateY(2px) scale(1.02,.95) }
+  to { transform:none }
+}
+
+.mdeck-brand .ap-face { min-width:42px }
+.mdeck-header:has(.mdeck-find) .mdeck-brand { flex:none }
+.mdeck-find { display:flex; flex:1; gap:8px; align-items:center; min-width:0 }
+.mdeck-find input {
+  min-width:0; width:100%; padding-inline:14px; height:40px; font-size:var(--aui-text-base);
+  background:var(--aui-control); color:var(--aui-ink); border:0; border-radius:var(--aui-radius);
+}
+.mdeck-find button { min-width:44px; height:40px; color:var(--aui-highlight) }
+.mdeck-header[data-compact] .mdeck-fleet { background:transparent }
+.mdeck-header .mdeck-brand { gap:4px }
+.mdeck-drop span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mdeck-drop::before {
+  content:""; position:absolute; top:-10px; left:16px;
+  width:40px; height:12px;
+  background:var(--ui-mc-sunken);
+  clip-path:path("M0,0 H40 C17,2 17,10 40,12 H0 C23,10 23,2 0,0");
+  pointer-events:none;
+  transform:scaleX(0);
+}
+@container (width < 354px) {
+  .mobile-title code .mdeck-address, .mdeck-header .mdeck-vault { display:none }
+}
+@container (width < 370px) {
+  .mdeck-header { gap:4px; padding-inline:6px }
+  .mdeck-header .mdeck-fleet { padding-inline:3px }
+  .mdeck-header .mdeck-header-actions { gap:0 }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .mdeck-drop:disabled { animation:mdeck-release .26s var(--aui-ease) reverse both; }
+  .mdeck-drop:disabled::before { animation:mdeck-neck .26s var(--aui-ease) reverse both; }
+  .mdeck-drop::before { animation:mdeck-neck .34s var(--aui-ease) }
+  .mdeck-find input { transform-origin:55% center; animation:mdeck-expand .32s var(--ui-mc-ease-fly) }
+}
+@keyframes mdeck-expand {
+  from { clip-path:inset(2% 38% 2% 47% round 10px); transform:scaleY(.88) }
+  78% { clip-path:inset(0 round 10px); transform:scaleY(1.05) }
+  to { clip-path:inset(0 round 10px); transform:none }
+}
+@keyframes mdeck-neck {
+  from { transform:scaleX(1.5) }
+  52% { transform:scaleX(.74) }
+  84%,to { transform:scaleX(0) }
+}

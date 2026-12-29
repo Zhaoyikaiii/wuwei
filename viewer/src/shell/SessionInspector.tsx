@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useState} from 'react'
+import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
 import {agentApi, errorText, inboxSnapshot, permissionSnapshot, readStorage} from '../api'
 import {displayIdentity, isLiveTerminal, terminalName} from '../agentLabels'
 import {ConsoleMarkdown} from '../ConsoleMarkdown'
@@ -8,13 +8,17 @@ import {sessionOffline, useBotMachine} from '../machineBot'
 import {getLocale, tr} from '../i18n.ts'
 import {checkedPrices, estimatedUSD, priceKey} from '../fleetModel'
 import {UsageMeter} from '../UsageMeter'
-import {canLink, canVisit, inboxKey, type InboxRow} from '../inboxModel'
+import {type InboxRow} from '../inboxModel'
 import {MobileTerminal} from '../MobileTerminal'
 import {useExecution} from '../PersonalExecution'
 import {sessionState} from '../PersonalSessions'
 import type {AgentController} from '../useAgentCards'
 import type {Board} from '../WalkLayer'
-import {groupLabel} from '../groupState'
+import {agentKey, sessionBadge} from './agentFeed'
+import {LiquidSelection} from '../ui/LiquidSelection'
+import {AgentPortrait, AgentSpotlight} from './AgentPortrait'
+import {SessionWorkspace} from './SessionWorkspace'
+import type {ProjectSpace} from './ProjectSessions'
 import {useSessionDraft} from '../WorkspaceDrafts'
 import {Composer, TerminalKeys, DecisionInbox, DropdownMenu} from '../ui'
 import {useFollowOutput} from '../useFollowOutput'
@@ -23,6 +27,11 @@ type InspectorTab = 'activity' | 'terminal'
 
 export interface SessionInspectorProps {
   row: InboxRow
+  space?: ProjectSpace
+  motion?: boolean
+  spotlight?: DOMRect
+  setSpotlight?: (from?: DOMRect) => void
+  workflow?: {running:boolean; label:string; status:string; open:()=>void; approval:ReactNode}
   stale?: boolean
   initialTab?: InspectorTab
   board: Board
@@ -32,64 +41,52 @@ export interface SessionInspectorProps {
   onRemove?: () => Promise<void>
 }
 
-export function sessionBadge(row: InboxRow): {tone: 'warning' | 'danger' | 'info' | 'success' | 'neutral'; label: string; live: boolean} {
-  if (!isLiveTerminal(row.terminal) || row.exit_code != null) {
-    const code = row.exit_code
-    return {
-      tone: 'neutral',
-      label: code ? `${tr('已退出')} (${code})` : tr('已退出'),
-      live: false,
-    }
-  }
-  if (row.status === 'blocked') return {tone: 'warning', label: tr('待确认'), live: false}
-  if (row.status === 'error') return {tone: 'danger', label: tr('异常'), live: false}
-  if (row.status === 'working') return {tone: 'info', label: tr('运行中'), live: true}
-  if (row.status === 'done' || row.status === 'finished') return {tone: 'success', label: tr('已完成'), live: false}
-  return {tone: 'neutral', label: tr('空闲'), live: false}
-}
-
-export function SessionInspector({row, stale, initialTab, board, agents, onRefresh, onDismiss, onRemove}: SessionInspectorProps) {
+export function SessionInspector({row, space, motion = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches, spotlight: origin, setSpotlight: updateOrigin, workflow, stale, initialTab, board, agents, onRefresh, onDismiss, onRemove}: SessionInspectorProps) {
+  const [localOrigin, setLocalOrigin] = useState<DOMRect>()
+  const spotlight = updateOrigin ? origin : localOrigin
+  const setSpotlight = updateOrigin || setLocalOrigin
   const t = row.terminal
-  const sessionKey = inboxKey(t)
+  const sessionKey = agentKey(board.walk.root,row)
   const {hosts} = useBotMachine()
-  const offline = sessionOffline(row, hosts)
+  const offline = !!stale || sessionOffline(row, hosts)
   const live = isLiveTerminal(t) && row.exit_code == null
-  const isAgentSession = !live || !!t.agent || !!t.turn ||
+  const isAgentSession = !live || !!t.agent || !!t.turn || !!row.message || row.status === 'working' ||
     /^(codex|claude|agy|gemini|cursor|aider|opencode)/i.test(t.program || '')
   const [tab, setTab] = useState<InspectorTab>(initialTab ?? (isAgentSession ? 'activity' : 'terminal'))
   const [ended, setEnded] = useState(false)
+  const messageField = useRef<HTMLTextAreaElement>(null)
   const [sending, setSending] = useState(false)
   const [receipt, setReceipt] = useState<{text: string; error?: boolean}>()
-  const [linking, setLinking] = useState(false)
   const [removing, setRemoving] = useState(false)
   const {setViewport, pinned, jump} = useFollowOutput()
   const end = useCallback(() => setEnded(true), [])
 
-  const {draft: {text: input, sent}, update: updateDraft} = useSessionDraft(sessionKey)
+  const {draft: {text: input, sent, images}, update: updateDraft} = useSessionDraft(sessionKey)
   const exec = useExecution(t.address, {session: sessionKey, live: !offline && live && !ended, fetchOnce: !offline})
-  const data = exec.data
-  const snapshot = useMemo(() => (live && !offline && !ended ? inboxSnapshot(row) : undefined), [live, offline, ended, row])
-  const groups = useMemo(() => new Map(board.walk.groups.map(g => [g.id, groupLabel(g)])), [board.walk.groups])
-  const allGroupNames = useMemo(() => new Map(board.walk.allGroups.map(g => [g.id, groupLabel(g)])), [board.walk.allGroups])
-
+  const result = exec.data
+  const mismatch = !!result && ((result.pid != null && t.pid != null && result.pid !== t.pid)
+    || (result.created_ms != null && row.created_ms != null && result.created_ms !== row.created_ms)
+    || (result.agent.created_ms != null && row.created_ms != null && result.agent.created_ms !== row.created_ms)
+    || !!(result.agent.machine && result.agent.machine !== (t.machine || 'local')))
+  const data = mismatch ? undefined : result
+  const snapshot = useMemo(() => (live && !offline && !ended && !mismatch ? inboxSnapshot(row) : undefined),
+    [live,offline,ended,mismatch,row])
   const badge = sessionBadge(row)
   const title = terminalName(t)
-  const machineLabel = t.machine ? tr('客户端 · {0}', t.machine) : tr('服务端')
-  const linkable = live && canLink(row, allGroupNames)
-  const visitableOtherGroup = live && canVisit(row, groups) && t.group_id !== board.walk.group.id
-  const canAttach = live && !offline && !ended && row.current_vault && !!t.group_id
+  const machineLabel = t.machine && t.machine !== 'local' ? t.machine : tr('本机')
+  const canAttach = live && !mismatch && !offline && !ended && row.current_vault && !!t.group_id
 
   const state = data?.agent.state || row.kind || t.status || row.status
-  const running = badge.live && !stale && !offline && !ended && !exec.isError &&
+  const running = badge.live && !mismatch && !offline && !ended && (!workflow || workflow.running) &&
     (!data || data.agent.state === 'working' || data.agent.state === 'running')
   const working = live && !ended && (state === 'working' || state === 'running' || state === 'pending')
   const waiting = live && !ended && state !== 'auth' && state !== 'needs_login' &&
     (sessionState(state).tone === 'blocked' || state === 'waiting' || state === 'attention')
-  const permission = !!snapshot && (row.kind === 'permission' || t.status === 'permission')
+  const permission = !!snapshot && !workflow?.approval && (row.kind === 'permission' || t.status === 'permission')
   const verified = permissionSnapshot(snapshot, data)
   const prompt = permission ? (row.message || data?.detail || '') : ''
 
-  const showActiveCalls = live && !ended && !stale && !offline && !exec.isError && (working || state === 'live')
+  const showActiveCalls = live && !ended && !offline && !exec.isError && (working || state === 'live')
   const {parts, activeId} = useMemo(() => {
     const titles = new Set((data?.replies ?? []).map(reply => reply.text.trim()))
     if (prompt) titles.add(prompt.trim())
@@ -117,12 +114,12 @@ export function SessionInspector({row, stale, initialTab, board, agents, onRefre
   const toolsIssue = toolsNotice(data?.tools_issue)
   const hasTimelineContent = timeline.length > 0 || !!detail || !!fallbackMessage || !!prompt
 
-  async function send(action: {text: string} | {keys: string[]}) {
+  async function send(action: {text: string; images?: string[]} | {keys: string[]}) {
     if (!snapshot || sending) return false
     setSending(true)
     setReceipt(undefined)
     const sentItem = 'text' in action
-      ? {id: `desktop-${Date.now()}-${sent.length}`, at: Date.now(), text: action.text, pending: true}
+      ? {id: `desktop-${Date.now()}-${sent.length}`, at: Date.now(), text: action.images?.length ? action.text + '\n' + tr('附图 {0} 张',action.images.length) : action.text, pending: true}
       : undefined
     if (sentItem) {
       updateDraft(cur => ({text: '', sent: [...cur.sent, sentItem]}))
@@ -132,7 +129,7 @@ export function SessionInspector({row, stale, initialTab, board, agents, onRefre
       if (!res?.ok) throw new Error(tr('发送失败，请重试。'))
       if (sentItem) {
         updateDraft(cur => ({
-          sent: cur.sent.map(item => item.id === sentItem.id ? {...item, pending: false} : item),
+          images: undefined, sent: cur.sent.map(item => item.id === sentItem.id ? {...item, pending: false} : item),
         }))
       }
       setReceipt({text: `${tr('已发送')} ${activityTime(Date.now()).slice(0, 5)}`})
@@ -142,7 +139,7 @@ export function SessionInspector({row, stale, initialTab, board, agents, onRefre
     } catch (e) {
       if (sentItem) {
         updateDraft(cur => ({
-          text: sentItem.text,
+          text: 'text' in action ? action.text : sentItem.text,
           sent: cur.sent.filter(item => item.id !== sentItem.id),
         }))
       }
@@ -155,23 +152,8 @@ export function SessionInspector({row, stale, initialTab, board, agents, onRefre
 
   function submitText() {
     const trimmed = input.trim()
-    if (!trimmed || sending || !snapshot) return
-    void send({text: trimmed})
-  }
-
-  async function handleLink() {
-    if (!linkable || linking) return
-    setLinking(true)
-    setReceipt(undefined)
-    try {
-      await agents.bindTerminal(t.address, board.walk.group.id)
-      await agents.refreshHerdr()
-      onRefresh()
-    } catch (e) {
-      setReceipt({text: errorText(e), error: true})
-    } finally {
-      setLinking(false)
-    }
+    if ((!trimmed && !images?.length) || sending || !snapshot) return
+    void send(images?.length ? {text: trimmed || tr('请查看图片'), images} : {text: trimmed})
   }
 
   async function handleRemove() {
@@ -194,32 +176,66 @@ export function SessionInspector({row, stale, initialTab, board, agents, onRefre
     ? metrics.activity.usage?.find(u => t.address === (t.machine ? t.machine + '/' : '') + u.terminal) : undefined
   const [prices] = useState(() => checkedPrices(readStorage(priceKey, {})))
   const cost = usage && estimatedUSD(usage, prices)
-  const terminal = tab === 'terminal' && live && !ended && !offline
+  const terminal = tab === 'terminal' && !mismatch && live && !ended && !offline
   const decision = {
     id: JSON.stringify([sessionKey, snapshot?.instance]),
     title: prompt ? title : tr('需要授权'),
     detail: prompt || title,
   }
+  const status = offline ? tr('离线') : ended ? tr('已断开') : mismatch ? tr('状态未知') :
+    workflow?.status || (waiting ? tr('待确认') : badge.live && !running ? tr('状态未知') : badge.label)
+  const progress = data?.agent.progress
+  const turn = data?.turn ?? t.turn
+  const pose = ended || !live || offline ? 'sleep' : running ? 'work' : waiting ? 'listen' : 'idle'
+  const links = <>
+    {space && <SessionWorkspace space={space} row={row} agents={agents} disabled={offline || ended || mismatch} refresh={onRefresh}/>}
+    {workflow && <button type="button" className="si-run" onClick={workflow.open}>
+      {tr('工作流')} · {workflow.label} ↗
+    </button>}
+  </>
   return <div className="session-inspector">
     <style>{styles}</style>
-    <header className="si-head">
-      <div className="si-name">
-        <strong title={title}>{running && <i className="agent-running" role="img" aria-label={badge.label}/>}{title}</strong>
-        {(offline || !live || row.filter === 'attention') && <small>{offline ? tr('离线') : badge.label}</small>}
-        <code>{[machineLabel, t.cwd && displayIdentity(t.cwd)].filter(Boolean).join(' / ')}</code>
+    {spotlight && <AgentSpotlight origin={spotlight} terminal={t} state={pose} animate={motion}
+      close={() => setSpotlight()}>
+      <strong>{title}</strong>
+      <span className="ui-meta">{machineLabel} · {status}{running && !!progress && ' · ' + progress + '%'}{turn != null && ' · ' + tr('第 {0} 轮',turn)}</span>
+      <div className="ap-actions">
+        <button type="button" onClick={() => {setSpotlight(); setTab('activity'); requestAnimationFrame(() => messageField.current?.focus())}}>{tr('继续对话')}</button>
+        <button type="button" disabled={!live || ended || offline || mismatch} onClick={() => {setSpotlight(); setTab('terminal')}}>{tr('查看终端')}</button>
       </div>
-      <div className="si-actions">
-        <div className="ai-toggle">
-          <button type="button" aria-pressed={!terminal} onClick={() => setTab('activity')}>{tr('消息')}</button>
-          <button type="button" aria-pressed={terminal} disabled={!live || ended || offline} onClick={() => setTab('terminal')}>{tr('终端')}</button>
+      {links}
+      {(detail || row.message || prompt) && <p>{detail || row.message || prompt}</p>}
+    </AgentSpotlight>}
+    <header className="si-head">
+      <div className="si-title">
+        <AgentPortrait terminal={t} size={72} animate={motion && !spotlight} state={pose}
+          label={tr('查看 {0} 的进度',title)} onActivate={setSpotlight}/>
+        <div className="si-name">
+          <strong title={title}>{title}</strong>
+          <div className="si-status" role="status">
+            {running && <i className="agent-running" aria-hidden="true"/>}
+            <span>{status}</span>
+            {running && progress != null && progress > 0 && progress <= 100 && <code>{progress}%</code>}
+            <code title={machineLabel}>{machineLabel}</code>
+            {turn != null && <code>{tr('第 {0} 轮',turn)}</code>}
+          </div>
         </div>
-        {(linkable || visitableOtherGroup || onDismiss || onRemove) && <DropdownMenu label={tr('详情')}
-          button={{children: '…'}} actions={[
-            ...(linkable ? [{label: tr('关联到当前组'), disabled: linking || offline, run: () => void handleLink()}] : []),
-            ...(visitableOtherGroup ? [{label: tr('切换到所属组'), run: () => board.walk.selectGroup(t.group_id!)}] : []),
-            ...(onDismiss ? [{label: tr('忽略'), run: onDismiss}] : []),
-            ...(onRemove ? [{label: live ? tr('结束终端') : tr('移除记录'), disabled: removing || offline, run: () => void handleRemove()}] : []),
-          ]}/>}
+        <div className="si-actions">
+          <div className="ai-toggle">
+            <LiquidSelection active={terminal}/>
+            <button type="button" aria-pressed={!terminal} onClick={() => setTab('activity')}>{tr('消息')}</button>
+            <button type="button" aria-pressed={terminal} disabled={!live || ended || offline || mismatch} onClick={() => setTab('terminal')}>{tr('终端')}</button>
+          </div>
+          {(onDismiss || onRemove) && <DropdownMenu label={tr('详情')}
+            button={{children:'…'}} actions={[
+              ...(onDismiss ? [{label:tr('忽略'),run:onDismiss}] : []),
+              ...(onRemove ? [{label:live ? tr('结束终端') : tr('移除记录'),disabled:removing || offline || mismatch,run:() => void handleRemove()}] : []),
+            ]}/>}
+        </div>
+      </div>
+      <div className="si-links">
+        {links}
+        {t.cwd && <code className="ui-meta" title={t.cwd}>{displayIdentity(t.cwd)}</code>}
       </div>
     </header>
     {usage?.tokens != null && <div className="si-usage">
@@ -235,7 +251,7 @@ export function SessionInspector({row, stale, initialTab, board, agents, onRefre
         <div className="si-log">
           {timeline.map(item => item.kind === 'activity'
             ? <ConsoleActivity key={item.id} parts={item.parts} activeId={activeId} terminal={() => setTab('terminal')}
-              retry={snapshot && isAgentSession && !waiting && !working && !sending ? text => send({text}) : undefined}/>
+              retry={snapshot && isAgentSession && !waiting && !working && !workflow?.approval && !sending ? text => send({text}) : undefined}/>
             : <article key={item.id} data-role={item.kind}>
               <div className="si-meta">{item.kind === 'user' ? tr('你') : data?.agent.provider || t.agent || 'Agent'}
                 <time>{activityTime(item.at)}</time>
@@ -252,16 +268,20 @@ export function SessionInspector({row, stale, initialTab, board, agents, onRefre
         </div>
       </div>}
     <div className="si-bottom">
+      {workflow?.approval}
+      {mismatch && <span role="alert">{tr('终端已变化，请刷新后重试')}</span>}
+      {exec.isError && live && !offline && <button type="button" onClick={() => void exec.refetch()}>{tr('无法刷新会话状态')} · {tr('重试')}</button>}
       <DecisionInbox key={sessionKey} decisions={permission ? [decision] : []} disabled={sending || !verified}
         onDecide={(_, approve) => !!verified && send({keys: [approve ? 'y' : 'n', 'enter']})}/>
       {permission && !verified && <span role="status">{tr('授权请求尚未核实，请刷新后重试。')}</span>}
       {!offline && receipt?.error && <span role="alert">{receipt.text}</span>}
-      {live && !ended && !(terminal && canAttach) && <Composer className="si-compose"
-        aria-label={tr('输入消息')} sendLabel={tr('发送')} value={input} pending={sending}
-        placeholder={terminal ? tr('输入命令') : tr('发消息...')} blocked={permission || !snapshot}
-        onEdit={text => updateDraft({text})} onSend={submitText} tools={
-          <TerminalKeys locked={!snapshot || sending} blocked={!snapshot || sending} send={key => void send({keys: [key]})} />
-        } />}
+      {live && !ended && !(terminal && canAttach) && <Composer ref={messageField} className="si-compose"
+        aria-label={tr('输入消息')} sendLabel={tr('发送')} value={input} pending={sending} images={images} onImages={images?.length || (isAgentSession && !terminal && !permission && !waiting) ? images => updateDraft({images}) : undefined}
+        placeholder={terminal ? tr('输入命令') : tr('发消息...')} blocked={!!workflow?.approval || permission || !snapshot || (!!images?.length && (waiting || terminal))}
+        onEdit={text => updateDraft({text})} onSend={submitText} tools={camera => <>
+          <TerminalKeys camera={camera} locked={!snapshot || sending} blocked={!snapshot || sending || !!workflow?.approval} send={key => void send({keys: [key]})} />
+          <code className="ui-meta">{usage?.model || data?.agent.provider || t.agent || 'Agent'}</code>
+        </>} />}
     </div>
   </div>
 }
@@ -301,18 +321,33 @@ function AttachedTerminal({row, root}: {row: InboxRow; root: string}) {
 const styles = `
 .session-inspector,.si-pty,.si-log,.si-bottom{display:flex;flex-direction:column;min-width:0;min-height:0}
 .session-inspector,.si-pty,.si-scroll{flex:1;min-height:0}
-.si-head,.si-name,.si-actions,.si-meta{display:flex;align-items:center;gap:6px;min-width:0;color:var(--aui-muted)}
-.si-head{padding:8px var(--aui-gutter) 12px;gap:10px;justify-content:space-between;flex-wrap:wrap}
-.si-name{flex:1;flex-wrap:wrap;gap:3px 10px}
-.si-name strong,.si-name code,.si-compose footer span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.si-name strong{font-size:var(--aui-text-sm);font-weight:500;color:var(--aui-ink);max-width:100%}
-.si-name code{width:100%;font:var(--aui-text-xs) var(--font-mono);font-variant-numeric:tabular-nums}
-.si-actions{flex-wrap:wrap;gap:3px}
-.si-actions button{padding-inline:7px}
+.session-inspector { container:session / inline-size; overflow:hidden; color:var(--aui-ink) }
+.si-head,.si-log,.si-bottom { width:min(var(--aui-flow),100% - 80px); margin-inline:auto }
+.si-head { padding:18px 0 12px; min-width:0; max-height:40%; overflow:auto; flex:none }
+.si-title,.si-links,.si-status,.si-actions,.si-meta,.ai-toggle { display:flex; align-items:center; gap:8px; min-width:0; color:var(--aui-muted) }
+.si-title { position:relative; gap:2px; justify-content:center; flex-direction:column }
+.si-name { text-align:center; min-width:0; max-width:100% }
+.si-name strong,.si-links>code,.si-status code,.si-compose footer code { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0 }
+.si-name strong { font-size:22px; line-height:1.35; font-weight:600; letter-spacing:-.025em; color:var(--aui-ink) }
+.si-status { justify-content:center; font-size:var(--aui-text-xs); margin-top:5px; color:var(--aui-nav); flex-wrap:wrap; gap:4px 10px }
+.si-status .agent-running { margin:0 -4px 0 0 }
+.si-status code { font:12px var(--font-mono); font-variant-numeric:tabular-nums; color:var(--aui-muted) }
+.si-actions { position:absolute; right:0; top:0; flex:none; gap:4px }
+.si-actions button { padding-inline:9px; color:var(--aui-nav); font-size:var(--aui-text-sm); height:32px; border-radius:var(--aui-radius-sm) }
+.ai-toggle { background:var(--aui-control); border-radius:var(--aui-radius); padding:3px; gap:2px }
+.ai-toggle button[aria-pressed=true] { color:var(--aui-highlight); font-weight:500 }
+.si-links { justify-content:center; flex-wrap:wrap; margin-top:6px; gap:4px 12px }
+.si-links>code { max-width:35%; min-width:min(100%,120px); text-align:right }
+.si-links .si-run { font-size:var(--aui-text-sm); max-width:100%; overflow:hidden; text-overflow:ellipsis }
+.si-user { white-space:pre-wrap; background:var(--aui-control); border-radius:var(--aui-radius-lg); padding:10px 16px }
+.si-log article[data-role=user] { max-width:85%; align-self:flex-end }
+.si-log article[data-role=user] .si-meta { justify-content:end }
+.si-compose { background:var(--aui-compose) }
+.si-compose .ui-compose-send:enabled { background:var(--aui-primary); color:var(--aui-on-primary); box-shadow:var(--aui-shadow-specular) }
 .si-usage{display:flex;width:min(var(--aui-flow),100% - 40px);margin-inline:auto;overflow:auto;align-items:center;height:32px;flex:none;gap:8px;padding:0 12px;font:var(--aui-text-xs) var(--font-mono);font-variant-numeric:tabular-nums;color:var(--aui-muted);white-space:nowrap}
 .si-usage code{min-width:0;max-width:35%;overflow:hidden;text-overflow:ellipsis}
 .si-scroll{overflow:auto;overscroll-behavior:contain}
-.si-log,.si-bottom{width:min(var(--aui-flow),100% - 40px);margin:0 auto;gap:var(--aui-inset)}
+.si-log,.si-bottom{gap:var(--aui-inset)}
 .si-log{padding:var(--aui-space) 0;gap:var(--aui-section-gap);user-select:text;font:var(--aui-text-base)/var(--aui-leading) var(--aui-font);overflow-wrap:anywhere}
 .si-meta{font-size:var(--aui-text-xs);font-variant-numeric:tabular-nums;margin-bottom:4px}
 .si-meta time{font-family:var(--font-mono)}
@@ -321,7 +356,7 @@ const styles = `
 .si-log .console-activity{margin:0}
 .si-log>p{color:var(--aui-muted)}
 .si-jump{position:sticky;bottom:8px;align-self:center;background:var(--aui-panel)}
-.si-bottom:not(:empty){padding:8px 0 14px;max-height:55%;overflow:auto}
+.si-bottom:not(:empty){padding:8px 0 28px;max-height:48%;overflow:auto}
 .si-compose footer button[type=button]{padding:0 6px;font:var(--aui-text-xs) var(--font-mono)}
 .si-compose footer span{margin-left:auto;padding-right:6px}
 .si-pty .herdr-info{height:34px;font-variant-numeric:tabular-nums}
@@ -329,5 +364,20 @@ const styles = `
 .si-pty .herdr-info button[aria-pressed=true]{color:inherit;background:var(--aui-terminal-hover)}
 .si-pty .herdr-info button[data-pending=true]::before{width:6px;height:6px;background:var(--aui-success)}
 .si-pty .mobile-screen{flex:1;min-height:0;overflow:auto;background:var(--aui-ansi-background);color:var(--aui-ansi-foreground)}
-@container(max-width:720px){.si-head{display:block}.si-actions{margin-top:6px}.si-actions button{padding-inline:5px}.si-name strong{max-width:68%}}
+@container session (max-width:700px) {
+  .si-head,.si-log,.si-bottom { width:calc(100% - 40px) }
+  .si-head { padding:16px 0 8px }
+  .si-name strong { font-size:18px }
+  .si-title { gap:6px; flex-wrap:wrap }
+  .si-actions { position:static }
+  .si-actions button { padding-inline:6px }
+  .si-links>code { text-align:left }
+  .si-bottom:not(:empty) { padding-bottom:12px }
+}
+@container session (max-width:390px) {
+  .si-head,.si-log,.si-bottom { width:calc(100% - 24px) }
+  .si-actions { width:100%; justify-content:space-between }
+  .si-links>code { display:none }
+  .si-links { margin-top:4px }
+}
 `

@@ -89,7 +89,9 @@ test('the welcome screen exposes settings until a vault opens into the Agent-Fir
   expect(document.querySelector('.mw-avatar, .status-bar')).toBeNull()
   expect(document.querySelector('.mw-switch')).not.toBeNull()
   expect(document.querySelectorAll('.personal-top')).toHaveLength(0)
-  expect(document.querySelectorAll('.nav-section .nav-item')).toHaveLength(5)
+  expect([...document.querySelectorAll<HTMLElement>('.nav-section .nav-item')].map(b => b.dataset.nav))
+    .toEqual(['agents','workspace','workflows','projects','knowledge','command'])
+  expect(document.querySelector('.al-section')).not.toBeNull()
 })
 
 test('settings returns to the welcome form without a vault', async () => {
@@ -104,9 +106,14 @@ test('search has one entry in the sidebar and remains available when collapsed',
   await act(async () => navButton(tr('设置')).click())
   expect(document.querySelector('.stage-bar, .stage-subtitle')).toBeNull()
   expect(document.querySelectorAll('.nav-search-btn')).toHaveLength(1)
+  await act(async () => navButton(tr('Agent 会话')).click())
   const toggle = document.querySelector<HTMLButtonElement>('.nav-brand-row button')!
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  await act(async () => toggle.click())
   expect(toggle.getAttribute('aria-expanded')).toBe('false')
-  expect(document.querySelectorAll('.nav-section .nav-item')).toHaveLength(5)
+  expect([...document.querySelectorAll<HTMLElement>('.nav-section .nav-item')].map(b => b.dataset.nav))
+    .toEqual(['agents','workspace','workflows','projects','knowledge','command'])
+  expect(document.querySelector('.al-section')).not.toBeNull()
   expect(navButton(tr('工作区')).textContent).toBe(tr('工作区'))
   const search = document.querySelector<HTMLButtonElement>(`.nav-sidebar button[aria-label="${tr('搜索与命令')}"]`)!
   await act(async () => search.click())

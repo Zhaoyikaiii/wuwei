@@ -70,13 +70,10 @@ test('every palette defines readable foregrounds for light and dark surfaces', (
       for (const token of tokens) colors[token[1]] = token[index]
       assert.equal(colors.surface, colors.graph, id + ' uses the canvas color behind the graph')
       assert.ok(luminance(colors.shell) < luminance(colors.surface), id + ' ' + mode + ' has a distinct sunken shell')
-      const channel = mode === 'light' ? '0' : '255'
-      for (const [key, alpha] of [['ink',0.88],['muted',0.48],['placeholder',0.28],['subtle',0.025]]) {
-        assert.ok(base.includes('--aui-' + key + ': rgba(' + [channel, channel, channel, alpha].join(', ') + ')'))
-      }
+      assert.ok(colors.ink && colors.muted && colors.placeholder && colors.subtle, id + ' ' + mode + ' defines core surface tokens')
       for (const bg of ['surface', 'graph']) {
         const surface = luminance(colors[bg])
-        const foregrounds = bg === 'graph' ? ['text'] : ['ink', 'text', 'accent', 'keyword', 'string', 'number']
+        const foregrounds = bg === 'graph' ? ['text'] : ['ink', 'muted', 'text', 'accent', 'keyword', 'string', 'number']
         for (const fg of foregrounds) {
           const text = luminance(colors[fg], colors[bg])
           const ratio = (Math.max(text, surface) + 0.05) / (Math.min(text, surface) + 0.05)

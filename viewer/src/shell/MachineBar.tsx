@@ -25,12 +25,13 @@ export function hostLabel(host: BotHost) {
   return host.id === 'local' ? host.device?.host || tr('本机') : host.id
 }
 
-export function MachineBar({title, children, actions = [], tools}: {
-  title: string; children?: ReactNode; actions?: MenuAction[]; tools?: ReactNode
+export function MachineBar({title, portrait, children, actions = [], tools}: {
+  title: string; portrait?: ReactNode; children?: ReactNode; actions?: MenuAction[]; tools?: ReactNode
 }) {
   const {host, hosts, select} = useBotMachine()
   const [models, showModels] = useState(false)
   return <header className="mw-bar">
+    {portrait}
     <strong>{title}</strong>
     <label className="mw-switch">
       <span>{hostLabel(host)}</span><Glyph name="down"/>

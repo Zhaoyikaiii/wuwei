@@ -7,6 +7,60 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright, expect
 
 
+def check_touch_images(page):
+    page.set_viewport_size({"width": 375, "height": 800})
+    page.emulate_media(reduced_motion="reduce", color_scheme="light")
+    page.goto("http://reader.test/index.html?view=mobile&kanban&review&projects&briefing&firstApproval&workspaceTest&agentFlow#personal")
+    page.locator(".mdeck-agent").filter(has_text="构建验证").locator("button.ap-face").tap()
+    spotlight = page.locator(".ap-spotlight")
+    expect(spotlight).to_contain_text("65%")
+    spotlight.locator(".ap-hero button").tap()
+    expect(spotlight).to_contain_text("跳起来了")
+    spotlight.get_by_text("继续对话").tap()
+    form = page.locator(".mobile-compose")
+    expect(page.locator(".mobile-title .ap-face")).to_be_visible()
+    box = form.bounding_box()
+    assert box["x"] >= 16 and box["x"] + box["width"] <= 359, box
+    page.evaluate("""() => {
+        const original = window.fetch
+        window.imagesSent = []
+        window.fetch = (path, init) => {
+            if (path === '/api/personal/session-images') {
+                imagesSent.push(JSON.parse(init.body))
+                return Promise.resolve(Response.json({ok:imagesSent.length > 1}))
+            }
+            if (typeof path === 'string' && path.startsWith('/api/personal/chat-images')) {
+                imagesSent.push(JSON.parse(init.body))
+                return original(path.replace('chat-images','chat'),init)
+            }
+            return original(path, init)
+        }
+    }""")
+    image = {"name":"test.png","mimeType":"image/png","buffer":page.screenshot()}
+    form.locator("input[type=file]").set_input_files([image,image])
+    expect(form.locator(".photos-strip img")).to_have_count(2)
+    form.locator(".photos-strip button").first.tap()
+    form.locator("textarea").fill("查看图片")
+    form.locator("[type=submit]").tap()
+    expect(form.locator("[type=submit]")).to_have_attribute("aria-label","重试")
+    expect(form.locator(".photos-strip img")).to_have_count(1)
+    form.locator("[type=submit]").tap()
+    expect(form.locator(".photos-strip img")).to_have_count(0)
+    assert page.evaluate("""imagesSent.length === 2 && imagesSent.every(m => m.terminal === 'devbox/t33' &&
+        m.text === '查看图片' && m.images.length === 1 && m.images[0].startsWith('/9j/'))""")
+    page.locator(".mobile-session .mobile-back").tap()
+    page.locator(".mdeck-brand button.ap-face").tap()
+    spotlight.get_by_text("Personal Bot").tap()
+    panel = page.locator(".personal-panel")
+    panel.locator(".mw-bar .ap-face").tap()
+    spotlight.get_by_text("继续对话").tap()
+    panel.locator("input[type=file][accept='image/*']").set_input_files(image)
+    expect(panel.locator(".photos-strip img")).to_have_count(1)
+    panel.locator(".personal-send").tap()
+    page.wait_for_function("imagesSent.length === 3")
+    assert page.evaluate("imagesSent[2].message === '请查看图片' && imagesSent[2].images.length === 1")
+
+
 def check_mobile_companion(page):
     page.set_viewport_size({"width": 411, "height": 792})
     page.goto("http://reader.test/index.html?kanban&briefing&review&projects&firstApproval#personal")
@@ -1018,7 +1072,7 @@ def check_agent_feedback(page):
     page.locator(".mw-switch select").select_option("local")
     page.locator(".nav-sidebar").get_by_role("button", name="项目与任务").click()
     page.locator(".project-agents").get_by_role("button",name="全部会话").click()
-    page.locator(".ai-open").first.click()
+    page.locator(".ps-open").first.click()
     log = page.locator(".si-log")
     expect(log).to_contain_text("我会检查服务状态")
     expect(log).to_contain_text("执行中… 检查远程服务状态 · cloud")
@@ -1133,16 +1187,107 @@ def check_web_layout(page):
     assert page.evaluate("writes.length === 1 && writes[0].expected_hash === 'empty'")
 
 
+def check_agent_flow(page):
+    page.set_viewport_size({"width": 1366, "height": 840})
+    page.emulate_media(color_scheme="light", reduced_motion="reduce")
+    page.goto("http://reader.test/index.html?kanban&review&projects&briefing&firstApproval&workspaceTest&agentFlow#personal")
+    nav = page.locator(".nav-sidebar")
+    expect(nav.locator(".al-open")).to_have_count(6)
+    expect(nav.locator(".nav-run")).to_contain_text("文档同步")
+    expect(nav.locator(".nav-run")).to_contain_text("待审批")
+    expect(nav.locator(".nav-activity")).to_contain_text("1 待处理 · 1 运行中")
+    portrait = nav.locator(".al-row").filter(has_text="构建验证").locator("button.ap-face")
+    portrait.press("Enter")
+    spotlight = page.locator(".ap-spotlight")
+    expect(spotlight).to_contain_text("65%")
+    expect(spotlight.locator(".sw-open")).to_contain_text("发布检查")
+    box = spotlight.bounding_box()
+    assert abs(box["x"] + box["width"]/2 - 683) < 2 and abs(box["y"] + box["height"]/2 - 420) < 2
+    expect(spotlight.locator("canvas")).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(spotlight).to_be_hidden()
+    expect(portrait).to_be_focused()
+    nav.locator(".al-open").first.press("ArrowDown")
+    expect(nav.locator(".al-open").nth(1)).to_be_focused()
+    nav.locator(".al-open").nth(1).press("Home")
+    expect(nav.locator(".al-open").first).to_be_focused()
+    nav.locator(".al-open").filter(has_text="构建验证").click()
+    expect(page.locator(".si-status")).to_contain_text("65%")
+    expect(page.locator(".si-title canvas")).not_to_be_attached()
+    expect(page.locator(".si-log")).to_contain_text("Linux 安装包已通过签名检查。")
+    expect(page.locator(".si-run")).to_contain_text("每周发布检查")
+    page.locator(".si-run").click()
+    expect(page.locator(".wf-run-item[data-active=true]")).to_contain_text("每周发布检查")
+    nav.locator("[data-nav=agents]").click()
+    nav.locator(".nav-run").click()
+    expect(page.locator(".wf-run-item[data-active=true]")).to_contain_text("文档同步")
+    nav.locator("[data-nav=agents]").click()
+    nav.locator(".al-open").filter(has_text="文档整理").click()
+    draft = page.locator(".si-compose textarea")
+    draft.fill("保留这条草稿")
+    expect(page.locator(".sw-open")).not_to_be_attached()
+    page.get_by_role("button", name="关联工作区", exact=True).click()
+    page.get_by_role("menuitem", name="发布检查").click()
+    expect(page.locator(".sw-open")).to_contain_text("发布检查")
+    assert page.evaluate("agentFlow.bindings") == [{"terminal":"devbox/t10","vault_root":"fixture-projects","group_id":"release"}]
+    expect(draft).to_have_value("保留这条草稿")
+    page.locator(".sw-open").click()
+    expect(page.locator(".group-tab[data-current=true]")).to_contain_text("发布检查")
+    expect(page.locator(".tw-strip").get_by_role("tab",selected=True)).to_contain_text("更新安装文档")
+    nav.locator("[data-nav=agents]").click()
+    nav.locator(".al-open").filter(has_text="文档整理").click()
+    expect(draft).to_have_value("保留这条草稿")
+    nav.get_by_role("combobox",name="按机器筛选").select_option("local")
+    expect(nav.locator(".al-open")).to_have_count(1)
+    expect(nav.locator(".al-open")).to_contain_text("索引检查")
+    page.evaluate("agentFlow.recent.splice(0)")
+    expect(nav.locator(".nav-run")).not_to_be_attached()
+    expect(nav.locator("[data-nav=workflows]")).to_have_text("工作流")
+
+    page.set_viewport_size({"width": 390, "height": 810})
+    page.goto("http://reader.test/index.html?view=mobile&kanban&review&projects&briefing&firstApproval&workspaceTest&agentFlow#personal")
+    build = page.locator(".mobile-row").filter(has_text="构建验证")
+    build.click()
+    detail = page.locator(".mobile-detail")
+    expect(detail.locator(".sw-task")).to_contain_text("检查安装包")
+    detail.locator(".mobile-compose textarea").fill("继续核对")
+    detail.locator(".sw-open").click()
+    expect(nav).to_have_attribute("data-collapsed", "true")
+    expect(page.locator(".tw-strip").get_by_role("tab", selected=True)).to_contain_text("检查安装包")
+    page.locator(".mobile-return").click()
+    build.click()
+    expect(detail.locator(".mobile-compose textarea")).to_have_value("继续核对")
+    detail.locator(".mdeck-run-link").click()
+    expect(page.locator(".wf-run-item[data-active=true]")).to_contain_text("每周发布检查")
+
+
 def check_task_workspace(page):
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto("http://reader.test/index.html?kanban&review&projects&briefing&firstApproval&workspaceTest#personal")
-    nav = page.locator(".nav-section")
+    nav = page.locator(".nav-sidebar")
+    expect(page.locator(".app")).to_have_attribute("data-mode","agents")
+    expect(nav.locator(".al-open")).to_have_count(5)
+    expect(nav.locator(".al-open[aria-current=true]")).to_contain_text("签名授权")
+    expect(page.locator(".si-status")).to_contain_text("待确认")
+    expect(page.locator(".sw-open")).to_contain_text("发布检查")
+    expect(page.locator(".sw-task")).to_have_text("验证签名构建")
+    page.locator(".sw-open").click()
+    expect(page.locator(".group-tab[data-current=true]")).to_contain_text("发布检查")
+    expect(page.locator(".tw-reader:visible")).to_contain_text("更新日志")
+    nav.get_by_role("button", name="项目与任务").click()
     expect(nav.get_by_role("button", name="项目与任务")).to_have_attribute("aria-current", "page")
     expect(nav.get_by_role("button", name="Agent 收件箱")).to_have_count(0)
     expect(nav.get_by_role("button", name="无限画布")).to_have_count(0)
     task = page.locator(".project-row").filter(has_text="验证签名构建")
     expect(task.locator(".project-agent")).to_contain_text("签名授权")
     expect(task.locator(".project-agent")).to_contain_text("钥匙串")
+    expect(page.locator(".project-board,.dx-tasks-pane,.ps-list")).to_have_count(0)
+    expect(page.locator(".project-group").first).to_contain_text("待处理")
+    group = page.locator(".project-group").first.locator("button[aria-expanded]").first
+    group.click()
+    expect(task).to_have_count(0)
+    group.click()
+    page.locator(".project-agents").get_by_role("button",name="全部会话").click()
     sessions = page.locator(".ps-list .ps-row")
     expect(sessions.filter(has_text="发布验证")).to_contain_text("未关联任务")
     expect(sessions.filter(has_text="签名授权")).to_contain_text("验证签名构建")
@@ -1178,6 +1323,7 @@ def check_task_workspace(page):
     expect(tabs.get_by_role("tab",selected=True)).to_contain_text("验证签名构建")
     nav.get_by_role("button", name="知识库").click()
     page.locator(".know-doc-open").filter(has_text="核对发布日程").click()
+    page.locator(".know-toolbar").get_by_role("button", name="打开笔记").click()
     expect(tabs.get_by_role("tab",selected=True)).to_contain_text("核对发布日程")
     expect(page.locator(".global-plot")).to_have_count(0)
     tabs.get_by_role("tab",selected=True).press("ArrowLeft")
@@ -1189,6 +1335,7 @@ def check_task_workspace(page):
     tabs.get_by_role("tab",selected=True).press("Delete")
     expect(tabs.get_by_role("tab",selected=True)).to_contain_text("核对发布日程")
     nav.get_by_role("button", name="项目与任务").click()
+    page.locator(".project-agents").get_by_role("button",name="全部会话").click()
     page.locator(".ps-row").filter(has_text="发布验证").locator(".ps-workspace").click()
     expect(tabs.get_by_role("tab",selected=True)).to_contain_text("发布验证")
     page.locator(".group-tab[data-group-id=default] .group-select").click()
@@ -1200,6 +1347,7 @@ def check_task_workspace(page):
     expect(page.locator(".global-plot")).to_have_count(0)
     # A tracked session without a Herdr group stays reachable alongside its own task.
     nav.get_by_role("button", name="项目与任务").click()
+    page.locator(".project-agents").get_by_role("button",name="全部会话").click()
     sessions.filter(has_text="文档整理").locator(".ps-workspace").click()
     expect(tabs.get_by_role("tab",selected=True)).to_contain_text("文档整理")
     expect(tabs).to_contain_text("更新安装文档")
@@ -1215,6 +1363,7 @@ def check_workspace_navigation(page):
     page.set_viewport_size({"width": 680, "height": 820})
     page.emulate_media(reduced_motion="reduce")
     page.goto("http://reader.test/index.html?kanban&projects&briefing&shell#personal")
+    page.locator("[data-nav=command]").click()
     machines = page.get_by_role("button", name="机器和会话")
     machines.click()
     expect(page.locator(".bot-rail").get_by_role("button", name="关闭")).to_be_focused()
@@ -1222,14 +1371,11 @@ def check_workspace_navigation(page):
     expect(machines).to_be_focused()
     page.set_viewport_size({"width": 1440, "height": 820})
     nav = page.locator(".nav-sidebar")
-    bot = nav.get_by_role("button", name="Personal Bot")
-    bot.press("Home")
-    expect(nav.get_by_role("button", name="项目与任务")).to_be_focused()
-    page.keyboard.press("Enter")
-    page.locator(".project-agents").get_by_role("button",name="全部会话").click()
-    sessions = page.locator(".agent-workspace")
-    # The event log is also reachable away from the canvas toolbar.
-    more = sessions.locator(".ai-heading").get_by_role("button", name="更多操作")
+    nav.get_by_role("button", name="工作流").press("Home")
+    expect(nav.locator("[data-nav=agents]")).to_be_focused()
+    sessions = nav.locator(".al-section")
+    nav.locator("[data-nav=agents]").click()
+    more = sessions.get_by_role("button", name="会话操作")
     more.click()
     page.get_by_role("menuitem", name="事件日志").click()
     log = page.get_by_role("dialog", name="Herdr 收件箱")
@@ -1240,18 +1386,18 @@ def check_workspace_navigation(page):
     expect(log).to_be_hidden()
     expect(more).to_be_focused()
     page.set_viewport_size({"width": 1440, "height": 820})
-    sessions.locator(".context-index button").filter(has_text="运行中").click()
-    expect(sessions.locator(".ai-row")).to_have_count(1)
-    sessions.locator(".ai-open").click()
-    detail = sessions.locator(".workspace-inspector")
-    expect(detail).to_be_visible()
-    expect(sessions.locator(".ai-board")).to_be_visible()
-    detail.get_by_role("button", name="展开面板").click()
-    expect(sessions.locator(".ai-board")).to_be_hidden()
-    detail.get_by_role("button", name="还原大小").click()
-    detail.press("Escape")
-    expect(detail).not_to_be_attached()
-    expect(sessions.locator(".ai-open")).to_be_focused()
+    sessions.get_by_role("combobox",name="会话状态").select_option("working")
+    expect(sessions.locator(".al-row")).to_have_count(1)
+    sessions.locator(".al-open").click()
+    expect(page.locator(".session-inspector")).to_be_visible()
+    expect(page.locator(".si-status")).to_contain_text("运行中")
+    expect(page.locator(".si-title canvas")).not_to_be_attached()
+    sessions.get_by_role("combobox",name="会话状态").select_option("")
+    sessions.locator(".al-open").first.press("ArrowDown")
+    expect(sessions.locator(".al-open").nth(1)).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator(".si-name")).to_contain_text("验证安装包")
+    expect(page.locator(".si-status")).to_contain_text("已完成")
     nav.get_by_role("button", name="工作区", exact=True).click()
     page.locator(".tw-heading").get_by_role("button", name="无限画布").click()
     expect(page.locator(".canvas-more")).to_have_attribute("aria-expanded", "false")
@@ -1265,14 +1411,14 @@ def check_workspace_navigation(page):
     expect(page.locator(".canvas-tools")).to_be_hidden()
     nav.get_by_role("button", name="知识库").click()
     note = page.locator(".know-doc-row").filter(has_text="Kubernetes 读书笔记")
-    note.get_by_role("button", name="预览").click()
+    note.locator(".know-doc-open").click()
     expect(page.locator(".knowledge-preview .reading")).to_contain_text("Kubernetes 读书笔记")
     expect(note).to_be_visible()
     page.set_viewport_size({"width": 680, "height": 820})
     expect(page.locator(".knowledge-preview")).to_be_visible()
     expect(note).to_be_hidden()
-    page.locator(".workspace-inspector").press("Escape")
-    expect(note.get_by_role("button", name="预览")).to_be_focused()
+    page.locator(".know-reader").press("Escape")
+    expect(note.locator(".know-doc-open")).to_be_focused()
     page.set_viewport_size({"width": 1440, "height": 820})
     nav.get_by_role("button", name="工作流").click()
     search = page.get_by_role("searchbox", name="搜索工作流")
@@ -1291,6 +1437,7 @@ def check_workspace_navigation(page):
     expect(tabs.get_by_role("tab", name="运行")).to_have_attribute("aria-selected", "true")
     page.goto("http://reader.test/index.html?kanban&review&projects&briefing#personal")
     nav.get_by_role("button", name="项目与任务").click()
+    page.locator(".project-main").get_by_role("radio", name="看板").click()
     board = page.locator(".project-board")
     task = board.locator(".project-row").filter(has_text="检查更新日志")
     blocked = board.locator(".project-row").filter(has_text="发布安装包")
@@ -1315,7 +1462,7 @@ def check_shell(page):
     page.goto("http://reader.test/index.html?kanban&projects&briefing&shell#personal")
 
     def navigate(name):
-        item = page.locator(".nav-sidebar").get_by_role("button", name=name).first
+        item = page.locator(".nav-sidebar").get_by_role("button", name="项目与任务" if name == "项目" else name, exact=True).first
         item.click()
         expect(item).to_have_attribute("aria-current", "page")
         return item
@@ -1327,7 +1474,10 @@ def check_shell(page):
         item = page.locator(selector).first
         expect(item).to_be_visible()
         box = item.bounding_box()
-        assert box["width"] == 820 and 44 <= box["height"] <= 48, (selector, box)
+        if selector == ".know-doc-row":
+            assert 220 <= box["width"] < 360 and 52 <= box["height"] <= 70, box
+        else:
+            assert box["width"] == 820 and 44 <= box["height"] <= 48, (selector, box)
         return item
 
     def heading(title):
@@ -1337,7 +1487,10 @@ def check_shell(page):
         expect(h1).to_have_css("font-size", "26px")
         expect(h1).to_have_css("font-weight", "600")
         expect(header).to_have_css("border-bottom-width", "0px")
-        assert header.bounding_box()["width"] == 820
+        if title == "知识库":
+            assert 240 <= header.bounding_box()["width"] <= 354
+        else:
+            assert header.bounding_box()["width"] == 820
         assert 44 <= header.bounding_box()["y"] - shell.bounding_box()["y"] <= 56
 
     def mono(item):
@@ -1348,7 +1501,7 @@ def check_shell(page):
     def path_label(selector):
         path = page.locator(selector).first
         mono(path)
-        expect(path).to_have_text("projects/…/unifyQuery/00.esMappingCache.md")
+        expect(path).to_have_text(re.compile(r"…/(unifyQuery/)?00.esMappingCache.md$"))
         expect(path).to_have_attribute("title", "projects/company/tencent/datalink/unifyQuery/00.esMappingCache.md")
         expect(path).to_have_css("white-space", "nowrap")
         assert path.evaluate("el => el.scrollWidth <= el.clientWidth")
@@ -1357,16 +1510,16 @@ def check_shell(page):
     navigate("Personal Bot")
     expect(shell).to_have_css("margin", "8px 8px 8px 0px")
     expect(shell).to_have_css("border-radius", "12px")
-    expect(shell).to_have_css("border-top", "1px solid rgba(255, 255, 255, 0.06)")
-    assert shell.evaluate("el => getComputedStyle(el).boxShadow.includes('0px 8px 24px')")
-    expect(page.locator(".nav-sidebar")).to_have_css("background-color", "rgb(13, 13, 15)")
-    expect(page.locator(".mw-bar")).to_have_css("background-color", "rgb(21, 21, 24)")
+    expect(shell).to_have_css("border-top", "1px solid rgb(57, 59, 64)")
+    assert shell.evaluate("el => getComputedStyle(el).boxShadow.includes('inset')")
+    expect(page.locator(".nav-sidebar")).to_have_css("background-color", "rgb(29, 30, 32)")
+    expect(page.locator(".mw-bar")).to_have_css("background-color", "rgb(34, 35, 37)")
     expect(page.locator(".mw-bar")).to_have_css("height", "52px")
     mono(page.locator(".mw-switch span"))
     mono(page.locator(".bot-engine"))
     mono(page.locator(".nav-connection"))
     expect(page.locator(".nav-connection")).to_have_accessible_name("main · 1 MCP")
-    expect(page.locator(".nav-sidebar")).to_have_css("width", "78px")
+    expect(page.locator(".nav-sidebar")).to_have_css("width", "68px")
     rail_toggle = page.get_by_role("button", name="机器和会话")
     if rail_toggle.get_attribute("aria-expanded") == "false":
         rail_toggle.click()
@@ -1385,64 +1538,60 @@ def check_shell(page):
     page.keyboard.press("Escape")
     expect(more).to_be_focused()
 
-    inbox = navigate("项目")
-    expect(inbox).to_have_css("outline-style", "none")
-    expect(inbox).to_have_css("box-shadow", "none")
-    expect(inbox).to_have_css("background-color", "rgb(241, 241, 243)")
-    expect(inbox).to_have_css("font-weight", "500")
-    assert inbox.evaluate("""el => {
-        const mark = getComputedStyle(el,'::before')
+    page.get_by_role("button", name="展开导航栏").click()
+    expect(page.locator(".nav-session-panel")).to_be_visible()
+    page.get_by_role("button", name="收起导航栏").click()
+    expect(page.locator(".nav-session-panel")).to_be_hidden()
+    navigate("Agent 会话")
+    sidebar = page.locator(".al-section")
+    active = sidebar.locator(".al-open[aria-current=true]")
+    expect(active).to_contain_text("核对索引映射")
+    assert active.evaluate("""el => {
+        const mark = getComputedStyle(el.parentElement,'::before')
         return [mark.width,mark.height,mark.backgroundColor]
-    }""") == ["2px", "14px", "rgb(224, 90, 71)"]
-    page.keyboard.press("Tab")
-    assert page.locator(".nav-item:focus-visible").evaluate("""e => {
+    }""") == ["2px", "14px", "rgb(135, 172, 255)"]
+    active.press("ArrowDown")
+    assert sidebar.locator(".al-open:focus-visible").evaluate("""e => {
         const shadow = getComputedStyle(e).boxShadow
-        return shadow.includes('inset') && shadow.includes('0px 1px')
+        return shadow.includes('inset') && shadow.includes('0px 2px')
     }""")
-    page.locator(".project-agents").get_by_role("button",name="全部会话").click()
-    bar = page.locator(".ai-heading")
-    expect(page.locator(".ai-content")).to_have_attribute("data-list", "false")
-    assert bar.bounding_box()["x"] == page.locator(".ai-board").bounding_box()["x"]
-    bar.get_by_role("radio", name="列表").click()
-    heading("全部会话")
-    assert bar.locator(".ui-seg-mark").evaluate("el => getComputedStyle(el).boxShadow.includes('inset')")
-    assert bar.locator(".mw-primary").evaluate("el => getComputedStyle(el).boxShadow.includes('inset')")
-    expect(page.locator(".ai-lane")).to_have_count(2)
-    expect(page.locator(".ai-row .agent-running")).to_have_count(1)
-    expect(page.locator(".ai-row .agent-running")).to_have_css("background-color", "rgb(224, 90, 71)")
-    path_label(".ai-open .ui-path")
-    assert len(set(page.locator(".ai-row").evaluate_all("rows => rows.map(e=>e.offsetHeight)"))) == 1
-    count = page.locator(".ai-lane > header span")
-    expect(count).to_have_text(["1", "19"])
-    mono(count.first)
-    assert count.first.bounding_box()["x"] - page.locator(".ai-lane").first.bounding_box()["x"] < 90
-    item = row(".ai-row")
-    expect(item).to_have_css("border-bottom-width", "0px")
+    expect(sidebar.locator(".agent-running")).to_have_count(1)
+    expect(sidebar.locator(".agent-running")).to_have_css("background-color", "rgb(135, 172, 255)")
+    expect(sidebar.locator(".al-open")).to_have_count(20)
+    mono(active.locator("code"))
+    expect(page.locator(".si-links > code")).to_have_attribute("title", "projects/company/tencent/datalink/unifyQuery/00.esMappingCache.md")
+    assert len(set(sidebar.locator(".al-row").evaluate_all("rows=>rows.map(e=>e.offsetHeight)"))) == 1
+    item = sidebar.locator(".al-open").nth(1)
+    expect(item).to_have_css("border-bottom-width","0px")
     item.hover()
-    expect(item).to_have_css("background-color", "rgba(255, 255, 255, 0.03)")
+    expect(item.locator("..")).to_have_css("background-color","rgb(50, 53, 58)")
     page.mouse.move(0, 0)
-    assert page.locator(".ai-content").evaluate("""e => e.scrollHeight > e.clientHeight &&
-        getComputedStyle(e, '::-webkit-scrollbar').width === '6px' &&
-        getComputedStyle(e, '::-webkit-scrollbar-button').display === 'none' &&
-        getComputedStyle(e, '::-webkit-scrollbar-thumb').backgroundColor === 'rgba(255, 255, 255, 0.12)'""")
-    bar.get_by_role("radio", name="列表").press("ArrowLeft")
-    expect(page.locator(".ai-content")).to_have_attribute("data-list", "false")
-    page.keyboard.press("ArrowRight")
-    expect(page.locator(".ai-content")).to_have_attribute("data-list", "true")
-    bar.get_by_role("button", name="更多操作").press("ArrowUp")
+    assert page.locator(".al-list").evaluate("e=>e.scrollHeight > e.clientHeight")
+    machine = sidebar.get_by_role("combobox",name="按机器筛选")
+    machine.select_option("vm-0-8-ubuntu")
+    expect(sidebar.locator(".al-open")).to_have_count(10)
+    expect(sidebar.locator(".al-open").first).to_contain_text("vm-0-8-ubuntu")
+    machine.select_option("")
+    sidebar.get_by_role("button", name="会话操作").press("ArrowUp")
     expect(page.get_by_role("menuitem", name="事件日志")).to_be_visible()
     expect(page.get_by_role("menuitem", name="批量删除")).to_be_focused()
     page.keyboard.press("Enter")
-    expect(item.get_by_role("checkbox")).to_be_visible()
-    page.locator(".ai-filters").get_by_role("button", name="取消").click()
-    page.get_by_role("searchbox", name="搜索会话").fill("无匹配")
-    expect(page.locator(".ai-lane")).to_have_count(0)
-    expect(page.locator(".ai-content [role=status]")).to_have_text("没有匹配的会话")
+    expect(sidebar.get_by_role("checkbox").first).to_be_visible()
+    sidebar.get_by_role("button", name="取消").click()
+    search = sidebar.get_by_role("searchbox", name="搜索会话")
+    search.fill("无匹配")
+    expect(sidebar.locator(".al-row")).to_have_count(0)
+    expect(sidebar.locator("[role=status]")).to_have_text("没有匹配的会话")
+    search.clear()
+    sidebar.get_by_role("button", name="新建 Agent").click()
+    expect(page.locator(".aw-launch")).to_be_visible()
+    assert page.locator(".aw-launch .ui-seg-mark").evaluate("el => getComputedStyle(el).boxShadow.includes('inset')")
+    assert page.locator(".aw-launch [type=submit]").evaluate("el => getComputedStyle(el).boxShadow.includes('inset')")
 
     navigate("设置")
     for name in ("appearance", "agent"):
         tab(name).click()
-        expect(tab(name)).to_have_css("background-color", "rgba(255, 255, 255, 0.07)")
+        expect(tab(name)).to_have_css("background-color", "rgb(65, 78, 100)")
         segment = page.locator(".settings-body .ui-seg").first
         assert segment.bounding_box()["width"] < 360
         expect(segment.get_by_role("radio").first).to_have_css("padding", "6px 14px")
@@ -1454,9 +1603,9 @@ def check_shell(page):
     navigate("工作流")
     switch = page.locator(".wf-switch input")
     expect(switch).to_be_checked()
-    assert switch.evaluate("e => getComputedStyle(e,'::after').backgroundColor") == "rgb(224, 90, 71)"
+    assert switch.evaluate("e => getComputedStyle(e,'::after').backgroundColor") == "rgb(135, 172, 255)"
     switch.uncheck()
-    assert switch.evaluate("e => getComputedStyle(e,'::after').backgroundColor") != "rgb(224, 90, 71)"
+    assert switch.evaluate("e => getComputedStyle(e,'::after').backgroundColor") != "rgb(135, 172, 255)"
     switch.check()
     mono(page.locator(".wf-cron-adv-toggle code"))
     for width in (760, 680):
@@ -1464,12 +1613,18 @@ def check_shell(page):
         assert page.locator(".wf-head").evaluate("e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight")
         assert page.locator(".wf-main").bounding_box()["width"] >= 480
     page.set_viewport_size({"width": 1440, "height": 820})
+    # Leaving the designer for an agent must preserve an unsaved workflow on cancel.
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    page.locator(".nav-sidebar [data-nav=agents]").click()
+    expect(switch).to_be_checked()
+    page.once("dialog", lambda dialog: dialog.accept())
     navigate("项目")
+    page.locator(".project-main").get_by_role("radio",name="看板").click()
     assert page.locator(".editorial-header").bounding_box()["x"] == page.locator(".project-board").bounding_box()["x"]
     expect(page.locator(".project-board .work-lane")).to_have_count(4)
     expect(page.locator(".project-index")).to_be_visible()
     page.locator(".project-main").get_by_role("radio", name="列表").click()
-    heading("项目总览")
+    heading("任务清单")
     project = row(".project-row")
     actions = project.locator(".row-actions")
     expect(actions).to_have_css("opacity", "0")
@@ -1494,28 +1649,26 @@ def check_shell(page):
     row(".know-doc-row")
     path_label(".know-doc-path[title^=projects]")
     assert len(set(page.locator(".know-doc-row").evaluate_all("rows => rows.map(e=>e.offsetHeight)"))) == 1
-    page.get_by_role("radio", name="目录与视图").press("ArrowRight")
-    expect(page.locator(".schema-workspace .schema-graph-split")).to_be_visible()
-    expect(page.get_by_role("radio", name="Schema 结构")).to_be_focused()
-    page.get_by_role("radio", name="Schema 结构").press("ArrowLeft")
-    split = page.locator(".ui-split-handle")
-    expect(split).to_be_empty()
-    assert split.evaluate("e => getComputedStyle(e, '::after').width") == "1px"
-    page.set_viewport_size({"width": 680, "height": 820})
-    expect(split).to_have_attribute("aria-orientation", "horizontal")
-    narrow_heading = page.locator(".editorial-header").bounding_box()
-    assert 44 <= narrow_heading["y"] - shell.bounding_box()["y"] <= 56
-    assert narrow_heading["y"] + narrow_heading["height"] <= page.locator(".know-sidebar").bounding_box()["y"]
-    split.press("ArrowDown")
-    expect(split).to_have_attribute("aria-valuenow", "25")
-    split.press("ArrowUp")
-    expect(split).to_have_attribute("aria-valuenow", "20")
-    page.get_by_role("radio", name="目录与视图").press("ArrowRight")
-    expect(page.locator(".schema-workspace .schema-graph-split")).to_be_visible()
-    assert page.locator(".schema-workspace-head").evaluate("el=>el.scrollWidth <= el.clientWidth")
-    page.get_by_role("radio", name="Schema 结构").press("ArrowLeft")
-    assert page.locator(".ui-split-pane").evaluate_all("panes => panes.every(e => e.scrollWidth <= e.clientWidth)")
-    expect(page.locator(".know-doc-path[title^=projects]")).to_have_text("…/00.esMappingCache.md")
+    page.get_by_role("button", name="目录与视图").click()
+    expect(page.locator(".know-tree")).to_be_visible()
+    page.get_by_role("button", name="目录与视图").click()
+    expect(page.locator(".know-tree")).to_be_hidden()
+    for width in (1440, 680):
+        page.set_viewport_size({"width":width,"height":820})
+        page.get_by_role("button", name="Schema 结构").press("Enter")
+        expect(page.locator(".schema-workspace .schema-graph-split")).to_be_visible()
+        assert page.locator(".schema-workspace-head").evaluate("el=>el.scrollWidth <= el.clientWidth")
+        page.locator(".schema-close-btn").click()
+    first = page.locator(".know-doc-open").first
+    first.press("ArrowDown")
+    second = page.locator(".know-doc-open").nth(1)
+    expect(second).to_be_focused()
+    second.press("Enter")
+    expect(page.locator(".know-reader")).to_be_visible()
+    expect(page.locator(".know-sidebar")).to_be_hidden()
+    page.locator(".know-back").click()
+    expect(second).to_be_focused()
+    assert page.locator(".know-sidebar").evaluate("e => e.scrollWidth <= e.clientWidth")
 
     page.set_viewport_size({"width": 1440, "height": 820})
     navigate("工作区")
@@ -1561,18 +1714,20 @@ def check_shell(page):
     assert page.locator(".map-area").bounding_box()["width"] >= 320
     check_reading()
     page.emulate_media(color_scheme="light")
-    expect(page.locator(".nav-sidebar")).to_have_css("background-color", "rgb(239, 239, 240)")
-    expect(page.locator(".global-plot")).to_have_css("background-color", "rgb(252, 252, 252)")
+    expect(page.locator(".nav-sidebar")).to_have_css("background-color", "rgb(233, 237, 244)")
+    expect(page.locator(".global-plot")).to_have_css("background-color", "rgb(255, 255, 255)")
     assert drawer.evaluate("el => getComputedStyle(el).backgroundColor !== getComputedStyle(document.querySelector('.nav-sidebar')).backgroundColor")
-    for mode, title in [("Agent", "全部会话"), ("项目", "项目总览"), ("知识库", "知识库")]:
-        item = navigate("项目" if mode == "Agent" else mode)
-        if mode == "Agent":
-            page.locator(".project-agents").get_by_role("button",name="全部会话").click()
-        if mode in ("Agent", "项目"):
+    navigate("Agent 会话")
+    page.locator(".al-open").first.click()
+    expect(page.locator(".session-inspector")).to_be_visible()
+    for mode, title in [("项目", "任务清单"), ("知识库", "知识库")]:
+        item = navigate(mode)
+        if mode == "项目":
             page.get_by_role("radio", name="列表", exact=True).click()
         heading(title)
-        assert item.evaluate("el => getComputedStyle(el,'::before').backgroundColor") == "rgb(201, 74, 56)"
+        assert item.evaluate("el => getComputedStyle(el,'::before').backgroundColor") == "rgb(52, 100, 210)"
     page.locator(".know-doc-open").filter(has_text="Kubernetes 读书笔记").click()
+    page.locator(".know-toolbar").get_by_role("button", name="打开笔记").click()
     navigate("Personal Bot")
     expect(chip.locator("code")).to_have_text("Kubernetes in Action, Second Edition — Chapter 12.md")
     expect(chip.locator("svg")).to_have_count(2)
@@ -1592,7 +1747,8 @@ def check_personal(page):
     expect(page.locator(".status-bar, .nav-section svg, .mw-avatar")).to_have_count(0)
     composer = page.locator(".personal-composer")
     expect(composer.locator("textarea")).to_have_attribute("placeholder", "发消息...")
-    expect(composer.locator(".personal-toolbar button:visible")).to_have_count(3)
+    expect(composer.locator(".personal-toolbar button:visible")).to_have_count(4)
+    expect(composer.get_by_role("button", name="添加图片")).to_be_visible()
     composer.locator(".personal-add").click()
     expect(composer.get_by_role("menu")).to_be_visible()
     page.keyboard.press("Escape")
@@ -2130,7 +2286,7 @@ def check(page, url):
     assert page.locator(".pdf-primary").evaluate("e => parseFloat(getComputedStyle(e).paddingInline) >= 8")
     expect(page.locator(".pdf-window")).to_have_css("border-radius", "8px")
     expect(page.locator(".pdf-window")).not_to_have_css("box-shadow", "none")
-    for theme, mat in [("dark", "rgb(32, 32, 35)"), ("light", "rgb(231, 231, 234)")]:
+    for theme, mat in [("dark", "rgb(27, 28, 31)"), ("light", "rgb(230, 235, 242)")]:
         page.evaluate("theme => document.documentElement.dataset.theme = theme", theme)
         expect(page.locator(".pdf-primary")).to_have_css("background-color", mat)
         page.wait_for_function("dark => window.pdfDark === dark", arg=theme == "dark")
@@ -2662,6 +2818,7 @@ def check(page, url):
     check_workspace_navigation(page)
     check_web_layout(page)
     check_task_workspace(page)
+    check_agent_flow(page)
     assert not errors, errors
 
 
@@ -2714,6 +2871,8 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
     browser = playwright.chromium.launch()
     def open_page(*, touch=False):
         page = browser.new_page(locale="zh-CN", has_touch=touch)
+        page.route("http://reader.test/assets/agent-portraits.webp",
+               lambda route: route.fulfill(path=Path(__file__).resolve().parents[2] / "art/agent-portraits.webp", content_type="image/webp"))
         page.route("http://reader.test/assets/wuwei.svg",
                lambda route: route.fulfill(path=Path(__file__).resolve().parents[2] / "wuwei.svg", content_type="image/svg+xml"))
         # The card fetches the runtime before the simulated iframe opens the document.
@@ -2732,5 +2891,12 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
     touch.goto("http://reader.test/index.html?kanban&projects&briefing&shell#personal")
     touch.get_by_role("button", name="项目与任务", exact=True).tap()
     expect(touch.locator(".project-row .row-actions").first).to_have_css("opacity", "1")
+    touch.locator("[data-nav=agents]").tap()
+    touch.locator(".al-row button.ap-face").first.tap()
+    expect(touch.locator(".ap-spotlight")).to_be_visible()
+    touch.locator(".ap-hero button").tap()
+    touch.locator(".ap-spotlight").get_by_role("button",name="关闭").tap()
+    expect(touch.locator(".ap-spotlight")).not_to_be_attached()
+    check_touch_images(open_page(touch=True))
     browser.close()
     print("Browser checks passed")

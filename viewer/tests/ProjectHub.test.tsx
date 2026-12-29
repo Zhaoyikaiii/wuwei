@@ -39,7 +39,7 @@ async function open(vault='first') {
   await click('项目总览')
 }
 beforeEach(() => {
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   setLanguage('zh-CN')
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
   root = createRoot(document.body.appendChild(document.createElement('div')))

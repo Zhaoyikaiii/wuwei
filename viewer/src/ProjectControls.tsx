@@ -11,6 +11,7 @@ export type ProjectTab = '任务清单' | '任务提醒' | '拆解目标' | '批
 type Controls = {
   overview: ReactNode
   taskPaths?: Map<InboxRow, string>
+  taskTitle?: (path: string) => string | undefined
   log: TaskLog; managed: Set<string>; count: number; tab?: ProjectTab
   show: (tab: ProjectTab) => void
   later: (path: string, until?: number) => void

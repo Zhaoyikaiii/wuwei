@@ -43,6 +43,8 @@ func (h *libraryHost) personalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/personal/topic", h.personalTopic)
 	mux.HandleFunc("GET /api/personal/chat", h.personalChatHistory)
 	mux.HandleFunc("DELETE /api/personal/chat", h.personalChatHistory)
+	mux.HandleFunc("POST /api/personal/session-images", h.sessionImages)
+	mux.HandleFunc("POST /api/personal/chat-images", h.withPersonal(h.personalChat))
 	mux.HandleFunc("POST /api/personal/chat", h.withPersonal(h.personalChat))
 	mux.HandleFunc("POST /api/personal/run-skill", h.withPersonal(h.personalRunSkill))
 	mux.HandleFunc("POST /api/personal/sync", h.personalSync)

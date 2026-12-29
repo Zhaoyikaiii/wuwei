@@ -21,7 +21,7 @@ export function Appearance() {
             {id: 'dark', label: tr('深色')},
           ]}
         />
-        <label className="language-select">{tr('配色方案')}
+        <label className="language-select">{tr('语法高亮配色')}
           <select value={palette} onChange={e => setPalette(parsePalette(e.target.value))}>
             {Object.entries(palettes).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>

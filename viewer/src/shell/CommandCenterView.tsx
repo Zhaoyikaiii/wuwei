@@ -7,7 +7,7 @@ import {inboxKey, type InboxRow} from '../inboxModel'
 import {sessionOffline, useBotMachine} from '../machineBot'
 import {useDismissedSessions} from './dismissedSessions'
 import {Glyph, hostLabel, MachineWorkspace} from './MachineBar'
-import {sessionBadge} from './SessionInspector'
+import {sessionBadge} from './agentFeed'
 
 type Props = {
   assistant: (tools: ReactNode) => ReactNode

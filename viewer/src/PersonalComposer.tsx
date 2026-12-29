@@ -1,3 +1,4 @@
+import {useChatImages, type ImageEdit} from './ChatImages'
 import {modelsFor, useBotMachine} from './machineBot'
 import {useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject} from 'react'
 import {matchSkills, PersonalSkills, skillLabel, skillPrefix, SkillTitle} from './PersonalSkills'
@@ -15,6 +16,8 @@ type Props = {
   composer: RefObject<HTMLTextAreaElement | null>
   voice: ReturnType<typeof usePersonalDictation>
   text: string
+  images?: string[]
+  onImages?: ImageEdit
   change: (text: string) => void
   send: (message: string, skill?: PersonalSkill, target?: PersonalChatAgent) => void
   openSettings: (section: SettingsSection) => void
@@ -26,7 +29,7 @@ type Props = {
   children: ReactNode
 }
 
-export function PersonalComposer({composer, voice, text, change, send, openSettings, historyAction, stop,
+export function PersonalComposer({images, onImages, composer, voice, text, change, send, openSettings, historyAction, stop,
   chat, config, disabled, children}: Props) {
   const {host} = useBotMachine()
   const menuID = useId()
@@ -51,6 +54,8 @@ export function PersonalComposer({composer, voice, text, change, send, openSetti
   const roster = useSessionList(host.online && sessionMode, search ?? mention?.key ?? '', host.id)
   const inline = mention && !mention.editing ? roster.sessions.find(a => a.id === mention.key) : undefined
   const bar = useExecutionBar(inline)
+  const photos = useChatImages(images, !target || images?.length ? onImages : undefined, disabled || !!preview)
+  const hasInput = (!!text.trim() || !!images?.length) && !photos.loading
   // A complete typed address is a selection too. Do not resolve it again
   // against a newer roster while the user continues writing the message.
   useLayoutEffect(() => {
@@ -186,7 +191,9 @@ export function PersonalComposer({composer, voice, text, change, send, openSetti
 
   function submit() {
     if (preview) return voice.finish()
-    const message = text.trim()
+    if (photos.loading) return
+    if (images?.length && (parsed || mention || target)) return setFeedback(tr('请在普通对话或 Agent 会话中发送图片'))
+    const message = text.trim() || (images?.length ? tr('请查看图片') : '')
     if (mention?.input && !mention.editing && roster.loading) {
       setWaiting(text)
       return
@@ -328,7 +335,7 @@ export function PersonalComposer({composer, voice, text, change, send, openSetti
   }
 
   const direct = !!(target || inline)
-  const actions: MenuAction[] = []
+  const actions: MenuAction[] = photos.camera ? [photos.camera] : []
   if (!skill && !target && !text) actions.push({label: tr('对话指令'), run: () => { edit('/'); composer.current?.focus() }})
   if (!skill && !target && !inline) actions.push({label: tr('选择技能'), run: showSkills})
   if (!skill && !direct) actions.push({label: tr('选择 Herdr 会话'), disabled: !host.online, run: showSessions})
@@ -349,7 +356,7 @@ export function PersonalComposer({composer, voice, text, change, send, openSetti
         <Icon name="close" />
       </button>
     </div>}
-    <form className="personal-composer" onSubmit={e => { e.preventDefault(); submit() }}
+    <form {...photos.events} className="personal-composer" onSubmit={e => { e.preventDefault(); submit() }}
     onBlur={e => {
       if (!e.currentTarget.contains(e.relatedTarget)) {
         setSearch(undefined)
@@ -392,6 +399,7 @@ export function PersonalComposer({composer, voice, text, change, send, openSetti
       {!choices.length && <p role="status">{unknown}</p>}
     </div>}
     {!open && (waiting || feedback || hint) && <p className="personal-command-hint" role="status">{waiting ? unknown : feedback || hint}</p>}
+    {photos.strip}
     <textarea ref={composer} rows={1} aria-label={tr('输入消息')} placeholder={tr('发消息...')}
       aria-description={preview ? tr('Enter 完成，Esc 取消') : tr('Enter 发送，Shift + Enter 换行')}
       readOnly={!!preview} value={preview?.text ?? text}
@@ -408,6 +416,7 @@ export function PersonalComposer({composer, voice, text, change, send, openSetti
       <button type="button" className="primary-button" onClick={voice.finish} disabled={preview.phase === 'finishing'}>{tr('完成听写')}</button>
     </div> : <div className="personal-toolbar">
       <DropdownMenu label={tr('添加')} button={{className: 'personal-add', children: '+'}} actions={actions} />
+      {photos.button}
       {direct ? <span className="personal-direct-mode">{tr('仅发送正文，不附带笔记和选文')}</span> :
         !mention && <button type="button" className="bot-engine" title={tr('选择模型')} onClick={() => openSettings('model')}>
           <span>{engine.model || engine.provider}</span><Icon name="down" />
@@ -415,7 +424,7 @@ export function PersonalComposer({composer, voice, text, change, send, openSetti
       {chat.state === 'working' && <button type="button" className="personal-stop" aria-label={stopLabel} title={stopLabel} onClick={stop}>
         <Icon name={chat.error ? 'refresh' : 'stop'} />
       </button>}
-      {(chat.state !== 'working' || !!text.trim()) && <button className="personal-send" aria-label={tr('发送')} title={tr('发送')} disabled={disabled || bar.blocked || !text.trim()}>
+      {(chat.state !== 'working' || hasInput) && <button className="personal-send" aria-label={tr('发送')} title={tr('发送')} disabled={disabled || bar.blocked || !hasInput}>
         <Icon name="arrowUp" />
       </button>}
     </div>}

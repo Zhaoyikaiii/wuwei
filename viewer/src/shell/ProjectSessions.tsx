@@ -10,7 +10,7 @@ import {useExecution} from '../PersonalExecution'
 import type {Walk} from '../useWalk'
 import type {Board} from '../WalkLayer'
 import {useDismissedSessions} from './dismissedSessions'
-import {sessionBadge} from './SessionInspector'
+import {sessionBadge} from './agentFeed'
 import type {BoardTracking} from '../api'
 import type {WorkItem} from '../projectTasks'
 import {useProjects} from '../ProjectControls'
@@ -51,7 +51,7 @@ export function sessionGroup(row: InboxRow, walk: Walk) {
 
 export function taskGroup(walk: Walk, path: string) {
   return walk.group.walk.items.some(c => c.path === path) ? walk.group
-    : walk.groups.find(g => g.walk.items.some(c => c.path === path)) ?? walk.group
+    : walk.groups.find(g => g.walk.items.some(c => c.path === path))
 }
 
 function activity(row: InboxRow) {
@@ -90,7 +90,6 @@ export function ProjectSessions({rows, tasks, space, inspect, stale, pending, se
   const visible = rows.filter(r => belongsHere(r) && !dismissed.has(inboxKey(r.terminal)) && (!scoped || tasks.has(r)) &&
     [terminalName(r.terminal), r.terminal.address, r.terminal.machine, r.message, sessionGroup(r, space.walk)?.name, ...tasks.get(r) ?? []]
       .join(' ').toLowerCase().includes(needle))
-  if (!visible.length && (needle || scoped) && !stale) return null
   return <section className="ps-list" aria-label={tr('Herdr 会话')}>
     <style>{styles}</style>
     <div className="ps-heading">
@@ -98,7 +97,7 @@ export function ProjectSessions({rows, tasks, space, inspect, stale, pending, se
       <span className="ui-meta">{visible.length}</span>
     </div>
     {stale ? <p role="alert">{tr('无法读取 Herdr 终端')}</p> : pending ? <p role="status">{tr('正在读取终端…')}</p> :
-      !visible.length && <p>{tr('暂无 Herdr 会话')}</p>}
+      !visible.length && <p role="status">{needle || scoped ? tr('没有匹配的会话') : tr('暂无 Herdr 会话')}</p>}
     {visible.slice(0, expanded ? undefined : 5).map(r => {
       const t = r.terminal, path = taskPaths?.get(r)
       const group = sessionGroup(r, space.walk) ?? (path && !t.group_id ? taskGroup(space.walk, path) : undefined)
@@ -109,6 +108,8 @@ export function ProjectSessions({rows, tasks, space, inspect, stale, pending, se
           <span className="ps-action">{activity(r) || <code>{t.machine || tr('本机')}</code>}</span>
           <ProjectStatus row={r} stale={stale}/>
         </button>
+        {!group && path && !t.group_id && <button type="button" className="ps-workspace"
+          onClick={() => space.enter(space.walk.group.id, path, r)}>{tr('进入工作区')} ↗</button>}
         {group && <button type="button" className="ps-workspace" title={groupLabel(group)}
           onClick={() => space.enter(group.id, path, r)}>{groupLabel(group)} ↗</button>}
       </div>
@@ -120,17 +121,19 @@ export function ProjectSessions({rows, tasks, space, inspect, stale, pending, se
 
 const styles = `
 .project-hub[data-board=true] .ps-list { max-width:none }
-.ps-list { margin-top:var(--aui-space); padding-bottom:var(--aui-gutter) }
+.ps-list { margin-top:var(--aui-gutter); padding-bottom:var(--aui-gutter) }
 .ps-heading,.ps-row { display:flex; align-items:center; gap:10px; min-width:0 }
-.ps-heading { margin-bottom:10px }
-.ps-heading h2 { font-size:var(--aui-text-base); font-weight:500 }
+.ps-heading { margin-bottom:8px; padding-bottom:8px; }
+.ps-heading h2 { font-size:var(--aui-text-sm); font-weight:500; color:var(--aui-ink) }
 .ps-row { padding:0 8px; border-radius:var(--aui-radius) }
+.ps-row + .ps-row { margin-top:6px }
 .ps-row:is(:hover,:focus-within) { background:var(--aui-row-hover) }
-.ps-open { flex:1; min-width:0; display:grid; grid-template-columns:20% 24% 1fr auto; align-items:center; gap:10px; min-height:44px; text-align:left }
-.ps-open strong { font-weight:500 }
+.ps-open { flex:1; min-width:0; display:grid; grid-template-columns:22% 20% 1fr auto; align-items:center; gap:12px; min-height:42px; text-align:left; font-size:var(--aui-text-sm) }
+.ps-open strong { font-weight:500; color:var(--aui-ink) }
 .ps-task,.ps-open strong,.ps-workspace { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
-.ps-action { color:var(--aui-muted); overflow-wrap:anywhere; padding-block:6px; line-height:1.5 }
-.ps-workspace { width:clamp(72px,16cqi,148px); color:var(--aui-muted); font-size:var(--aui-text-xs); text-align:right; min-height:36px }
+.ps-task { color:var(--aui-muted) }
+.ps-action { color:var(--aui-muted); overflow-wrap:anywhere; padding-block:6px; line-height:1.45 }
+.ps-workspace { width:clamp(72px,16cqi,148px); color:var(--aui-muted); font-size:var(--aui-text-xs); text-align:right; min-height:34px }
 .ps-workspace:hover { color:var(--aui-ink) }
 .ps-more { margin-top:8px }
 @container (max-width:620px) {

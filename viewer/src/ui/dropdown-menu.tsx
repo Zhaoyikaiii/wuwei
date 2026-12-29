@@ -30,6 +30,7 @@ export function DropdownMenu({label, button, actions, note}: DropdownMenuProps) 
       const rect = anchor.getBoundingClientRect()
       const below = window.innerHeight - rect.bottom
       const above = below < menu.scrollHeight + 16 && rect.top > below
+      menu.dataset.side = above ? 'above' : 'below'
       menu.style.maxHeight = Math.max(0, (above ? rect.top : below) - 14) + 'px'
       menu.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - menu.offsetWidth - 8)) + 'px'
       menu.style.top = (above ? rect.top - menu.offsetHeight - 6 : rect.bottom + 6) + 'px'
@@ -136,6 +137,15 @@ const css = `
   border: 0; border-radius: var(--aui-radius-lg); outline: 1px solid var(--aui-border-strong);
   overflow: auto; overscroll-behavior: contain;
   font: 400 var(--aui-text-sm)/1.4 var(--aui-font);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .ui-dm:popover-open { transform-origin:80% top; animation:ui-dm-drop .26s var(--aui-ease) }
+  .ui-dm[data-side=above] { transform-origin:20% bottom }
+}
+@keyframes ui-dm-drop {
+  from { opacity:0; transform:scale(.68,.3) }
+  70% { opacity:1; transform:scale(.98,1.025) }
+  to { transform:none }
 }
 .ui-dm > button {
   display: flex; justify-content: space-between; align-items: center;

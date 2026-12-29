@@ -494,11 +494,11 @@ if (location.hash === '#personal') {
       ['同步项目文档', '已将变更写入工作区'],
       ['校验配置', 'config/deployment/production/settings.yaml'],
     ]
-    responses['/api/agent/herdr/inbox'] = Array.from({length: 20}, (_, i) => ({
+    responses['/api/agent/herdr/inbox'] = Array.from({length: 40}, (_, i) => ({
       current_vault: true, message: sessions[i]?.[1] ?? '已核对构建日志和检查结果',
       terminal: {title: sessions[i]?.[0] ?? '验证安装包 ' + (i + 1), group_id: 'test', address: 'local/t' + i,
         cwd: i === 0 ? longPath : '/Users/yk/work/wuwei', machine: i % 2 ? 'vm-0-8-ubuntu' : 'local',
-        state: i === 0 ? 'live' : 'finished', status: i < 2 ? 'working' : 'done'},
+        state: i < 20 ? 'live' : 'finished', status: i === 0 ? 'working' : 'done'},
     }))
     responses['/api/graph'].nodes.push({path: longPath, title: '索引映射与缓存', node_type: 'note'})
     responses['/api/graph'].nodes.push({
@@ -522,7 +522,7 @@ if (location.hash === '#personal') {
     responses['/api/agent/herdr/inbox'].push(
       {current_vault:true,created_ms:81,message:'正在检查自动更新和签名', terminal:{title:'发布验证',address:'devbox/t31',
         machine:'devbox',group_id:'release',status:'working',state:'live'}},
-      {current_vault:true,created_ms:83,message:'正在核对 Windows 和 macOS 的安装包校验和', terminal:{title:'构建验证',address:'devbox/t33',
+      {current_vault:true,created_ms:83,message:'正在核对 Windows 和 macOS 的安装包校验和', terminal:{title:'构建验证',address:'devbox/t33',agent:'codex',
         machine:'devbox',group_id:'release',status:'working',state:'live'}},
       {current_vault:false,created_ms:links.find(l => l.agent_id === 'devbox/t10').created_ms,message:'已补齐安装步骤并验证示例命令', terminal:{title:'文档整理',address:'devbox/t10',
         machine:'devbox',status:'done',state:'live'}},
@@ -536,12 +536,43 @@ if (location.hash === '#personal') {
     responses['/api/canvas/pdf-file'] = 'document'
     responses['/api/canvas/pdf-index'] = {notes:[],hits:[]}
   }
+  if (new URLSearchParams(location.search).has('agentFlow')) {
+    const action = {type:'agent_prompt',agent:'codex',prompt:'核对发布日志'}
+    const workflows = [
+      {id:'release',name:'每周发布检查',enabled:true,trigger:{type:'schedule',cron:'0 9 * * 1'},actions:[action]},
+      {id:'sync',name:'文档同步',enabled:true,trigger:{type:'schedule',cron:'0 7 * * 1'},actions:[action]},
+    ]
+    const record = {id:'review',workflow_id:'release',causation_id:'release-run',time,depth:0,path:'running.md',
+      terminal:'devbox/t33',action,status:'running'}
+    const recent = [record, {...record,id:'sync',workflow_id:'sync',causation_id:'sync-run',status:'blocked',
+      terminal:'devbox/t31',output:'Allow access to the release folder?'}]
+    responses['/api/workflows'] = {workflows,recent,scheduled:[],content_hash:'agent-flow',yaml:JSON.stringify({workflows})}
+    const sessions = responses['/api/agent/herdr/inbox']
+    const docs = sessions.find(r => r.terminal.address === 'devbox/t10')
+    docs.terminal.pid = 55
+    sessions.find(r => r.terminal.address === record.terminal).terminal.pid = 56
+    sessions.push({current_vault:true,created_ms:125,machine_state:'connected',message:'已核对本地索引',
+      terminal:{title:'索引检查',address:'t5',agent:'codex',pid:122,status:'done',group_id:'default',state:'live'}})
+    window.kanban.executions['devbox/t33'] = {
+      agent:{id:'devbox/t33',machine:'devbox',provider:'codex',herdr:true,state:'working',progress:65},
+      created_ms:83,turn:2,observed_ms:Date.now(),events:[],detail:'正在核对 Windows 和 macOS 的安装包校验和',
+      replies:[{at:Date.now()-3000,text:'Linux 安装包已通过签名检查。'}]}
+    window.agentFlow = {recent,sessions,bindings:[]}
+  }
   window.requests = []
   window.personalWrites = []
   const fetchAsset = window.fetch.bind(window)
   window.fetch = async (path, init = {}) => {
     if (path instanceof URL) return fetchAsset(path, init)
     window.requests.push(path)
+    if (path === '/api/agent/herdr/bind' && window.agentFlow) {
+      const req = JSON.parse(init.body)
+      window.agentFlow.bindings.push(req)
+      const row = window.agentFlow.sessions.find(r => r.terminal.address === req.terminal)
+      row.current_vault = true
+      Object.assign(row.terminal,{group_id:req.group_id,vault:req.vault_root})
+      return Response.json(row.terminal)
+    }
     if (path === '/api/workspace/portable' && responses[path]) {
       const req = JSON.parse(init.body)
       if (req.content) responses[path] = {content_hash:'saved',content:req.content}

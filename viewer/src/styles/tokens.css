@@ -12,73 +12,129 @@
   font-display: swap;
 }
 
-/* The workspace, the surrounding desk and floating controls. */
+/* Shared chrome. Saved syntax themes only affect documents and graph data. */
 :root, [data-theme="light"] {
   color-scheme: light;
-  --aui-shell: #efeff0;
-  --aui-surface: #fcfcfc;
-  --aui-panel: #ffffff;
-  --aui-ink: rgba(0, 0, 0, 0.88);
-  --aui-muted: rgba(0, 0, 0, 0.48);
-  --aui-placeholder: rgba(0, 0, 0, 0.28);
-  --aui-subtle: rgba(0, 0, 0, 0.025);
-  --aui-primary: #242427;
+  --aui-shell: #e9edf4;
+  --aui-surface: #ffffff;
+  --aui-panel: #f7f9fc;
+  --aui-ink: #202733;
+  --aui-muted: #606979;
+  --aui-placeholder: rgba(26, 43, 73, 0.44);
+  --aui-subtle: rgba(39, 71, 130, 0.035);
+  --aui-primary: #305bbe;
   --aui-on-primary: #ffffff;
-  --wuwei-accent: #c94a38;
-  --aui-shadow-canvas: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 8px 24px rgba(24, 24, 28, 0.06);
-  --aui-pdf-mat: #e7e7ea;
-  --aui-success: #2e7d52;
-  --aui-warning: #b57416;
-  --aui-danger: #b83227;
-  --aui-scrim: rgba(24, 24, 22, 0.16);
-  --aui-dot-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Ccircle cx='12' cy='12' r='1' opacity='.09'/%3E%3C/svg%3E");
+  --wuwei-accent: #3464d2;
+  --aui-shadow-canvas: 0 1px 4px rgba(31, 55, 98, 0.05);
+  --aui-pdf-mat: #e6ebf2;
+  --aui-success: #277453;
+  --aui-warning: #915812;
+  --aui-danger: #ac3a51;
+  --aui-scrim: rgba(22, 34, 56, 0.24);
 }
 
 .dark, [data-theme="dark"] {
   color-scheme: dark;
-  --aui-shell: #0d0d0f;
-  --aui-surface: #151518;
-  --aui-panel: #1e1e21;
-  --aui-ink: rgba(255, 255, 255, 0.88);
-  --aui-muted: rgba(255, 255, 255, 0.48);
-  --aui-placeholder: rgba(255, 255, 255, 0.28);
-  --aui-subtle: rgba(255, 255, 255, 0.025);
-  --aui-primary: #f1f1f3;
-  --aui-on-primary: #171717;
-  --wuwei-accent: #e05a47;
-  --aui-shadow-canvas: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 8px 24px rgba(0, 0, 0, 0.25);
-  --aui-pdf-mat: #202023;
-  --aui-success: #80bd98;
-  --aui-warning: #dba955;
-  --aui-danger: #ef9181;
-  --aui-scrim: rgba(20, 20, 18, 0.52);
-  --aui-dot-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Ccircle cx='12' cy='12' r='1' fill='white' opacity='.10'/%3E%3C/svg%3E");
+  --aui-shell: #1d1e20;
+  --aui-surface: #222325;
+  --aui-panel: #2c2e32;
+  --aui-ink: #efeff2;
+  --aui-muted: #abaeb7;
+  --aui-placeholder: rgba(226, 230, 240, 0.42);
+  --aui-subtle: rgba(199, 211, 238, 0.035);
+  --aui-primary: #aac6ff;
+  --aui-on-primary: #14274b;
+  --wuwei-accent: #87acff;
+  --aui-shadow-canvas: inset 0 1px 0 rgba(255, 255, 255, 0.025);
+  --aui-pdf-mat: #1b1c1f;
+  --aui-success: #8bd3b3;
+  --aui-warning: #f1c786;
+  --aui-danger: #f6a2af;
+  --aui-scrim: rgba(11, 14, 20, 0.49);
 }
 
 :root, .dark, [data-theme] {
-  --aui-node-0: light-dark(#436f9a, #83afd7);
-  --aui-node-1: light-dark(#8e5369, #d492a6);
-  --aui-node-2: light-dark(#846733, #d3b577);
-  --aui-node-3: light-dark(#626096, #ada4df);
-  --aui-node-4: light-dark(#517565, #8fbca5);
-  --aui-node-5: light-dark(#426e7d, #87b9c3);
-  --aui-node-6: light-dark(#a25432, #dd9578);
-  --aui-node-7: light-dark(#697237, #adb975);
-  --aui-node-8: light-dark(#6b6372, #c1b4c8);
-  --aui-node-9: light-dark(#535965, #a1a7b2);
-  --aui-shell-edge: light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 6%));
-  --aui-nav: light-dark(rgb(0 0 0 / 64%), rgb(255 255 255 / 64%));
-  --aui-row-hover: light-dark(rgb(0 0 0 / 3%), rgb(255 255 255 / 3%));
-  --aui-control: light-dark(rgb(0 0 0 / 3.5%), rgb(255 255 255 / 3.5%));
-  --aui-selected: light-dark(rgb(0 0 0 / 7%), rgb(255 255 255 / 7%));
-  --aui-border: light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 8%));
-  --aui-border-strong: light-dark(rgb(0 0 0 / 16%), rgb(255 255 255 / 16%));
+  --aui-sidebar: light-dark(#f3f6fb, #27282b);
+  --aui-rail: light-dark(#e9edf4, #1d1e20);
+  --aui-highlight: light-dark(#2b54ac, #b2cbff);
+  --aui-highlight-bg: light-dark(#dbe7fc, #414e64);
+  --aui-compose: light-dark(#f7f9fc, #343538);
+  --aui-dot-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1' fill='%238099be' opacity='.20'/%3E%3C/svg%3E");
+  --ui-mc-active-bg: var(--aui-highlight-bg);
+  --ui-mc-active-blue: var(--aui-highlight);
+  --ui-mc-attention: var(--aui-warning);
+  --ui-mc-brand-bg: var(--aui-primary);
+  --ui-mc-brand-ink: var(--aui-on-primary);
+  --ui-mc-canvas: var(--aui-surface);
+  --ui-mc-card-hover: none;
+  --ui-mc-card-shadow: none;
+  --ui-mc-chip-amber-bg: var(--aui-control);
+  --ui-mc-chip-amber-ink: var(--aui-nav);
+  --ui-mc-chip-blue-bg: var(--aui-control);
+  --ui-mc-chip-blue-ink: var(--aui-nav);
+  --ui-mc-chip-green-bg: var(--aui-control);
+  --ui-mc-chip-green-ink: var(--aui-nav);
+  --ui-mc-chip-rose-bg: var(--aui-control);
+  --ui-mc-chip-rose-ink: var(--aui-nav);
+  --ui-mc-chip-teal-bg: var(--aui-control);
+  --ui-mc-chip-teal-ink: var(--aui-nav);
+  --ui-mc-chip-violet-bg: var(--aui-control);
+  --ui-mc-chip-violet-ink: var(--aui-nav);
+  --ui-mc-done: var(--aui-muted);
+  --ui-mc-float-shadow: var(--aui-shadow-popover);
+  --ui-mc-focus-ring: var(--aui-shadow-focus);
+  --ui-mc-hover: var(--aui-row-hover);
+  --ui-mc-ink-secondary: var(--aui-nav);
+  --ui-mc-input-focus: var(--aui-shadow-focus);
+  --ui-mc-line: var(--aui-border);
+  --ui-mc-line-strong: var(--aui-border-strong);
+  --ui-mc-nav-command-bg: var(--aui-highlight-bg);
+  --ui-mc-nav-command-ink: var(--aui-highlight);
+  --ui-mc-nav-knowledge-bg: var(--aui-highlight-bg);
+  --ui-mc-nav-knowledge-ink: var(--aui-highlight);
+  --ui-mc-nav-projects-bg: var(--aui-highlight-bg);
+  --ui-mc-nav-projects-ink: var(--aui-highlight);
+  --ui-mc-nav-settings-bg: var(--aui-highlight-bg);
+  --ui-mc-nav-settings-ink: var(--aui-highlight);
+  --ui-mc-nav-workflows-bg: var(--aui-highlight-bg);
+  --ui-mc-nav-workflows-ink: var(--aui-highlight);
+  --ui-mc-nav-workspace-bg: var(--aui-highlight-bg);
+  --ui-mc-nav-workspace-ink: var(--aui-highlight);
+  --ui-mc-primary-hover: light-dark(#234998, #c5d8ff);
+  --ui-mc-progress: var(--aui-highlight);
+  --ui-mc-rule: var(--aui-border);
+  --ui-mc-selected-shadow: var(--aui-shadow-focus);
+  --ui-mc-sunken: var(--aui-control);
+  --ui-mc-todo: var(--aui-muted);
+  --ui-mc-wire: var(--aui-highlight);
+  --ui-dx-rail-bg: var(--aui-sidebar);
+  --ui-dx-progress-track: var(--aui-control);
+  --aui-node-0: light-dark(#2563eb, #60a5fa);
+  --aui-node-1: light-dark(#e11d48, #fb7185);
+  --aui-node-2: light-dark(#d97706, #fbbf24);
+  --aui-node-3: light-dark(#7c3aed, #a78bfa);
+  --aui-node-4: light-dark(#059669, #34d399);
+  --aui-node-5: light-dark(#0891b2, #22d3ee);
+  --aui-node-6: light-dark(#ea580c, #fb923c);
+  --aui-node-7: light-dark(#4f46e5, #818cf8);
+  --aui-node-8: light-dark(#c026d3, #e879f9);
+  --aui-node-9: light-dark(#0d9488, #2dd4bf);
+  --aui-shell-edge: light-dark(#d5dcea, #393b40);
+  --aui-nav: light-dark(#475264, #c5c8cf);
+  --aui-row-hover: light-dark(#e8edf6, #32353a);
+  --aui-control: light-dark(#e9eef6, #333539);
+  --aui-selected: light-dark(#dbe7fc, #414e64);
+  --aui-border: light-dark(#dce2eb, #3b3d42);
+  --aui-border-strong: light-dark(#c2ccdc, #51545c);
   --aui-scroll-thumb: light-dark(rgb(0 0 0 / 14%), rgb(255 255 255 / 12%));
   --aui-inspector: color-mix(in srgb, var(--aui-surface) 62%, var(--aui-shell));
-  --aui-shadow-specular: inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  --aui-shadow-paper: 0 2px 10px light-dark(rgb(24 24 28 / 12%), rgb(0 0 0 / 24%));
-  --aui-shadow-focus: inset 0 0 0 1px var(--aui-nav);
-  --aui-shadow-popover: 0 2px 10px light-dark(rgb(24 24 28 / 10%), rgb(0 0 0 / 22%));
+  --aui-shadow-specular: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --aui-shadow-paper: 0 1px 3px light-dark(rgb(0 0 0 / 6%), rgb(0 0 0 / 14%));
+  --aui-shadow-focus: inset 0 0 0 2px var(--aui-highlight);
+  --aui-shadow-popover: 0 2px 6px -2px light-dark(rgb(15 23 42 / 9%), rgb(0 0 0 / 36%)), 0 8px 14px -4px light-dark(rgb(37 99 235 / 14%), rgb(0 0 0 / 48%));
+  --ui-mc-ease-move: cubic-bezier(0.32, 0.72, 0, 1);
+  --ui-mc-ease-fly: cubic-bezier(0.23, 1, 0.32, 1);
+  --ui-mc-ease-std: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 :root {
@@ -104,7 +160,7 @@
   --aui-ops-width: 300px;
   --aui-header: 52px;
   --aui-canvas-toolbar-height: 32px;
-  --aui-rail-width: 78px;
+  --aui-rail-width: 68px;
   --aui-h-sm: 32px;
   --aui-row-gap: 8px;
   --aui-inset: 20px;
@@ -172,34 +228,27 @@
 
 
 :root, [data-palette=affect] {
-  --aui-graph: light-dark(#fcfcfc, #151518);
-  --aui-text: light-dark(#27272a, #d4d4d8);
-  --aui-accent: light-dark(#383838, #d8d8d8);
+  --aui-graph: light-dark(#ffffff, #222325);
+  --aui-text: light-dark(#252527, #e7e7eb);
+  --aui-accent: light-dark(#2a53ae, #a6c6ff);
   --aui-keyword: light-dark(#6d28d9, #c4b5fd);
   --aui-string: light-dark(#0369a1, #7dd3fc);
-  --aui-number: light-dark(#9a4a06, #f5b968);
+  --aui-number: light-dark(#9a4a06, #ebc893);
 }
 
 [data-palette=wuwei] {
-  --aui-shell: light-dark(#f3f2ee, #101012);
-  --aui-surface: light-dark(#fcfbf9, #151518);
-  --aui-panel: color-mix(in srgb, var(--aui-surface) 94%, white);
-  --aui-graph: light-dark(#fcfbf9, #151518);
+  --aui-graph: light-dark(#ffffff, #222325);
   --aui-text: light-dark(#393631, #d8d5d0);
-  --aui-accent: light-dark(#423e38, #dedbd5);
+  --aui-accent: light-dark(#2a53ae, #a6c6ff);
   --aui-keyword: light-dark(#76389e, #c8a3ee);
   --aui-string: light-dark(#205aa8, #8dbbf5);
   --aui-number: light-dark(#9c4e10, #ebb678);
 }
 
 [data-palette=silver35] {
-  --aui-shell: light-dark(#f3f2ee, #161715);
-  --aui-surface: light-dark(#fcfbf8, #1c1d1b);
-  --aui-panel: color-mix(in srgb, var(--aui-surface) 94%, white);
-  --aui-graph: light-dark(#fcfbf8, #1c1d1b);
-  --aui-ink: light-dark(#1d1e1b, #f3f2ec);
+  --aui-graph: light-dark(#ffffff, #222325);
   --aui-text: light-dark(#383934, #d6d5ce);
-  --aui-accent: light-dark(#8f461e, #e8b47b);
+  --aui-accent: light-dark(#2a53ae, #a6c6ff);
   --aui-keyword: light-dark(#6e421e, #eab886);
   --aui-string: light-dark(#46574c, #b8ccb9);
   --aui-number: light-dark(#7d5129, #e0b88e);
@@ -216,52 +265,36 @@
 }
 
 [data-palette=github] {
-  --aui-shell: light-dark(#f6f8fa, #080c11);
-  --aui-surface: light-dark(#fff, #0d1117);
-  --aui-panel: color-mix(in srgb, var(--aui-surface) 94%, white);
-  --aui-graph: light-dark(#fff, #0d1117);
-  --aui-ink: light-dark(#1f2328, #f0f6fc);
+  --aui-graph: light-dark(#ffffff, #222325);
   --aui-text: light-dark(#39414b, #c9d1d9);
-  --aui-accent: light-dark(#0969da, #58a6ff);
+  --aui-accent: light-dark(#2a53ae, #a6c6ff);
   --aui-keyword: light-dark(#cf222e, #ff7b72);
   --aui-string: light-dark(#0a3069, #a5d6ff);
   --aui-number: light-dark(#6639ba, #d2a8ff);
 }
 
 [data-palette=one] {
-  --aui-shell: light-dark(#f1f1f2, #21252b);
-  --aui-surface: light-dark(#fafafa, #282c34);
-  --aui-panel: color-mix(in srgb, var(--aui-surface) 94%, white);
-  --aui-graph: light-dark(#fafafa, #282c34);
-  --aui-ink: light-dark(#282c34, #e5e9f0);
+  --aui-graph: light-dark(#ffffff, #222325);
   --aui-text: light-dark(#383a42, #c1c8d5);
-  --aui-accent: light-dark(#1668a7, #61afef);
+  --aui-accent: light-dark(#2a53ae, #a6c6ff);
   --aui-keyword: light-dark(#a626a4, #ce83e3);
   --aui-string: light-dark(#417b14, #98c379);
   --aui-number: light-dark(#916000, #e5c07b);
 }
 
 [data-palette=nord] {
-  --aui-shell: light-dark(#edf1f6, #272d38);
-  --aui-surface: light-dark(#f8fafc, #2e3440);
-  --aui-panel: color-mix(in srgb, var(--aui-surface) 94%, white);
-  --aui-graph: light-dark(#f8fafc, #2e3440);
-  --aui-ink: light-dark(#242b38, #eceff4);
+  --aui-graph: light-dark(#ffffff, #222325);
   --aui-text: light-dark(#3b4252, #d8dee9);
-  --aui-accent: light-dark(#386780, #88c0d0);
+  --aui-accent: light-dark(#2a53ae, #a6c6ff);
   --aui-keyword: light-dark(#79597d, #d2a8ca);
   --aui-string: light-dark(#4c713d, #a3be8c);
   --aui-number: light-dark(#995437, #ebcb8b);
 }
 
 [data-palette=solarized] {
-  --aui-shell: light-dark(#f4ecd7, #002b36);
-  --aui-surface: light-dark(#fdf6e3, #073642);
-  --aui-panel: color-mix(in srgb, var(--aui-surface) 94%, white);
-  --aui-graph: light-dark(#fdf6e3, #073642);
-  --aui-ink: light-dark(#073642, #fdf6e3);
+  --aui-graph: light-dark(#ffffff, #222325);
   --aui-text: light-dark(#405a61, #c2d2cf);
-  --aui-accent: light-dark(#006e73, #52c7ba);
+  --aui-accent: light-dark(#2a53ae, #a6c6ff);
   --aui-keyword: light-dark(#a62e67, #ef8dbc);
   --aui-string: light-dark(#176495, #72b9e9);
   --aui-number: light-dark(#925608, #e8b950);

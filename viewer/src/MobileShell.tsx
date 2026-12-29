@@ -1,4 +1,4 @@
-import {Activity, useEffect, useEffectEvent, useMemo, useState, type ReactNode} from 'react'
+import {Activity, useCallback, useEffect, useEffectEvent, useMemo, useState, type ReactNode} from 'react'
 import {useQuery} from '@tanstack/react-query'
 import {queryVault, readVaultNote, type PersonalChatAgent} from './api'
 import {displayIdentity, isLiveTerminal, terminalName} from './agentLabels'
@@ -10,8 +10,11 @@ import {machineLabel} from './HerdrHub'
 import {Icon} from './Icon'
 import {tr, type Message} from './i18n'
 import type {useHerdrInbox} from './Inbox'
-import {inboxKey, inboxMachine, markInboxRead, mobileSessionKey, type InboxRow, type InboxStatus} from './inboxModel'
+import {inboxKey, inboxMachine, markInboxRead, type InboxRow, type InboxStatus} from './inboxModel'
+import {LiquidSelection} from './ui/LiquidSelection'
 import {MobileSession} from './MobileSession'
+import {SessionWorkspace} from './shell/SessionWorkspace'
+import {agentKey, type WorkflowFeed, type OpenRun} from './shell/agentFeed'
 import {MobileNewSession} from './MobileNewSession'
 import {MachineList} from './Machines'
 import {AgentFiles} from './AgentFiles'
@@ -22,7 +25,8 @@ import {PathLabel} from './ui/path-label'
 import {sessionState} from './PersonalSessions'
 import {localTime} from './ProjectControls'
 import type {ProjectSpace} from './shell/ProjectSessions'
-import {ProjectHub} from './ProjectHub'
+import {ProjectHub, ProjectWorkspace} from './ProjectHub'
+import {AgentPortrait, AgentSpotlight} from './shell/AgentPortrait'
 import {Reading} from './Reading'
 import {Modal} from './Search'
 import type {AgentController} from './useAgentCards'
@@ -75,6 +79,9 @@ type Props = {
   vault: string
   walk: Walk
   projectSpace: ProjectSpace
+  feed: WorkflowFeed
+  openBot?: () => void
+  openRun: OpenRun
   refreshLayout: () => void
   agents: AgentController
   inbox: Inbox
@@ -95,6 +102,23 @@ const matchFilter = (row: InboxRow, id: Filter) => id === 'all' || row.filter ==
 const LOCAL_MACHINE_VALUE = '__local__'
 const encodeMachine = (id: string) => id === '' ? LOCAL_MACHINE_VALUE : id
 const decodeMachine = (v: string) => v === LOCAL_MACHINE_VALUE ? '' : v
+
+function WorkflowDrop({feed, open}: {feed: WorkflowFeed; open: OpenRun}) {
+  const run = feed.first
+  const label = run ? feed.title(run) + ' · ' + feed.status(run) : ''
+  const [previous, setPrevious] = useState(label)
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  useEffect(() => {
+    if (label || reduced) { setPrevious(label); return }
+    const timer = window.setTimeout(() => setPrevious(''), 260)
+    return () => window.clearTimeout(timer)
+  }, [label, reduced])
+  if (!label && (!previous || reduced)) return null
+  return <button type="button" className="mdeck-run-link mdeck-drop" key={label}
+    disabled={!run} aria-hidden={!run} aria-live="polite" onClick={() => open(run)}>
+    <span>{label || previous}</span>
+  </button>
+}
 
 function SessionCount({count}: {count: number}) {
   return count > 0 ? <b className="mobile-badge">{count > 99 ? '99+' : count}</b> : null
@@ -130,17 +154,20 @@ function rowSnippet(row: InboxRow, name: string): string {
   return ''
 }
 
-export function MobileShell({view, vault, walk, projectSpace, refreshLayout, agents, inbox, mcp, issue, retryPull}: Props) {
+export function MobileShell({view, vault, walk, projectSpace, feed:workflow, openRun, openBot, refreshLayout, agents, inbox, mcp, issue, retryPull}: Props) {
   const desk = useDesk()
   const {rows, query, log, unread, count, updateLog} = inbox
   const [tab, setTab] = useState<Tab>(view === 'tasks' ? '任务' : view === 'notes' ? '笔记' : '会话')
+  const focusSearch = useCallback((el: HTMLInputElement | null) => el?.focus(), [])
+  const [botOrigin, setBotOrigin] = useState<DOMRect>()
+  const motion = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   const [openedTasks, setOpenedTasks] = useState(tab === '任务')
   const [history, setHistory] = useState(view === 'inbox')
   const [filter, setFilter] = useState<Filter>('all')
   const [machine, setMachine] = useState('*')
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [spotlightExpanded, setSpotlightExpanded] = useState(false)
-  const [selected, select] = useState<{row: InboxRow; target?: PersonalChatAgent; terminal?: boolean}>()
+  const [selected, select] = useState<{row: InboxRow; origin?: DOMRect; target?: PersonalChatAgent; terminal?: boolean}>()
   const [launch, setLaunch] = useState<string>()
   const [statusOpen, setStatusOpen] = useState(false)
   useEffect(() => {
@@ -149,6 +176,8 @@ export function MobileShell({view, vault, walk, projectSpace, refreshLayout, age
   const [skills, setSkills] = useState<string>()
   const [note, openNote] = useState('')
   const [search, setSearch] = useState('')
+  const [sessionSearch, setSessionSearch] = useState<string>()
+  const searching = sessionSearch !== undefined && tab === '会话' && !history
   const notifications = useMobileNotifications(desk.root, vault, log.events)
   const {herdr} = agents
   const known = herdr?.machines || []
@@ -166,7 +195,10 @@ export function MobileShell({view, vault, walk, projectSpace, refreshLayout, age
   const names = new Map(walk.allGroups.map(g => [g.id, groupLabel(g)]))
   const times = new Map(log.seen.map(s => [s.key, s.since]))
   const byKey = new Map(rows.map(row => [inboxKey(row.terminal), row]))
-  const matches = rows.filter(r => machine === '*' || (r.terminal.machine || '') === machine)
+  const needle = searching ? sessionSearch.trim().toLocaleLowerCase() : ''
+  const matches = rows.filter(({terminal:t}) => (machine === '*' || (t.machine || '') === machine) && (!needle ||
+    [terminalName(t),t.machine || local,t.agent,t.cwd,names.get(t.group_id || '')]
+      .some(value => value?.toLocaleLowerCase().includes(needle))))
   const visible = matches.filter(r => matchFilter(r, filter))
   const attentionRows = matches.filter(r => r.filter === 'attention' && online(r.terminal.machine || ''))
   const events = log.events.filter(e => machine === '*' || e.machine === machine)
@@ -194,56 +226,84 @@ export function MobileShell({view, vault, walk, projectSpace, refreshLayout, age
     if (tab === '笔记') refreshLayout()
     if (tab === '笔记' || !desk.workspaceReady) desk.refresh()
   }
-  function inspect(row: InboxRow) {
+  function inspect(row: InboxRow, origin?: DOMRect) {
     const key = inboxKey(row.terminal)
     if (log.events.some(e => !e.read && e.key === key)) updateLog(markInboxRead(log, e => e.key === key))
-    select({row})
+    select({row, origin})
   }
   function startSession(id: string) {
     setStatusOpen(false)
     setLaunch(id)
     void mcp.refresh()
   }
-  const match = selected && byKey.get(inboxKey(selected.row.terminal))
-  const current = match && match.created_ms === selected?.row.created_ms && match.terminal.vault === selected?.row.terminal.vault
+  const match = selected && (byKey.get(inboxKey(selected.row.terminal)) ??
+    rows.find(row => !!row.created_ms && agentKey(desk.root,row) === agentKey(desk.root,selected.row)))
+  const current = match && match.created_ms === selected?.row.created_ms && (match.terminal.vault === selected?.row.terminal.vault || (!selected?.row.terminal.vault && match.current_vault))
     ? match : undefined
-  const session = selected && mobileSessionKey(desk.root, selected.row)
+  const session = selected && agentKey(desk.root, selected.row)
+  const selectedRun = current && workflow.forSession(current)
 
   const leadAttention = filter === 'all' ? attentionRows[0] : undefined
   const restAttention = attentionRows.slice(1)
   const sessionRows = leadAttention ? visible.filter(row => !attentionRows.includes(row)) : visible
 
   return <main className="mobile-shell mdeck-shell">
-    <header className="mdeck-header mobile-header">
+    {botOrigin && <AgentSpotlight origin={botOrigin} close={() => setBotOrigin(undefined)} animate={motion}
+      state={workflow.attention ? 'listen' : 'idle'}>
+      <strong>Bloub</strong>
+      <span className="ui-meta">{connection} · {workflow.summary || tr('工作流')}</span>
+      <div className="ap-actions">
+        {openBot && <button type="button" onClick={openBot}>Personal Bot</button>}
+        <button type="button" onClick={() => openRun(workflow.first)}>{tr('工作流')}</button>
+        <button type="button" onClick={() => {setBotOrigin(undefined); startSession(machine)}}>{tr('新建会话')}</button>
+      </div>
+    </AgentSpotlight>}
+    <header key={tab} className="mdeck-header mobile-header">
       <div className="mdeck-brand">
-        <strong className="mdeck-vault">{vault}</strong>
+        <AgentPortrait label={tr('和 Bloub 互动')} size={42} animate={motion && !botOrigin && !selected}
+          state={workflow.attention ? 'listen' : 'idle'} onActivate={setBotOrigin}/>
+        {!searching && <strong className="mdeck-vault">{vault}</strong>}
       </div>
-      <button type="button" className="mdeck-fleet mobile-connection" aria-haspopup="dialog" data-warning={!!warning || offline}
-        onClick={() => setStatusOpen(true)}>
-        <i /><span>{connection}</span><Icon name="down" />
-      </button>
-      <div className="mdeck-header-actions">
-        {tab === '会话' && !history && <Button variant="accent" className="mdeck-new mobile-new"
-          aria-haspopup="dialog" aria-label={tr('新建会话')} onClick={() => startSession(machine)}>
-          {tr('新建')}
-        </Button>}
-        {tab !== '任务' && <IconButton icon={<Icon name="refresh" />} label={tr('刷新')} disabled={query.isFetching} onClick={refresh} />}
-        <IconButton className="mobile-workspace" icon={<Icon name="tabs" />} label={tr('工作区')} onClick={() => projectSpace.enter(walk.group.id)} />
-      </div>
+      {searching ? <div className="mdeck-find">
+        <input ref={focusSearch} type="search" aria-label={tr('搜索会话')}
+          placeholder={tr('搜索会话、机器或工作区')} value={sessionSearch} onChange={event => setSessionSearch(event.target.value)}
+          onKeyDown={event => { if (event.key === 'Escape') {event.preventDefault(); setSessionSearch(undefined)} }}/>
+        <button type="button" onClick={() => setSessionSearch(undefined)}>{tr('取消')}</button>
+      </div> : <>
+        <button type="button" className="mdeck-fleet mobile-connection" aria-haspopup="dialog" data-warning={!!warning || offline}
+          onClick={() => setStatusOpen(true)}>
+          <i /><span>{connection}</span><Icon name="down" />
+        </button>
+        <div className="mdeck-header-actions">
+          {tab === '会话' && !history && <IconButton icon={<Icon name="search"/>} label={tr('搜索会话')} onClick={() => setSessionSearch('')}/>}
+          {tab === '会话' && !history && <Button variant="accent" className="mdeck-new mobile-new"
+            aria-haspopup="dialog" aria-label={tr('新建会话')} onClick={() => startSession(machine)}>
+            {tr('新建')}
+          </Button>}
+          {tab !== '任务' && <IconButton icon={<Icon name="refresh" />} label={tr('刷新')} disabled={query.isFetching} onClick={refresh} />}
+          <IconButton className="mobile-workspace" icon={<Icon name="tabs" />} label={tr('工作区')} onClick={() => projectSpace.enter(walk.group.id)} />
+        </div>
+      </>}
     </header>
 
     <nav className="mobile-tabs" aria-label={tr('手机视图')}>
+      <LiquidSelection active={tab}/>
       {tabs.map(id => <button type="button" key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => {
         if (id === '笔记') refreshLayout()
         if (id === '任务') setOpenedTasks(true)
+        setSessionSearch(undefined)
         setTab(id)
       }}>
         <span>{tr(id)}</span>
         {id === '会话' && <SessionCount count={unread || count} />}
       </button>)}
+      <button type="button" onClick={() => openRun(workflow.first)} aria-description={workflow.summary}>
+        <span>{tr('工作流')}</span>{workflow.attention > 0 && <SessionCount count={workflow.attention}/>}
+      </button>
     </nav>
 
     {tab === '会话' && <>
+      <WorkflowDrop feed={workflow} open={openRun}/>
       <section className="mdeck-toolbar" aria-label={tr('会话状态')}>
         {!history && rows.length > 0 && <div className="mdeck-toolbar-row">
           <SegmentedControl<Filter>
@@ -288,7 +348,12 @@ export function MobileShell({view, vault, walk, projectSpace, refreshLayout, age
         <Button disabled={query.isFetching} onClick={refresh}>{tr('重试')}</Button>
       </div>}
 
-      <div className="mobile-scroll mdeck-scroll" key={JSON.stringify([history, filter, machine])}>
+      <div className="mobile-scroll mdeck-scroll" key={JSON.stringify([history, filter, machine])}
+        onScroll={event => {
+          const head = event.currentTarget.parentElement?.querySelector('.mdeck-header')
+          const offset = event.currentTarget.scrollTop
+          if (offset > 48 || offset < 12) head?.toggleAttribute('data-compact',offset > 48)
+        }}>
         {history ? <>
           <div className="mobile-actions mdeck-notif-bar">
             <button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(!unreadOnly)}>
@@ -376,38 +441,54 @@ export function MobileShell({view, vault, walk, projectSpace, refreshLayout, age
               const isOnline = online(t.machine || '')
               const since = times.get(key)
               const snippet = rowSnippet(row, name)
-              return <button type="button" className="mdeck-run-card mobile-row" data-offline={!isOnline} data-status={isOnline ? row.status : undefined} key={key} onClick={() => inspect(row)}>
-                <span className="mdeck-run-top">
-                  <strong className="mdeck-run-title">{name}</strong>
-                  {isOnline ? <State status={row.status} /> : <span>{tr('离线')}</span>}
-                </span>
-                <span className="mobile-meta">
-                  <code>{displayIdentity(t.address.includes('/') ? t.address : host + '/' + t.address)}</code>
-                  {t.cwd && <code title={t.cwd}>{leaf(t.cwd)}</code>}
-                  {t.turn != null ? <code className="mobile-turn">{tr('第 {0} 轮', t.turn)}</code> : row.status === 'working' && since &&
-                    <code className="mobile-turn">{tr('已观察 {0} 秒', Math.max(0, Math.round((query.dataUpdatedAt - since) / 1000)))}</code>}
-                </span>
-                {snippet && <span className="mdeck-run-snippet mobile-reason">
-                  {row.exit_code ? <code>{snippet}</code> : looksLikePath(snippet) ? <PathLabel path={snippet} /> : snippet}
-                </span>}
-              </button>
+              const run = workflow.forSession(row)
+              return <div className="mdeck-agent" key={key} data-offline={!isOnline}>
+                <AgentPortrait terminal={t} size={44} label={tr('查看 {0} 的进度', name)} onActivate={origin => inspect(row,origin)}/>
+                <button type="button" className="mdeck-run-card mobile-row" data-offline={!isOnline} data-status={isOnline ? row.status : undefined} onClick={() => inspect(row)}>
+                  <span className="mdeck-run-top">
+                    <strong className="mdeck-run-title">{name}</strong>
+                    {!isOnline ? <span>{tr('离线')}</span> : run ? <span className="mobile-state">{workflow.status(run)}</span> : <State status={row.status}/>}
+                  </span>
+                  <span className="mobile-meta">
+                    <code>{displayIdentity(t.address.includes('/') ? t.address : host + '/' + t.address)}</code>
+                    {t.cwd && <code title={t.cwd}>{leaf(t.cwd)}</code>}
+                    {t.turn != null ? <code className="mobile-turn">{tr('第 {0} 轮', t.turn)}</code> : row.status === 'working' && since &&
+                      <code className="mobile-turn">{tr('已观察 {0} 秒', Math.max(0, Math.round((query.dataUpdatedAt - since) / 1000)))}</code>}
+                  </span>
+                  {snippet && <span className="mdeck-run-snippet mobile-reason">
+                    {row.exit_code ? <code>{snippet}</code> : looksLikePath(snippet) ? <PathLabel path={snippet} /> : snippet}
+                  </span>}
+                </button>
+              </div>
             })}
           </div>
         </>}
       </div>
     </>}
 
-    {openedTasks && <Activity mode={tab === '任务' ? 'visible' : 'hidden'}>
-      {desk.workspaceReady ? <ProjectHub active inbox={inbox} openNote={openNote}
+    {(openedTasks || selected) && <ProjectHub active inbox={inbox} openNote={openNote}
       space={{...projectSpace, inspect, manage: () => { setHistory(false); setTab('会话') }, launch: () => startSession(machine)}}
       follow={(_, target) => {
         const row = rows.find(r => r.terminal.address === target.id && (!r.terminal.machine || r.terminal.machine === target.machine))
         if (row) select({row, target})
         else { setTab('会话'); setHistory(false); setFilter('all'); setMachine('*') }
-      }} /> : <div className="mobile-error mdeck-alert" role="status"><span>{desk.issue || tr('正在读取…')}</span>
-        {desk.issue && <Button onClick={refresh}>{tr('重试')}</Button>}</div>}
-    </Activity>}
+      }}>
+      {openedTasks && <Activity mode={tab === '任务' ? 'visible' : 'hidden'}>
+        {desk.workspaceReady ? <ProjectWorkspace /> : <div className="mobile-error mdeck-alert" role="status"><span>{desk.issue || tr('正在读取…')}</span>
+          {desk.issue && <Button onClick={refresh}>{tr('重试')}</Button>}</div>}
+      </Activity>}
+      {selected && session && <MobileSession origin={selected.origin} key={session} session={session} selected={selected.row} target={selected.target} startInTerminal={selected.terminal}
+        workspace={<><SessionWorkspace space={projectSpace} agents={agents} row={current ?? selected.row}
+          disabled={!current || inbox.query.isError || !online(current.terminal.machine || '')} refresh={refresh}/>
+          {selectedRun && <button type="button" className="mdeck-run-link" onClick={() => openRun(selectedRun)}>
+            {workflow.title(selectedRun)} · {workflow.status(selectedRun)} ↗
+          </button>}</>}
+        current={current} title={terminalName((current ?? selected.row).terminal)}
+        connected={!!current && online(current.terminal.machine || '') && inboxMachine(current.terminal.machine, known, current.machine_state).online} refresh={refresh} inbox={inbox}
+        machine={machineLabel(selected.row.terminal, local)} group={names.get((current ?? selected.row).terminal.group_id || '')} close={() => select(undefined)} />}
+    </ProjectHub>}
 
+    {note && <NoteReader initial={note} onRead={walk.open} close={() => openNote('')} search={q => { openNote(''); setSearch(q); setTab('笔记') }} />}
     {tab === '笔记' && <NoteList walk={walk} search={search} setSearch={setSearch} open={path => {
       if (isPdf(path)) projectSpace.enter(walk.group.id, path)
       else openNote(path)
@@ -445,12 +526,6 @@ export function MobileShell({view, vault, walk, projectSpace, refreshLayout, age
         select({row, terminal: !agent})
       }} />}
 
-    {selected && session && <MobileSession key={session} session={session} selected={selected.row} target={selected.target} startInTerminal={selected.terminal}
-      current={current} title={terminalName((current ?? selected.row).terminal)}
-      connected={!!current && online(current.terminal.machine || '') && inboxMachine(current.terminal.machine, known, current.machine_state).online} refresh={refresh} inbox={inbox}
-      machine={machineLabel(selected.row.terminal, local)} group={names.get(selected.row.terminal.group_id || '')} close={() => select(undefined)} />}
-
-    {note && <NoteReader initial={note} onRead={walk.open} close={() => openNote('')} search={q => { openNote(''); setSearch(q); setTab('笔记') }} />}
   </main>
 }
 

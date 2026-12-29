@@ -190,7 +190,7 @@ func (h *libraryHost) enqueuePersonal(t *personalTurn) (personalAccepted, error)
 	var duplicate *personal.DuplicateChatRequest
 	if errors.As(err, &duplicate) {
 		user := duplicate.User
-		if user.Content != t.user.Content || user.AgentID != t.user.AgentID || user.SkillID != t.user.SkillID ||
+		if user.ImageCount != t.user.ImageCount || user.Content != t.user.Content || user.AgentID != t.user.AgentID || user.SkillID != t.user.SkillID ||
 			user.BoardPath != t.user.BoardPath || user.BoardStatus != t.user.BoardStatus ||
 			user.BoardMachine != t.user.BoardMachine || user.BoardCreated != t.user.BoardCreated ||
 			user.BoardVersion != t.user.BoardVersion || user.HandoffFrom != t.user.HandoffFrom || user.HandoffVersion != t.user.HandoffVersion ||

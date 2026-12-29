@@ -411,7 +411,27 @@ func TestHostdWSRust(t *testing.T) {
 	if err := mgr.SendInboxInput(ctx, id, target, "hello", nil); err != nil {
 		t.Fatal(err)
 	}
+	photo := testPhoto(t)
+	sendPhoto := func(status int) {
+		payload, _ := json.Marshal(map[string]any{"terminal": id, "instance": target, "text": "read", "images": [][]byte{photo}})
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:4317/api/personal/session-images", bytes.NewReader(payload))
+		req.Header.Set("X-Wuwei-Request", "1")
+		res := httptest.NewRecorder()
+		h.handler("4317", "").ServeHTTP(res, req)
+		if res.Code != status {
+			t.Fatalf("photo to hostd %v: %s", res.Code, res.Body.String())
+		}
+	}
+	sendPhoto(200)
 	target.PID++
+	sendPhoto(400)
+	saved, _ := filepath.Glob(filepath.Join(home, chatImagesDir, "*.png"))
+	if len(saved) != 1 {
+		t.Fatalf("expected one photo on the selected host, got %d", len(saved))
+	}
+	if data, err := os.ReadFile(saved[0]); err != nil || !bytes.Equal(data, photo) {
+		t.Fatal("wrong photo", err)
+	}
 	if mgr.SendInboxInput(ctx, id, target, "stale", nil) == nil {
 		t.Fatal("stale write")
 	}

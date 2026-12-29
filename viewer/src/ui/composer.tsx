@@ -1,12 +1,14 @@
 import {useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type Ref} from 'react'
+import {useChatImages, type ImageEdit} from '../ChatImages'
 import {tr} from '../i18n'
 import {DropdownMenu} from './dropdown-menu'
 
-export function TerminalKeys({locked, blocked, send}: {locked: boolean; blocked: boolean; send: (key: 'enter' | 'esc' | 'ctrl+c') => void}) {
+export function TerminalKeys({locked, blocked, send, camera}: {camera?: ReturnType<typeof useChatImages>['camera']; locked: boolean; blocked: boolean; send: (key: 'enter' | 'esc' | 'ctrl+c') => void}) {
   return <DropdownMenu label={tr('添加')} button={{children: '+', disabled: locked}} actions={[
     {label: 'Enter', disabled: blocked, run: () => send('enter')},
     {label: 'Esc', disabled: blocked, run: () => send('esc')},
     {label: 'Ctrl+C', disabled: locked, run: () => send('ctrl+c')},
+    ...(camera ? [camera] : []),
   ]} />
 }
 
@@ -19,7 +21,9 @@ export type ComposerProps = {
   sendLabel: string
   onEdit: (text: string) => void
   onSend: (text: string) => void
-  tools?: ReactNode
+  images?: string[]
+  onImages?: ImageEdit
+  tools?: ReactNode | ((camera: ReturnType<typeof useChatImages>['camera']) => ReactNode)
   pending?: boolean
   disabled?: boolean
   blocked?: boolean
@@ -27,10 +31,11 @@ export type ComposerProps = {
 }
 
 export function Composer({ref, className, 'aria-label': label, placeholder, value, onEdit, onSend,
-  tools, pending, disabled, blocked, sendLabel, sendOnEnter = true}: ComposerProps) {
+  images, onImages, tools, pending, disabled, blocked, sendLabel, sendOnEnter = true}: ComposerProps) {
   const field = useRef<HTMLTextAreaElement>(null)
   useImperativeHandle(ref, () => field.current!, [])
-  const locked = disabled || pending || blocked || !value.trim()
+  const photos = useChatImages(images, onImages, pending || disabled)
+  const locked = disabled || pending || blocked || photos.loading || (!value.trim() && !images?.length)
 
   useLayoutEffect(() => {
     const input = field.current!
@@ -46,12 +51,13 @@ export function Composer({ref, className, 'aria-label': label, placeholder, valu
 
   return <>
     <style href="wuwei-composer" precedence="default">{css}</style>
-    <form className={['ui-compose', className].filter(Boolean).join(' ')} aria-busy={pending}
+    <form {...photos.events} className={['ui-compose', className].filter(Boolean).join(' ')} aria-busy={pending}
       onSubmit={event => {
         event.preventDefault()
         if (!locked) onSend(value)
       }}>
       <div className="ui-compose-body">
+        {photos.strip}
         <textarea ref={field} rows={1} disabled={disabled} readOnly={pending} value={value}
           placeholder={placeholder} aria-label={label} autoCapitalize="off" autoCorrect="off" spellCheck={false}
           onChange={event => onEdit(event.currentTarget.value)}
@@ -61,7 +67,8 @@ export function Composer({ref, className, 'aria-label': label, placeholder, valu
             if (!locked && !event.repeat) event.currentTarget.form?.requestSubmit()
           }} />
         <footer>
-          {tools}
+          {typeof tools === 'function' ? tools(photos.camera) : tools}
+          {photos.button}
           <button className="ui-compose-send" type="submit" aria-label={sendLabel} title={sendLabel} disabled={locked}>
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
               strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6"><path d="M3 7.5 8 2.5l5 5M8 3v10.5" /></svg>

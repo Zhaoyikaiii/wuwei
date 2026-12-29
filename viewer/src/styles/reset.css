@@ -13,10 +13,14 @@ hr { height: 1px; border: 0; background: var(--aui-border); }
 
 :where(input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), select, textarea) {
   min-width: 0;
-  background: var(--aui-row-hover);
-  border: 1px solid var(--aui-border);
-  border-radius: var(--aui-radius);
-  padding: 5px 8px;
+  background: var(--aui-panel);
+  border: 1px solid var(--ui-mc-line);
+  border-radius: var(--aui-radius-sm);
+  padding: 5px 10px;
+  transition: border-color var(--aui-dur-fast) var(--ui-mc-ease-std), box-shadow var(--aui-dur-fast) var(--ui-mc-ease-std);
+}
+:where(input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), select, textarea):hover {
+  border-color: var(--ui-mc-line-strong);
 }
 :where(select option) { color: var(--aui-ink); background: var(--aui-panel); }
 

@@ -39,7 +39,7 @@ export interface NoteMotionState {
 
 interface ViewState extends Record<CanvasOption, boolean> {
   setCanvasOption: (key: CanvasOption, enabled: boolean) => void
-  /** Projects is the entry point. Notes and sessions share a workspace. */
+  /** Open the cross-machine session list on launch. */
   mode: WorkspaceMode
   setMode: (mode: WorkspaceMode) => void
   /** Use short names for the six persistent navigation buttons. */
@@ -130,7 +130,7 @@ export const useView = create<ViewState>(set => ({
     saveBool('wuwei.canvas.' + key, enabled)
     set({[key]: enabled})
   },
-  mode: 'projects',
+  mode: 'agents',
   setMode: mode => set(state => ({
     mode,
     sidebar: mode === 'settings' ? 'settings'
@@ -138,7 +138,7 @@ export const useView = create<ViewState>(set => ({
       : mode === 'agents' ? 'terminal'
       : mode === 'canvas' && state.canvasExplorer ? 'views' : null,
   })),
-  navCollapsed: readBool('wuwei.nav.collapsed', true),
+  navCollapsed: readBool('wuwei.nav.collapsed', false),
   setNavCollapsed: navCollapsed => {
     saveBool('wuwei.nav.collapsed', navCollapsed)
     set({navCollapsed})

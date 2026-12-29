@@ -51,6 +51,13 @@ export function dismissSessions(keys: string[]) {
   emit()
 }
 
+export function restoreSession(key: string) {
+  if (!current.has(key)) return
+  current = new Set(current)
+  current.delete(key)
+  emit()
+}
+
 export function restoreDismissedSessions() {
   if (!current.size) return
   current = new Set()

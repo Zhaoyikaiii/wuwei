@@ -6,7 +6,7 @@ import {copyFile, mkdir} from 'node:fs/promises'
 import {buildDarkline} from './darkline/build.mjs'
 
 const desktop = process.argv.includes('--desktop')
-const dist = desktop ? 'dist-desktop' : 'dist'
+const dist = desktop ? 'dist-desktop' : process.env.WUWEI_WEB_OUTDIR || 'dist'
 const assets = join(dist, 'assets')
 await mkdir(assets, {recursive: true})
 const reader = buildDarkline(assets, desktop)
@@ -33,6 +33,7 @@ const result = await build({
   logLevel: 'info',
 })
 await copyFile('wuwei.svg', join(assets, 'wuwei.svg'))
+await copyFile('art/agent-portraits.webp', join(assets, 'agent-portraits.webp'))
 const index = join(dist, 'index.html')
 if (desktop) {
   await copyFile('index.html', index)

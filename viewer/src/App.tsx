@@ -81,7 +81,10 @@ import {hostLabel} from './shell/MachineBar'
 import {NavSidebar} from './shell/NavSidebar'
 import {CommandCenterView} from './shell/CommandCenterView'
 import {AgentsWorkspace} from './shell/AgentsWorkspace'
-import type {HerdrTerminal} from './api'
+import {AgentList} from './shell/AgentList'
+import {agentKey, groupSession, workflowFeed, type OpenRun} from './shell/agentFeed'
+import {restoreSession, useDismissedSessions} from './shell/dismissedSessions'
+import {groupLabel} from './groupState'
 import {KnowledgeWorkspace} from './shell/KnowledgeWorkspace'
 import {WelcomeView} from './shell/WelcomeView'
 
@@ -155,6 +158,8 @@ function Workspace() {
     leaderKey, keybindings, noteFind, openNoteFind, stepNoteFind, closeNoteFind, dispatchNoteMotion,
   } = useView(useShallow(({sidebarWidth, ...v}) => v))
 
+  const [phoneNavOpen, setPhoneNavOpen] = useState(false)
+  const compactNav = fullView ? !phoneNavOpen : navCollapsed
   const [pendingStrokes, setPendingStrokes] = useState<string[]>([])
   const seqTimer = useRef<number | undefined>(undefined)
   const assistantTrigger = useRef<HTMLButtonElement>(null)
@@ -238,6 +243,8 @@ function Workspace() {
       statusSnap.current = next; setStatus(next); setStatusError('')
       if (changed) {
         setWorkflowFocusReq(undefined)
+        setSelectedAgentKey('')
+        setWorkspaceSession(undefined)
         storeGen.current++; actionReq.current?.abort(); pending.current = null
         setData(empty); setLoading(!!next.root); setLoadError(''); setActionError(''); setLibraryError(''); setGroupAction(null); setMenu(null); setDialog(null)
       }
@@ -305,6 +312,8 @@ function Workspace() {
 
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('vault')
   const [workspaceSession, setWorkspaceSession] = useState<string>()
+  const [spotlight, setSpotlight] = useState<DOMRect>()
+  useEffect(() => setSpotlight(undefined), [mode,walk.root])
   const [selectedAgentKey, setSelectedAgentKey] = useState('')
   const agents = useAgentCards(walk.root, group.id)
   const personalCombo = resolveShortcut('agent.personal', keybindings)
@@ -351,10 +360,21 @@ function Workspace() {
     walk.root,
     group.id,
     agents,
-    mobile || mode === 'command' || mode === 'agents' || mode === 'projects' || mode === 'workspace' || dialog === 'inbox',
-    mobile ? mobileStatus : undefined,
+    !!walk.root,
+    mobileStatus,
     mobile || mode === 'agents' || mode === 'projects' || mode === 'workspace' || dialog === 'inbox',
   )
+  const dismissed = useDismissedSessions()
+  const firstSession = inbox.rows.find(row => !dismissed.has(inboxKey(row.terminal)))
+  const initialAgentKey = firstSession && agentKey(walk.root, firstSession)
+  const selectionRemoved = selectedAgentKey.startsWith('[') && inbox.query.isSuccess &&
+    !inbox.rows.some(row => agentKey(walk.root,row) === selectedAgentKey && !dismissed.has(inboxKey(row.terminal)))
+  useEffect(() => {
+    if (mode === 'agents' && !mobile && (!selectedAgentKey || selectionRemoved)) {
+      setSpotlight(undefined)
+      setSelectedAgentKey(initialAgentKey ?? '')
+    }
+  }, [mode, mobile, initialAgentKey, selectedAgentKey, selectionRemoved])
   const mcpStatus = useMCPStatus(walk.root)
   const machines = useMemo(() => {
     const hosts = botHosts(botId, mcpStatus.snapshot, agents.herdr?.machines, !!mcpStatus.error && inbox.query.isError)
@@ -463,34 +483,40 @@ function Workspace() {
     return () => cancelAnimationFrame(frame)
   }, [walk.root, desk.workspaceReady, loading, mobile, setMode])
 
+  const {refetch: refreshSessions} = inbox.query
   const openGroupTerminal = useCallback(async (shellOnly: boolean) => {
-    if (!desk.root) return
+    if (!desk.root || (mode === 'workflows' && !workflowGuard.canDiscard())) return
     setMenu(null)
-    setMode('agents')
     const command = shellOnly ? 'shell' : group.launch?.command
-    const existing = preferredTerminal(agents.herdr?.terminals || [], group.launch, command)
-    if (existing) {
-      await agents.openTerminalInPanel(existing)
-      return
-    }
-    if (!agents.herdr?.available) {
-      agents.openHub()
+    const terms = agents.herdr?.terminals ?? []
+    const active = agents.cards.find(card => card.id === agents.activeId)?.terminal
+    const existing = preferredTerminal(terms,group.launch,command) ??
+      (!command ? terms.find(t => t.address === active) ?? terms[0] : undefined)
+    if (!existing && !agents.herdr?.available) {
+      setSelectedAgentKey(shellOnly ? 'terminal' : 'agent')
+      setMode('agents')
       return
     }
     try {
-      const term = await agents.spawnTerminal(launchRequest(desk.root, group.launch, command))
-      await agents.openTerminalInPanel(term)
+      const term = existing ?? await agents.spawnTerminal(launchRequest(desk.root,group.launch,command))
+      const fresh = await refreshSessions({throwOnError:true})
+      const row = groupSession(fresh.data ?? [],term)
+      if (!row) throw new Error(tr('终端已变化，请刷新后重试'))
+      restoreSession(inboxKey(row.terminal))
+      setSelectedAgentKey(agentKey(desk.root,row))
+      setMode('agents')
     } catch (e) {
       desk.setIssue(tr('打开终端失败 · {0}', errorText(e)))
     }
-  }, [desk, group.launch, agents, setMode])
+  }, [desk, group.launch, agents, setMode, mode, workflowGuard, refreshSessions])
 
   const showRemoteTerminal = useEffectEvent((event: Event) => {
-    const {terminal, current_vault} = (event as CustomEvent<HerdrInboxItem>).detail
+    const row = (event as CustomEvent<HerdrInboxItem>).detail
+    const {terminal, current_vault} = row
     setMenu(null)
     if (current_vault && terminal.group_id === group.id && terminal.state === 'live') {
-      setMode('agents')
-      void agents.openTerminalInPanel(terminal).catch(e => desk.setIssue(errorText(e)))
+      restoreSession(inboxKey(terminal))
+      pickAgent(agentKey(walk.root,row))
     } else {
       inbox.setTarget(inboxKey(terminal))
       setDialog('inbox')
@@ -509,14 +535,12 @@ function Workspace() {
       void openGroupTerminal(false)
       return
     }
+    if (mode === 'workflows' && !workflowGuard.canDiscard()) return
+    const session = inbox.rows.find(r => r.current_vault && r.terminal.group_id === group.id && !dismissed.has(inboxKey(r.terminal)))
     setMenu(null)
+    setSelectedAgentKey(session ? agentKey(desk.root,session) : 'agent')
     setMode('agents')
-    if (agents.activeId) { agents.activate(agents.activeId); return }
-    const liveTerm = agents.herdr?.terminals?.[0]
-    if (liveTerm) { void agents.openTerminalInPanel(liveTerm); return }
-    if (agents.cards.length > 0) { agents.activate(agents.cards[0].id); return }
-    agents.togglePanel(true)
-  }, [desk.root, group.launch, openGroupTerminal, agents, setMode])
+  }, [desk.root, group.launch, group.id, openGroupTerminal, inbox.rows, dismissed, setMode, mode, workflowGuard])
 
   const toggleWorkspaceTerminal = useCallback(async () => {
     if (!desk.root) return
@@ -526,14 +550,8 @@ function Workspace() {
       focusCanvasFromTerminal()
       return
     }
-    setMode('agents')
-    const workspaceTerms = agents.herdr?.terminals || []
-    const preferred = preferredTerminal(workspaceTerms, group.launch) || workspaceTerms[0]
-    if (preferred) { await agents.openTerminalInPanel(preferred); return }
-    if (agents.activeId) { agents.activate(agents.activeId); return }
-    if (agents.cards.length > 0) { agents.activate(agents.cards[0].id); return }
     await openGroupTerminal(false)
-  }, [desk.root, group.launch, mode, setMode, agents, openGroupTerminal])
+  }, [desk.root, mode, setMode, openGroupTerminal])
 
   const onTerminalToggleEvent = useEffectEvent(() => { void toggleWorkspaceTerminal() })
   useEffect(() => {
@@ -1086,9 +1104,15 @@ function Workspace() {
     void revealInFinder(breadcrumbPath).catch(e => desk.setIssue(tr('打开目录失败 · {0}', errorText(e))))
   }, [desk, breadcrumbPath])
 
-  const workflowSnapshot = useWorkflowSnapshot(!mobile && desk.workspaceReady ? desk.root : '',
+  const workflowSnapshot = useWorkflowSnapshot(desk.workspaceReady ? desk.root : '',
     mode === 'workflows' || mode === 'agents' ? 'open' : 'closed')
   const records = workflowSnapshot.loadError ? [] : workflowSnapshot.view?.recent ?? []
+  const feed = useMemo(() => workflowFeed(workflowSnapshot.loadError ? undefined : workflowSnapshot.view),
+    [workflowSnapshot.view,workflowSnapshot.loadError])
+  const openRun: OpenRun = record => {
+    if (mobile) switchView()
+    openWorkflowDesigner({panel:'activity',workflowId:record?.workflow_id,runId:record?.causation_id})
+  }
   const activeRuns = liveWorkflowRuns(records)
   const blocked = activeRuns.filter(r => r.status === 'blocked').length
   const workflowBanner: WorkflowBanner | undefined = activeRuns.length ? {
@@ -1265,7 +1289,7 @@ function Workspace() {
 
   const inboxView = (<HerdrInbox detached={mode !== 'canvas'} inbox={inbox} walk={walk} terminals={canvasTerminals} agents={agents} onUsage={() => setDialog('usage')}
         open={dialog === 'inbox'} onOpenChange={nextOpen => {
-          if (!nextOpen) inbox.setTarget('')
+          if (!nextOpen) { inbox.setTarget(''); inbox.setTargetMachine(undefined) }
           if (nextOpen) setMenu(null)
           setDialog(current => nextOpen ? 'inbox' : current === 'inbox' ? null : current)
         }} />)
@@ -1321,13 +1345,20 @@ function Workspace() {
 
   const board = {walk, cards, kanban: panel, links, revision, search, local, create: (point?: {x: number; y: number}) => desk.newNote(folder, {point}), organize, agents, terminals: canvasTerminals, moveTerminalToGroup, replies}
 
-  const openInboxSession = useCallback((row: {terminal: HerdrTerminal; current_vault?: boolean}) => {
-    setSelectedAgentKey(inboxKey(row.terminal))
+  function pickAgent(key: string, origin?: DOMRect) {
+    if (mode === 'workflows' && !workflowGuard.canDiscard()) return
+    setPhoneNavOpen(false)
+    setMenu(null)
+    setSpotlight(origin)
+    setSelectedAgentKey(key)
     setMode('agents')
-  }, [setMode])
+  }
+  const openInboxSession = (row: HerdrInboxItem) => {
+    restoreSession(inboxKey(row.terminal))
+    pickAgent(agentKey(walk.root,row))
+  }
   function launchSession(kind: 'agent' | 'terminal') {
-    setSelectedAgentKey(kind)
-    setMode('agents')
+    pickAgent(kind)
   }
 
   const openSourceNote = useCallback((path: string) => {
@@ -1414,7 +1445,8 @@ function Workspace() {
           vault={vaultLabel}
           walk={walk}
           refreshLayout={portable.refresh}
-          projectSpace={projectSpace}
+          projectSpace={projectSpace} feed={feed} openRun={openRun}
+          openBot={() => { switchView(); setMode('command') }}
           agents={agents}
           inbox={inbox}
           mcp={mcpStatus}
@@ -1435,15 +1467,25 @@ function Workspace() {
 
       <div className="app" data-mode={mode} data-welcome={welcome} inert={closing}>
         <NavSidebar
+          sessions={<AgentList key={walk.root} walk={walk} inbox={inbox} agents={agents}
+            selected={mode === 'agents' ? selectedAgentKey : ''} collapsed={compactNav} pick={pickAgent}
+            feed={feed} onUsage={() => setDialog('usage')} onLog={() => setDialog('inbox')}/>}
+          workspace={groupLabel(group)} feed={feed} openRun={openRun} workflowError={!!workflowSnapshot.loadError}
           mode={mode}
           onSelectMode={(next: WorkspaceMode) => {
+            if (mode === 'workflows' && next !== mode && !workflowGuard.canDiscard()) return
+            setPhoneNavOpen(fullView && next === 'agents')
             setMenu(null)
             setWorkspaceSession(undefined)
-            if (next === 'agents') setSelectedAgentKey('')
+            if (next === 'workflows' && feed.first && mode !== 'workflows') {
+              openRun(feed.first)
+              return
+            }
+            if (next === 'workflows') setWorkflowFocusReq(undefined)
             setMode(next)
           }}
-          collapsed={!!desk.root && navCollapsed}
-          onToggleCollapse={toggleNavCollapsed}
+          collapsed={!!desk.root && compactNav}
+          onToggleCollapse={fullView ? () => setPhoneNavOpen(value => !value) : toggleNavCollapsed}
           vaultLabel={vaultLabel}
           hasVault={!!desk.root}
           onOpenSearch={() => search()}
@@ -1498,13 +1540,15 @@ function Workspace() {
                 key={desk.root}
                 workflows={records}
                 refreshWorkflows={workflowSnapshot.refresh}
-                board={board}
+                space={projectSpace}
                 agents={agents}
                 inbox={inbox}
-                initialKey={selectedAgentKey}
-                onProjects={() => setMode('projects')}
-                onOpenUsage={() => setDialog('usage')}
-                onOpenInboxDialog={() => setDialog('inbox')}
+                feed={feed}
+                openRun={openRun}
+                motion={motion}
+                spotlight={spotlight} setSpotlight={setSpotlight}
+                selected={selectedAgentKey}
+                pick={pickAgent}
               />
             ) : mode === 'projects' ? (
               <section className="stage" aria-label={tr('项目与任务')}>
@@ -1520,7 +1564,7 @@ function Workspace() {
                     focusRequest={workflowFocusReq}
                     onOpenNote={addCard}
                     onDirtyChange={workflowGuard.onDirtyChange}
-                    close={() => setMode('command')}
+                    close={() => setMode('agents')}
                   />
                 </div>
               </section>

@@ -5,7 +5,7 @@ import {useDesk} from './desk'
 import {DirectoryHints} from './DirectoryHints'
 import {tr} from './i18n'
 import type {useHerdrInbox} from './Inbox'
-import {inboxRows, mobileSessionKey, type InboxRow} from './inboxModel'
+import {inboxRows, agentKey, type InboxRow} from './inboxModel'
 import {machineOption, terminalHost} from './machineModel'
 import {useKeyboardViewport} from './MobileSession'
 import {Modal} from './Search'
@@ -73,9 +73,9 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
       }
       const [row] = inboxRows([item], groupId, [])
       if (agent && command.trim()) {
-        drafts(mobileSessionKey(root, row)).update({sent: [{id:'initial', at: item.created_ms || Date.now(), text:command, pending:false}]})
+        drafts(agentKey(root, row)).update({sent: [{id:'initial', at: item.created_ms || Date.now(), text:command, pending:false}]})
       } else if (command.trim()) {
-        const draft = drafts(mobileSessionKey(root, row))
+        const draft = drafts(agentKey(root, row))
         // A delayed lookup or an unexpected prompt requires manual input.
         // Never automatically retry a command, even if its reply was lost.
         if (created || item.kind || t.turn || (t.status && t.status !== 'idle' && t.status !== 'live')) {

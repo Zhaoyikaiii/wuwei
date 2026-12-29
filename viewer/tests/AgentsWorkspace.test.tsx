@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
-import {act} from 'react'
+import {act, useState} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, test, vi} from 'vitest'
 import {setLanguage} from '../src/i18n'
@@ -9,7 +9,9 @@ import {createWorkflowApprovals} from '../src/workflowApprovals'
 import {AgentsWorkspace} from '../src/shell/AgentsWorkspace'
 import {restoreDismissedSessions} from '../src/shell/dismissedSessions'
 import {WorkspaceDrafts} from '../src/WorkspaceDrafts'
-import {inboxKey, type InboxRow} from '../src/inboxModel'
+import type {InboxRow} from '../src/inboxModel'
+import {agentKey, workflowFeed} from '../src/shell/agentFeed'
+import {AgentList} from '../src/shell/AgentList'
 import type {AgentController} from '../src/useAgentCards'
 import type {Board} from '../src/WalkLayer'
 import type {useHerdrInbox} from '../src/Inbox'
@@ -47,6 +49,7 @@ function makeRow(address: string, overrides: Partial<InboxRow> = {}): InboxRow {
   }
 }
 
+let fresh: InboxRow[]
 function renderWorkspace(rows: InboxRow[], initialKey = '') {
   const board = {
     walk: {
@@ -76,27 +79,34 @@ function renderWorkspace(rows: InboxRow[], initialKey = '') {
     openTerminalInPanel: vi.fn(async () => {}),
   } as unknown as AgentController
 
-  const inbox = {
-    rows,
-    query: {refetch: vi.fn(async () => {})},
-  } as unknown as ReturnType<typeof useHerdrInbox>
-
+  fresh = rows
+  function Workbench() {
+    const [selected,pick] = useState(initialKey)
+    const [sessions,setSessions] = useState(rows)
+    const feed = workflowFeed()
+    const inbox = {
+      rows:sessions,
+      query:{refetch:vi.fn(async () => {
+        if (!spawnTerminal.mock.calls.length) return {data:rows}
+        const created = makeRow('t3',{current_vault:true,terminal:await spawnTerminal.mock.results[0]?.value,status:'working'})
+        setSessions([...rows,created])
+        return {data:[...rows,created]}
+      })},
+    } as unknown as ReturnType<typeof useHerdrInbox>
+    const space = {board,walk:board.walk,enter:vi.fn(),manage:vi.fn(),launch:vi.fn()}
+    return <>
+      <AgentList walk={board.walk} inbox={inbox} selected={selected} agents={agents} feed={feed} pick={pick}
+        collapsed={false} onUsage={vi.fn()} onLog={vi.fn()}/>
+      <AgentsWorkspace workflows={[]} refreshWorkflows={vi.fn()} space={space} agents={agents} inbox={inbox}
+        selected={selected} pick={pick} motion={false} feed={feed} openRun={vi.fn()}/>
+    </>
+  }
   return act(async () => {
     root.render(
       <QueryClientProvider client={client}>
         <Desk.Provider value={{approvals:createWorkflowApprovals(vi.fn())} as ReturnType<typeof useDesk>}>
         <WorkspaceDrafts>
-          <AgentsWorkspace
-            onProjects={vi.fn()}
-            workflows={[]}
-            refreshWorkflows={vi.fn()}
-            board={board}
-            agents={agents}
-            inbox={inbox}
-            initialKey={initialKey}
-            onOpenUsage={vi.fn()}
-            onOpenInboxDialog={vi.fn()}
-          />
+          <Workbench/>
         </WorkspaceDrafts>
         </Desk.Provider>
       </QueryClientProvider>,
@@ -106,6 +116,7 @@ function renderWorkspace(rows: InboxRow[], initialKey = '') {
 
 beforeEach(() => {
   HTMLElement.prototype.hidePopover = vi.fn()
+  HTMLElement.prototype.scrollIntoView = vi.fn()
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   setLanguage('zh-CN')
   localStorage.clear()
@@ -122,6 +133,7 @@ beforeEach(() => {
     removeEventListener() {},
   }))
   vi.stubGlobal('fetch', async (url: string, options: RequestInit = {}) => {
+    if (url === '/api/agent/herdr/inbox') return Response.json(fresh)
     if (url.startsWith('/api/personal/execution?')) {
       executionUrls.push(url)
       return Response.json({
@@ -167,15 +179,20 @@ test('only a working session on a reachable machine without an exit code gets th
     makeRow('workspace/t3', {status: 'working', exit_code: 0}),
     makeRow('workspace/t4', {status: 'blocked'}),
     makeRow('workspace/t5', {status: 'idle'}),
+    makeRow('workspace/t6', {exit_code: 1}),
+    makeRow('workspace/t7', {exit_code: 130}),
+    makeRow('workspace/t8', {terminal: {address:'t8', state:'finished'}}),
   ])
-  const dots = document.querySelectorAll('.ai-open .agent-running')
+  expect([...document.querySelectorAll('.al-open strong')].map(el => el.textContent)).toEqual(['t1','t2','t4','t5'])
+  const dots = document.querySelectorAll('.al-open .agent-running')
   expect(dots).toHaveLength(1)
-  expect(dots[0].parentElement?.textContent).toBe('t1')
+  expect(dots[0].parentElement?.querySelector('strong')?.textContent).toBe('t1')
 })
 
 test('single-row delete kills immediately without confirmation', async () => {
   await renderWorkspace([makeRow('workspace/t1')])
-  const delBtn = document.querySelector<HTMLButtonElement>('button[aria-label="结束终端"]')!
+  await act(async () => document.querySelector<HTMLButtonElement>('.al-open')!.click())
+  const delBtn = [...document.querySelectorAll<HTMLButtonElement>('.si-actions [role=menuitem]')].find(b => b.textContent === '结束终端')!
   expect(delBtn).toBeTruthy()
   await act(async () => { delBtn.click() })
   await act(async () => { await new Promise(r => setTimeout(r, 10)) })
@@ -207,7 +224,7 @@ test('batch delete selects cleanable sessions and kills them in one click withou
 
 test('SessionInspector defaults to messages view, fetches replies=1, renders agent reply, sends message, and kills without confirmation', async () => {
   const row = makeRow('workspace/t1', {status: 'done'})
-  await renderWorkspace([row], inboxKey(row.terminal))
+  await renderWorkspace([row], agentKey('/vault',row))
   await act(async () => { await new Promise(r => setTimeout(r, 30)) })
 
   expect(executionUrls.some(u => u.includes('replies=1'))).toBe(true)
@@ -245,12 +262,12 @@ test('new Agent uses the selected Agent model and immediately shows chat even wh
     bot: {provider: 'codex', model: 'bot-1'}, agent: {provider: 'claude', model: 'agent-1'},
   }}}})
   await renderWorkspace([], 'agent')
-  const text = document.querySelector<HTMLTextAreaElement>('.ai-launch textarea')!
+  const text = document.querySelector<HTMLTextAreaElement>('.aw-launch textarea')!
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(text, '检查构建')
     text.dispatchEvent(new Event('input', {bubbles: true}))
   })
-  await act(async () => { document.querySelector<HTMLButtonElement>('.ai-launch .mw-primary')!.click() })
+  await act(async () => { document.querySelector<HTMLButtonElement>('.aw-launch [type=submit]')!.click() })
   expect(spawnTerminal).toHaveBeenCalledWith({command: 'claude', args: ['--model', 'agent-1'], prompt: '检查构建'})
   expect(document.querySelector('.si-log')?.textContent).toContain('检查构建')
   expect(document.querySelector('.si-pty')).toBeNull()
@@ -258,7 +275,7 @@ test('new Agent uses the selected Agent model and immediately shows chat even wh
 
 test('offline sessions stay readable without polling or posting input', async () => {
   const row = makeRow('workspace/t1', {machine_state: 'offline', message: '上次巡检记录'})
-  await renderWorkspace([row], inboxKey(row.terminal))
+  await renderWorkspace([row], agentKey('/vault',row))
   expect(document.querySelector('.si-log')?.textContent).toContain('上次巡检记录')
   expect(document.querySelector('.si-name')?.textContent).toContain('离线')
   expect(document.querySelector('[role="alert"]')).toBeNull()

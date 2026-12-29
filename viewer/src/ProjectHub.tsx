@@ -3,6 +3,7 @@ import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
 import {groupLabel} from './groupState'
 import {matchTaskSessions, ProjectActivity, ProjectSessions, ProjectStatus, sessionGroup, taskGroup, type ProjectSpace} from './shell/ProjectSessions'
 import {SessionInspector} from './shell/SessionInspector'
+import {agentKey} from './shell/agentFeed'
 import {Inspector} from './shell/Inspector'
 import {NotePreview} from './shell/NotePreview'
 import {Button, PathLabel, SegmentedControl} from './ui'
@@ -117,6 +118,7 @@ export function ProjectHub({children, inbox, active, navigate, defaultBoard = fa
     projects={valid ? data!.projects : {}} loading={query.isLoading} error={!valid && !query.isLoading}
     refresh={()=>void refetch()} read={read} quiet={()=>save({...log,quiet:!log.quiet})} />
   const controls = enabled ? {log,count:unread.length,tab,show,managed,overview,taskPaths,
+    taskTitle:(path:string)=>byPath.get(path)?.item.title,
     later:(path:string,until?:number)=>save(delayTask(log,path,until))} : undefined
   return <ProjectControls value={controls}>
     {children}
@@ -139,11 +141,12 @@ function Overview({space,inbox,linked,closable,defaultBoard,tab,show,rows,byPath
   const {log,count} = useProjects()!
   const desk = useDesk()
   const cache = useQueryClient()
-  const [layout, setLayout] = useState<'board' | 'list'>(defaultBoard ? 'board' : 'list')
+  const [layout, setLayout] = useState<'board' | 'list'>('list')
+  const [showAgents,setShowAgents] = useState(false)
   const [search,setSearch] = useState('')
   const [preview, setPreview] = useState('')
   const [watch, setWatch] = useState<InboxRow>()
-  const currentSession = watch && inbox.rows.find(r => inboxKey(r.terminal) === inboxKey(watch.terminal) && r.created_ms === watch.created_ms)
+  const currentSession = watch && inbox.rows.find(r => agentKey('',r) === agentKey('',watch))
   const watching = currentSession ?? watch
   function inspectSession(row: InboxRow) {
     setPreview('')
@@ -205,7 +208,7 @@ function Overview({space,inbox,linked,closable,defaultBoard,tab,show,rows,byPath
     setWatch(undefined)
     read(new Set([t.item.path]))
     if (link) setReview({item:t.item,field:'status',link})
-    else if (board && defaultBoard) setPreview(t.item.path)
+    else if (defaultBoard) setPreview(t.item.path)
     else open(t.item.path)
   }
   function handover(row:WorkItem,source:BoardTracking) {
@@ -221,7 +224,7 @@ function Overview({space,inbox,linked,closable,defaultBoard,tab,show,rows,byPath
     if (t==='拆解目标' && !project && only) setProject(only)
     show(t)
   }
-  const title = tr('项目总览')
+  const title = defaultBoard ? tr(tab) : tr('项目总览')
   const board = layout === 'board' && tab === '任务清单'
   function filterProject(path: string) {
     setPreview('')
@@ -236,7 +239,7 @@ function Overview({space,inbox,linked,closable,defaultBoard,tab,show,rows,byPath
   const renderRow = (t: WorkItem) => <ProjectRow key={t.item.path} row={t}
     project={!project && !common && projects[t.project] || ''} byPath={byPath}
     space={space} linked={linked} stale={inbox.query.isError} inspectSession={inspectSession}
-    current={preview === t.item.path || !!currentSession && t.links.some(l => linked.get(l) === currentSession)} board={board} drag={board && !busy && !t.links.length ? setDragged : undefined} endDrag={endDrag}
+    current={preview === t.item.path || !!currentSession && t.links.some(l => linked.get(l) === currentSession)} drag={board && !busy && !t.links.length ? setDragged : undefined} endDrag={endDrag}
     busy={busy} inspect={inspect} handover={handover} move={request=>move.mutate({request})} />
   const counts = new Map<string, number>()
   for (const t of rows) counts.set(t.project, (counts.get(t.project) ?? 0) + 1)
@@ -250,7 +253,9 @@ function Overview({space,inbox,linked,closable,defaultBoard,tab,show,rows,byPath
           {Object.entries(projects).map(([path,name])=><option key={path} value={path}>{name || path}</option>)}
         </select>
         {space && defaultBoard && tab === '任务清单' && <div className="project-agents">
-          <Button onClick={space.manage}>{tr('全部会话')}</Button>
+          {inbox.rows.length > 0 && <Button aria-pressed={showAgents} onClick={() => setShowAgents(!showAgents)}>
+            {tr('全部会话')}
+          </Button>}
           <Button variant="accent" onClick={space.launch}>{tr('新建 Agent')}</Button>
         </div>}
         <button type="button" className="icon-button" aria-label={tr('刷新项目')} title={tr('刷新项目')} disabled={busy || loading} onClick={refreshView}><Icon name="refresh" /></button>
@@ -274,12 +279,16 @@ function Overview({space,inbox,linked,closable,defaultBoard,tab,show,rows,byPath
         {move.isSuccess && <p role="status">{move.variables.undo ? tr('已撤销移列') : tr('已更新任务状态')}
           {move.data && <button type="button" className="text-button" disabled={busy} onClick={undo}>{tr('撤销移列')}</button>}</p>}
         {saving && <p role="status">{tr('正在提交，关闭后会继续。')}</p>}
+        {tab==='任务清单' && (defaultBoard || (!loading && !error)) && <>
+          <div className="project-inline">
+            <input type="search" aria-label={tr('查找任务或会话')} placeholder={tr('查找任务或会话')} value={search} onChange={e=>setSearch(e.target.value)} />
+            <code className="ui-meta">{matches.length}</code>
+          </div>
+          {space && showAgents && <ProjectSessions rows={inbox.rows} tasks={sessionTasks}
+            space={space} inspect={inspectSession} search={search} scoped={!error && !!filter} stale={inbox.query.isError} pending={inbox.query.isPending}/>}
+        </>}
         {loading ? <p role="status">{tr('正在读取…')}</p> : error ? <p role="alert">{tr('项目暂时不可用，请刷新后重试')}</p> : <>
           {tab==='任务清单' && <>
-            <div className="project-inline">
-              <input type="search" aria-label={tr('查找任务或会话')} placeholder={tr('查找任务或会话')} value={search} onChange={e=>setSearch(e.target.value)} />
-              <code>{matches.filter(t=>t.phase==='已完成').length}/{matches.length} {tr('已完成')}</code>
-            </div>
             {!matches.length && <p>{tr('没有匹配的任务')}</p>}
             {board && matches.length > 0 ? <div className="project-board">
               {taskLanes.map(label => {
@@ -287,6 +296,7 @@ function Overview({space,inbox,linked,closable,defaultBoard,tab,show,rows,byPath
                 const to = laneStatus[label]
                 const allowed = !!dragged && !!to && destinations.includes(to) && taskLane(dragged) !== label
                 return <section className="work-lane" key={label} aria-label={tr(label)}
+                  data-lane={laneKey[label]}
                   data-drop={allowed ? over === label ? 'over' : 'available' : undefined}
                   onDragOver={e => {
                     if (!allowed) return
@@ -308,7 +318,11 @@ function Overview({space,inbox,linked,closable,defaultBoard,tab,show,rows,byPath
                   {items.map(renderRow)}
                 </section>
               })}
-            </div> : matches.map(renderRow)}
+            </div> : defaultBoard ? (['待处理','进行中','待办','已完成'] as const).map(label => {
+              const items = matches.filter(t => taskLane(t) === label)
+              return items.length ? <TaskSection key={JSON.stringify([label,project,search])}
+                title={tr(label)} items={items} renderRow={renderRow}/> : null
+            }) : matches.map(renderRow)}
           </>}
           {tab==='任务提醒' && <>
             <div className="project-inline">
@@ -333,38 +347,34 @@ function Overview({space,inbox,linked,closable,defaultBoard,tab,show,rows,byPath
           {tab==='批量分派' && <ProjectAssign key={assignKey} items={rowsInProject} handoff={handoff}
             busy={busy} {...assignment} />}
         </>}
-        {space && tab === '任务清单' && <ProjectSessions rows={inbox.rows} tasks={sessionTasks} space={space} inspect={inspectSession}
+        {!defaultBoard && space && tab === '任务清单' && <ProjectSessions rows={inbox.rows} tasks={sessionTasks} space={space} inspect={inspectSession}
           search={search} scoped={!!filter} stale={inbox.query.isError} pending={inbox.query.isPending}/>}
       </div>
   </>
   return <>
-    <section className="project-hub" aria-label={title} data-board={board}>
+    <section className="project-hub" aria-label={tr('项目总览')} data-board={board}>
       <div className="project-layout">
         {defaultBoard && <aside className="context-pane context-index project-index" aria-label={tr('筛选项目')}>
+          <h2>{tr('筛选项目')}</h2>
+          <select aria-label={tr('筛选项目')} value={project} disabled={move.isPending || !!handoff} onChange={e=>filterProject(e.target.value)}>
+            {!common && <option value="">{tr('全部项目')} · {rows.length}</option>}
+            {Object.entries(projects).map(([path,name]) => <option value={path} key={path}>{name || path} · {counts.get(path) ?? 0}</option>)}
+          </select>
           <h2>{tr('任务')}</h2>
           {tabs.map(t => <button type="button" key={t} disabled={move.isPending}
             aria-current={tab === t ? 'page' : undefined} onClick={() => switchTab(t)}>
             {tr(t)}{t === '任务提醒' && count > 0 && <span className="ui-meta">{count}</span>}
           </button>)}
-          <h2>{tr('筛选项目')}</h2>
-          {!common && <button type="button" aria-pressed={!project} disabled={move.isPending || !!handoff}
-            onClick={() => filterProject('')}>{tr('全部项目')}<span className="ui-meta">{rows.length}</span></button>}
-          {Object.entries(projects).map(([path, name]) =>
-            <button type="button" key={path} aria-pressed={project === path} disabled={move.isPending || !!handoff}
-              onClick={() => filterProject(path)}>
-              {name || <PathLabel path={path}/>}<span className="ui-meta">{counts.get(path) ?? 0}</span>
-            </button>)}
         </aside>}
         <div className="inspector-layout">
           <div className="project-main">{content}</div>
-          {watching && space?.board?.agents && <Inspector title={tr('会话详情')} close={() => setWatch(undefined)}>
+          {watching && space?.board?.agents ? <Inspector title={tr('会话详情')} close={() => setWatch(undefined)}>
             <SessionInspector key={inboxKey(watching.terminal)} row={watching} stale={!currentSession || inbox.query.isError}
-              board={space.board} agents={space.board.agents} onRefresh={refreshView}/>
-          </Inspector>}
-          {preview && <Inspector title={byPath.get(preview)?.item.title || tr('工作区笔记预览')} close={() => setPreview('')}
+              board={space.board} space={space} agents={space.board.agents} onRefresh={refreshView}/>
+          </Inspector> : preview ? <Inspector title={byPath.get(preview)?.item.title || tr('工作区笔记预览')} close={() => setPreview('')}
             actions={<Button onClick={() => open(preview)}>{tr('打开笔记')}</Button>}>
             <NotePreview key={preview} path={preview} open={setPreview}/>
-          </Inspector>}
+          </Inspector> : null}
         </div>
       </div>
     </section>
@@ -373,6 +383,20 @@ function Overview({space,inbox,linked,closable,defaultBoard,tab,show,rows,byPath
       links={selected?.links ?? []} open={(note,agent)=>{close();follow(note,agent)}} openNote={()=>open(review.item.path)}
       finish={finish && (sessions=>move.mutate({request:{...finish, review_sessions:sessions}}))} reversible={canMove(propertyRuleFor(desk.schema,'status','task',review.item.path),'done',review.item.value)} />}
   </>
+}
+
+function TaskSection({title,items,renderRow}: {
+  title:string; items:WorkItem[]; renderRow:(task:WorkItem) => ReactNode
+}) {
+  const [limit,setLimit] = useState(24)
+  const [expanded,setExpanded] = useState(true)
+  return <section className="project-group" aria-label={title}>
+    <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      {title}<code className="ui-meta">{items.length}</code>
+    </button>
+    {expanded && items.slice(0,limit).map(renderRow)}
+    {expanded && items.length > limit && <Button onClick={() => setLimit(limit+40)}>{tr('显示更多')}</Button>}
+  </section>
 }
 
 const taskLanes = ['待办', '进行中', '待处理', '已完成'] as const
@@ -385,6 +409,7 @@ function taskLane({phase}: WorkItem): typeof taskLanes[number] {
 const taskDragType = 'application/x-wuwei-task'
 // The attention lane groups several live states. It has no single writable value.
 const laneStatus = {'待办': 'todo', '进行中': 'in_progress', '待处理': '', '已完成': 'done'}
+const laneKey = {'待办': 'todo', '进行中': 'in_progress', '待处理': 'attention', '已完成': 'done'} as const
 
 function moveTargets(schema: Schema, {item, links, waiting}: WorkItem) {
   if (!item.content_hash) return []
@@ -398,9 +423,9 @@ function moveTask({item}: WorkItem, to: string): BoardMoveRequest {
   return {field: 'status', moves: [{path, entity, from: value, to, expected_hash: content_hash!}]}
 }
 
-function ProjectRow({row,project,byPath,busy,inspect,handover,move,drag,endDrag,current,board,space,linked,stale,inspectSession}:{
+function ProjectRow({row,project,byPath,busy,inspect,handover,move,drag,endDrag,current,space,linked,stale,inspectSession}:{
   space?: ProjectSpace; linked: Map<BoardTracking, InboxRow>; stale:boolean; inspectSession:(row:InboxRow)=>void
-  board: boolean; current: boolean
+  current: boolean
   drag?: (row: WorkItem) => void; endDrag: () => void
   row:WorkItem; project:string; byPath:Map<string,WorkItem>; busy:boolean; inspect:(t:WorkItem,l?:BoardTracking)=>void
   handover:(t:WorkItem,l:BoardTracking)=>void; move:(r:BoardMoveRequest)=>void
@@ -430,13 +455,13 @@ function ProjectRow({row,project,byPath,busy,inspect,handover,move,drag,endDrag,
           {targets.map(v=><option value={v} key={v}>{v==='todo'?tr('待办'):v==='in_progress'?tr('进行中'):v==='blocked'?tr('已阻塞'):v==='done'?tr('已完成'):v}</option>)}
         </select>}
         <DelayTask item={item} />
-        {!board && !links.length && space && target && <button type="button" className="icon-button" disabled={busy}
-          aria-label={tr('进入工作区')} title={tr('进入工作区')} onClick={() => space.enter(target.id, path)}>
+        {space && !target && <button type="button" className="icon-button" disabled={busy}
+          aria-label={tr('进入工作区')} title={tr('进入工作区')} onClick={() => space.enter(space.walk.group.id, path)}>
           <Icon name="tabs"/>
         </button>}
       </div>
       <small className="project-phase">
-        {board && phase === taskLane(row) && title ? <PathLabel path={path}/> : tr(phase)}
+        {phase === taskLane(row) && title ? <PathLabel path={path}/> : tr(phase)}
       </small>
     </div>
     {(project || !!log.later[path]) && <small>{[project,log.later[path] && tr('推迟至 {0}',localTime(log.later[path]))].filter(Boolean).join(' · ')}</small>}
@@ -450,24 +475,28 @@ function ProjectRow({row,project,byPath,busy,inspect,handover,move,drag,endDrag,
     {links.map(l=>{
       const session = linked.get(l)
       const group = session && space && sessionGroup(session, space.walk)
-      return <div className="project-inline project-session" key={JSON.stringify([l.machine,l.agent_id,l.created_ms])}>
+      const hasActions = (session && space && group && group.id !== target?.id) ||
+        (l.state==='permission' && !l.stale && !l.failed) ||
+        (!waiting && value!=='done' && !l.stale && !!l.created_ms)
+      return <div className="project-session" key={JSON.stringify([l.machine,l.agent_id,l.created_ms])}>
       {session ? <button type="button" className="project-agent" onClick={() => inspectSession(session)}>
         <strong>{terminalName(session.terminal)}</strong>
         <ProjectStatus row={session} stale={stale}/>
         <ProjectActivity row={session} stale={stale}/>
         {!!l.progress && l.state === 'working' && session.status === 'working' && !stale && <code>{l.progress}%</code>}
       </button> :
-      <button type="button" disabled={busy} onClick={()=>inspect(row,l)}><code>@{displayIdentity(l.agent_id)}</code> · {trackingLabel(l)}
-        {!!l.progress && l.state==='working' && <code> {l.progress}%</code>}</button>}
-      {session && space && group && group.id !== target?.id && <button type="button" className="text-button"
-        onClick={() => space.enter(group.id, path)}>{groupLabel(group)} ↗</button>}
-      {l.state==='permission' && !l.stale && !l.failed && <>
-        <PermissionTerminal key={JSON.stringify([l.machine,l.agent_id,l.created_ms])} root={desk.root} link={l} disabled={busy} />
-        <TaskPermission root={desk.root} link={l} disabled={busy} /></>}
-      {!waiting && value!=='done' && !l.stale && !!l.created_ms && <button type="button" disabled={busy}
-        className="text-button" onClick={()=>handover(row,l)}>{tr('交接')}</button>}
+      <button type="button" disabled={busy} onClick={()=>inspect(row,l)}><code>@{displayIdentity(l.agent_id)}</code><span>{trackingLabel(l)}{!!l.progress && l.state==='working' ? ' ' + l.progress + '%' : ''}</span></button>}
+      {hasActions && <div className="project-session-actions">
+        {session && space && group && group.id !== target?.id && <button type="button" className="text-button"
+          onClick={() => space.enter(group.id, path)}>{groupLabel(group)} ↗</button>}
+        {l.state==='permission' && !l.stale && !l.failed && <>
+          <PermissionTerminal key={JSON.stringify([l.machine,l.agent_id,l.created_ms])} root={desk.root} link={l} disabled={busy} />
+          <TaskPermission root={desk.root} link={l} disabled={busy} /></>}
+        {!waiting && value!=='done' && !l.stale && !!l.created_ms && <button type="button" disabled={busy}
+          className="text-button" onClick={()=>handover(row,l)}>{tr('交接')}</button>}
+      </div>}
     </div>})}
-    {space && target && (board || links.length > 0) && <button type="button" className="project-enter" disabled={busy}
+    {space && target && <button type="button" className="project-enter" disabled={busy}
       onClick={() => space.enter(target.id, path)}>
       <span>{tr('进入工作区')}</span><span>{groupLabel(target)} ↗</span>
     </button>}

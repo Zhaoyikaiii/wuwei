@@ -9,7 +9,7 @@ import {PathLabel} from './ui/path-label'
 import {displayIdentity, terminalName, herdrSummary, isLiveTerminal, terminalLabels} from './agentLabels'
 import {groupLabel} from './groupState'
 import {tr} from './i18n.ts'
-import {canVisit, inboxRows, matchTerminal, emptyInbox, inboxKey, markInboxRead, observeInbox, type InboxEvent, type InboxLog, type InboxFilter, type InboxRow} from './inboxModel'
+import {activeSession, canVisit, inboxRows, matchTerminal, emptyInbox, inboxKey, markInboxRead, observeInbox, type InboxEvent, type InboxLog, type InboxFilter, type InboxRow} from './inboxModel'
 import {useProjects} from './ProjectControls'
 import {Icon} from './Icon'
 import {resolveShortcut, toAriaKeyShortcuts, withShortcutHint} from './commands'
@@ -57,11 +57,12 @@ export function useHerdrInbox(root: string, groupId: string, agents: AgentContro
     return () => { window.clearTimeout(timer); unsubscribe() }
   }, [enabled, open, refetch])
   const background = useMemo(() => enabled && !isError && data
-    ? data.filter(item => item.current_vault && isLiveTerminal(item.terminal)).map(item => item.terminal) : [],
+    ? data.filter(item => item.current_vault && activeSession(item)).map(item => item.terminal) : [],
   [data, enabled, isError])
-  const rows = useMemo(() => inboxRows(data || [], groupId, agents.cards, classify), [data, groupId, agents.cards, classify])
+  const history = useMemo(() => inboxRows(data || [], groupId, agents.cards, classify), [data, groupId, agents.cards, classify])
+  const rows = useMemo(() => history.filter(activeSession), [history])
   const observe = useEffectEvent(() => {
-    const next = observeInbox(log, rows, Date.now())
+    const next = observeInbox(log, history, Date.now())
     if (!viewing && next.events[0] && next.events[0] !== log.events[0]) setBanner(next.events[0].at)
     updateLog(next)
   })

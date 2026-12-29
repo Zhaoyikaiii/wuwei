@@ -50,6 +50,7 @@ type ToolCall struct {
 }
 
 type ChatMessage struct {
+	ImageCount   int          `json:"image_count,omitempty"`
 	Tools        []ToolCall   `json:"tools,omitempty"`
 	HostSnapshot bool         `json:"host_snapshot,omitempty"`
 	Expression   string       `json:"expression,omitempty"`

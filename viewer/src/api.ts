@@ -365,7 +365,8 @@ export const agentApi = {
     }
     return close
   },
-  sendInboxInput: async (snapshot: NonNullable<ReturnType<typeof inboxSnapshot>>, input: {text: string} | {keys: string[]}) => {
+  sendInboxInput: async (snapshot: NonNullable<ReturnType<typeof inboxSnapshot>>, input: {text: string; images?: string[]} | {keys: string[]}) => {
+    if ('text' in input && input.images?.length) return webPost<{ok: boolean}>('personal/session-images', {...snapshot, ...input})
     if (!native) return webPost<{ok: boolean}>('agent/herdr/keys', {...snapshot, ...input})
     const {terminal, instance} = snapshot
     await Agent.sendInboxInput(terminal, {
@@ -465,6 +466,7 @@ export interface BoardTracking extends Pick<BoardFollow, 'path' | 'machine' | 'c
   agent_id: string; state: string; progress?: number; stale?: boolean; failed?: boolean
 }
 export interface PersonalChatRequest extends PersonalInput {
+  images?: string[]
   root?: string
   machine?: string
   created_ms?: number
@@ -480,6 +482,7 @@ export interface PersonalTriggeredSkill {
   draft_path?: string
 }
 export interface PersonalChatMessage {
+  image_count?: number
   bot_machine?: string
   bot_engine?: Engine
   request_id?: string
@@ -761,7 +764,7 @@ function eventsForPersonal(key: string, receive: (event: PersonalEvent) => void)
 }
 
 export const sendPersonalChat = (req: PersonalChatRequest, signal?: AbortSignal, bot = 'local') =>
-  webPost<PersonalChatResponse>(botPath('personal/chat', bot), {...req, root: req.root ?? req.board_follow?.root ?? req.board_recipient?.root ?? personalRoot()}, signal)
+  webPost<PersonalChatResponse>(botPath(req.images?.length ? 'personal/chat-images' : 'personal/chat', bot), {...req, root: req.root ?? req.board_follow?.root ?? req.board_recipient?.root ?? personalRoot()}, signal)
 export const clearPersonalChat = (root = personalRoot(), bot = 'local') =>
   request<{ok: boolean}>(botPath('/api/personal/chat' + personalRootQuery(root), bot), {method: 'DELETE', headers: {'X-Wuwei-Request': '1'}})
 export const runPersonalSkill = (req: PersonalRunRequest, signal?: AbortSignal, bot = 'local') => webPost<PersonalRunResult>(botPath('personal/run-skill', bot), req, signal)

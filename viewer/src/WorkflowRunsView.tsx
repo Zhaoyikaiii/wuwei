@@ -481,14 +481,12 @@ export function WorkflowRunsView({
       <section className="wf-runs-rail-section wf-runs-history">
         <div className="wf-section-head">
           <h4>{tr('执行记录')}</h4>
-        </div>
-        <div className="wf-review-filters" role="group" aria-label={tr('执行记录')}>
-          {filters.map(key =>
-            <button key={key} type="button" aria-pressed={filter === key} data-verdict={key}
-              onClick={() => { if (filter !== key) showFilter(key) }}>
-              {key === 'all' ? tr('全部') : levelLabel(key)}
-              <small>{key === 'all' ? runs.length : runs.filter(r => r.outcome.verdict === key).length}</small>
-            </button>)}
+          <select className="wf-review-filters" aria-label={tr('执行记录')} value={filter}
+            onChange={e => showFilter(e.target.value as typeof filter)}>
+            {filters.map(key => <option key={key} value={key}>
+              {key === 'all' ? tr('全部') : levelLabel(key)} · {key === 'all' ? runs.length : runs.filter(r => r.outcome.verdict === key).length}
+            </option>)}
+          </select>
         </div>
         {(selectable.size > 0 || undoIds.length > 0) && <div className="wf-bulk-bar">
           {selectable.size > 0 && <div className="wf-bulk-row">

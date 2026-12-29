@@ -7,6 +7,10 @@ export type InboxStatus = typeof priority[number]
 export type InboxFilter = 'all' | 'attention' | 'working' | 'done' | 'other'
 export type InboxRow = HerdrInboxItem & {status: InboxStatus; filter: InboxFilter}
 
+export function activeSession({terminal, exit_code}: HerdrInboxItem) {
+  return isLiveTerminal(terminal) && exit_code == null && !['exited','finished'].includes(terminal.status || '')
+}
+
 // Herdr 使用空机器名表示本机。远端即使从机器列表消失，仍保留原来的别名。
 export function inboxMachine(name: string | undefined, machines: HerdrMachine[] = [], snapshotState?: string) {
   const machine = machines.find(m => name ? !m.local && m.name === name : m.local)
@@ -20,8 +24,10 @@ export type InboxEvent = Observed & {title: string; machine: string; group: stri
 export type InboxLog = {seen: Observed[]; events: InboxEvent[]; muted: string[]}
 export const emptyInbox = (): InboxLog => ({seen: [], events: [], muted: []})
 export const inboxKey = (t: HerdrTerminal) => JSON.stringify([t.group_id, t.address, t.pid, t.machine])
-export const mobileSessionKey = (root: string, row: HerdrInboxItem) =>
-  JSON.stringify([root, row.terminal.vault, inboxKey(row.terminal), row.created_ms])
+// A workspace move relabels the same process. Keep its selection and draft.
+export function agentKey(root: string, {terminal: t, created_ms}: HerdrInboxItem) {
+  return JSON.stringify([root, t.machine || '', t.address, t.pid, created_ms])
+}
 
 // 仅记录当前知识库的变化。首次看到已完成的会话时只建立基准。
 export function observeInbox(log: InboxLog, rows: InboxRow[], at: number): InboxLog {

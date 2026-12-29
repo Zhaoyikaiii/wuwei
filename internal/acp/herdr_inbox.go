@@ -2,6 +2,7 @@ package acp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -63,6 +64,56 @@ type HerdrInboxInput struct {
 	GroupID string `json:"group_id"`
 	Vault   string `json:"vault"`
 	Message string `json:"message"`
+}
+
+// InboxFileCall is bound to the same host connection as the selected terminal.
+// A nil call means the terminal belongs to this host.
+type InboxFileCall func(any) (json.RawMessage, error)
+
+func (m *Manager) SendInboxImages(ctx context.Context, address string, expected HerdrInboxInput, text string, attach func(InboxFileCall) (string, error)) error {
+	if attach == nil || strings.ContainsRune(text, 0) {
+		return errInboxChanged
+	}
+	c, current, err := m.inboxTerminal(ctx, address, expected.HerdrInstance)
+	if err != nil {
+		return err
+	}
+	if !expected.canAttach(current) {
+		return errors.New("当前会话不支持发送图片，请检查 Agent 状态")
+	}
+	var call InboxFileCall
+	if remote, ok := c.(*wsTerminal); ok {
+		call = func(op any) (json.RawMessage, error) { return remote.peer.call(ctx, "host.files", op) }
+	}
+	paths, err := attach(call)
+	if err != nil {
+		return err
+	}
+	// Uploading may take several seconds. Check the connection, process,
+	// prompt and turn again before sending any input.
+	next, snapshot, err := m.inboxTerminal(ctx, address, expected.HerdrInstance)
+	if err != nil {
+		return err
+	}
+	if remote, ok := c.(*wsTerminal); ok {
+		if other, ok := next.(*wsTerminal); !ok || other.peer != remote.peer {
+			return errInboxChanged
+		}
+	}
+	if !expected.canAttach(snapshot) {
+		return errInboxChanged
+	}
+	return next.sendTerminal(ctx, address, text+"\n\n请用图片查看工具读取本条消息的附件，若无法读取请明确告知。图片路径 "+paths, false)
+}
+
+func (expected HerdrInboxInput) canAttach(t herdrTermSnap) bool {
+	state, _, kind := herdrStatus(t.Status)
+	if kind == "auth" || state != expected.Status || slices.Contains([]string{"blocked", "permission", "question", "waiting", "attention", "auth", "needs_login"}, state) {
+		return false
+	}
+	return expected.Turn == t.Turn && strings.TrimSpace(t.Labels["wuwei_group"]) == expected.GroupID &&
+		strings.TrimSpace(t.Labels["wuwei_vault"]) == expected.Vault && (strings.TrimSpace(t.Agent) != "" ||
+		slices.Contains([]string{"codex", "claude", "gemini", "opencode", "agy", "copilot"}, strings.ToLower(strings.TrimSuffix(terminalProgram(t), ".exe"))))
 }
 
 func (m *Manager) SendInboxInput(ctx context.Context, address string, expected HerdrInboxInput, text string, keys []string) error {

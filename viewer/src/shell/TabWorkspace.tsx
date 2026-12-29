@@ -11,7 +11,8 @@ import {Icon} from '../Icon'
 import {isPdf, pdfTitle} from '../pdf'
 import {useProjects} from '../ProjectControls'
 import {Button, IconButton} from '../ui'
-import {SessionInspector, sessionBadge} from './SessionInspector'
+import {SessionInspector} from './SessionInspector'
+import {sessionBadge} from './agentFeed'
 
 type Props = {
   board: Board
@@ -75,7 +76,7 @@ export function TabWorkspace({board, groups, rows, stale, refresh, markTarget, s
       <span className="tw-tools" ref={setToolbar} />
       <Button onClick={onCanvas}>{tr('无限画布')}</Button>
     </div>
-    <div className="tw-tabs">
+    {tabs.length > 0 && <div className="tw-tabs">
       <div className="tw-strip" ref={strip} role="tablist" aria-label={tr('工作区标签页')}>
         {tabs.map((name, i) => {
           const item = items[i], row = sessions[i - items.length]
@@ -102,7 +103,7 @@ export function TabWorkspace({board, groups, rows, stale, refresh, markTarget, s
         })}
       </div>
       <IconButton label={tr('打开笔记')} icon={<Icon name="plus" />} onClick={search}/>
-    </div>
+    </div>}
     <div className="tw-body">
       <ExcerptProvider board={board}>
         <OutlineHost card={activeSession ? undefined : note} locate={() => note && walk.locate(note.path)}>
@@ -121,7 +122,8 @@ export function TabWorkspace({board, groups, rows, stale, refresh, markTarget, s
       {!tabs.length && <div className="tw-empty">
         <h1>{groupLabel(group)}</h1>
         <p>{tr('当前工作区尚未打开任何笔记。')}</p>
-        <div><Button variant="accent" onClick={onLibrary}>{tr('知识库')}</Button>
+        <div><Button variant="accent" onClick={search}>{tr('打开笔记')}</Button>
+          <Button variant="subtle" onClick={onLibrary}>{tr('知识库')}</Button>
           <Button onClick={onProjects}>{tr('项目与任务')}</Button></div>
       </div>}
     </div>
@@ -129,26 +131,26 @@ export function TabWorkspace({board, groups, rows, stale, refresh, markTarget, s
 }
 
 const styles = `
-.tab-workspace { display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; container:tab-workspace / inline-size }
+.tab-workspace { display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; container:tab-workspace / inline-size; background:var(--aui-surface) }
 .tw-heading,.tw-tabs,.tw-strip,.tw-tab,.tw-tab [role=tab],.tw-tools,.tw-empty > div { display:flex; align-items:center; min-width:0; gap:6px }
 .tw-heading { padding:0 var(--aui-inset) }
-.tw-tabs { padding:0 var(--aui-inset) 10px }
-.tw-strip { overflow:auto; scrollbar-width:thin }
-.tw-tab { flex:none; max-width:min(290px,65cqi); border-radius:var(--aui-radius); padding:0 4px; gap:0; color:var(--aui-muted) }
-.tw-tab:is(:hover,:focus-within){background:var(--aui-row-hover)}
-.tw-tab[data-current=true] { color:var(--aui-ink); background:var(--aui-selected); box-shadow:var(--aui-shadow-specular) }
+.tw-tabs { padding:6px var(--aui-inset); background:var(--ui-mc-canvas) }
+.tw-strip { overflow:auto; scrollbar-width:thin; gap:2px }
+.tw-tab { flex:none; max-width:min(290px,65cqi); border-radius:var(--aui-radius-sm); padding:0 4px; gap:0; color:var(--aui-muted) }
+.tw-tab:is(:hover,:focus-within){background:var(--ui-mc-sunken); color:var(--aui-ink)}
+.tw-tab[data-current=true] { color:var(--ui-mc-nav-workspace-ink); background:var(--ui-mc-nav-workspace-bg) }
 .tw-tab[data-current=true] .row-actions { opacity:1 }
-.tw-tab [role=tab] { padding:0 8px; height:34px; font-size:var(--aui-text-sm); color:inherit }
+.tw-tab [role=tab] { padding:0 8px; height:30px; font-size:var(--aui-text-sm); color:inherit }
 .tw-tab [role=tab] span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .tw-tab small { flex:none; color:var(--aui-muted); font-size:var(--aui-text-xs) }
 .tw-body,.tw-session { flex:1; position:relative; display:flex; min-height:0; min-width:0; overflow:hidden }
 .tw-body .tw-reader { flex:1; position:relative; min-width:0; min-height:0; border-radius:0; box-shadow:none }
 .tw-body .tw-reader[hidden] { display:none }
 .tw-session { flex-direction:column; max-width:var(--aui-flow); margin:0 auto; width:100% }
-.tw-empty { margin:auto; padding:var(--aui-gutter); text-align:center }
-.tw-empty h1 { font-size:var(--aui-text-title); font-weight:500; overflow-wrap:anywhere }
-.tw-empty p { margin:12px 0 24px; font-size:var(--aui-text-sm); color:var(--aui-muted) }
-.tw-empty > div { justify-content:center }
+.tw-empty { margin:auto; padding:var(--aui-space); text-align:center; max-width:440px }
+.tw-empty h1 { font-size:24px; font-weight:600; letter-spacing:-0.025em; color:var(--aui-ink); overflow-wrap:anywhere }
+.tw-empty p { margin:8px 0 24px; font-size:var(--aui-text-sm); color:var(--aui-muted); line-height:1.55 }
+.tw-empty > div { justify-content:center; flex-wrap:wrap; gap:8px }
 @container tab-workspace (max-width:580px) {
  .tw-heading,.tw-tabs { padding-inline:10px }
  .tw-tools { display:none }

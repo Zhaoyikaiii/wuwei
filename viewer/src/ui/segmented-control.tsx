@@ -82,10 +82,10 @@ export function SegmentedControl<T extends string>({items, selected, onSelect, d
 
 const css = `
 .ui-seg {
-  --ui-seg-mark: var(--aui-selected);
+  --ui-seg-mark: var(--aui-panel);
   display: inline-flex;
   width: fit-content;
-  background: var(--aui-row-hover);
+  background: var(--ui-mc-sunken);
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
@@ -95,33 +95,33 @@ const css = `
 }
 .ui-seg-track {
   display: flex; position: relative; align-items: stretch; isolation: isolate;
-  flex: none; width: max-content; padding: 4px;
+  flex: none; width: max-content; padding: 3px; gap: 1px;
 }
 .ui-seg-mark {
-  position: absolute; pointer-events: none; left: 0; inset-block: 4px; z-index: -1;
+  position: absolute; pointer-events: none; left: 0; inset-block: 3px; z-index: -1;
   background: var(--ui-seg-mark);
   box-shadow: var(--aui-shadow-specular);
-  border-radius: var(--aui-radius);
-  transition: transform 200ms var(--aui-ease), width 200ms var(--aui-ease);
+  border-radius: var(--aui-radius-sm);
+  transition: transform 200ms var(--ui-mc-ease-fly), width 200ms var(--ui-mc-ease-fly);
 }
 .ui-seg-track > button {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   flex: none; padding: 6px 14px; border: 0;
   color: var(--aui-muted); font: 400 var(--aui-text-sm)/18px var(--aui-font);
-  background: transparent; border-radius: var(--aui-radius);
+  background: transparent; border-radius: var(--aui-radius-sm);
   white-space: nowrap;
-  transition: color 120ms var(--aui-ease);
+  transition: color 150ms var(--ui-mc-ease-std);
 }
 .ui-seg-track > button:enabled:hover { color: var(--aui-ink); }
 .ui-seg-track > button[aria-checked=true] { color: var(--aui-ink); font-weight: 500; }
-.ui-seg-track > button:focus-visible { outline: 1px solid var(--aui-nav); outline-offset: -1px; }
+.ui-seg-track > button:focus-visible { outline: 2px solid var(--ui-mc-active-blue); outline-offset: -2px; }
 .ui-seg-count {
   font: 500 var(--aui-text-xs)/16px var(--font-mono); font-variant-numeric: tabular-nums;
-  padding-inline: 4px; color: var(--aui-muted);
+  padding-inline: 3px; color: var(--aui-muted);
 }
 @container (max-width: 400px) {
-  .ui-seg-track > button { gap: 3px; padding-inline: 6px; font-size: var(--aui-text-sm); }
+  .ui-seg-track > button { gap: 3px; padding-inline: 8px; font-size: var(--aui-text-xs); }
 }
-@media (pointer: coarse) { .ui-seg-track > button { min-height: 36px; } }
+@media (pointer: coarse) { .ui-seg-track > button { min-height: 34px; } }
 @media (forced-colors: active) { .ui-seg-track > button[aria-checked=true] { text-decoration: underline; } }
 `

@@ -1,5 +1,6 @@
 import {PathLabel} from './ui/path-label'
 import {useBotMachine} from './machineBot'
+import {AgentPortrait, AgentSpotlight} from './shell/AgentPortrait'
 import {MachineBar, MachineModelDialog} from './shell/MachineBar'
 import {useFollowOutput} from './useFollowOutput'
 import {type ReactNode, memo, useMemo, useEffect, useLayoutEffect, useContext, useRef, useState, useSyncExternalStore} from 'react'
@@ -63,6 +64,8 @@ export function PersonalAgentPanel({tools, onNew, close, followTask, openNote, v
   const {host} = useBotMachine()
   const canvas = useContext(PersonalCanvas)
   const desktop = useDesktopLayout()
+  const [spotlight, setSpotlight] = useState<DOMRect>()
+  const motion = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   const [suggestions, setSuggestions] = useState(false)
   const [settings, setSettings] = useState<SettingsSection>()
   const [drafts] = useState(() => sharedDrafts ?? createPersonalDrafts())
@@ -172,6 +175,7 @@ export function PersonalAgentPanel({tools, onNew, close, followTask, openNote, v
   const batch = useMemo(() => reviewBatch(chat.messages), [chat.messages])
   function submit(message: string, skill = draft.skill, target = draft.target) {
     if (!message || disabled) return
+    if (draft.images?.length && target) return setBoardIssue(tr('请在普通对话或 Agent 会话中发送图片'))
     setSuggestions(false)
     const before = revision.current
     if (stop.isError) stop.reset()
@@ -208,7 +212,7 @@ export function PersonalAgentPanel({tools, onNew, close, followTask, openNote, v
       ? {group_id: groupId, active_note: activeNote, selection}
       : vaultOnly ? {vault_only: true, group_id: groupId || undefined} : {exclude_context: true})}
     const original = target && !draft.target ? {...draft, target, text: message} : draft
-    const submission = prepareSubmission(original, {...req, root: vaultRoot})
+    const submission = prepareSubmission(original, {...req, ...(draft.images?.length && {images:draft.images}), root: vaultRoot})
     setDraft({text: ''})
     send.mutate(submission, {
       onSuccess: result => {
@@ -255,7 +259,17 @@ export function PersonalAgentPanel({tools, onNew, close, followTask, openNote, v
         <PersonalSkills value={{catalog, selected: draft.skill, choose: chooseSkill}}>
         <ExecutionProvider request={latestSession?.status === 'stopped' || latestSession?.status === 'error' ? undefined : latestSession}>
         <div className="personal-chat" data-empty={empty}>
-          <MachineBar title="Personal Bot" tools={tools} actions={[
+          {spotlight && <AgentSpotlight origin={spotlight} close={() => setSpotlight(undefined)}
+            animate={motion} state={working ? 'work' : 'idle'}>
+            <strong>Personal Bot</strong>
+            <span className="ui-meta">{host.id} · {!host.online ? tr('离线') : working ? tr('处理中…') : tr('在线')}</span>
+            <div className="ap-actions">
+              <button type="button" onClick={() => {setSpotlight(undefined); requestAnimationFrame(() => composer.current?.focus())}}>{tr('继续对话')}</button>
+              <button type="button" onClick={() => {setSpotlight(undefined); voice.finish(); setSettings('model')}}>{tr('选择模型')}</button>
+            </div>
+          </AgentSpotlight>}
+          <MachineBar title="Personal Bot" portrait={<AgentPortrait label={tr('和 Bloub 互动')} size={44}
+            state={working ? 'work' : 'idle'} animate={motion && !spotlight} onActivate={setSpotlight}/>} tools={tools} actions={[
             {label: tr('聚焦输入框'), run: () => composer.current?.focus()},
             {label: tr('选择模型'), run: () => {voice.finish(); setSettings('model')}},
             ...(empty && !draft.skill && !draft.board && !draft.target && host.online
@@ -323,7 +337,8 @@ export function PersonalAgentPanel({tools, onNew, close, followTask, openNote, v
             {info && host.online && !draft.target && !voice.preview && !error && !disabled && !working &&
               <BotRecovery info={info} last={chat.messages.at(-1)} openModels={() => setSettings('model')}
                 checking={config.isFetching} check={() => void config.refetch()} />}
-            <PersonalComposer composer={composer} voice={voice} text={draft.text} change={text => setDraft({...draft, text})}
+            <PersonalComposer images={draft.images} onImages={images => setDraft(current => ({...current, images}))}
+              composer={composer} voice={voice} text={draft.text} change={text => setDraft({...draft, text})}
               send={submit} openSettings={setSettings} stop={stopActive} historyAction={historyAction}
               chat={chat} config={info?.config} disabled={disabled}>
               {attached && selection && clearSelection && <button type="button" className="personal-excerpt" title={selection}
@@ -412,6 +427,7 @@ const Transcript = memo(function Transcript({messages, withdraw}: QueueProps & {
       {message.role === 'assistant' ? <AssistantTurn message={message} live={message === liveReport}
         question={original != null ? messages[original] : undefined} /> : <div>
         <UserTurn text={message.content} agentId={message.agent_id} skillId={message.skill_id} skillName={message.skill_name} />
+        {!!message.image_count && <span className="personal-user-state">{tr('附图 {0} 张',message.image_count)}</span>}
         {!replies.has(message.id) && message.status === 'queued' && <QueuedTurn message={message} withdraw={withdraw} />}
         {!replies.has(message.id) && message.status === 'stopped' && <span className="personal-user-state">{tr('已停止')}</span>}
       </div>}

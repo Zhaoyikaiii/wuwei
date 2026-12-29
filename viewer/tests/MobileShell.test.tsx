@@ -133,16 +133,17 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-test('narrow vault starts with all sessions, filters counts by machine, and keeps the inbox log', async () => {
+test('narrow vault starts with live sessions, filters counts by machine, and keeps the inbox log', async () => {
   await render()
   expect(requests).not.toContain('/api/graph')
   expect(el('.mobile-tabs [aria-current]').textContent).toContain('会话')
   expect(el('.mobile-connection').textContent).toContain('3 台在线')
-  expect(buttons('.mdeck-filters button').map(b => b.textContent)).toEqual(['全部5','待处理2','运行中1','已完成2'])
+  expect(buttons('.mdeck-filters button').map(b => b.textContent)).toEqual(['全部3','待处理1','运行中1','已完成1'])
   expect(el('.mdeck-spotlight').textContent).toContain('需要你处理')
   expect(el('.mobile-switch .ui-seg-count').textContent).toBe('1')
   await click('.mdeck-filters button','待处理')
-  expect(buttons('.mobile-row')).toHaveLength(2)
+  expect(buttons('.mobile-row')).toHaveLength(1)
+  expect(el('.mobile-row').textContent).not.toContain('yk-3/t4')
   await selectMachine('ykmac-mini')
   expect(buttons('.mobile-row')).toHaveLength(1)
   expect(el('.mobile-row').textContent).toContain('ykmac-mini/t34')
@@ -168,6 +169,7 @@ test('an empty session list has one creation action and no status filters', asyn
 })
 
 test('mobile spotlight highlights blocked runs, folds extras, and never fires permission keys from home', async () => {
+  items.push({current_vault:false, terminal:{address:'t8', status:'blocked', state:'live'}})
   await render()
   expect(el('.mdeck-spotlight').textContent).toContain('需要你处理')
   expect(el('.mdeck-spotlight-fold').dataset.open).toBe('false')

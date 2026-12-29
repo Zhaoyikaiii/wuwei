@@ -51,10 +51,11 @@
 /* The input, attachments and actions share one surface. */
 .personal-composer{
   position:relative;display:flex;flex-direction:column;gap:8px;padding:16px var(--aui-inset);
-  border:1px solid var(--aui-border-strong);background:var(--aui-panel);border-radius:var(--aui-radius-lg);
-  box-shadow:var(--aui-shadow-specular);
+  border:0;background:var(--aui-panel);border-radius:var(--aui-radius-lg);
+  box-shadow:var(--aui-shadow-specular), var(--aui-shadow-paper);
+  transition:box-shadow 150ms var(--ui-mc-ease-std);
 }
-.personal-composer:has(textarea:focus-visible){border-color:var(--aui-muted)}
+.personal-composer:has(textarea:focus-visible){box-shadow:var(--aui-shadow-specular), var(--aui-shadow-focus)}
 .personal-composer:has(textarea:focus-visible) .personal-add{color:var(--aui-ink)}
 .personal-composer textarea{
   display:block;width:100%;min-height:28px;max-height:min(176px,24dvh);field-sizing:content;resize:none;
@@ -72,7 +73,7 @@
 .bot-engine span,.personal-context code{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .personal-attachments{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
 .personal-attachments:empty{display:none}
-.personal-context,.personal-excerpt{display:inline-flex;align-items:center;min-width:0;max-width:100%;gap:4px;padding-inline-start:10px;background:var(--aui-selected);border-radius:var(--aui-radius-lg);font-size:var(--aui-text-xs);color:var(--aui-muted)}
+.personal-context,.personal-excerpt{display:inline-flex;align-items:center;min-width:0;max-width:100%;gap:4px;padding-inline-start:10px;background:var(--ui-mc-chip-blue-bg);border-radius:var(--aui-radius-lg);font-size:var(--aui-text-xs);color:var(--ui-mc-chip-blue-ink)}
 .personal-excerpt{height:26px;padding-inline-end:8px;font-variant-numeric:tabular-nums}
 .personal-context{width:fit-content;max-width:min(280px,100%);gap:6px;height:26px}
 .personal-context code{min-width:0;font:var(--aui-text-xs) var(--font-mono);font-variant-numeric:tabular-nums}
@@ -88,9 +89,10 @@
 .personal-toolbar :is(.personal-send,.personal-stop){
   display:grid;place-items:center;flex:none;width:30px;height:30px;padding:0;border-radius:var(--aui-radius);
 }
-.personal-toolbar .personal-send,.personal-toolbar .personal-stop{color:var(--aui-ink);background:var(--aui-selected)}
+.personal-toolbar .personal-send,.personal-toolbar .personal-stop{color:var(--aui-ink);background:var(--aui-selected);box-shadow:var(--aui-shadow-specular)}
+.personal-toolbar .personal-send:enabled:hover{background:var(--ui-mc-primary-hover);color:var(--aui-on-primary)}
 .personal-send .icon{width:17px;height:17px;stroke-width:2}
-.personal-send:disabled{color:var(--aui-muted);background:none}
+.personal-send:disabled{color:var(--aui-muted);background:var(--ui-mc-sunken);box-shadow:none}
 
 /* Transcript */
 .personal-thread{position:relative;flex:1 1 auto;min-height:0;scrollbar-gutter:stable both-edges}
@@ -249,7 +251,7 @@
   .personal-examples button{font-size:var(--aui-text-base)}
 }
 @container personal (width < 420px){
-  .personal-chat{--ui-chat-gutter:12px}
+  .personal-chat{--ui-chat-gutter:max(16px,env(safe-area-inset-left),env(safe-area-inset-right))}
   .personal-examples button{gap:8px;padding-inline:4px}
   .personal-examples small{max-width:41%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 }
