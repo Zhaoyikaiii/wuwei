@@ -1231,35 +1231,46 @@
   user-select: text;
 }
 
-.mobile-session .mobile-switch {
+.mdeck-info-actions {
   display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 12px;
+}
+
+.mdeck-info-actions .mobile-handoff-btn {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--aui-radius);
+  background: var(--aui-control);
+  color: var(--aui-ink);
+  font-size: var(--aui-text-xs);
+  font-weight: 500;
+}
+
+.mobile-session .mobile-switch {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   align-items: center;
   flex: none;
   min-height: 48px;
-  padding: 2px 8px max(4px, env(safe-area-inset-bottom));
+  padding: 0 8px max(4px, env(safe-area-inset-bottom));
   gap: 2px;
   font-size: var(--aui-text-xs);
   color: var(--aui-muted);
   background: var(--aui-surface);
   border-top: 1px solid var(--aui-border);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.mobile-session .mobile-switch::-webkit-scrollbar {
-  display: none;
 }
 
 .mobile-session .mobile-switch button {
   position: relative;
-  flex: 1 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 42px;
-  padding: 0 8px;
-  border-radius: var(--aui-radius-sm);
+  height: 46px;
+  padding: 0 6px;
+  border-radius: 0;
   font-size: var(--aui-text-xs);
   color: var(--aui-muted);
 }
@@ -1316,8 +1327,14 @@
   flex: 1;
   min-height: 0;
   user-select: text;
-  padding: 14px var(--ui-session-gutter) 18px;
+  padding: 16px var(--ui-session-gutter) 18px;
   background: var(--aui-surface);
+}
+
+.mobile-thread .mobile-scroll > div {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 /* OpenPencil 06c Approvals View */
@@ -2032,8 +2049,8 @@
 .mobile-pty .terminal-preview button { min-height: 40px; }
 
 .mobile-message[data-user=true] {
-  margin: 8px 0 8px auto;
-  width: fit-content; max-width: 84%;
+  margin: 0 0 0 auto;
+  width: fit-content; max-width: 82%;
   background:var(--ui-si-bubble);
   border-radius:var(--aui-radius-lg); padding:11px 14px;
 }

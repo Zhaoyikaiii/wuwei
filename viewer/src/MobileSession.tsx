@@ -251,7 +251,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
     <header className="mdeck-sheet-header mobile-header">
       <button type="button" className="mobile-back icon-button" aria-label={tr('返回')} onClick={close}><Icon name="left" /></button>
       <div className="mobile-title" data-offline={!connected}>
-        {!shell && <AgentPortrait terminal={t} size={28} state={pose} animate={motion && !spotlight} label={tr('查看 {0} 的进度',title)} onActivate={setSpotlight}/>}
+        {!shell && <AgentPortrait terminal={t} size={22} state={pose} animate={motion && !spotlight} label={tr('查看 {0} 的进度',title)} onActivate={setSpotlight}/>}
         <div className="mdeck-session-head">
           <div className="mdeck-session-top">
             <strong title={title}>{cli && !title.toLowerCase().includes(cli.name.toLowerCase()) && cli.name + ' · '}{title}</strong>
@@ -281,6 +281,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
       <div className="ap-actions">
         <button type="button" onClick={() => {setSpotlight(undefined); setActiveTab('chat'); requestAnimationFrame(() => input.current?.focus())}}>{tr('继续对话')}</button>
         <button type="button" disabled={!available} onClick={() => {setSpotlight(undefined); showTerminal()}}>{tr('查看终端')}</button>
+        {space && agents && onSelectRow && <button type="button" onClick={() => {setSpotlight(undefined); setHandoffOpen(true)}}>{tr('换模型')}</button>}
       </div>
       {workspace}
       {preview?.detail && <p>{preview.detail}</p>}
@@ -299,6 +300,10 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
         <dt>{tr('知识库')}</dt><dd><code>{t.vault || (current_vault ? root : tr('未关联'))}</code></dd>
         <dt>{tr('工作组')}</dt><dd>{(current_vault && group) || <code>{t.group_id ? displayIdentity(t.group_id) : tr('未关联')}</code>}</dd>
       </dl>
+      {space && agents && onSelectRow && <div className="mdeck-info-actions">
+        <button type="button" className="mobile-handoff-btn" aria-expanded={handoffOpen}
+          onClick={() => {setDetails(false); setHandoffOpen(true)}}>{tr('换模型')}</button>
+      </div>}
     </div>}
     {workspace}
     {shell ? <div className="mobile-pty" ref={thread}>
@@ -383,7 +388,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
             zedTarget={zed.target} projectHref={projectZedHref} onOpenNote={openVaultNote}/>
         </section> : <p className="mdeck-empty-tab" role="status">{tr('暂无文件变更')}</p>}
       </div>
-      : <div className="mobile-scroll" ref={setViewport} aria-label={tr('动态')} role="log">
+      : <div className="mobile-scroll" ref={setViewport} aria-label={tr('对话')} role="log">
           <div>
             {messages.map(message => message.kind === 'activity'
               ? <ConsoleActivity groupBare key={message.id} parts={message.parts} activeId={activeId} terminal={showTerminal} />
@@ -439,7 +444,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
       </footer>
 
       <nav className="mobile-switch mdeck-bottom-tabs" aria-label={tr('会话视图')}>
-        <button type="button" aria-pressed={activeTab === 'chat'} onClick={() => setActiveTab('chat')}>{tr('动态')}</button>
+        <button type="button" aria-pressed={activeTab === 'chat'} onClick={() => setActiveTab('chat')}>{tr('对话')}</button>
         <button type="button" aria-pressed={activeTab === 'approvals'} onClick={() => setActiveTab('approvals')}>
           <span>{tr('待处理')}</span>
           {permission && <b className="mdeck-tab-pill">1</b>}
@@ -449,8 +454,6 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
           {fileChanges.length > 0 && <b className="mdeck-tab-count">{fileChanges.length}</b>}
         </button>
         <button type="button" aria-pressed={activeTab === 'terminal'} disabled={!available} onClick={showTerminal}>{tr('终端')}</button>
-        {space && agents && onSelectRow && <button type="button" className="mobile-handoff-btn" aria-expanded={handoffOpen}
-          onClick={() => setHandoffOpen(true)}>{tr('换模型')}</button>}
       </nav>
     </div>}
     {handoffOpen && space && agents && onSelectRow && <Modal title={tr('换模型接力')} close={() => setHandoffOpen(false)} className="mobile-detail mobile-handoff">

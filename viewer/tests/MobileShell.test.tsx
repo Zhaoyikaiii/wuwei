@@ -1209,7 +1209,7 @@ test('cross-path session shows live activity, assistant replies and accepts foll
   await render()
   expect(el('.mobile-scroll').textContent).toContain('Running checks')
   await click('.mobile-row','Review release')
-  expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').textContent).toBe('动态')
+  expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').textContent).toBe('对话')
   expect(el('.mobile-detail').textContent).not.toContain('请在原知识库')
   expect(el('.console-event').textContent).toBe('Preparing')
   expect(el('.console-call[data-tone=active] .call-name').textContent).toBe('Read')
@@ -1452,7 +1452,7 @@ test('terminal follows read-only SSE, decodes split ANSI and UTF-8, and detaches
   expect(getComputedStyle(el('.mobile-screen pre')).whiteSpace).toBe('pre')
   await tick(4100)
   expect(streams).toHaveLength(1)
-  await click('.mobile-detail .mobile-switch button','动态')
+  await click('.mobile-detail .mobile-switch button','对话')
   expect(streams[0].close).toHaveBeenCalledOnce()
   expect(composer().value).toBe('Unsent')
   await click('.mobile-detail .mobile-switch button','终端')
@@ -1638,7 +1638,7 @@ test('bare hooks fold across idle flips within a turn and link to the read-only 
   vi.stubGlobal('EventSource', class { close() {} })
   await click('.console-fold')
   expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').textContent).toBe('终端')
-  await click('.mobile-detail .mobile-switch button', '动态')
+  await click('.mobile-detail .mobile-switch button', '对话')
   await click('.console-toggle')
   await click('.console-terminal-link', '无详情记录')
   expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').textContent).toBe('终端')
@@ -1946,8 +1946,8 @@ test('mobile shell and session render grouped directory and 4-tab OpenPencil vie
   await click('.mdeck-spotlight-actions button', '立即处理')
   await tick()
 
-  // 06b: bottom 4-tab dock + user/assistant messages + inline changes
-  expect(el('.mdeck-bottom-tabs')).toBeTruthy()
+  // 06b: bottom 4-tab dock (exact 4 OpenPencil tabs) + user/assistant messages + inline changes
+  expect(buttons('.mdeck-bottom-tabs button').map(b => b.textContent)).toEqual(['对话', '待处理1', '变更1', '终端'])
   expect(el('.mobile-message[data-user=true]').textContent).toContain('把手机端按设计稿重构')
   expect(el('.si-changes')).toBeTruthy()
 
