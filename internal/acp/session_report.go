@@ -6,12 +6,17 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"io"
 	"os/exec"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
+
+//go:embed reader_bootstrap.py
+var readerBootstrap string
 
 //go:embed session_files.py
 var sessionFiles string
@@ -141,8 +146,9 @@ func runSessionReader(ctx context.Context, script string, payload []byte) ([]byt
 	if runtime.GOOS == "windows" {
 		python = "python.exe"
 	}
-	cmd := exec.CommandContext(ctx, python, "-I", "-X", "utf8", "-c", sessionFiles+"\n"+script)
+	source := sessionFiles + "\n" + script
+	cmd := exec.CommandContext(ctx, python, "-I", "-X", "utf8", "-c", readerBootstrap, strconv.Itoa(len(source)))
 	hideUsageWindow(cmd)
-	cmd.Stdin = bytes.NewReader(payload)
+	cmd.Stdin = io.MultiReader(strings.NewReader(source), bytes.NewReader(payload))
 	return cmd.Output()
 }

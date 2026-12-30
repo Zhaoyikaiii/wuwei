@@ -14,6 +14,15 @@ import (
 const toolSID = "00000000-1111-2222-3333-444444444444"
 const toolStart = 1767225600000
 
+func TestSessionReaderSeparatesLargeUTF8SourceAndPayload(t *testing.T) {
+	script := "# " + strings.Repeat("会话", 20000) + "\r\nsys.stdout.buffer.write(sys.stdin.buffer.read())"
+	payload := []byte(`{"prompt":"中文\nprint('data')"}`)
+	raw, err := runSessionReader(t.Context(), script, payload)
+	if err != nil || string(raw) != string(payload) {
+		t.Fatalf("reader lost the boundary between embedded source and JSON: %q (%v)", raw, err)
+	}
+}
+
 func toolFile(t *testing.T, name, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
@@ -573,8 +582,8 @@ func TestSessionToolsContextUsage(t *testing.T) {
 	}{
 		{
 			provider: "agy",
-			log: `{"type":"PLANNER_RESPONSE","step_index":10,"source":"MODEL","created_at":"2026-01-01T00:00:01Z","model":"gemini-4-neon-xhigh","input_tokens":13157,"cache_read_tokens":213841,"output_tokens":883,"content":"done"}`,
-			want: SessionContext{Used: 226998, Window: 1000000, Model: "gemini-4-neon-xhigh"},
+			log:      `{"type":"PLANNER_RESPONSE","step_index":10,"source":"MODEL","created_at":"2026-01-01T00:00:01Z","model":"gemini-4-neon-xhigh","input_tokens":13157,"cache_read_tokens":213841,"output_tokens":883,"content":"done"}`,
+			want:     SessionContext{Used: 226998, Window: 1000000, Model: "gemini-4-neon-xhigh"},
 		},
 		{
 			provider: "codex",
@@ -585,8 +594,8 @@ func TestSessionToolsContextUsage(t *testing.T) {
 		},
 		{
 			provider: "claude",
-			log: `{"type":"assistant","sessionId":"` + toolSID + `","timestamp":"2026-01-01T00:00:01Z","message":{"model":"claude-sonnet-4-6","usage":{"input_tokens":1200,"cache_creation_input_tokens":5000,"cache_read_input_tokens":42000,"output_tokens":350},"content":[{"type":"text","text":"ok"}]}}`,
-			want: SessionContext{Used: 48200, Window: 200000, Model: "claude-sonnet-4-6"},
+			log:      `{"type":"assistant","sessionId":"` + toolSID + `","timestamp":"2026-01-01T00:00:01Z","message":{"model":"claude-sonnet-4-6","usage":{"input_tokens":1200,"cache_creation_input_tokens":5000,"cache_read_input_tokens":42000,"output_tokens":350},"content":[{"type":"text","text":"ok"}]}}`,
+			want:     SessionContext{Used: 48200, Window: 200000, Model: "claude-sonnet-4-6"},
 		},
 	}
 	for _, tc := range cases {

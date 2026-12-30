@@ -1266,6 +1266,7 @@ async fn attach(
     Ok(Value::Null)
 }
 
+const READER_BOOTSTRAP: &str = include_str!("../../internal/acp/reader_bootstrap.py");
 const FILES: &str = include_str!("../../internal/wuwei/agent_files.py");
 const REPORTS: &str = concat!(
     include_str!("../../internal/acp/session_files.py"),
@@ -1315,7 +1316,8 @@ async fn run_reader(
     } else {
         "python3"
     });
-    cmd.args(["-I", "-X", "utf8", "-c", script]);
+    cmd.args(["-I", "-X", "utf8", "-c", READER_BOOTSTRAP])
+        .arg(script.len().to_string());
     cmd.env_remove("WUWEI_HOSTD_TOKEN")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1326,6 +1328,7 @@ async fn run_reader(
     timeout(Duration::from_secs(seconds), async {
         let mut child = cmd.spawn()?;
         let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(script.as_bytes()).await?;
         stdin.write_all(params.to_string().as_bytes()).await?;
         drop(stdin);
         let mut raw = Vec::new();
@@ -1701,6 +1704,19 @@ mod tests {
             ])
         );
     }
+    #[tokio::test]
+    async fn long_reader_keeps_utf8_request_separate_from_source() {
+        let script = format!(
+            "# {}\r\nimport sys, json\njson.dump(json.load(sys.stdin), sys.stdout)",
+            "会话".repeat(20_000)
+        );
+        let request = json!({"prompt": "测试\nprint('data')"});
+        let raw = run_reader(&script, request.clone(), 10, 1024)
+            .await
+            .unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&raw).unwrap(), request);
+    }
+
     #[tokio::test]
     async fn invalid_tool_identity() {
         assert!(
