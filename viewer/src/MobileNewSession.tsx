@@ -1,5 +1,5 @@
 import {useRef, useState} from 'react'
-import {agentApi, errorText, inboxSnapshot, type HerdrTerminal} from './api'
+import {agentApi, errorText, inboxSnapshot, type Engine, type HerdrTerminal} from './api'
 import {isLiveTerminal} from './agentLabels'
 import {useDesk} from './desk'
 import {DirectoryHints} from './DirectoryHints'
@@ -12,7 +12,8 @@ import {Modal} from './Search'
 import type {AgentController} from './useAgentCards'
 import type {MCPStatusController} from './useMCPStatus'
 import {useSessionDrafts} from './WorkspaceDrafts'
-import {agentLaunch, modelsFor} from './machineBot'
+import {agentLaunch, cliNames, cliProviders, detectedCLI, modelsFor, sessionEngine} from './machineBot'
+import {useSessionApproval} from './useSessionApproval'
 import {MachineModelDialog, useMachineConfig} from './shell/MachineBar'
 
 type Props = {
@@ -29,7 +30,8 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
   const [agent, setAgent] = useState(false)
   const [editing, setEditing] = useState(false)
   const config = useMachineConfig()
-  const engine = modelsFor(config.data?.config, machine || 'local').agent
+  const [provider, setProvider] = useState<Engine['provider']>()
+  const engine = sessionEngine(modelsFor(config.data?.config, machine || 'local').agent, provider)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [created, setCreated] = useState<HerdrTerminal>()
@@ -39,6 +41,9 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
   const server = agents.herdr?.machines?.find(m => m.local)
   const clients = mcp.snapshot?.clients.filter(terminalHost) || []
   const target = machine ? clients.find(m => m.name === machine) : server
+  const host = {id: machine || 'local', online: !!target, device: target}
+  const approval = useSessionApproval({provider: agent ? engine.provider : undefined, machine: target,
+    scope: [machine, root, groupId], disabled: !target || busy || !!created})
   const cwd = directory.trim()
   const windows = target?.os === 'windows'
   const invalid = cwd && target && !(windows ? /^(?:[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/i : /^\//).test(cwd)
@@ -55,7 +60,7 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
     try {
       if (!term) {
         term = await agents.spawnTerminal({machine: machine || undefined, cwd: cwd || undefined,
-          ...agent && agentLaunch(engine, command.trim())})
+          ...agent && agentLaunch(engine, command.trim(), approval.mode)})
         setCreated(term)
       }
       const fresh = await inbox.query.refetch({throwOnError:true})
@@ -107,7 +112,7 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
       <fieldset disabled={busy || !!created}>
         <label>{tr('目标机器')}
           <select value={machine} onChange={event => {
-            setMachine(event.target.value); setDirectory(''); setSuggest(false); setCommand(''); setError('')
+            setMachine(event.target.value); setProvider(undefined); setDirectory(''); setSuggest(false); setCommand(''); setError('')
           }}>
             <option value="*" disabled>{tr('选择在线机器')}</option>
             {server && <option value="">{tr('服务端 · {0}', server.name)}</option>}
@@ -116,10 +121,21 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
           </select>
         </label>
         <div className="mobile-kind" role="group" aria-label={tr('新建会话')}>
-          <button type="button" aria-pressed={!agent} onClick={() => {setAgent(false); setCommand('')}}>{tr('终端')}</button>
+          <button type="button" aria-pressed={!agent} onClick={() => {setAgent(false); setProvider(undefined); setCommand('')}}>{tr('终端')}</button>
           <button type="button" aria-pressed={agent} onClick={() => {setAgent(true); setCommand('')}}>Agent</button>
           {target && <button type="button" onClick={() => setEditing(true)}>{tr('机器模型')}</button>}
         </div>
+        {agent && <div className="mobile-launch-options">
+          <label>Agent
+            <select aria-label={tr('选择 Agent')} value={engine.provider} disabled={!target}
+              onChange={e => setProvider(e.target.value as Engine['provider'])}>
+              {cliProviders.map(id => <option key={id} value={id}>
+                {cliNames[id]}{detectedCLI(host, config.data, id) === false ? ' · ' + tr('未检测到') : ''}
+              </option>)}
+            </select>
+          </label>
+          {approval.picker}
+        </div>}
         <label>{tr('工作目录（可选）')}
           <input ref={input} value={directory} disabled={!target} onFocus={() => setSuggest(true)}
             onChange={event => { setDirectory(event.target.value); setSuggest(true) }}
@@ -141,12 +157,13 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
         </label>
       </fieldset>
       </div>
-      <p>{agent ? [engine.provider, engine.model].filter(Boolean).join(' · ') : tr('新会话使用目标机器的 Shell。留空即可直接进入终端。')}</p>
+      {agent ? engine.model && <p className="ui-meta">{engine.model}</p>
+        : <p>{tr('新会话使用目标机器的 Shell。留空即可直接进入终端。')}</p>}
       {(error || mcp.error || inbox.query.isError) && <p role="alert">{error || mcp.error || tr('无法读取 Herdr 终端')}</p>}
       <button type="button" className="primary-button" onClick={() => void create()} disabled={!ready}>
         {busy ? tr('正在连接终端…') : created ? tr('重新查找会话') : agent ? tr('打开 Agent') : command.trim() ? tr('创建并运行') : tr('打开终端')}
       </button>
     </div>
-    {editing && <MachineModelDialog machine={{id: machine || 'local', online: !!target, device: target}} close={() => setEditing(false)}/>}
+    {editing && <MachineModelDialog machine={host} close={() => setEditing(false)}/>}
   </Modal>
 }

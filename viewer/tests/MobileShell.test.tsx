@@ -290,6 +290,38 @@ test('directory errors allow retry, going up and manual absolute paths', async (
   expect(requests).not.toContain('/api/agent/herdr/spawn')
 })
 
+test('mobile selects provider and approvals for one launch and drops opt-in on host or session changes', async () => {
+  await render()
+  const spawn = vi.spyOn(agentApi, 'spawnHerdr').mockRejectedValueOnce(Error('test offline'))
+  await selectMachine('ykmac-mini')
+  await click('.mobile-new')
+  expect(el('.mobile-launch .session-approval')).toBeNull()
+  await click('.mobile-kind button', 'Agent')
+  const provider = 'select[aria-label="选择 Agent"]'
+  const approval = '.session-approval select'
+  await launchField(approval, 'auto')
+  await launchField('select', 'yk-3')
+  await launchField('select', 'ykmac-mini')
+  expect(el('.mobile-launch ' + approval).value).toBe('default')
+  await launchField(provider, 'gemini')
+  expect(el('.mobile-launch .session-approval option[value=auto]')).toBeNull()
+  await launchField(approval, 'edits')
+  await launchField(provider, 'agy')
+  expect(el('.mobile-launch ' + approval).value).toBe('default')
+  await launchField(approval, 'auto')
+  await launchField('label:last-child input', '检查改动')
+  await click('.mobile-launch .primary-button')
+  expect(spawn).toHaveBeenCalledWith(expect.objectContaining({
+    machine:'ykmac-mini', command:'agy', args:['--mode', 'auto'], prompt:'检查改动',
+  }))
+  expect(inputRequest).not.toHaveBeenCalled()
+  await click('.mobile-launch .mobile-back')
+  await click('.mobile-new')
+  await click('.mobile-kind button', 'Agent')
+  expect(el('.mobile-launch ' + provider).value).toBe('codex')
+  expect(el('.mobile-launch ' + approval).value).toBe('default')
+})
+
 test('mobile starts a shell on the filtered machine, submits one line to its exact instance and keeps the terminal interactive', async () => {
   await render()
   const item = newShell()

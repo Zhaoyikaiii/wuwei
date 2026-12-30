@@ -1,4 +1,7 @@
 import {machineOption} from './machineModel'
+import {cliProviders} from './machineBot'
+import {approvalProvider} from './sessionApproval'
+import {useSessionApproval} from './useSessionApproval'
 import {launchArgs, yoloArgs} from './workspaceTerminal'
 import {tr} from './i18n.ts'
 import {useMemo, useRef, useState, type RefObject} from 'react'
@@ -193,8 +196,14 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
 
   const targetMachine = spawnMachine === '__local__' ? '' : spawnMachine
   const templates = targetMachine ? [] : herdr?.templates || []
-  const canSpawn = machines.some(m => targetMachine ? !m.local && m.name === targetMachine : m.local)
-  const args = yoloArgs(profile, targetMachine, spawnCmd.trim())
+  const target = machines.find(m => targetMachine ? !m.local && m.name === targetMachine : m.local)
+  const command = spawnCmd.trim()
+  const template = templates.some(t => t.name === command)
+  const args = !template && yoloArgs(profile, targetMachine, command)
+  const approval = useSessionApproval({
+    provider: showSpawn && !template ? approvalProvider(command) : undefined,
+    machine: target, scope: [targetMachine, vaultRoot, groupId], disabled: busy, yolo: !!args,
+  })
   const handleSpawn = async (dest: 'canvas' | 'panel') => {
     if (busy) return
     setBusy(true); setError('')
@@ -202,7 +211,8 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
       const term = await controller.spawnTerminal({
         vault_root: vaultRoot,
         machine: targetMachine || undefined,
-        command: spawnCmd.trim() || undefined, args: launchArgs(vaultRoot, profile, targetMachine, spawnCmd.trim()),
+        command: command || undefined,
+        args: template ? undefined : launchArgs(vaultRoot, profile, targetMachine, command, approval.mode),
         cwd: spawnCwd.trim() || undefined,
       })
       setShowSpawn(false); setSpawnCmd(''); setSpawnCwd(''); setScope('workspace')
@@ -370,18 +380,19 @@ export function HerdrHub({controller, canvasTerminals, vaultRoot, groupId, group
               <button key={tpl.name} type="button" className="herdr-action-chip" data-active={spawnCmd === tpl.name}
                 title={tpl.description || tpl.command} onClick={() => setSpawnCmd(tpl.name)}>{tpl.name}</button>
             ))}
-            {['agy', 'codex', 'claude'].filter((n) => !templates.some((t) => t.name === n)).map((name) => (
+            {cliProviders.filter(n => !templates.some(t => t.name === n)).map((name) => (
               <button key={name} type="button" className="herdr-action-chip" data-active={spawnCmd === name}
                 onClick={() => setSpawnCmd(name)}>{name}</button>
             ))}
           </div>
           <input placeholder={tr('默认目录')}
             value={spawnCwd} onChange={(e) => setSpawnCwd(e.target.value)} />
+          {approval.picker}
           <div className="herdr-form-actions">
-            {args && <small className="terminal-yolo-mark" title={args[0]}>YOLO</small>}
+            {args && approval.mode === 'default' && <small className="terminal-yolo-mark" title={args[0]}>YOLO</small>}
             <button type="button" className="plain-button" onClick={() => setShowSpawn(false)}>{tr('取消')}</button>
-            <button type="button" className="plain-button" disabled={busy || !canSpawn} onClick={() => void handleSpawn('panel')}>{tr('侧栏打开')}</button>
-            <button type="button" className="primary-button" disabled={busy || !canSpawn} onClick={() => void handleSpawn('canvas')}>{tr('放到画布')}</button>
+            <button type="button" className="plain-button" disabled={busy || !target} onClick={() => void handleSpawn('panel')}>{tr('侧栏打开')}</button>
+            <button type="button" className="primary-button" disabled={busy || !target} onClick={() => void handleSpawn('canvas')}>{tr('放到画布')}</button>
           </div>
         </div>
       )}

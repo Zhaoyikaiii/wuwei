@@ -254,6 +254,8 @@
 .herdr-inline-form {display: flex; flex-direction: column; gap: 6px; padding: 9px; border-radius: var(--aui-radius);  background: var(--aui-panel); flex: none;}
 .herdr-form-title { font-size: var(--aui-text-xs); font-weight: 500; color: var(--aui-ink); }
 .herdr-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.herdr-inline-form .session-approval { display: flex; gap: 8px; align-items: center; color: var(--aui-muted); font-size: var(--aui-text-xs); }
+.herdr-inline-form .session-approval select { flex: 1; min-width: 0; }
 .herdr-inline-form input, .herdr-inline-form select { height: 28px; padding: 0 8px; border-radius: var(--aui-radius); border: 1px solid var(--aui-border); background: var(--aui-row-hover); color: var(--aui-ink); font-size: var(--aui-text-xs); }
 .herdr-preset-chips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .herdr-form-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 2px; }

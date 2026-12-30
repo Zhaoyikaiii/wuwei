@@ -53,6 +53,14 @@ function makeRow(address: string, overrides: Partial<InboxRow> = {}): InboxRow {
 }
 
 let fresh: InboxRow[]
+async function chooseOption(selector: string, value: string) {
+  const select = document.querySelector<HTMLSelectElement>(selector)!
+  await act(async () => {
+    select.value = value
+    select.dispatchEvent(new Event('change', {bubbles: true}))
+  })
+}
+
 function renderWorkspace(rows: InboxRow[], initialKey = '', onEnter?: (group: string, path?: string) => void) {
   const board = {
     walk: {
@@ -320,6 +328,8 @@ test('SessionHandoff drawer launches a clean_retry session on another model and 
 
   const retryRadio = [...drawer!.querySelectorAll<HTMLButtonElement>('[role=radio]')].find(b => b.textContent === '基线重跑')!
   await act(async () => { retryRadio.click() })
+  expect(drawer!.querySelector<HTMLSelectElement>('.session-approval select')!.value).toBe('default')
+  await chooseOption('.sh-drawer .session-approval select', 'auto')
 
   const modelInput = drawer!.querySelector<HTMLInputElement>('input[placeholder="留空用默认模型"]')!
   const deltaField = drawer!.querySelector<HTMLTextAreaElement>('textarea[placeholder="输入差距与要求"]')!
@@ -337,7 +347,8 @@ test('SessionHandoff drawer launches a clean_retry session on another model and 
   expect(spawnTerminal).toHaveBeenCalledWith(expect.objectContaining({
     machine: 'workspace',
     cwd: '/data/workspace',
-    args: ['--model', 'claude-sonnet-4'],
+    command: 'codex',
+    args: ['--model', 'claude-sonnet-4', '--approve-for-me'],
     prompt: expect.stringContaining('交接模式：基线重跑 (clean_retry)'),
   }))
   expect(spawnTerminal).toHaveBeenCalledWith(expect.objectContaining({
@@ -772,12 +783,15 @@ test('new session allows selecting machine, directory, and Agent CLI inline befo
 
   // Machine selector is visible in the top-left alongside 新建会话.
   expect(document.querySelector('.aw-top-left select[aria-label="目标机器"]')).toBeTruthy()
-  const agentSelect = document.querySelector<HTMLSelectElement>('select[aria-label="选择 Agent"]')!
-  expect(agentSelect).toBeTruthy()
-  await act(async () => {
-    agentSelect.value = 'agy'
-    agentSelect.dispatchEvent(new Event('change', {bubbles: true}))
-  })
+  const approval = document.querySelector<HTMLSelectElement>('.aw-launch .session-approval select')!
+  expect(approval.value).toBe('default')
+  await chooseOption('.aw-launch .session-approval select', 'auto')
+  await chooseOption('select[aria-label="选择 Agent"]', 'agy')
+  expect(approval.value).toBe('default')
+  await chooseOption('select[aria-label="选择 Agent"]', 'codex')
+  expect(approval.value).toBe('default')
+  await chooseOption('select[aria-label="选择 Agent"]', 'agy')
+  await chooseOption('.aw-launch .session-approval select', 'auto')
   expect(document.querySelector('.aw-provider-icon')?.getAttribute('data-provider')).toBe('gemini')
 
   const folder = document.querySelector<HTMLInputElement>('.aw-launch .aw-folder')!
@@ -797,7 +811,7 @@ test('new session allows selecting machine, directory, and Agent CLI inline befo
     machine: undefined,
     cwd: '/data/workspace/wuwei',
     command: 'agy',
-    args: [],
+    args: ['--mode', 'auto'],
     prompt: '开始检查',
   })
 })

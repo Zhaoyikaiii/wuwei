@@ -1,5 +1,6 @@
 import {selectedModel} from './agentModels.ts'
 import {tr} from './i18n.ts'
+import {approvalArgs, approvalProvider, type SessionApproval} from './sessionApproval.ts'
 import type {Annotation} from './mygo'
 import type {HerdrTerminal, PersonalExecution} from './api'
 
@@ -24,9 +25,13 @@ export function yoloArgs(profile: LaunchProfile | undefined, machine: string, co
 }
 
 // 模型按知识库和实际启动的 CLI 选择，Shell 和自定义命令不附加参数。
-export function launchArgs(root: string, profile: LaunchProfile | undefined, machine: string, command: string) {
-  const flags = yoloArgs(profile, machine, command)
-  if (command !== 'codex' && command !== 'claude') return
+export function launchArgs(root: string, profile: LaunchProfile | undefined, machine: string, command: string,
+  approval: SessionApproval = 'default') {
+  const provider = approvalProvider(command)
+  if (!provider) return
+  // An explicit session mode replaces any legacy profile bypass, never combine the two.
+  const flags = approval === 'default' ? yoloArgs(profile, machine, command) : approvalArgs(provider, approval)
+  if (command !== 'codex' && command !== 'claude') return flags
   const model = selectedModel(root, 'herdr:' + command)
   return model ? [...(flags || []), '--model', model] : flags
 }

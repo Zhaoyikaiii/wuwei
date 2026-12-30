@@ -7,6 +7,33 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright, expect
 
 
+def check_mobile_approvals(page):
+    page.set_viewport_size({"width": 320, "height": 568})
+    page.emulate_media(reduced_motion="reduce", color_scheme="dark")
+    page.goto("http://reader.test/index.html?kanban&briefing&review&projects&firstApproval#personal")
+    page.locator(".mobile-new").tap()
+    launch = page.locator(".mobile-launch")
+    launch.locator("fieldset > label select").select_option("devbox")
+    launch.get_by_role("button", name="Agent", exact=True).tap()
+    agent = launch.get_by_role("combobox", name="选择 Agent")
+    approval = launch.get_by_role("combobox", name="本次审批")
+    agent.select_option("agy")
+    approval.select_option("auto")
+    expect(approval).to_have_value("auto")
+    for width, theme in [(320, "dark"), (411, "light")]:
+        page.emulate_media(color_scheme=theme)
+        page.set_viewport_size({"width": width, "height": 568})
+        assert launch.evaluate("""root => [root, ...root.querySelectorAll('.mobile-scroll,.mobile-launch-options')]
+            .every(el => el.scrollWidth <= el.clientWidth)""")
+        assert approval.bounding_box()["height"] >= 40
+    agent.select_option("gemini")
+    expect(approval).to_have_value("default")
+    expect(approval.locator("option[value=auto]")).to_have_count(0)
+    launch.get_by_role("button", name="终端", exact=True).tap()
+    expect(approval).not_to_be_attached()
+    launch.get_by_role("button", name="返回").tap()
+
+
 def check_touch_terminal(page):
     page.set_viewport_size({"width": 320, "height": 480})
     page.emulate_media(reduced_motion="reduce", color_scheme="dark")
@@ -160,6 +187,7 @@ def check_mobile_companion(page):
     shell.locator(".mdeck-info-actions").get_by_role("button", name="换模型", exact=True).click()
     handoff_sheet = shell.locator(".mobile-handoff")
     expect(handoff_sheet).to_be_visible()
+    expect(handoff_sheet.get_by_role("combobox", name="本次审批")).to_have_value("default")
     assert handoff_sheet.evaluate("el => el.scrollWidth <= el.clientWidth")
     handoff_sheet.get_by_role("button", name="返回", exact=True).click()
     expect(handoff_sheet).not_to_be_attached()
@@ -1770,6 +1798,17 @@ def check_shell(page):
     expect(compare).not_to_be_attached()
     coord.get_by_role("button", name="新建 Agent").click()
     expect(page.locator(".aw-launch")).to_be_visible()
+    approval = page.locator(".aw-launch").get_by_role("combobox", name="本次审批")
+    expect(approval).to_have_value("default")
+    approval.press("Tab")
+    agent = page.locator(".aw-launch").get_by_role("combobox", name="选择 Agent")
+    expect(agent).to_be_focused()
+    agent.press("Shift+Tab")
+    expect(approval).to_be_focused()
+    approval.select_option("auto")
+    expect(approval).to_have_value("auto")
+    agent.select_option("agy")
+    expect(approval).to_have_value("default")
     assert page.locator(".aw-launch .ui-seg-mark").evaluate("el => getComputedStyle(el).boxShadow.includes('inset')")
     assert page.locator(".aw-launch [type=submit]").evaluate("el => getComputedStyle(el).boxShadow.includes('inset')")
 
@@ -3088,6 +3127,7 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
     expect(touch.locator(".nav-coordinator .al-open")).to_have_count(20)
     touch.locator(".nav-coordinator .al-open").nth(1).tap()
     expect(touch.locator(".si-name strong")).to_contain_text("验证安装包")
+    check_mobile_approvals(touch)
     check_touch_terminal(touch)
     check_touch_images(open_page(touch=True))
     browser.close()

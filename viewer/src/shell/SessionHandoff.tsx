@@ -7,7 +7,8 @@ import {tr} from '../i18n'
 import type {useHerdrInbox} from '../Inbox'
 import {inboxRows, type InboxRow} from '../inboxModel'
 import {Icon} from '../Icon'
-import {agentLaunch, cliNames, detectedCLI, modelsFor, useBotMachine} from '../machineBot'
+import {agentLaunch, cliNames, cliProviders, detectedCLI, modelsFor, useBotMachine} from '../machineBot'
+import {useSessionApproval} from '../useSessionApproval'
 import {sessionState} from '../PersonalSessions'
 import {useProjects} from '../ProjectControls'
 import {Button, IconButton, PathLabel, SegmentedControl} from '../ui'
@@ -31,7 +32,6 @@ import {
   type HandoffMode,
 } from './sessionHandoffModel'
 
-const providers = Object.keys(cliNames) as Engine['provider'][]
 // Carry the vault timeline note across consecutive handoff hops in this browser session.
 const handoffRecordPaths = new Map<string, string>()
 
@@ -86,8 +86,8 @@ export function SessionHandoff({
   const [targetMachine, setTargetMachine] = useState(initialMachine)
   const [provider, setProvider] = useState<Engine['provider']>(() => {
     const raw = (currentProvider || t.agent || '').toLowerCase()
-    const match = providers.find(item => item === raw)
-    if (match) return providers.find(item => item !== match) ?? match
+    const match = cliProviders.find(item => item === raw)
+    if (match) return cliProviders.find(item => item !== match) ?? match
     return initialEngine.provider
   })
   const [model, setModel] = useState('')
@@ -123,6 +123,8 @@ export function SessionHandoff({
   const canAskSource = isLiveTerminal(t) && row.exit_code == null && !isShellSession(t) &&
     !!sourceSnapshot && (sourceHost ? sourceHost.online : row.machine_state !== 'disconnected')
   const installed = detectedCLI(targetHost, config.data, provider)
+  const approval = useSessionApproval({provider, machine: targetHost.device, className: 'sh-field',
+    scope: [targetMachine, walk.root, t.address], disabled: busy || summarizing})
   const sourceName = terminalName(t)
   const sourceMachine = t.machine && t.machine !== 'local' ? t.machine : tr('本机')
   const sourceEngine = [currentProvider || t.agent || 'Agent', currentModel].filter(Boolean).join(' / ')
@@ -246,7 +248,7 @@ export function SessionHandoff({
       const created = await agents.spawnTerminal({
         machine: targetMachine === 'local' ? undefined : targetMachine,
         cwd: effectiveCwd || undefined,
-        ...agentLaunch({provider, model: model.trim()}, prompt),
+        ...agentLaunch({provider, model: model.trim()}, prompt, approval.mode),
       })
       if (group && created.address) {
         try { await agents.bindTerminal(created.address, group.id) }
@@ -437,10 +439,11 @@ export function SessionHandoff({
         <label className="sh-field">
           <span>{tr('目标 CLI')}</span>
           <select className="ui-meta" value={provider} disabled={busy || summarizing} onChange={e => setProvider(e.target.value as Engine['provider'])}>
-            {providers.map(item => <option key={item} value={item}>{cliNames[item]}</option>)}
+            {cliProviders.map(item => <option key={item} value={item}>{cliNames[item]}</option>)}
           </select>
         </label>
       </div>
+      {approval.picker}
       {installed === false && <p className="sh-warn" role="status">{tr('未检测到 {0} CLI', cliNames[provider])}</p>}
 
       <div className="sh-auto-box">

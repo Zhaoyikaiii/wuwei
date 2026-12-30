@@ -7,7 +7,8 @@ import {Icon} from '../Icon'
 import type {useHerdrInbox} from '../Inbox'
 import {inboxKey, sameCandidate, type InboxRow} from '../inboxModel'
 import {tr} from '../i18n'
-import {agentLaunch, cliNames, detectedCLI, modelsFor, useBotMachine} from '../machineBot'
+import {agentLaunch, cliNames, cliProviders, detectedCLI, modelsFor, sessionEngine, useBotMachine} from '../machineBot'
+import {useSessionApproval} from '../useSessionApproval'
 import type {WorkflowRecord} from '../mygo'
 import {normalizeDir, recommendDirsForMachine, recordRecentDir} from '../recentDirs'
 import {Button, DropdownMenu, SegmentedControl} from '../ui'
@@ -98,8 +99,7 @@ function Launcher({kind, agents, space, inbox, pick, sidebarCollapsed, onToggleS
   const drafts = useSessionDrafts()
   const agent = kind === 'agent'
   const chosenProvider = providers[host.id]
-  const activeProvider = chosenProvider ?? configured.provider
-  const engine: Engine = activeProvider === configured.provider ? configured : {provider: activeProvider, model: ''}
+  const engine = sessionEngine(configured, chosenProvider)
   const dir = dirs[host.id] || ''
   const prompt = agent ? tasks[host.id]?.trim() : ''
   const {walk} = space
@@ -110,6 +110,8 @@ function Launcher({kind, agents, space, inbox, pick, sidebarCollapsed, onToggleS
         ? {local: true, transport: 'local', name: '', os: /^[a-z]:[\\/]/i.test(walk.root) ? 'windows' : undefined}
         : undefined))
     : (host.device?.connected_ms ? host.device : (machines.find(m => m.name === host.id && m.connected_ms) ?? host.device ?? machines.find(m => m.name === host.id)))
+  const approval = useSessionApproval({provider: agent ? engine.provider : undefined, machine: targetMachine,
+    scope: [host.id, walk.root, walk.group.id], disabled: busy || !!created})
   const configuredDir = walk.group.launch && (walk.group.launch.machine || 'local') === host.id
     ? walk.group.launch.cwd : undefined
   const recentDirs = useMemo(() => {
@@ -139,7 +141,7 @@ function Launcher({kind, agents, space, inbox, pick, sidebarCollapsed, onToggleS
       const launchDir = normalizeDir(dir)
       const session = created ?? {at: Date.now(), prompt: isAgent ? prompt : '', terminal: await agents.spawnTerminal({
         machine: host.id === 'local' ? undefined : host.id, cwd: launchDir || undefined,
-        ...isAgent && agentLaunch(engine, prompt),
+        ...isAgent && agentLaunch(engine, prompt, approval.mode),
       })}
       if (!created && launchDir) {
         recordRecentDir(host.id, launchDir)
@@ -250,6 +252,7 @@ function Launcher({kind, agents, space, inbox, pick, sidebarCollapsed, onToggleS
           value={dir} placeholder={tr('留空沿用当前目录')} recent={recentDirs}
           placement="above" compact disabled={busy || !!created} inputClassName="aw-folder ui-meta"
           onChange={path => setDirs({...dirs, [host.id]: path})} />
+        {approval.picker}
         <div className="aw-meta-right">
           <span className="aw-provider-icon" role="img" aria-label={cliNames[engine.provider]} title={modelMeta} data-provider={providerIcon}>
             <Icon name={providerIcon}/>
@@ -259,7 +262,7 @@ function Launcher({kind, agents, space, inbox, pick, sidebarCollapsed, onToggleS
             <Glyph name="down"/>
             <select aria-label={tr('选择 Agent')} value={engine.provider} disabled={busy || !!created}
               onChange={e => setProviders({...providers, [host.id]: e.target.value as Engine['provider']})}>
-              {(Object.keys(cliNames) as Engine['provider'][]).map(id => (
+              {cliProviders.map(id => (
                 <option key={id} value={id}>
                   {cliNames[id]}{detectedCLI(host, config.data, id) === false ? ' · ' + tr('未检测到') : ''}
                 </option>
@@ -301,11 +304,15 @@ const styles = `
 .aw-send { width:30px; height:30px; flex:none; display:grid; place-items:center; border-radius:var(--aui-radius-round); background:var(--aui-primary); color:var(--aui-on-primary); box-shadow:var(--aui-shadow-specular) }
 .aw-send:disabled { opacity:.35; cursor:default }
 .aw-send .icon { width:15px; height:15px }
-.aw-composer-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:0 4px; min-width:0 }
+.aw-composer-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 10px; padding:0 4px; min-width:0 }
+.aw-composer-bar .session-approval { display:inline-flex; align-items:center; gap:4px; font-size:var(--aui-text-xs); color:var(--aui-muted); max-width:100% }
+.aw-composer-bar .session-approval select { min-width:0; height:28px; padding:0 4px; border:0; border-radius:var(--aui-radius-sm); background:transparent; color:var(--aui-ink); font:inherit; cursor:pointer; field-sizing:content }
+.aw-composer-bar .session-approval select:hover { background:var(--aui-row-hover) }
+.aw-composer-bar .session-approval select:focus-visible { box-shadow:var(--aui-shadow-focus) }
 .aw-composer-bar .launch-directory { flex:1; min-width:120px; max-width:340px }
 .aw-folder { width:100%; height:26px; padding:0 6px; border:0; border-radius:var(--aui-radius-sm); background:transparent; color:var(--aui-ink); outline:none }
 .aw-folder:hover,.aw-folder:focus { background:var(--aui-row-hover) }
-.aw-meta-right { display:inline-flex; align-items:center; gap:4px; margin-inline-start:auto; min-width:0 }
+.aw-meta-right { display:inline-flex; align-items:center; gap:4px; margin-inline-start:auto; min-width:0; max-width:100% }
 .aw-provider-icon { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; flex:none; color:var(--aui-muted) }
 .aw-provider-icon .icon { width:15px; height:15px }
 .aw-agent-select { position:relative; display:inline-flex; align-items:center; gap:4px; height:26px; padding:0 6px; border-radius:var(--aui-radius-sm); color:var(--aui-muted); cursor:pointer; max-width:220px }

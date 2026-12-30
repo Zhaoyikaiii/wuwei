@@ -1,5 +1,6 @@
 import {createContext, useContext} from 'react'
 import type {HerdrInboxItem} from './mygo'
+import {approvalArgs, type SessionApproval} from './sessionApproval.ts'
 import type {Engine, HerdrMachine, MCPStatusSnapshot, PersonalConfig, PersonalConfigResponse, MachineModels} from './api'
 
 export type BotHost = {id: string; online: boolean; device?: HerdrMachine}
@@ -36,7 +37,12 @@ export function modelsFor(config: PersonalConfig | undefined, machine: string): 
   return config?.machines?.[machine] ?? {bot: {provider: 'codex', model: ''}, agent: {provider: 'codex', model: ''}}
 }
 
-export const cliNames = {codex: 'Codex', claude: 'Claude', gemini: 'Gemini', agy: 'Antigravity'}
+export const cliNames = {codex: 'Codex', claude: 'Claude', gemini: 'Gemini', agy: 'Antigravity'} satisfies Record<Engine['provider'], string>
+export const cliProviders = Object.keys(cliNames) as Engine['provider'][]
+
+export function sessionEngine(configured: Engine, provider = configured.provider): Engine {
+  return provider === configured.provider ? configured : {provider, model: ''}
+}
 
 // Detection says nothing about login. Older servers and peers may not report a CLI.
 export function detectedCLI(host: BotHost, info: PersonalConfigResponse | undefined, provider: Engine['provider']) {
@@ -47,8 +53,9 @@ export function detectedCLI(host: BotHost, info: PersonalConfigResponse | undefi
   return sample.agents?.[provider]?.installed
 }
 
-export function agentLaunch(engine: MachineModels['agent'], prompt?: string) {
+export function agentLaunch(engine: MachineModels['agent'], prompt?: string, approval: SessionApproval = 'default') {
   const args = engine.model ? ['--model', engine.model] : []
+  args.push(...approvalArgs(engine.provider, approval))
   if (engine.provider === 'gemini' && prompt) args.push('-i')
   return {command: engine.provider, args, prompt}
 }

@@ -1118,6 +1118,27 @@
   margin-top: 14px;
 }
 
+.mobile-launch-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.mobile-launch-options > label {
+  min-width: 0;
+}
+
+.mobile-launch .mobile-launch-options label + label {
+  margin-top: 0;
+}
+
+.mobile-launch .mobile-launch-options select {
+  font-family: var(--aui-font);
+  font-size: var(--aui-text-sm);
+  padding-inline: 6px;
+}
+
 .mobile-launch :is(input, select) {
   width: 100%;
   min-width: 0;

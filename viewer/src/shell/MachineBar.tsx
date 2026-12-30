@@ -1,7 +1,7 @@
 import {useState, type ReactNode} from 'react'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
 import {errorText, getPersonalConfig, savePersonalConfig, type Engine, type MachineModels} from '../api'
-import {cliNames, detectedCLI, modelsFor, useBotMachine, type BotHost} from '../machineBot'
+import {cliNames, cliProviders, detectedCLI, modelsFor, useBotMachine, type BotHost} from '../machineBot'
 import {tr} from '../i18n'
 import {Modal} from '../Search'
 import {DropdownMenu, type MenuAction} from '../ui'
@@ -89,7 +89,7 @@ export function MachineModelDialog({close, machine}: {close: () => void; machine
         return <div key={key}>
           <span>{label}</span>
           <select aria-label={label + ' CLI'} value={engine.provider} onChange={e => update({provider: e.target.value as Engine['provider'], model: ''})}>
-            {(Object.keys(cliNames) as Engine['provider'][]).map(id =>
+            {cliProviders.map(id =>
               <option key={id} value={id}>{cliNames[id]}{key === 'bot' && id !== engine.provider &&
                 detectedCLI(host, config.data, id) === false ? ' · ' + tr('未检测到') : ''}</option>)}
           </select>
