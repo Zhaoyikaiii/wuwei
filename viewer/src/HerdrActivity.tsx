@@ -206,7 +206,7 @@ export function consoleParts(events: PersonalExecutionEvent[], tools: PersonalTo
           recent = ''
           parts.push({...part, kind: 'turn'})
         }
-        if (['working', 'running', 'idle'].includes(row.state) && !row.percent && bareStatus(row.title)) continue
+        if (['working', 'running', 'idle', 'done'].includes(row.state) && !row.percent && bareStatus(row.title)) continue
       }
     } else {
       // agy can leave old batches open indefinitely. Only highlight the
@@ -228,14 +228,14 @@ export function consoleParts(events: PersonalExecutionEvent[], tools: PersonalTo
 }
 
 type TimelineItem =
-  | {kind: 'user'; id: string; at: number; text: string; pending: boolean}
+  | {kind: 'user'; id: string; at: number; text: string; images?: string[]; pending: boolean}
   | {kind: 'assistant'; id: string; at: number; text: string; summary?: boolean}
   | {kind: 'activity'; id: string; parts: ActivityPart[]}
 
 export type AssistantFallback = {at: number; text: string; summary?: boolean}
 
 export function buildTimeline(
-  sent: {id: string; at: number; text: string; pending: boolean}[],
+  sent: {id: string; at: number; text: string; images?: string[]; pending: boolean}[],
   parts: ActivityPart[],
   replies?: PersonalExecution['replies'],
   serverMessages?: PersonalExecution['messages'],
@@ -286,16 +286,20 @@ export function buildTimeline(
   for (const item of sent) {
     const trimmed = item.text.trim()
     if (!trimmed) continue
-    const matched = messages.some(
-      m => m.kind === 'user' && m.text.trim() === trimmed &&
+    const matched = messages.find(
+      (m): m is Extract<TimelineItem, {kind: 'user'}> => m.kind === 'user' && m.text.trim() === trimmed &&
         (Math.abs(m.at - item.at) <= 180_000 || m.at >= item.at - 15_000),
     )
-    if (matched) continue
+    if (matched) {
+      if (item.images?.length && !matched.images?.length) matched.images = item.images
+      continue
+    }
     messages.push({
       kind: 'user',
       id: item.id,
       at: item.at,
       text: item.text,
+      images: item.images,
       pending: item.pending,
     })
   }

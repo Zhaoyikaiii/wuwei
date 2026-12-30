@@ -2,6 +2,7 @@ import {useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, t
 import {useQuery} from '@tanstack/react-query'
 import {agentApi, errorText, inboxSnapshot, permissionSnapshot, readStorage, readVaultNote} from '../api'
 import {displayIdentity, isLiveTerminal, terminalName} from '../agentLabels'
+import {ChatImageGallery} from '../ChatImages'
 import {ConsoleMarkdown} from '../ConsoleMarkdown'
 import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, toolsNotice} from '../HerdrActivity'
 import {HerdrScreen} from '../HerdrScreen'
@@ -39,8 +40,17 @@ import type {ProjectSpace} from './ProjectSessions'
 import {useSessionDraft} from '../WorkspaceDrafts'
 import {Composer, TerminalKeys, DecisionInbox, DropdownMenu, IconButton, PathLabel} from '../ui'
 import {useFollowOutput} from '../useFollowOutput'
+import {buildZedHref, useZedTarget, type ZedHostConfig, type ZedTarget} from '../zedLinks'
 
 type SplitTab = 'none' | 'terminal' | 'changes' | 'context' | 'compare' | 'handoff'
+
+const SHELL_NAMES = /^(terminal|shell|zsh|bash|sh|fish|pwsh|powershell|cmd|nu|nushell)$/i
+const AGENT_CLI_RE = /^(codex|claude|claude-code|agy|antigravity(?:-cli)?|gemini|cursor(?:-agent)?|aider|opencode|copilot)$/i
+
+function isAgentCliName(value?: string): boolean {
+  const clean = (value || '').trim().replace(/^.*[\\/]/, '').replace(/\.exe$/i, '')
+  return !!clean && AGENT_CLI_RE.test(clean)
+}
 
 export interface SessionInspectorProps {
   row: InboxRow
@@ -95,8 +105,6 @@ export function SessionInspector({
   const projects = useProjects()
   const offline = !!stale || sessionOffline(row, hosts)
   const live = isLiveTerminal(t) && row.exit_code == null
-  const isAgentSession = !live || !!t.agent || !!t.turn || !!row.message || row.status === 'working' ||
-    /^(codex|claude|agy|gemini|cursor|aider|opencode)/i.test(t.program || '')
   const [splitTab, setSplitTab] = useState<SplitTab>(
     initialDrawer ?? (initialTab === 'terminal' ? 'terminal' : 'none'),
   )
@@ -121,9 +129,44 @@ export function SessionInspector({
     || (result.created_ms != null && row.created_ms != null && result.created_ms !== row.created_ms)
     || (result.agent.created_ms != null && row.created_ms != null && result.agent.created_ms !== row.created_ms)
     || !!(result.agent.machine && result.agent.machine !== (t.machine || 'local')))
-  const data = mismatch ? undefined : result
+  const rawData = mismatch ? undefined : result
+  // Hold the last verified tools/messages for this exact process incarnation across brief transient reader hiccups.
+  const [cachedTools, setCachedTools] = useState<{key: string; data: NonNullable<typeof rawData>; misses: number}>()
+  const incarnationKey = `${sessionKey}|${rawData?.pid ?? t.pid ?? ''}|${rawData?.created_ms ?? row.created_ms ?? ''}`
+  useEffect(() => {
+    if (!rawData) return
+    const transient = rawData.tools_issue === 'unidentified' || rawData.tools_issue === 'reader'
+    if (!rawData.tools_issue && (rawData.tools?.length || rawData.messages?.length)) {
+      setCachedTools({key: incarnationKey, data: rawData, misses: 0})
+    } else if (transient) {
+      setCachedTools(cur => (cur && cur.key === incarnationKey ? {...cur, misses: cur.misses + 1} : undefined))
+    } else {
+      setCachedTools(undefined)
+    }
+  }, [rawData, incarnationKey])
+  const data = useMemo(() => {
+    if (!rawData) return undefined
+    const transient = rawData.tools_issue === 'unidentified' || rawData.tools_issue === 'reader'
+    if (transient && !rawData.tools?.length && cachedTools && cachedTools.key === incarnationKey && cachedTools.misses < 3) {
+      return {
+        ...rawData,
+        tools: cachedTools.data.tools,
+        messages: rawData.messages?.length ? rawData.messages : cachedTools.data.messages,
+        replies: rawData.replies?.length ? rawData.replies : cachedTools.data.replies,
+        tools_issue: undefined,
+      }
+    }
+    return rawData
+  }, [rawData, cachedTools, incarnationKey])
   const snapshot = useMemo(() => (live && !offline && !ended && !mismatch ? inboxSnapshot(row) : undefined),
     [live, offline, ended, mismatch, row])
+  const isShellProgram = !!(t.program && SHELL_NAMES.test(t.program.trim().replace(/^.*[\\/]/, '').replace(/\.exe$/i, '')))
+  const detectedAgentProvider = isAgentCliName(data?.agent.provider) ? data!.agent.provider : ''
+  const terminalAgent = t.agent && !SHELL_NAMES.test(t.agent.trim()) ? t.agent : ''
+  const isAgentSession = !live || !!detectedAgentProvider || !!terminalAgent ||
+    isAgentCliName(t.program) || !!t.turn || (data?.turn ?? 0) > 0 ||
+    !!row.message || sent.length > 0 || (!isShellProgram && row.status === 'working') ||
+    (data?.tools?.length ?? 0) > 0 || (data?.messages?.length ?? 0) > 0
   const badge = sessionBadge(row)
   const title = terminalName(t)
   const machineLabel = t.machine && t.machine !== 'local' ? t.machine : tr('本机')
@@ -183,11 +226,26 @@ export function SessionInspector({
   )
   const fileChanges = useMemo(() => extractSessionChanges(data?.tools, t.cwd), [data?.tools, t.cwd])
   const sessionPlan = useMemo(() => extractSessionPlan(data?.tools), [data?.tools])
-  const runningTasks = useMemo(() => extractRunningTasks(data?.tools, showActiveCalls), [data?.tools, showActiveCalls])
+  const activeTurnStartMs = useMemo(() => {
+    const activeTurn = data?.turn ?? t.turn
+    const turnEvent = (data?.events ?? []).find(e => e.kind === 'status' && e.turn === activeTurn)
+    const lastUser = [...(data?.messages ?? [])].reverse().find(m => m.role === 'user')
+    return Math.max(turnEvent?.at ?? 0, lastUser?.at ?? 0)
+  }, [data?.events, data?.messages, data?.turn, t.turn])
+  const runningTasks = useMemo(
+    () => extractRunningTasks(data?.tools, showActiveCalls, data?.agent.provider || t.agent || t.program, activeTurnStartMs),
+    [data?.tools, showActiveCalls, data?.agent.provider, t.agent, t.program, activeTurnStartMs],
+  )
   const openVaultNote = useMemo(
     () => space ? (path: string) => space.enter(space.walk.group.id, path) : undefined,
     [space],
   )
+  const serverMachine = agents.herdr?.machines?.find(m => m.local)
+  const zedMachine = t.machine && t.machine !== 'local' ? t.machine : (serverMachine?.name || '')
+  const machineOs = hosts.find(h => h.id === (t.machine || 'local'))?.device?.os ||
+    agents.herdr?.machines?.find(m => (t.machine ? m.name === t.machine : m.local))?.os
+  const zed = useZedTarget(zedMachine, machineOs, t.cwd)
+  const projectZedHref = useMemo(() => t.cwd ? buildZedHref(t.cwd, {target: zed.target}) : '', [t.cwd, zed.target])
   const hasDialogue = timeline.some(item => item.kind === 'user' || item.kind === 'assistant')
 
   const step = data?.detail || (waiting ? row.message : '')
@@ -212,7 +270,13 @@ export function SessionInspector({
     setSending(true)
     setReceipt(undefined)
     const sentItem = 'text' in action
-      ? {id: `desktop-${Date.now()}-${sent.length}`, at: Date.now(), text: action.images?.length ? action.text + '\n' + tr('附图 {0} 张', action.images.length) : action.text, pending: true}
+      ? {
+          id: `desktop-${Date.now()}-${sent.length}`,
+          at: Date.now(),
+          text: action.images?.length ? action.text + '\n' + tr('附图 {0} 张', action.images.length) : action.text,
+          images: action.images?.length ? [...action.images] : undefined,
+          pending: true,
+        }
       : undefined
     if (sentItem) {
       updateDraft(cur => ({text: '', sent: [...cur.sent, sentItem]}))
@@ -304,7 +368,7 @@ export function SessionInspector({
     const map = skillCatalog.data
     if (!map) return []
     if (cliProvider && map[cliProvider]?.skills?.length) return map[cliProvider].skills
-    if (!cliProvider) {
+    if (!cliProvider || cliProvider === 'agy') {
       return [...new Set(Object.values(map).flatMap(entry => entry.skills ?? []))]
     }
     return []
@@ -352,6 +416,13 @@ export function SessionInspector({
       chooseCliCommand(cmdItems[safeCmdIndex])
     }
   }
+  const providerIcon = (() => {
+    const p = (data?.agent.provider || t.agent || t.program || modelLabel || '').toLowerCase()
+    if (p.includes('agy') || p.includes('gemini')) return 'gemini' as const
+    if (p.includes('claude')) return 'claude' as const
+    if (p.includes('codex') || p.includes('openai') || p.includes('gpt')) return 'codex' as const
+    return 'terminal' as const
+  })()
   const speakerLabel = (() => {
     const p = (data?.agent.provider || t.agent || '').toLowerCase()
     if (p === 'agy') return 'agy'
@@ -362,6 +433,24 @@ export function SessionInspector({
   })()
   const shellOnlyCenter = !isAgentSession && canShowTerminal && splitTab === 'none'
   const toggleSplit = (next: Exclude<SplitTab, 'none'>) => setSplitTab(cur => cur === next ? 'none' : next)
+  const onRefreshRef = useRef(onRefresh)
+  onRefreshRef.current = onRefresh
+  const wasAgentRef = useRef(isAgentSession)
+  useEffect(() => {
+    const wasAgent = wasAgentRef.current
+    wasAgentRef.current = isAgentSession
+    if (!wasAgent && isAgentSession && live && !ended) {
+      setSplitTab(cur => cur === 'terminal' ? 'none' : cur)
+      onRefreshRef.current()
+      requestAnimationFrame(() => messageField.current?.focus({preventScroll: true}))
+    }
+  }, [isAgentSession, live, ended])
+  const refetchInbox = inbox?.query.refetch
+  useEffect(() => {
+    if (!shellOnlyCenter || !live || offline || ended || !refetchInbox) return
+    const timer = window.setInterval(() => { void refetchInbox({cancelRefetch: false}) }, 3000)
+    return () => window.clearInterval(timer)
+  }, [shellOnlyCenter, live, offline, ended, refetchInbox])
 
   const links = <>
     {space && <SessionWorkspace space={space} row={row} agents={agents} disabled={offline || ended || mismatch} refresh={onRefresh}/>}
@@ -470,7 +559,7 @@ export function SessionInspector({
 
       <div className="si-center">
         {shellOnlyCenter ? <div className="si-pty">
-          {canAttach ? <AttachedTerminal row={row} root={board.walk.root}/> : <WatchTerminal row={row} end={end}/>}
+          {canAttach ? <AttachedTerminal row={row} root={board.walk.root} autoFocus/> : <WatchTerminal row={row} end={end}/>}
         </div> : <div key={sessionKey} className="si-scroll" ref={setViewport} role="log" aria-label={tr('消息')}>
           <div className="si-log">
             {timeline.map(item => item.kind === 'activity'
@@ -487,19 +576,19 @@ export function SessionInspector({
                   {item.kind === 'user' && item.pending && <span className="si-pending-tag">{tr('发送中…')}</span>}
                 </header>
                 {item.kind === 'user'
-                  ? <div className="si-user">{item.text}</div>
-                  : <div className="si-assistant"><ConsoleMarkdown text={item.text} vaultRoot={board.walk.root} cwd={t.cwd} onOpenNote={openVaultNote}/></div>}
+                  ? <div className="si-user">{item.text}<ChatImageGallery images={item.images}/></div>
+                  : <div className="si-assistant"><ConsoleMarkdown text={item.text} vaultRoot={board.walk.root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote}/></div>}
               </article>)}
             {fileChanges.length > 0 && <SessionChanges mode="inline" changes={fileChanges}
-              vaultRoot={board.walk.root} cwd={t.cwd} onOpenNote={openVaultNote}
-              onOpenSplit={() => setSplitTab('changes')}/>}
+              vaultRoot={board.walk.root} cwd={t.cwd} zedTarget={zed.target} projectHref={projectZedHref}
+              onOpenNote={openVaultNote} onOpenSplit={() => setSplitTab('changes')}/>}
             {fallbackMessage && !hasDialogue && <div className="si-topic-note">
               <span className="si-topic-label">{tr('会话主题')}</span>
-              <ConsoleMarkdown text={fallbackMessage} vaultRoot={board.walk.root} cwd={t.cwd} onOpenNote={openVaultNote}/>
+              <ConsoleMarkdown text={fallbackMessage} vaultRoot={board.walk.root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote}/>
             </div>}
             {detail && (!hasDialogue || waiting) && <div className="si-topic-note">
               <span className="si-topic-label">{tr('当前状态')}</span>
-              <ConsoleMarkdown text={displayIdentity(detail)} vaultRoot={board.walk.root} cwd={t.cwd} onOpenNote={openVaultNote}/>
+              <ConsoleMarkdown text={displayIdentity(detail)} vaultRoot={board.walk.root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote}/>
             </div>}
             {!offline && toolsIssue && <p>{toolsIssue}</p>}
             {!hasTimelineContent && <p>{offline ? tr('离线') : exec.isPending ? tr('正在读取执行状态…') : tr('等待第一条消息')}</p>}
@@ -562,8 +651,12 @@ export function SessionInspector({
                   onClick={() => toggleSplit('handoff')}>{tr('换模型')}</button>}
               </div>
               <div className="si-composer-meta">
-                {t.cwd && <code className="ui-meta si-cwd-hint" title={t.cwd}>{displayIdentity(t.cwd)}</code>}
-                <code className="ui-meta">{modelLabel}</code>
+                {t.cwd && (projectZedHref
+                  ? <a href={projectZedHref} className="ui-meta si-cwd-hint si-cwd-zed" title={t.cwd}>{displayIdentity(t.cwd)}</a>
+                  : <code className="ui-meta si-cwd-hint" title={t.cwd}>{displayIdentity(t.cwd)}</code>)}
+                <span className="si-provider-icon" role="img" aria-label={modelLabel} title={modelLabel} data-provider={providerIcon}>
+                  <Icon name={providerIcon}/>
+                </span>
               </div>
             </div>
           </>}
@@ -607,8 +700,9 @@ export function SessionInspector({
               : <p className="si-split-empty">{tr('终端已断开')}</p>}
           </div>}
           {splitTab === 'changes' && <SessionChanges mode="pane" changes={fileChanges}
-            vaultRoot={board.walk.root} cwd={t.cwd} onOpenNote={openVaultNote}/>}
+            vaultRoot={board.walk.root} cwd={t.cwd} zedTarget={zed.target} projectHref={projectZedHref} onOpenNote={openVaultNote}/>}
           {splitTab === 'context' && <SessionContextPane root={board.walk.root} cwd={t.cwd} machine={machineLabel}
+            machineKey={zed.machineKey} zedTarget={zed.target} onUpdateZed={zed.update} projectZedHref={projectZedHref}
             model={modelLabel} taskPath={taskPath} links={links} onOpenNote={openVaultNote}/>}
           {splitTab === 'compare' && space && inbox && pick && peers.length > 0 && <SessionCompare
             key={comparePeerKey || 'first'} root={board.walk.root} current={row}
@@ -629,8 +723,18 @@ export function SessionInspector({
   </div>
 }
 
-function SessionContextPane({root, cwd, machine, model, taskPath, links, onOpenNote}: {
-  root: string; cwd?: string; machine: string; model: string; taskPath?: string; links: ReactNode; onOpenNote?: (path: string) => void
+function SessionContextPane({root, cwd, machine, machineKey, zedTarget, onUpdateZed, projectZedHref, model, taskPath, links, onOpenNote}: {
+  root: string
+  cwd?: string
+  machine: string
+  machineKey: string
+  zedTarget: ZedTarget
+  onUpdateZed: (next: ZedHostConfig | null) => void
+  projectZedHref: string
+  model: string
+  taskPath?: string
+  links: ReactNode
+  onOpenNote?: (path: string) => void
 }) {
   const note = useQuery({
     queryKey: ['session-context-note', root, taskPath],
@@ -644,10 +748,27 @@ function SessionContextPane({root, cwd, machine, model, taskPath, links, onOpenN
       <div><dt>{tr('模型')}</dt><dd><code className="ui-meta">{model}</code></dd></div>
       {cwd && <div><dt>{tr('目录')}</dt><dd><PathLabel path={cwd}/></dd></div>}
       {taskPath && <div><dt>{tr('任务')}</dt><dd><PathLabel path={taskPath}/></dd></div>}
+      {cwd && <div className="si-zed-row">
+        <dt>{tr('Zed 联动')}</dt>
+        <dd className="si-zed-controls">
+          {machineKey && <>
+            <button type="button" className="si-zed-mode" data-active={zedTarget.mode === 'ssh' || undefined}
+              onClick={() => onUpdateZed({mode: 'ssh', sshHost: zedTarget.sshHost || machineKey})}>{tr('SSH 远程')}</button>
+            <button type="button" className="si-zed-mode" data-active={zedTarget.mode === 'local' || undefined}
+              onClick={() => onUpdateZed({mode: 'local'})}>{tr('本机路径')}</button>
+            {zedTarget.mode === 'ssh' && <input className="si-zed-input ui-meta" value={zedTarget.sshHost ?? machineKey}
+              spellCheck={false} placeholder={tr('SSH 主机别名')} aria-label={tr('SSH 主机别名')}
+              onChange={e => onUpdateZed({mode: 'ssh', sshHost: e.target.value})}/>}
+          </>}
+          {projectZedHref && <a href={projectZedHref} className="si-zed-open ui-meta" title={projectZedHref}>
+            {tr('在 Zed 打开项目')} ↗
+          </a>}
+        </dd>
+      </div>}
     </dl>
     <div className="si-context-links">{links}</div>
     {taskPath ? (note.isPending ? <p className="si-split-empty" role="status">{tr('正在读取…')}</p>
-      : note.data?.content ? <div className="si-context-doc"><ConsoleMarkdown text={note.data.content} vaultRoot={root} cwd={cwd} onOpenNote={onOpenNote}/></div>
+      : note.data?.content ? <div className="si-context-doc"><ConsoleMarkdown text={note.data.content} vaultRoot={root} cwd={cwd} zedTarget={zedTarget} onOpenNote={onOpenNote}/></div>
       : <p className="si-split-empty">{tr('无法读取笔记')}</p>)
       : <p className="si-split-empty">{tr('未关联任务笔记')}</p>}
   </div>
@@ -660,7 +781,7 @@ function WatchTerminal({row, end}: {row: InboxRow; end: () => void}) {
 }
 
 // This view owns the attachment only. Switching tabs must leave the PTY alive.
-function AttachedTerminal({row, root}: {row: InboxRow; root: string}) {
+function AttachedTerminal({row, root, autoFocus}: {row: InboxRow; root: string; autoFocus?: boolean}) {
   const {address, group_id} = row.terminal
   const [session, setSession] = useState<{id: string; generation: number}>()
   const [error, setError] = useState('')
@@ -681,7 +802,7 @@ function AttachedTerminal({row, root}: {row: InboxRow; root: string}) {
     }).catch(err => {if (!disposed) setError(errorText(err))})
     return () => {disposed = true; if (attached) detach()}
   }, [root, group_id, address])
-  return session ? <HerdrScreen id={session.id} generation={session.generation} live={row.terminal}/>
+  return session ? <HerdrScreen id={session.id} generation={session.generation} live={row.terminal} autoFocus={autoFocus}/>
     : <p role={error ? 'alert' : 'status'}>{error || tr('正在连接终端…')}</p>
 }
 
@@ -763,8 +884,12 @@ const styles = `
 .si-composer-tools button[data-active=true] { background:var(--aui-control); color:var(--aui-ink); font-weight:500 }
 .si-composer-tools button:disabled { opacity:.4; cursor:default }
 .si-composer-meta { gap:10px; margin-inline-start:auto; max-width:52% }
-.si-composer-meta code { color:var(--aui-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.si-cwd-hint { max-width:200px }
+.si-composer-meta code,.si-composer-meta a { color:var(--aui-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.si-cwd-hint { max-width:220px }
+.si-cwd-zed { text-decoration:none; border-radius:var(--aui-radius-sm); padding:2px 4px }
+.si-cwd-zed:hover { background:var(--aui-row-hover); color:var(--aui-ink) }
+.si-provider-icon { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; flex:none; color:var(--aui-muted) }
+.si-provider-icon .icon { width:15px; height:15px }
 
 /* Seamless 1px Right Tabbed Split Inspector */
 .si-split-pane { width:clamp(360px,42%,520px); flex:none; border-inline-start:1px solid var(--aui-border); background:var(--aui-surface); overflow:hidden }
@@ -780,9 +905,17 @@ const styles = `
 /* Context Inspector Tab */
 .si-context-pane { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:16px; display:flex; flex-direction:column; gap:14px }
 .si-context-meta { margin:0; display:grid; gap:6px; font-size:var(--aui-text-xs) }
-.si-context-meta > div { display:grid; grid-template-columns:44px minmax(0,1fr); align-items:center; gap:8px }
+.si-context-meta > div { display:grid; grid-template-columns:56px minmax(0,1fr); align-items:center; gap:8px }
 .si-context-meta dt { color:var(--aui-muted) }
 .si-context-meta dd { margin:0; min-width:0 }
+.si-zed-row { align-items:start }
+.si-zed-controls { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
+.si-zed-mode { height:24px; padding:0 8px; border-radius:var(--aui-radius-sm); font-size:var(--aui-text-xs); color:var(--aui-muted) }
+.si-zed-mode:hover { background:var(--aui-row-hover); color:var(--aui-ink) }
+.si-zed-mode[data-active=true] { background:var(--aui-control); color:var(--aui-ink); font-weight:500 }
+.si-zed-input { width:136px; height:26px; padding:0 8px; border:1px solid var(--aui-border); border-radius:var(--aui-radius-sm); background:var(--aui-surface); color:var(--aui-ink); font:var(--aui-text-xs)/1.5 var(--font-mono); font-variant-numeric:tabular-nums }
+.si-zed-open { color:var(--aui-nav); text-decoration:none; padding:2px 6px; border-radius:var(--aui-radius-sm) }
+.si-zed-open:hover { background:var(--aui-row-hover); color:var(--aui-ink) }
 .si-context-links { display:flex; flex-wrap:wrap; gap:6px }
 .si-context-doc { padding-top:8px; font-size:var(--aui-text-sm); line-height:var(--aui-leading); user-select:text }
 

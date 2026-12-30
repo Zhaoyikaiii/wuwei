@@ -1,25 +1,29 @@
 import {useState} from 'react'
 import {classifyConsoleLink, zedFileHref} from '../ConsoleMarkdown'
+import {Icon} from '../Icon'
 import {tr} from '../i18n'
 import type {SessionFileChange} from '../sessionChanges'
 import {PathLabel} from '../ui'
+import {zedTagLabel, type ZedTarget} from '../zedLinks'
 
 interface Props {
   changes: SessionFileChange[]
   vaultRoot?: string
   cwd?: string
+  zedTarget?: ZedTarget
+  projectHref?: string
   onOpenNote?: (path: string) => void
   onOpenSplit?: () => void
   mode: 'inline' | 'pane'
 }
 
-function resolveTarget(filePath: string, opts: {vaultRoot?: string; cwd?: string; canOpenNote?: boolean}) {
+function resolveTarget(filePath: string, opts: {vaultRoot?: string; cwd?: string; canOpenNote?: boolean; zedTarget?: ZedTarget}) {
   const norm = filePath.replaceAll('\\', '/')
   if (/^(\/|[A-Za-z]:\/)/.test(norm)) {
     const classified = classifyConsoleLink('file://' + (norm.startsWith('/') ? norm : '/' + norm), opts)
     if (classified) return classified
-    const zed = zedFileHref(norm)
-    return zed ? {kind: 'zed' as const, href: zed, tag: 'Zed', title: norm} : null
+    const zed = zedFileHref(norm, undefined, opts.zedTarget)
+    return zed ? {kind: 'zed' as const, href: zed, tag: zedTagLabel(opts.zedTarget), title: norm} : null
   }
   return classifyConsoleLink(norm, opts)
 }
@@ -36,7 +40,7 @@ function DiffLines({file}: {file: SessionFileChange}) {
   ))}</code></pre>
 }
 
-export function SessionChanges({changes, vaultRoot, cwd, onOpenNote, onOpenSplit, mode}: Props) {
+export function SessionChanges({changes, vaultRoot, cwd, zedTarget, projectHref, onOpenNote, onOpenSplit, mode}: Props) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => (
     mode === 'pane' && changes[0] ? {[changes[0].path]: true} : {}
   ))
@@ -65,14 +69,21 @@ export function SessionChanges({changes, vaultRoot, cwd, onOpenNote, onOpenSplit
           {totalRemoved > 0 && <span className="si-diff-del">-{totalRemoved}</span>}
         </span>
       </div>}
-      {mode === 'inline' && onOpenSplit && <button type="button" className="si-changes-open" onClick={onOpenSplit}>
-        {tr('展开差异')}
-      </button>}
+      <div className="si-changes-head-actions">
+        {projectHref && <a href={projectHref} className="si-source-link si-zed-icon-link"
+          aria-label={tr('在 Zed 打开项目') + ' · ' + zedTagLabel(zedTarget)}
+          title={tr('在 Zed 打开项目') + ' · ' + zedTagLabel(zedTarget)}>
+          <Icon name="zed"/>
+        </a>}
+        {mode === 'inline' && onOpenSplit && <button type="button" className="si-changes-open" onClick={onOpenSplit}>
+          {tr('展开差异')}
+        </button>}
+      </div>
     </header>
     {(mode === 'pane' || listOpen) && <ul className="si-changes-list">
       {changes.map(file => {
         const open = !!expanded[file.path]
-        const link = resolveTarget(file.path, {vaultRoot, cwd, canOpenNote: !!onOpenNote})
+        const link = resolveTarget(file.path, {vaultRoot, cwd, canOpenNote: !!onOpenNote, zedTarget})
         return <li key={file.path} className="si-change-item">
           <div className="si-change-row">
             <button type="button" className="si-change-file" aria-expanded={open}
@@ -89,7 +100,11 @@ export function SessionChanges({changes, vaultRoot, cwd, onOpenNote, onOpenSplit
                   onClick={() => onOpenNote(link.notePath!)}>{tr('笔记')}</button>
               )}
               {link?.kind === 'zed' && (
-                <a href={link.href} className="si-source-link ui-meta" title={tr('在 Zed 打开') + ' · ' + link.title}>Zed ↗</a>
+                <a href={link.href} className="si-source-link si-zed-icon-link"
+                  aria-label={tr('在 Zed 打开') + ' · ' + link.tag}
+                  title={tr('在 Zed 打开') + ' · ' + link.tag + ' · ' + link.title}>
+                  <Icon name="zed"/>
+                </a>
               )}
             </div>
           </div>
@@ -105,6 +120,7 @@ const styles = `
 .si-changes[data-mode=inline] { border-inline-start:2px solid var(--ui-si-rail); padding-inline-start:14px }
 .si-changes[data-mode=pane] { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:14px 16px }
 .si-changes-head { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:28px }
+.si-changes-head-actions { display:flex; align-items:center; gap:6px; flex:none }
 .si-changes-toggle,.si-changes-summary { display:flex; align-items:center; gap:8px; font-size:var(--aui-text-xs); font-weight:500; color:var(--aui-nav) }
 .si-changes-toggle { padding:2px 4px; margin-inline-start:-4px; border-radius:var(--aui-radius-sm) }
 .si-changes-toggle:hover { background:var(--aui-row-hover); color:var(--aui-ink) }
@@ -122,6 +138,8 @@ const styles = `
 .si-change-actions { display:flex; align-items:center; gap:4px; flex:none }
 .si-source-link { display:inline-flex; align-items:center; height:24px; padding:0 6px; border-radius:var(--aui-radius-sm); color:var(--aui-muted); text-decoration:none }
 .si-source-link:hover { background:var(--aui-control); color:var(--aui-ink) }
+.si-zed-icon-link { width:24px; height:24px; padding:0; justify-content:center }
+.si-zed-icon-link .icon { width:14px; height:14px }
 .sc-diff-code { margin:0; padding:8px 0; border-radius:var(--aui-radius-sm); background:var(--aui-panel); overflow:auto; max-height:min(300px,40dvh); font:var(--aui-text-xs)/1.55 var(--font-mono); color:var(--aui-ink) }
 .sc-diff-code code { display:flex; flex-direction:column; min-width:max-content }
 .sc-diff-line { display:flex; gap:8px; padding:0 10px; white-space:pre }

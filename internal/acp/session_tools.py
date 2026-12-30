@@ -70,22 +70,39 @@ def foreground(req):
 
 
 def process_files(root, child):
+    if sys.platform.startswith("linux"):
+        cwd = ""
+        for pid in (child.pid, root.pid):
+            try:
+                cwd = os.readlink("/proc/" + pid + "/cwd")
+                break
+            except OSError:
+                pass
+        # Direct /proc/<pid>/fd inspection avoids lsof subprocess timeouts under load.
+        fd_dir = "/proc/" + child.pid + "/fd"
+        try:
+            entries = []
+            for fd in os.listdir(fd_dir):
+                try:
+                    entries.append("n" + os.readlink(fd_dir + "/" + fd))
+                except OSError:
+                    continue
+            if entries:
+                return cwd, entries
+        except OSError:
+            pass
+        try:
+            files = run(["lsof", "-nP", "-a", "-p", child.pid, "-Ffn"]).splitlines()
+        except (OSError, subprocess.SubprocessError):
+            files = []
+        return cwd, files
     try:
         files = run(["lsof", "-nP", "-a", "-p", child.pid, "-Ffn"]).splitlines()
     except (OSError, subprocess.SubprocessError):
         files = []
-    if not sys.platform.startswith("linux"):
-        cwd = next((line[1:] for prev, line in zip(files, files[1:])
-                    if prev == "fcwd" and line.startswith("n/")), "")
-        return cwd, files
-    # Non-dumpable CLIs can hide /proc/<pid>/cwd even from their owner.
-    # lsof reports the readlink error itself as the file name.
-    for pid in (child.pid, root.pid):
-        try:
-            return os.readlink("/proc/" + pid + "/cwd"), files
-        except OSError:
-            pass
-    return "", files
+    cwd = next((line[1:] for prev, line in zip(files, files[1:])
+                if prev == "fcwd" and line.startswith("n/")), "")
+    return cwd, files
 
 
 def process_thread(provider, files):
@@ -645,6 +662,8 @@ def collect(path, req, sid, markers):
                 if call and (bg := AGY_BG_START.search(raw_generic)):
                     call["state"] = "started"
                     call.pop("completed_ms", None)
+                    if not call.get("output"):
+                        call["output"] = clip(redact(raw_generic), 600)
                     bg_tasks[bg[1]] = call
                 elif "No background tasks are currently running." in raw_generic:
                     for active_call in bg_tasks.values():

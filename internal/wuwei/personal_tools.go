@@ -68,9 +68,24 @@ type toolEntry struct {
 	data      acp.SessionTools
 }
 
+type toolFallbackKey struct {
+	address, machine string
+	pid              uint32
+	created          uint64
+	provider         string
+	progress         bool
+	transcript       bool
+}
+
+type toolFallback struct {
+	until time.Time
+	data  acp.SessionTools
+}
+
 type toolCache struct {
-	mu      sync.Mutex
-	entries map[toolKey]*toolEntry
+	mu       sync.Mutex
+	entries  map[toolKey]*toolEntry
+	verified map[toolFallbackKey]toolFallback
 }
 
 func (c *toolCache) read(ctx context.Context, host *acp.AgentHost, a *hostv2.AgentInstance, info agentSummary, controls *sessionControls, replies bool) acp.SessionTools {
@@ -157,13 +172,36 @@ func (c *toolCache) get(ctx context.Context, key toolKey, load func() acp.Sessio
 
 		e.data = load()
 		c.mu.Lock()
+		now = time.Now()
 		// The host only reports the shell PID. The reader checks its foreground
 		// process before and after reading, so share only in-flight shell reads.
 		e.cancelled = ctx.Err() != nil
+		if !e.cancelled && !toolShell(key.req.Provider) && key.req.PID > 0 {
+			fbKey := toolFallbackKey{
+				address: key.address, machine: key.machine, pid: key.req.PID,
+				created: key.req.Created, provider: key.req.Provider,
+				progress: key.req.Progress, transcript: key.req.Transcript,
+			}
+			if c.verified == nil {
+				c.verified = make(map[toolFallbackKey]toolFallback)
+			}
+			for k, fb := range c.verified {
+				if !now.Before(fb.until) {
+					delete(c.verified, k)
+				}
+			}
+			if e.data.Issue == "" {
+				c.verified[fbKey] = toolFallback{until: now.Add(15 * time.Second), data: e.data}
+			} else if e.data.Issue == "unidentified" || e.data.Issue == "reader" {
+				if prev, ok := c.verified[fbKey]; ok && now.Before(prev.until) {
+					e.data = prev.data
+				}
+			}
+		}
 		if e.cancelled || toolShell(key.req.Provider) {
 			delete(c.entries, key)
 		}
-		e.until = time.Now().Add(3 * time.Second)
+		e.until = now.Add(3 * time.Second)
 		close(e.ready)
 		c.mu.Unlock()
 		return e.data

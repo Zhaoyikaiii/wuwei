@@ -95,8 +95,15 @@ export interface RunningBackgroundTask {
   isBackground: boolean
 }
 
-export function extractRunningTasks(tools?: PersonalToolCall[], live?: boolean): RunningBackgroundTask[] {
+export function extractRunningTasks(
+  tools?: PersonalToolCall[],
+  live?: boolean,
+  provider?: string,
+  activeTurnStartMs?: number,
+): RunningBackgroundTask[] {
   if (!live || !tools?.length) return []
+  const isAgy = (provider || '').toLowerCase() === 'agy'
+  const latestBatchMs = tools.reduce((max, t) => Math.max(max, t.started_ms || 0), 0)
   const items: RunningBackgroundTask[] = []
   for (let i = 0; i < tools.length; i++) {
     const tool = tools[i]
@@ -104,6 +111,11 @@ export function extractRunningTasks(tools?: PersonalToolCall[], live?: boolean):
     const isBackground = /background task with task id:/i.test(tool.output || '')
     const parsed = consoleTool(tool)
     if (!isBackground && parsed.token !== '$') continue
+    if (isAgy) {
+      // agy can leave older tool calls in "started" across turns when hostd hasn't synced SYSTEM_MESSAGE.
+      if (!isBackground && tool.started_ms < latestBatchMs) continue
+      if (activeTurnStartMs && tool.started_ms < activeTurnStartMs) continue
+    }
     const label = parsed.summary || parsed.activity || tool.name
     items.push({
       id: tool.call_id || `${tool.started_ms}-${i}`,

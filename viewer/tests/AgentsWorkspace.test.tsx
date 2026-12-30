@@ -4,6 +4,9 @@ import {act, useState} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, test, vi} from 'vitest'
 import {setLanguage} from '../src/i18n'
+import {ChatImageGallery} from '../src/ChatImages'
+import {clearRecentDirs, readRecentDirs, recordRecentDir} from '../src/recentDirs'
+import {clearZedHostConfigs} from '../src/zedLinks'
 import {Desk, type useDesk} from '../src/desk'
 import {createWorkflowApprovals} from '../src/workflowApprovals'
 import {AgentsWorkspace} from '../src/shell/AgentsWorkspace'
@@ -22,7 +25,7 @@ const killed: string[] = []
 const executionUrls: string[] = []
 const sentInputs: unknown[] = []
 const spawnTerminal = vi.fn(async () => ({
-  address: 't3', program: 'zsh', name: 'starting', state: 'live', pid: 1234,
+  address: 't3', program: 'zsh', name: 'starting', state: 'live', pid: 1234, group_id: 'g1',
 }))
 
 function makeRow(address: string, overrides: Partial<InboxRow> = {}): InboxRow {
@@ -117,9 +120,13 @@ function renderWorkspace(rows: InboxRow[], initialKey = '', onEnter?: (group: st
 beforeEach(() => {
   HTMLElement.prototype.hidePopover = vi.fn()
   HTMLElement.prototype.scrollIntoView = vi.fn()
+  HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  HTMLDialogElement.prototype.close = function () { this.open = false }
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   setLanguage('zh-CN')
   localStorage.clear()
+  clearRecentDirs()
+  clearZedHostConfigs()
   restoreDismissedSessions()
   spawnTerminal.mockClear()
   killed.length = 0
@@ -484,7 +491,7 @@ test('SessionInspector renders clickable vault, Zed, and external links plus inl
     }
     return Response.json({ok: true})
   })
-  const row = makeRow('workspace/t1', {status: 'done', terminal: {address: 'workspace/t1', machine: 'workspace', state: 'live', cwd: '/data/workspace/wuwei'}})
+  const row = makeRow('workspace/t1', {status: 'done', terminal: {address: 'workspace/t1', machine: 'workspace', state: 'live', agent: 'agy', program: 'agy', cwd: '/data/workspace/wuwei'}})
   await renderWorkspace([row], agentKey('/vault', row), (_g, path) => { if (path) openedNote = path })
   await act(async () => { await new Promise(r => setTimeout(r, 30)) })
 
@@ -503,6 +510,8 @@ test('SessionInspector renders clickable vault, Zed, and external links plus inl
   expect(changes.textContent).toContain('变更 1 个文件')
   expect(changes.textContent).toContain('+2')
   expect(changes.textContent).toContain('-1')
+  expect(changes.querySelectorAll('.si-zed-icon-link svg')).toHaveLength(2)
+  expect(changes.textContent).not.toContain('Zed ·')
   const fileToggle = changes.querySelector<HTMLButtonElement>('.si-change-file')!
   await act(async () => { fileToggle.click() })
   expect(changes.querySelector('.sc-diff-line[data-kind="del"]')?.textContent).toContain('const oldLine = 1')
@@ -572,6 +581,12 @@ test('SessionInspector renders live step checklist with statuses from update_ste
         observed_ms: 3000,
         events: [],
         tools: [{
+          call_id: 'stale-bg',
+          name: 'run_command',
+          state: 'started',
+          started_ms: 1200,
+          summary: 'old finished deploy task',
+        }, {
           call_id: 'step-1',
           name: 'update_steps',
           state: 'completed',
@@ -610,10 +625,191 @@ test('SessionInspector renders live step checklist with statuses from update_ste
   expect(steps.querySelector('.si-step-row[data-status="in_progress"]')?.textContent).toContain('进行中')
   expect(steps.querySelector('.si-step-row[data-status="pending"]')?.textContent).toContain('Capture UI screenshots')
   // Tool row summary also surfaces the step progress instead of bare "3 steps"
-  expect(document.querySelector('.console-summary')?.textContent).toContain('1/3 · Run full test suite')
-  // Live running background task row is shown right above the composer
+  expect([...document.querySelectorAll('.console-summary')].map(el => el.textContent).join('\n')).toContain('1/3 · Run full test suite')
+  // Live running background task row is shown right above the composer, without older stale agy calls
   const bg = document.querySelector('.si-bg-tasks')!
   expect(bg).toBeTruthy()
   expect(bg.textContent).toContain('npm --prefix viewer run test:browser')
   expect(bg.textContent).toContain('运行中')
+  expect(bg.textContent).not.toContain('old finished deploy task')
+})
+
+test('SessionInspector links Zed per-machine via SSH alias and supports composer + sent image lightbox preview', async () => {
+  const now = Date.now()
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.startsWith('/api/personal/execution')) {
+      return Response.json({
+        agent: {id: 'workspace/t1', machine: 'workspace', provider: 'agy', state: 'done'},
+        created_ms: 1000,
+        turn: 2,
+        observed_ms: now,
+        events: [],
+        tools: [],
+        messages: [
+          {
+            at: now - 1000,
+            role: 'assistant',
+            text: '查看 [ws_client.rs](file:///data/workspace/wuwei/hostd/src/ws_client.rs#L12)',
+          },
+        ],
+      })
+    }
+    if (url.startsWith('/api/agent/capabilities')) return Response.json({})
+    if (url === '/api/personal/session-images') return Response.json({ok: true})
+    return Response.json({ok: true})
+  })
+  const row = makeRow('workspace/t1', {status: 'done', terminal: {address: 'workspace/t1', machine: 'workspace', state: 'live', agent: 'agy', program: 'agy', cwd: '/data/workspace/wuwei'}})
+  await renderWorkspace([row], agentKey('/vault', row))
+  await act(async () => { await new Promise(r => setTimeout(r, 30)) })
+
+  // Open Context tab and switch workspace machine to SSH remote with custom host alias
+  const ctxBtn = [...document.querySelectorAll<HTMLButtonElement>('.si-composer-tools button')].find(b => b.textContent === '上下文')!
+  await act(async () => { ctxBtn.click() })
+  const sshBtn = [...document.querySelectorAll<HTMLButtonElement>('.si-zed-mode')].find(b => b.textContent === 'SSH 远程')!
+  await act(async () => { sshBtn.click() })
+  const aliasInput = document.querySelector<HTMLInputElement>('.si-zed-input')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(aliasInput, 'root@workspace')
+    aliasInput.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+
+  const zedLink = document.querySelector<HTMLAnchorElement>('a[data-link-kind="zed"]')!
+  expect(zedLink.getAttribute('href')).toBe('zed://ssh/root@workspace/data/workspace/wuwei/hostd/src/ws_client.rs:12')
+  expect(zedLink.dataset.linkTag).toBe('Zed · root@workspace')
+  const projectLink = document.querySelector<HTMLAnchorElement>('.si-zed-open')!
+  expect(projectLink.getAttribute('href')).toBe('zed://ssh/root@workspace/data/workspace/wuwei')
+  expect(document.querySelector('.si-provider-icon')?.getAttribute('data-provider')).toBe('gemini')
+})
+
+test('ChatImageGallery previews uploaded images in a lightbox modal with keyboard switching', async () => {
+  await act(async () => {
+    root.render(<ChatImageGallery images={['AAAA', 'BBBB']} />)
+  })
+  const thumbs = [...document.querySelectorAll<HTMLButtonElement>('.photo-gallery-item')]
+  expect(thumbs).toHaveLength(2)
+  await act(async () => { thumbs[0].click() })
+  const lightbox = document.querySelector('.photo-lightbox')!
+  expect(lightbox).toBeTruthy()
+  expect(lightbox.textContent).toContain('1 / 2')
+  expect(lightbox.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,AAAA')
+
+  const nextBtn = lightbox.querySelector<HTMLButtonElement>('button[aria-label="下一张"]')!
+  await act(async () => { nextBtn.click() })
+  expect(lightbox.textContent).toContain('2 / 2')
+  expect(lightbox.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,BBBB')
+})
+
+test('new session directory input recommends per-machine frequent paths and live directory hints', async () => {
+  const dirCalls: unknown[] = []
+  client.setQueryData(['personal', 'config'], {config: {machines: {local: {
+    bot: {provider: 'codex', model: ''}, agent: {provider: 'codex', model: ''},
+  }}}})
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url === '/api/hostd/directories') {
+      const body = JSON.parse(String(init?.body))
+      dirCalls.push(body)
+      if (body.dir === '/') return Response.json({dir: '/', names: ['data', 'srv'], more: false})
+      return Response.json({dir: '/root', names: ['notes'], more: false})
+    }
+    return Response.json({ok: true})
+  })
+  recordRecentDir('local', '/srv/pinned')
+  const rows = [
+    makeRow('t1', {terminal: {address: 't1', machine: '', cwd: '/data/workspace/wuwei', state: 'live', agent: 'codex', program: 'codex'}}),
+    makeRow('t2', {terminal: {address: 't2', machine: '', cwd: '/data/workspace/wuwei', state: 'live', agent: 'codex', program: 'codex'}}),
+    makeRow('t3', {terminal: {address: 't3', machine: '', cwd: '/data/workspace/other', state: 'live', agent: 'codex', program: 'codex'}}),
+    makeRow('windows/t4', {terminal: {address: 'windows/t4', machine: 'windows', cwd: 'D:\\workspace\\TheForest', state: 'live', agent: 'codex', program: 'codex'}}),
+  ]
+  await renderWorkspace(rows, 'agent')
+
+  const folder = document.querySelector<HTMLInputElement>('.aw-launch .aw-folder')!
+  expect(folder).toBeTruthy()
+  expect(folder.closest('.launch-directory')?.getAttribute('data-placement')).toBe('above')
+
+  // Focusing immediately recommends saved + frequent local paths (never leaking other machines' paths).
+  await act(async () => { folder.focus() })
+  const menu = document.querySelector('.directory-hints')!
+  expect(menu).toBeTruthy()
+  const recentButtons = [...menu.querySelectorAll<HTMLButtonElement>('.directory-hint-recent')]
+  expect(recentButtons.map(b => b.textContent)).toEqual([
+    '/srv/pinned',
+    '/data/workspace/wuwei',
+    '/data/workspace/other',
+  ])
+  expect(menu.textContent).not.toContain('TheForest')
+
+  // Typing "/" triggers live directory hints alongside matching frequent paths.
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(folder, '/')
+    folder.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  await act(async () => { await new Promise(r => setTimeout(r, 260)) })
+  expect(dirCalls.some(c => (c as {dir?: string}).dir === '/')).toBe(true)
+  expect(document.querySelector('.directory-hints')?.textContent).toContain('data')
+  expect(document.querySelector('.directory-hints')?.textContent).toContain('/data/workspace/wuwei')
+
+  // Picking a frequent path fills the input cleanly and closes the menu.
+  const wuweiBtn = [...document.querySelectorAll<HTMLButtonElement>('.directory-hint-recent')]
+    .find(b => b.textContent === '/data/workspace/wuwei')!
+  await act(async () => { wuweiBtn.click() })
+  expect(folder.value).toBe('/data/workspace/wuwei')
+  expect(document.querySelector('.directory-hints')).toBeNull()
+
+  // Launching records the chosen path at the front of that machine's recent history.
+  await act(async () => { document.querySelector<HTMLButtonElement>('.aw-launch [type=submit]')!.click() })
+  expect(spawnTerminal).toHaveBeenCalledWith(expect.objectContaining({cwd: '/data/workspace/wuwei'}))
+  expect(readRecentDirs('local')[0]).toBe('/data/workspace/wuwei')
+})
+
+test('new terminal launcher runs an optional shell command and switches into dialogue when an agent CLI is detected', async () => {
+  let detectedProvider = 'zsh'
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.startsWith('/api/personal/execution')) {
+      return Response.json({
+        agent: {id: 't3', machine: 'local', provider: detectedProvider, state: 'live'},
+        created_ms: 1000,
+        pid: 1234,
+        observed_ms: Date.now(),
+        events: [],
+        tools: [],
+      })
+    }
+    if (url === '/api/agent/herdr/keys') {
+      sentInputs.push(JSON.parse(String(init?.body)))
+      return Response.json({ok: true})
+    }
+    if (url.startsWith('/api/agent/capabilities')) return Response.json({codex: {servers: [], skills: ['site-design']}})
+    return Response.json({ok: true})
+  })
+  await renderWorkspace([], 'terminal')
+
+  const cmdInput = document.querySelector<HTMLTextAreaElement>('.aw-launch .aw-shell-input')!
+  expect(cmdInput).toBeTruthy()
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(cmdInput, 'codex')
+    cmdInput.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  const submit = document.querySelector<HTMLButtonElement>('.aw-launch [type=submit]')!
+  expect(submit.textContent).toBe('创建并运行')
+  await act(async () => { submit.click() })
+  await act(async () => { await new Promise(r => setTimeout(r, 30)) })
+
+  // Interactive shell spawns without a one-shot command, then receives the typed shell command.
+  expect(spawnTerminal).toHaveBeenCalledWith({machine: undefined, cwd: undefined})
+  expect(sentInputs).toContainEqual(expect.objectContaining({text: 'codex'}))
+  // Starts in live shell PTY before codex is detected.
+  expect(document.querySelector('.si-pty')).toBeTruthy()
+  expect(document.querySelector('.si-log')).toBeNull()
+
+  // Once execution detects foreground codex inside the shell, it transitions automatically into the Agent dialogue.
+  detectedProvider = 'codex'
+  await act(async () => { await client.invalidateQueries() })
+  await act(async () => { await new Promise(r => setTimeout(r, 40)) })
+
+  expect(document.querySelector('.si-log')).toBeTruthy()
+  expect(document.querySelector('.si-compose textarea')?.getAttribute('placeholder')).toBe('给 Agent 发消息')
+  expect(document.querySelector('.si-provider-icon')?.getAttribute('data-provider')).toBe('codex')
 })

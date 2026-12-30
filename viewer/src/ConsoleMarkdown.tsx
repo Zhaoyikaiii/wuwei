@@ -4,6 +4,7 @@ import {Marked} from 'marked'
 import {memo, useMemo, type MouseEvent} from 'react'
 import {tr} from './i18n'
 import {lex} from './markdown'
+import {buildZedHref, zedTagLabel, type ZedTarget} from './zedLinks'
 
 function escape(text: string) {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
@@ -32,25 +33,33 @@ function parseLineSuffix(raw: string): {path: string; line?: string} {
   return {path: raw}
 }
 
-export function zedFileHref(absPath: string, line?: string) {
-  const clean = safeFilePath(normalizeSlash(absPath))
-  if (!clean || !/^(\/|[A-Za-z]:\/)/.test(clean)) return ''
-  const encoded = clean.split('/').map((seg, i) => (i === 0 && /^[A-Za-z]:$/.test(seg) ? seg : encodeURIComponent(seg))).join('/')
-  const prefix = encoded.startsWith('/') ? encoded : '/' + encoded
-  return `zed://file${prefix}${line ? ':' + line : ''}`
+export function zedFileHref(absPath: string, line?: string, target?: ZedTarget) {
+  return buildZedHref(absPath, {line, target})
 }
 
-export function classifyConsoleLink(href: string, opts: {vaultRoot?: string; cwd?: string; canOpenNote?: boolean}) {
+export function classifyConsoleLink(href: string, opts: {
+  vaultRoot?: string
+  cwd?: string
+  canOpenNote?: boolean
+  zedTarget?: ZedTarget
+}) {
   const raw = href.trim()
   if (!raw || /^(?:javascript|vbscript|data):/i.test(raw)) return null
   if (/^https?:\/\//i.test(raw)) {
     return {kind: 'external' as const, href: raw, tag: '↗'}
   }
-  if (/^zed:\/\/file\//i.test(raw)) {
+  if (/^zed:\/\/(?:file|ssh)\//i.test(raw)) {
     const clean = safeFilePath(raw)
     if (!clean) return null
-    return {kind: 'zed' as const, href: clean, tag: 'Zed', title: decodeURIComponent(clean.replace(/^zed:\/\/file/i, ''))}
+    const sshMatch = clean.match(/^zed:\/\/ssh\/([^/]+)(\/.*)$/i)
+    return {
+      kind: 'zed' as const,
+      href: clean,
+      tag: sshMatch ? `Zed · ${sshMatch[1]}` : 'Zed',
+      title: decodeURIComponent(clean.replace(/^zed:\/\/(?:file|ssh\/[^/]+)/i, '')),
+    }
   }
+  const tag = zedTagLabel(opts.zedTarget)
   if (/^file:\/\//i.test(raw)) {
     let body = raw.replace(/^file:\/\//i, '')
     try { body = decodeURIComponent(body) } catch { /* keep raw */ }
@@ -63,9 +72,15 @@ export function classifyConsoleLink(href: string, opts: {vaultRoot?: string; cwd
       const rel = path.slice(vault.length + 1)
       return {kind: 'vault' as const, href: '#wuwei-note', notePath: rel, tag: tr('笔记'), title: rel}
     }
-    const zed = zedFileHref(path, line)
+    const zed = zedFileHref(path, line, opts.zedTarget)
     if (!zed) return null
-    return {kind: 'zed' as const, href: zed, tag: 'Zed', title: line ? `${path}:${line}` : path}
+    const titlePath = line ? `${path}:${line}` : path
+    return {
+      kind: 'zed' as const,
+      href: zed,
+      tag,
+      title: opts.zedTarget?.mode === 'ssh' && opts.zedTarget.sshHost ? `${opts.zedTarget.sshHost}:${titlePath}` : titlePath,
+    }
   }
   if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) return null
   const {path: relRaw, line} = parseLineSuffix(raw.replace(/^\.\//, ''))
@@ -84,13 +99,26 @@ export function classifyConsoleLink(href: string, opts: {vaultRoot?: string; cwd
       const notePath = abs.slice(vault.length + 1)
       return {kind: 'vault' as const, href: '#wuwei-note', notePath, tag: tr('笔记'), title: notePath}
     }
-    const zed = zedFileHref(abs, line)
-    if (zed) return {kind: 'zed' as const, href: zed, tag: 'Zed', title: line ? `${abs}:${line}` : abs}
+    const zed = zedFileHref(abs, line, opts.zedTarget)
+    if (zed) {
+      const titlePath = line ? `${abs}:${line}` : abs
+      return {
+        kind: 'zed' as const,
+        href: zed,
+        tag,
+        title: opts.zedTarget?.mode === 'ssh' && opts.zedTarget.sshHost ? `${opts.zedTarget.sshHost}:${titlePath}` : titlePath,
+      }
+    }
   }
   return null
 }
 
-function renderConsoleMarkdown(text: string, opts: {vaultRoot?: string; cwd?: string; canOpenNote?: boolean}) {
+function renderConsoleMarkdown(text: string, opts: {
+  vaultRoot?: string
+  cwd?: string
+  canOpenNote?: boolean
+  zedTarget?: ZedTarget
+}) {
   const noteTag = escape(tr('笔记'))
   const parser = new Marked({
     extensions: [
@@ -131,7 +159,7 @@ function renderConsoleMarkdown(text: string, opts: {vaultRoot?: string; cwd?: st
           return `<a href="#wuwei-note" class="cm-link" data-link-kind="vault" data-link-tag="${escape(typed.tag)}" data-note-path="${escape(typed.notePath)}" title="${escape(typed.title)}">${label}</a>`
         }
         if (typed.kind === 'zed') {
-          return `<a href="${escape(typed.href)}" class="cm-link" data-link-kind="zed" data-link-tag="Zed" title="${escape(typed.title)}">${label}</a>`
+          return `<a href="${escape(typed.href)}" class="cm-link" data-link-kind="zed" data-link-tag="${escape(typed.tag)}" title="${escape(typed.title)}">${label}</a>`
         }
         return label
       },
@@ -150,16 +178,18 @@ export const ConsoleMarkdown = memo(function ConsoleMarkdown({
   text,
   vaultRoot,
   cwd,
+  zedTarget,
   onOpenNote,
 }: {
   text: string
   vaultRoot?: string
   cwd?: string
+  zedTarget?: ZedTarget
   onOpenNote?: (path: string) => void
 }) {
   const html = useMemo(
-    () => renderConsoleMarkdown(text, {vaultRoot, cwd, canOpenNote: !!onOpenNote}),
-    [text, vaultRoot, cwd, onOpenNote],
+    () => renderConsoleMarkdown(text, {vaultRoot, cwd, zedTarget, canOpenNote: !!onOpenNote}),
+    [text, vaultRoot, cwd, zedTarget, onOpenNote],
   )
   function handleClick(e: MouseEvent<HTMLDivElement>) {
     if (!onOpenNote) return

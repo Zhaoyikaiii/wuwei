@@ -154,17 +154,21 @@
 .launch-directory { position: relative; min-width: 0; }
 .launch-directory input, .directory-hints code { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .launch-directory .directory-hints { position: absolute; inset: calc(100% + 4px) 1px auto; z-index: 1; padding: 4px; background: var(--aui-panel); border-radius: var(--aui-radius); outline: 1px solid var(--aui-border-strong); }
+.launch-directory[data-placement=above] .directory-hints { inset: auto auto calc(100% + 6px) 0; width: max(100%, min(380px, calc(100vw - 48px))); z-index: 8; border-radius: var(--aui-radius-lg); box-shadow: var(--aui-shadow-popover); }
 .directory-hint-bar, .directory-hints button { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .directory-hint-bar button { flex: none; min-width: 32px; justify-content: center; font-size: var(--aui-text-xs); color: var(--aui-muted); }
 .directory-hint-bar button:last-child { margin-left: auto; color: var(--aui-ink); }
+.directory-hint-title { padding: 0 6px; font-size: var(--aui-text-xs); color: var(--aui-muted); font-weight: 500; }
+.directory-hint-heading { display: block; padding: 4px 8px 2px; font-size: var(--aui-text-xs); color: var(--aui-muted); }
 .directory-hints .directory-hint-base { flex: 1; min-width: 0; justify-content: start; }
-.directory-hint-base code { direction: rtl; text-align: left; }
+.directory-hint-base code, .directory-hint-recent code { direction: rtl; text-align: left; }
 .directory-hints code { overflow: hidden; white-space: pre; text-overflow: ellipsis; }
 .directory-hints .icon { color: var(--aui-muted); }
 .directory-hint-list { max-height: 148px; overflow-y: auto; overscroll-behavior: contain; }
 .directory-hint-list button { width: 100%; gap: 8px; padding: 0 8px; font-size: var(--aui-text-sm); }
 .directory-hints button:enabled:is(:active, :hover), .directory-hints button[aria-selected=true] { background: var(--aui-row-hover); }
 .launch-directory .directory-hint-list { max-height: 112px; scroll-margin-bottom: 8px; }
+.launch-directory[data-placement=above] .directory-hint-list { max-height: 240px; }
 .launch-directory .directory-hints button { height: 28px; border-radius: var(--aui-radius); outline-offset: -2px; }
 .launch-directory .directory-hint-bar button { padding: 0 4px; }
 .launch-directory .directory-hints p { margin: 0; padding: 8px; color: var(--aui-muted); font-size: var(--aui-text-xs); }

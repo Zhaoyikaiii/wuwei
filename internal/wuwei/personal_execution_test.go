@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"wuwei.local/app/internal/acp"
 	hostv2 "wuwei.local/app/internal/hostpb/wuwei/host/v2"
+	"wuwei.local/app/internal/personal"
 )
 
 func TestPersonalExecution(t *testing.T) {
@@ -416,4 +417,23 @@ func TestPersonalExecutionMessagesAndRecordedInputs(t *testing.T) {
 	if rawNoReplies := call("execution?id=ykmac-mini%2Ft32", nil, 200, nil); strings.Contains(rawNoReplies, "请检查构建状态") || strings.Contains(rawNoReplies, "继续推送远端") {
 		t.Fatalf("messages leaked without replies=1: %s", rawNoReplies)
 	}
+}
+
+func TestToolCacheHoldsLastVerifiedAcrossTransientUnidentified(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var cache toolCache
+		key := toolKey{address: "workspace/t5z", machine: "workspace", turn: 1, req: acp.SessionToolRequest{Provider: "agy", PID: 99, Created: 1000}}
+		good := acp.SessionTools{Calls: []personal.ToolCall{{Name: "read_file", State: "completed", StartedMS: 1100}}}
+		if got := cache.get(t.Context(), key, func() acp.SessionTools { return good }); len(got.Calls) != 1 {
+			t.Fatalf("expected initial tools, got %+v", got)
+		}
+		time.Sleep(3500 * time.Millisecond)
+		if got := cache.get(t.Context(), key, func() acp.SessionTools { return acp.SessionTools{Issue: "unidentified"} }); got.Issue != "" || len(got.Calls) != 1 {
+			t.Fatalf("expected transient unidentified blip to keep verified tools, got %+v", got)
+		}
+		time.Sleep(3500 * time.Millisecond)
+		if got := cache.get(t.Context(), key, func() acp.SessionTools { return acp.SessionTools{Issue: "ambiguous"} }); got.Issue != "ambiguous" || len(got.Calls) != 0 {
+			t.Fatalf("ambiguous must never reuse verified tools, got %+v", got)
+		}
+	})
 }

@@ -62,37 +62,72 @@ function useDirectoryHints(machine: HerdrMachine | undefined, value: string, fal
   return {data, error, base, parent, sep, retry:query.refetch}
 }
 
-function DirectoryMenu({hints, choose, close, listId, active}: Pick<Props, 'choose' | 'close'> & {
-  hints: NonNullable<ReturnType<typeof useDirectoryHints>>; listId?: string; active?: number
+function filterRecent(recent: readonly string[] | undefined, value: string): string[] {
+  if (!recent?.length) return []
+  const norm = (s: string) => s.replaceAll('\\', '/').toLowerCase()
+  const needle = norm(value.trim())
+  const exact = needle.replace(/\/+$/, '')
+  return recent.filter(dir => {
+    const candidate = norm(dir)
+    if (exact && candidate.replace(/\/+$/, '') === exact) return false
+    if (!needle) return true
+    return candidate.includes(needle)
+  }).slice(0, 6)
+}
+
+function DirectoryMenu({hints, recent = [], choose, pickRecent, close, listId, active, placement}: {
+  hints?: NonNullable<ReturnType<typeof useDirectoryHints>>
+  recent?: string[]
+  choose: (path: string) => void
+  pickRecent?: (path: string) => void
+  close: () => void
+  listId?: string
+  active?: number
+  placement?: 'below' | 'above'
 }) {
-  const {data, error, base, parent, sep, retry} = hints
   const list = useRef<HTMLDivElement>(null)
+  const data = hints?.data
+  const error = hints?.error
   useEffect(() => {
-    if (listId && data) list.current?.scrollIntoView({block:'nearest'})
-  }, [listId, data])
+    if (listId && data && placement !== 'above') list.current?.scrollIntoView({block:'nearest'})
+  }, [listId, data, placement])
   const status = !error ? tr('正在查询目录…') : error.message === '请更新目标机器的 hostd 后使用目录提示'
     ? tr('请更新目标机器的 hostd 后使用目录提示') : tr('目录提示不可用，可直接填写绝对路径。')
   return <section className="directory-hints" aria-label={tr('目录提示')} onMouseDown={e => { if (listId) e.preventDefault() }}>
     <div className="directory-hint-bar">
-      <button type="button" aria-label={tr('用户主目录')} title={tr('用户主目录')} onClick={() => choose('~' + sep)}><code>~</code></button>
-      <button type="button" aria-label={tr('上一级目录')} title={tr('上一级目录')} disabled={!parent} onClick={() => choose(parent)}><Icon name="arrowUp" /></button>
-      {data && <button type="button" className="directory-hint-base" title={base} onClick={() => { choose(base); close() }}>
-        <code><bdi dir="ltr">{base}</bdi></code>
-      </button>}
-      {error && <button type="button" onClick={() => void retry()}>{tr('重试')}</button>}
+      {hints ? <>
+        <button type="button" aria-label={tr('用户主目录')} title={tr('用户主目录')} onClick={() => choose('~' + hints.sep)}><code>~</code></button>
+        <button type="button" aria-label={tr('上一级目录')} title={tr('上一级目录')} disabled={!hints.parent} onClick={() => choose(hints.parent)}><Icon name="arrowUp" /></button>
+        {data && <button type="button" className="directory-hint-base" title={hints.base} onClick={() => { choose(hints.base); close() }}>
+          <code><bdi dir="ltr">{hints.base}</bdi></code>
+        </button>}
+        {error && <button type="button" onClick={() => void hints.retry()}>{tr('重试')}</button>}
+      </> : <span className="directory-hint-title">{tr('常用路径')}</span>}
       <button type="button" onClick={close} aria-label={tr('收起提示')} title={tr('收起提示')}>{listId ? <Icon name="close" /> : tr('收起提示')}</button>
     </div>
-    {!data ? <p role="status">{status}</p> :
-      <div className="directory-hint-list" ref={list}>
-        <div id={listId} role={listId && 'listbox'} aria-label={listId && tr('目录提示')}>
-          {data.names.map((name, i) => <button key={name} type="button" title={name}
+    {!hints || data || recent.length > 0 ? <div className="directory-hint-list" ref={list}>
+      <div id={listId} role={listId && 'listbox'} aria-label={listId && tr('目录提示')}>
+        {recent.length > 0 && <>
+          {hints && <span className="directory-hint-heading">{tr('常用路径')}</span>}
+          {recent.map((dir, i) => <button key={'recent:' + dir} type="button" className="directory-hint-recent" title={dir}
             id={listId && listId + '-' + i} role={listId && 'option'} aria-selected={listId ? i === active : undefined}
-            tabIndex={listId ? -1 : undefined} onClick={() => choose(base + name + sep)}>
-            <code>{name}</code>
+            tabIndex={listId ? -1 : undefined} onClick={() => (pickRecent ?? choose)(dir)}>
+            <code><bdi dir="ltr">{dir}</bdi></code>
           </button>)}
-        </div>
-        {data.more ? <p>{tr('输入更多字符以缩小范围')}</p> : !data.names.length && <p role="status">{tr('没有匹配的子目录')}</p>}
-      </div>}
+        </>}
+        {hints && data && data.names.map((name, i) => {
+          const idx = recent.length + i
+          return <button key={'dir:' + name} type="button" title={name}
+            id={listId && listId + '-' + idx} role={listId && 'option'} aria-selected={listId ? idx === active : undefined}
+            tabIndex={listId ? -1 : undefined} onClick={() => choose(hints.base + name + hints.sep)}>
+            <code>{name}</code>
+          </button>
+        })}
+      </div>
+      {hints && !data ? <p role="status">{status}</p>
+        : hints && data?.more ? <p>{tr('输入更多字符以缩小范围')}</p>
+        : hints && data && !data.names.length && !recent.length && <p role="status">{tr('没有匹配的子目录')}</p>}
+    </div> : <p role="status">{status}</p>}
   </section>
 }
 
@@ -101,17 +136,33 @@ export function DirectoryHints({machine, value, choose, close}: Props) {
   return hints && <DirectoryMenu hints={hints} choose={choose} close={close} />
 }
 
-export function DirectoryInput({machine, label, value, placeholder, fallback, onChange}: {
-  machine?: HerdrMachine; label: string; value: string; placeholder: string; fallback?: string; onChange: (path: string) => void
+export function DirectoryInput({machine, label, value, placeholder, fallback, recent, placement, compact, disabled, inputClassName, onChange}: {
+  machine?: HerdrMachine
+  label: string
+  value: string
+  placeholder: string
+  fallback?: string
+  recent?: string[]
+  placement?: 'below' | 'above'
+  compact?: boolean
+  disabled?: boolean
+  inputClassName?: string
+  onChange: (path: string) => void
 }) {
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
-  const hints = useDirectoryHints(open ? machine : undefined, value, fallback)
-  const names = hints?.data?.names
-  const selected = names?.[active]
+  const matchingRecent = open && !disabled ? filterRecent(recent, value) : []
+  const hints = useDirectoryHints(open && !disabled ? machine : undefined, value, fallback)
+  const names = hints?.data?.names ?? []
+  const options = [
+    ...matchingRecent.map(path => ({kind: 'recent' as const, path})),
+    ...names.map(name => ({kind: 'dir' as const, path: hints!.base + name + hints!.sep})),
+  ]
+  const selected = options[active]
   const option = selected ? id + '-' + active : undefined
+  const visible = open && !disabled && (!!hints || matchingRecent.length > 0)
   useEffect(() => { if (option) document.getElementById(option)?.scrollIntoView({block:'nearest'}) }, [option])
   function close() {
     setOpen(false)
@@ -122,30 +173,40 @@ export function DirectoryInput({machine, label, value, placeholder, fallback, on
     setActive(-1)
     input.current?.focus()
   }
-  return <div className="launch-directory" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) close() }}
+  function pickRecent(path: string) {
+    onChange(path)
+    close()
+    input.current?.focus()
+  }
+  const field = <input ref={input} className={inputClassName} value={value} disabled={disabled}
+    placeholder={placeholder} aria-label={compact ? label : undefined}
+    spellCheck={false} autoComplete="off" autoCapitalize="off" autoCorrect="off"
+    role="combobox" aria-autocomplete="list" aria-expanded={visible && options.length > 0}
+    aria-controls={visible && (options.length > 0 || !!hints?.data) ? id : undefined} aria-activedescendant={option}
+    onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
+    onChange={e => { onChange(e.target.value); setOpen(true); setActive(-1) }} />
+  return <div className="launch-directory" data-placement={placement}
+    onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) close() }}
     onKeyDown={e => {
       if (e.nativeEvent.isComposing || e.keyCode === 229) return
-      if (e.key === 'Escape' && hints) {
+      if (e.key === 'Escape' && visible) {
         e.preventDefault(); e.stopPropagation()
         input.current?.focus()
         close()
       } else if (e.target === input.current && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
         setOpen(true)
-        if (!names?.length) return
+        if (!options.length) return
         e.preventDefault()
-        setActive(e.key === 'ArrowDown' ? (active + 1) % names.length : (active > 0 ? active : names.length) - 1)
-      } else if (e.target === input.current && e.key === 'Enter' && hints) {
+        setActive(e.key === 'ArrowDown' ? (active + 1) % options.length : (active > 0 ? active : options.length) - 1)
+      } else if (e.target === input.current && e.key === 'Enter' && visible) {
         if (!selected) { close(); return }
         e.preventDefault()
-        choose(hints.base + selected + hints.sep)
+        if (selected.kind === 'recent') pickRecent(selected.path)
+        else choose(selected.path)
       }
     }}>
-    <label>{label}
-      <input ref={input} value={value} placeholder={placeholder} spellCheck={false} autoComplete="off" autoCapitalize="off" autoCorrect="off"
-        role="combobox" aria-autocomplete="list" aria-expanded={!!names} aria-controls={names ? id : undefined} aria-activedescendant={option}
-        onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
-        onChange={e => { onChange(e.target.value); setOpen(true); setActive(-1) }} />
-    </label>
-    {hints && <DirectoryMenu hints={hints} choose={choose} close={close} listId={id} active={active} />}
+    {compact ? field : <label>{label}{field}</label>}
+    {visible && <DirectoryMenu hints={hints} recent={matchingRecent} choose={choose} pickRecent={pickRecent}
+      close={close} listId={id} active={active} placement={placement} />}
   </div>
 }

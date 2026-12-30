@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState, type ClipboardEvent, type DragEvent} from 'react'
 import {tr} from './i18n'
 import {Icon} from './Icon'
+import {Modal} from './Search'
 
 // The in-memory draft owns compressed JPEGs only. Neither camera metadata
 // nor user-controlled file names are forwarded to another machine.
@@ -32,10 +33,76 @@ async function photo(file: File) {
   }
 }
 
+export function ImageLightbox({images, index, onSelect, onClose}: {
+  images: string[]
+  index: number
+  onSelect: (index: number) => void
+  onClose: () => void
+}) {
+  const safeIndex = Math.max(0, Math.min(index, images.length - 1))
+  const current = images[safeIndex]
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (images.length < 2) return
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        onSelect((safeIndex - 1 + images.length) % images.length)
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        onSelect((safeIndex + 1) % images.length)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [images.length, safeIndex, onSelect])
+  if (!current) return null
+  return <Modal title={tr('预览图片 {0}', safeIndex + 1)} close={onClose} className="photo-lightbox">
+    <style href="chat-images" precedence="default">{styles}</style>
+    <div className="photo-lightbox-head">
+      <span className="ui-meta">{safeIndex + 1} / {images.length}</span>
+      <div className="photo-lightbox-actions">
+        {images.length > 1 && <>
+          <button type="button" className="icon-button" aria-label={tr('上一张')}
+            onClick={() => onSelect((safeIndex - 1 + images.length) % images.length)}>
+            <Icon name="left"/>
+          </button>
+          <button type="button" className="icon-button" aria-label={tr('下一张')}
+            onClick={() => onSelect((safeIndex + 1) % images.length)}>
+            <Icon name="right"/>
+          </button>
+        </>}
+        <button type="button" className="icon-button" aria-label={tr('关闭')} onClick={onClose}>
+          <Icon name="close"/>
+        </button>
+      </div>
+    </div>
+    <div className="photo-lightbox-stage" onClick={onClose}>
+      <img src={'data:image/jpeg;base64,' + current} alt={tr('图片 {0}', safeIndex + 1)}
+        onClick={e => e.stopPropagation()}/>
+    </div>
+  </Modal>
+}
+
+export function ChatImageGallery({images}: {images?: string[]}) {
+  const [preview, setPreview] = useState<number>()
+  if (!images?.length) return null
+  return <>
+    <style href="chat-images" precedence="default">{styles}</style>
+    <div className="photo-gallery">
+      {images.map((data, i) => <button key={i} type="button" className="photo-gallery-item"
+        aria-label={tr('预览图片 {0}', i + 1)} onClick={() => setPreview(i)}>
+        <img src={'data:image/jpeg;base64,' + data} alt={tr('图片 {0}', i + 1)}/>
+      </button>)}
+    </div>
+    {preview != null && <ImageLightbox images={images} index={preview} onSelect={setPreview} onClose={() => setPreview(undefined)}/>}
+  </>
+}
+
 export function useChatImages(images: string[] = [], edit?: ImageEdit, disabled = false) {
   const picker = useRef<HTMLInputElement>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [preview, setPreview] = useState<number>()
   const latest = useRef(edit)
   useEffect(() => {
     latest.current = edit
@@ -95,11 +162,18 @@ export function useChatImages(images: string[] = [], edit?: ImageEdit, disabled 
       event.currentTarget.value = ''
     }}/>
     {!!images.length && <div className="photos-strip">
-      {images.map((data,i) => <button type="button" key={i} disabled={loading || disabled} aria-label={tr('移除图片 {0}', i+1)}
-        onClick={() => { setError(''); edit(images.filter((_,index) => index !== i)) }}>
-        <img src={'data:image/jpeg;base64,'+data} alt={tr('图片 {0}', i+1)}/><Icon name="close"/>
-      </button>)}
+      {images.map((data,i) => <div className="photo-thumb" key={i}>
+        <button type="button" className="photo-remove" disabled={loading || disabled} aria-label={tr('移除图片 {0}', i+1)}
+          onClick={() => { setError(''); if (preview != null) setPreview(undefined); edit(images.filter((_,index) => index !== i)) }}>
+          <Icon name="close"/>
+        </button>
+        <button type="button" className="photo-open" aria-label={tr('预览图片 {0}', i+1)} title={tr('预览图片 {0}', i+1)}
+          onClick={() => setPreview(i)}>
+          <img src={'data:image/jpeg;base64,'+data} alt={tr('图片 {0}', i+1)}/>
+        </button>
+      </div>)}
     </div>}
+    {preview != null && images.length > 0 && <ImageLightbox images={images} index={preview} onSelect={setPreview} onClose={() => setPreview(undefined)}/>}
     {loading && <span role="status">{tr('正在处理图片…')}</span>}
     {error && <span role="alert">{error}</span>}
   </>
@@ -110,9 +184,21 @@ export function useChatImages(images: string[] = [], edit?: ImageEdit, disabled 
 
 const styles = `
 .photos-strip { display:flex; gap:10px; padding:4px 0; align-items:center }
-.photos-strip button { position:relative; padding:0; border-radius:var(--aui-radius); overflow:hidden }
-.photos-strip img { display:block; width:60px; height:60px; object-fit:cover }
-.photos-strip .icon { position:absolute; top:2px; right:2px; width:20px; height:20px; padding:2px; background:var(--aui-panel); color:var(--aui-ink); border-radius:var(--aui-radius) }
+.photo-thumb { position:relative; width:60px; height:60px; border-radius:var(--aui-radius); overflow:hidden; background:var(--aui-panel) }
+.photo-open { display:block; width:100%; height:100%; padding:0; border-radius:0 }
+.photo-open img { display:block; width:60px; height:60px; object-fit:cover }
+.photo-remove { position:absolute; top:2px; right:2px; z-index:2; width:20px; height:20px; padding:2px; display:grid; place-items:center; background:var(--aui-panel); color:var(--aui-ink); border-radius:var(--aui-radius) }
+.photo-remove:hover:enabled { background:var(--aui-control) }
+.photo-remove .icon { width:14px; height:14px }
 .photos-add { display:grid; place-items:center; flex:none; width:40px; height:40px; color:var(--aui-nav) }
 .photos-add:enabled:hover { background:var(--aui-row-hover); border-radius:var(--aui-radius) }
+.photo-gallery { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px }
+.photo-gallery-item { padding:0; width:88px; height:88px; border-radius:var(--aui-radius); overflow:hidden; background:var(--aui-panel) }
+.photo-gallery-item img { display:block; width:100%; height:100%; object-fit:cover }
+.photo-lightbox { width:min(92vw,1080px); max-height:90dvh; padding:0; overflow:hidden; background:var(--aui-surface); border-radius:var(--aui-radius-lg) }
+.photo-lightbox[open] { display:flex; flex-direction:column }
+.photo-lightbox-head { display:flex; align-items:center; justify-content:space-between; gap:10px; height:44px; padding:0 12px 0 16px; border-bottom:1px solid var(--aui-border); color:var(--aui-muted) }
+.photo-lightbox-actions { display:flex; align-items:center; gap:4px }
+.photo-lightbox-stage { flex:1; min-height:0; display:grid; place-items:center; padding:16px; overflow:auto; background:var(--aui-shell) }
+.photo-lightbox-stage img { display:block; max-width:100%; max-height:calc(90dvh - 76px); object-fit:contain; border-radius:var(--aui-radius) }
 `

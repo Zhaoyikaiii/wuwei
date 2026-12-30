@@ -3,6 +3,7 @@ import {type ReactNode, useCallback, useEffect, useMemo, useRef, useState} from 
 import {useQueryClient} from '@tanstack/react-query'
 import {errorText, agentApi, inboxSnapshot, permissionSnapshot, type PersonalChatAgent} from './api'
 import {displayIdentity, isLiveTerminal} from './agentLabels'
+import {ChatImageGallery} from './ChatImages'
 import {ConsoleMarkdown} from './ConsoleMarkdown'
 import {useDesk} from './desk'
 import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, toolsNotice} from './HerdrActivity'
@@ -34,7 +35,7 @@ type Props = {
   title: string; machine: string; group?: string; inbox: ReturnType<typeof useHerdrInbox>
   refresh: () => void; close: () => void
 }
-type Sent = {id: string; at: number; text: string; pending: boolean}
+type Sent = {id: string; at: number; text: string; images?: string[]; pending: boolean}
 type Keys = ['enter' | 'esc' | 'ctrl+c'] | ['y' | 'n', 'enter']
 type Delivery = {state: 'sending'} | {state: 'sent'; at: number} | {state: 'error'; issue?: string; key?: {keys: Keys; context: string}}
 export type SessionDraft = {images?: string[]; text: string; shellCommand?: string; sent: Sent[]; delivery?: Delivery; refreshing?: boolean}
@@ -160,6 +161,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
     sending.current = true
     const item = 'text' in action ? {
       text: action.images?.length ? action.text + '\n' + tr('附图 {0} 张', action.images.length) : action.text,
+      images: action.images?.length ? [...action.images] : undefined,
       id: 'mobile-' + sent.length, at: Date.now(), pending: true,
     } : undefined
     update({delivery: {state: 'sending'}, sent: item ? [...sent, item] : sent, text: 'text' in action ? '' : text})
@@ -279,6 +281,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
                   {message.kind === 'user' && message.pending && <span>{tr('发送中…')}</span>}
                 </div>
                 <ConsoleMarkdown text={message.text} />
+                {message.kind === 'user' && <ChatImageGallery images={message.images} />}
               </div>)}
             {toolsIssue && <p>{toolsIssue}</p>}
             {!messages.length && !detail && !prompt && !notice && !toolsIssue && <p>{tr('暂无执行记录，切换到「终端」查看实时输出。')}</p>}
