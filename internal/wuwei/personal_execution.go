@@ -24,6 +24,7 @@ type executionSnapshot struct {
 	PID        uint32              `json:"pid,omitempty"`
 	Replies    []executionReply    `json:"replies,omitempty"`
 	Messages   []executionMessage  `json:"messages,omitempty"`
+	Context    *acp.SessionContext `json:"context,omitempty"`
 	Controls   *sessionControls    `json:"controls,omitempty"`
 	Tools      []personal.ToolCall `json:"tools,omitempty"`
 	ToolsIssue string              `json:"tools_issue,omitempty"`
@@ -114,6 +115,9 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 		}
 		if !shell || out.Agent.Provider != info.Kind {
 			out.Tools, out.ToolsIssue = tools.Calls, tools.Issue
+			if tools.Issue == "" && tools.Context != nil && tools.Context.Used > 0 {
+				out.Context = tools.Context
+			}
 			if replies && out.Agent.Provider == "codex" && tools.Issue == "" {
 				out.Replies = mergeProgress(out.Replies, tools.Progress, info.Created)
 			}

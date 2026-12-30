@@ -2055,3 +2055,44 @@ test('mobile notifications open live unlinked sessions, explain ended ones, and 
   await click('.mdeck-notif-card', 'Antigravity')
   expect(el('.mobile-session')).not.toBeNull()
 })
+
+test('mobile session renders inline diffs before the final assistant reply and shows a toggleable context ring', async () => {
+  items[1].terminal.status = 'done'
+  execution.agent.state = 'done'
+  execution.detail = ''
+  execution.context = {used: 226998, window: 1000000, model: 'gemini-4-neon-xhigh'}
+  execution.messages = [
+    {at: 4000, role: 'user', text: '把通知改一下'},
+    {at: 4500, role: 'assistant', text: '已修复移动端通知并完成发布'},
+  ]
+  execution.tools = [{
+    call_id: 'edit-1',
+    name: 'edit_file',
+    state: 'completed',
+    started_ms: 4100,
+    completed_ms: 4200,
+    args: JSON.stringify({Path: '/work/project/src/MobileShell.tsx', Target: 'a\n', Replacement: 'b\n'}),
+  }]
+  await render()
+  await click('.mobile-row', 'Review release')
+  await tick()
+
+  // Inline diff summary must sit BEFORE the trailing assistant reply so the reply stays at the bottom.
+  const log = el('.mobile-detail [role=log] > div')
+  const children = [...log.children]
+  const diffIdx = children.findIndex(node => node.classList.contains('si-changes'))
+  const lastMsgIdx = children.map((node, i) => node.classList.contains('mobile-message') ? i : -1).filter(i => i >= 0).at(-1)!
+  expect(diffIdx).toBeGreaterThanOrEqual(0)
+  expect(lastMsgIdx).toBeGreaterThan(diffIdx)
+  expect(children[lastMsgIdx].textContent).toContain('已修复移动端通知并完成发布')
+
+  // Header shows circular context usage ring and expands exact used / total / remaining on tap.
+  const ctxBtn = el('.mdeck-ctx-btn')
+  expect(ctxBtn.textContent).toContain('23%')
+  expect(ctxBtn.querySelector('.ctx-ring')).not.toBeNull()
+  await click('.mdeck-ctx-btn')
+  const ctxBar = el('.mdeck-ctx-bar')
+  expect(ctxBar.textContent).toContain('227k / 1M (23%)')
+  expect(ctxBar.textContent).toContain('剩余 773k')
+  expect(ctxBar.textContent).toContain('gemini-4-neon-xhigh')
+})

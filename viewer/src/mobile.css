@@ -1236,6 +1236,57 @@
   white-space: nowrap;
 }
 
+.ctx-ring {
+  flex: none;
+  display: block;
+  color: var(--aui-muted);
+}
+
+.ctx-ring[data-tone=warn] { color: var(--aui-warning); }
+.ctx-ring[data-tone=danger] { color: var(--aui-danger); }
+
+.mdeck-ctx-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--aui-radius);
+  color: var(--aui-muted);
+  white-space: nowrap;
+}
+
+.mdeck-ctx-btn[aria-expanded=true] {
+  background: var(--aui-row-hover);
+  color: var(--aui-ink);
+}
+
+.mdeck-ctx-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  flex: none;
+  padding: 7px var(--ui-session-gutter);
+  background: var(--aui-panel);
+  color: var(--aui-muted);
+}
+
+.mdeck-ctx-summary {
+  color: var(--aui-ink);
+  white-space: nowrap;
+}
+
+.mdeck-ctx-model {
+  margin-left: auto;
+  color: var(--aui-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
 .mobile-session .mobile-back {
   color: var(--aui-ink);
   min-width: 40px;

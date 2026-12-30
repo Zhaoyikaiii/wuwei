@@ -472,6 +472,9 @@ export function HerdrScreen({id, generation, inbox, live, save, reconnect, rebui
       for (const code of [8, 52]) term.parser.registerOscHandler(code, () => true)
       term.open(terminalHost(grid))
       grid.dataset.mounted = 'true'
+      void document.fonts?.load(`${fontSizeRef.current}px "Symbols Nerd Font Mono"`, '\uE0A0').then(() => {
+        if (!signal.aborted && term.rows > 0) term.refresh(0, term.rows - 1)
+      }).catch(() => {})
       const dimensions = panelSize(term, grid, box)
       let frame = await request({action: 'open', control: true, ...dimensions})
       // Slow startup can yield empty responses before the initial size frame.

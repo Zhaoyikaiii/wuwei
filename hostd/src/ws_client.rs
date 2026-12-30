@@ -1414,6 +1414,34 @@ fn sanitize_tools(mut value: Value) -> Value {
             result["messages"] = messages.into();
         }
     }
+    if let Some(ctx) = value["context"].as_object() {
+        static MODEL_ID: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+            regex::Regex::new(r"^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$").unwrap()
+        });
+        const MAX_TOKENS: u64 = (1u64 << 53) - 1;
+        if let Some(used) = ctx
+            .get("used")
+            .and_then(|v| v.as_u64())
+            .filter(|&v| v > 0 && v <= MAX_TOKENS)
+        {
+            let mut clean = json!({"used": used});
+            if let Some(window) = ctx
+                .get("window")
+                .and_then(|v| v.as_u64())
+                .filter(|&v| v > 0 && v <= MAX_TOKENS)
+            {
+                clean["window"] = json!(window);
+            }
+            if let Some(model) = ctx
+                .get("model")
+                .and_then(|v| v.as_str())
+                .filter(|s| MODEL_ID.is_match(s))
+            {
+                clean["model"] = json!(model);
+            }
+            result["context"] = clean;
+        }
+    }
     if let Some(calls) = value["tools"].as_array_mut() {
         let mut tools = Vec::new();
         for call in calls.iter_mut().rev().take(40) {
@@ -1656,10 +1684,15 @@ mod tests {
                 {"at":10,"role":"user","text":"检查 cookie 和 send_keys 处理"},
                 {"at":11,"role":"system","text":"PRIVATE system"},
                 {"at":12,"role":"assistant","text":"已修复 TOKEN=PRIVATE 并通过验证"}
-            ]}),
+            ],
+            "context":{"used":226998,"window":1000000,"model":"gemini-4-neon-xhigh","raw":"PRIVATE"}}),
         );
         assert!(!out.to_string().contains("PRIVATE"));
         assert_eq!(out["progress"], json!([{"at":1,"text":"Checking files"}]));
+        assert_eq!(
+            out["context"],
+            json!({"used":226998,"window":1000000,"model":"gemini-4-neon-xhigh"})
+        );
         assert_eq!(
             out["messages"],
             json!([

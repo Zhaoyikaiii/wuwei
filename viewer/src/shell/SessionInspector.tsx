@@ -1,14 +1,15 @@
-import {useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode} from 'react'
+import {Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode} from 'react'
 import {useQuery} from '@tanstack/react-query'
 import {agentApi, errorText, inboxSnapshot, permissionSnapshot, readStorage, readVaultNote, type HerdrTerminal} from '../api'
 import {displayIdentity, isLiveTerminal, terminalName} from '../agentLabels'
 import {ChatImageGallery} from '../ChatImages'
 import {ConsoleMarkdown} from '../ConsoleMarkdown'
+import {ContextRing, describeContextUsage, type ContextMeterInfo} from '../ContextMeter'
 import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, toolsNotice} from '../HerdrActivity'
 import {HerdrScreen} from '../HerdrScreen'
 import {Icon} from '../Icon'
 import {sessionOffline, useBotMachine} from '../machineBot'
-import {getLocale, tr} from '../i18n.ts'
+import {tr} from '../i18n.ts'
 import {checkedPrices, estimatedUSD, priceKey} from '../fleetModel'
 import {activeSession, inboxKey, type InboxRow} from '../inboxModel'
 import type {useHerdrInbox} from '../Inbox'
@@ -34,7 +35,7 @@ import {
 import {SessionHandoff} from './SessionHandoff'
 import {extractRunningTasks, extractSessionPlan, SessionBackgroundTasks, SessionSteps} from './SessionSteps'
 import {rankPeerSessions} from './sessionHandoffModel'
-import {extractSessionChanges} from '../sessionChanges'
+import {extractSessionChanges, inlineChangesInsertBefore} from '../sessionChanges'
 import {SessionWorkspace} from './SessionWorkspace'
 import type {ProjectSpace} from './ProjectSessions'
 import {useSessionDraft} from '../WorkspaceDrafts'
@@ -189,6 +190,7 @@ export function SessionInspector({
         tools: cachedTools.data.tools,
         messages: rawData.messages?.length ? rawData.messages : cachedTools.data.messages,
         replies: rawData.replies?.length ? rawData.replies : cachedTools.data.replies,
+        context: rawData.context ?? cachedTools.data.context,
         tools_issue: undefined,
       }
     }
@@ -309,6 +311,10 @@ export function SessionInspector({
     () => (lastUserAt ? fileChanges.filter(f => !f.at || f.at >= lastUserAt) : fileChanges),
     [fileChanges, lastUserAt],
   )
+  const changesInsertBefore = useMemo(
+    () => inlineChangesInsertBefore(timeline, inlineChanges),
+    [timeline, inlineChanges],
+  )
   const sessionPlan = useMemo(() => extractSessionPlan(data?.tools), [data?.tools])
   const activeTurnStartMs = useMemo(() => {
     const activeTurn = data?.turn ?? t.turn
@@ -417,6 +423,10 @@ export function SessionInspector({
     ? metrics.activity.usage?.find(u => t.address === (t.machine ? t.machine + '/' : '') + u.terminal) : undefined
   const [prices] = useState(() => checkedPrices(readStorage(priceKey, {})))
   const cost = usage && estimatedUSD(usage, prices)
+  const contextInfo = useMemo(
+    () => describeContextUsage(data?.context, usage?.tokens, usage?.model, cost),
+    [data?.context, usage?.tokens, usage?.model, cost],
+  )
   const decision = {
     id: JSON.stringify([sessionKey, snapshot?.instance]),
     title: prompt ? title : tr('需要授权'),
@@ -438,7 +448,7 @@ export function SessionInspector({
   const meterPct = running && progress != null && progress > 0 && progress <= 100
     ? Math.round(progress)
     : undefined
-  const modelLabel = usage?.model || data?.agent.provider || t.agent || 'Agent'
+  const modelLabel = contextInfo?.model || usage?.model || data?.agent.provider || t.agent || 'Agent'
   const cliProvider = normalizeCliProvider(data?.agent.provider || t.agent || t.program)
   const skillMachine = t.machine && t.machine !== 'local' ? t.machine : ''
   const skillCatalog = useQuery({
@@ -593,17 +603,13 @@ export function SessionInspector({
         </div>
       </div>
       <div className="si-actions">
-        {usage?.tokens != null ? <span className="si-meter ui-meta" title={[usage.model, usage.tokens.toLocaleString(getLocale()) + ' Token', cost != null ? '≈ $' + cost.toFixed(4) : ''].filter(Boolean).join(' · ')}>
-          <svg className="si-ring" viewBox="0 0 18 18" aria-hidden="true">
-            <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" strokeWidth="1.6" opacity="0.22"/>
-            <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="30 14" strokeLinecap="round" transform="rotate(-90 9 9)"/>
-          </svg>
-          <span>{usage.tokens >= 1000 ? Math.round(usage.tokens / 1000) + 'k' : usage.tokens}</span>
-        </span> : meterPct != null ? <span className="si-meter ui-meta">
-          <svg className="si-ring" viewBox="0 0 18 18" aria-hidden="true">
-            <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" strokeWidth="1.6" opacity="0.22"/>
-            <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray={`${Math.round(44 * meterPct / 100)} 44`} strokeLinecap="round" transform="rotate(-90 9 9)"/>
-          </svg>
+        {contextInfo ? <button type="button" className="si-meter ui-meta" title={contextInfo.detailLabel}
+          aria-label={contextInfo.ariaLabel} onClick={() => toggleSplit('context')}>
+          <ContextRing pct={contextInfo.pct} tone={contextInfo.tone} size={16}/>
+          <span>{contextInfo.pairLabel}</span>
+          {contextInfo.pct != null && <span className="si-meter-pct">{contextInfo.pct}%</span>}
+        </button> : meterPct != null ? <span className="si-meter ui-meta">
+          <ContextRing pct={meterPct} size={16}/>
           <span>{meterPct}%</span>
         </span> : <code className="si-model-pill ui-meta" title={machineLabel}>{machineLabel}</code>}
         <button type="button" className="icon-button si-bar-btn"
@@ -665,30 +671,35 @@ export function SessionInspector({
           {canAttach ? <AttachedTerminal terminal={row.terminal} root={board.walk.root} fallbackGroupId={board.walk.group.id} autoFocus/> : <WatchTerminal row={row} end={end}/>}
         </div> : <div key={sessionKey} className="si-scroll" ref={setViewport} role="log" aria-label={tr('消息')}>
           <div className="si-log">
-            {timeline.map(item => item.kind === 'activity'
-              ? (tracesCollapsed
-                ? <button key={item.id} type="button" className="si-trace-collapsed ui-meta" onClick={() => setTracesCollapsed(false)}>
-                  {tr('已折叠 {0} 条执行记录', item.parts.length)}
-                </button>
-                : <ConsoleActivity key={item.id} parts={item.parts} activeId={activeId} terminal={() => setSplitTab('terminal')}
-                  retry={snapshot && isAgentSession && !waiting && !working && !workflow?.approval && !sending ? text => send({text}) : undefined}/>)
-              : <article key={item.id} data-role={item.kind}>
-                <header className="si-msg-head">
-                  <span className="si-msg-role">{item.kind === 'user' ? tr('你') : item.summary ? tr('Agent 摘要') : speakerLabel}</span>
-                  <time className="ui-meta" title={new Date(item.at).toLocaleString()}>{activityTime(item.at).slice(0, 5)}</time>
-                  {item.kind === 'user' && (item.pending
-                    ? <span className="si-pending-tag">{tr('发送中…')}</span>
-                    : working && item.delivery === 'queued'
-                      ? <span className="si-delivery-tag" data-delivery="queued">{tr('排队中')} · Queue</span>
-                      : working && item.delivery === 'steered'
-                        ? <span className="si-delivery-tag" data-delivery="steered">{tr('已切入')} · Steer</span>
-                        : null)}
-                </header>
-                {item.kind === 'user'
-                  ? <div className="si-user">{item.text}<ChatImageGallery images={item.images}/></div>
-                  : <div className="si-assistant"><ConsoleMarkdown text={item.text} vaultRoot={board.walk.root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote}/></div>}
-              </article>)}
-            {inlineChanges.length > 0 && <SessionChanges mode="inline" changes={inlineChanges}
+            {timeline.map((item, index) => <Fragment key={item.id}>
+              {changesInsertBefore === index && inlineChanges.length > 0 && <SessionChanges mode="inline" changes={inlineChanges}
+                vaultRoot={board.walk.root} cwd={t.cwd} zedTarget={zed.target} projectHref={projectZedHref}
+                onOpenNote={openVaultNote} onOpenSplit={() => setSplitTab('changes')}/>}
+              {item.kind === 'activity'
+                ? (tracesCollapsed
+                  ? <button type="button" className="si-trace-collapsed ui-meta" onClick={() => setTracesCollapsed(false)}>
+                    {tr('已折叠 {0} 条执行记录', item.parts.length)}
+                  </button>
+                  : <ConsoleActivity parts={item.parts} activeId={activeId} terminal={() => setSplitTab('terminal')}
+                    retry={snapshot && isAgentSession && !waiting && !working && !workflow?.approval && !sending ? text => send({text}) : undefined}/>)
+                : <article data-role={item.kind}>
+                  <header className="si-msg-head">
+                    <span className="si-msg-role">{item.kind === 'user' ? tr('你') : item.summary ? tr('Agent 摘要') : speakerLabel}</span>
+                    <time className="ui-meta" title={new Date(item.at).toLocaleString()}>{activityTime(item.at).slice(0, 5)}</time>
+                    {item.kind === 'user' && (item.pending
+                      ? <span className="si-pending-tag">{tr('发送中…')}</span>
+                      : working && item.delivery === 'queued'
+                        ? <span className="si-delivery-tag" data-delivery="queued">{tr('排队中')} · Queue</span>
+                        : working && item.delivery === 'steered'
+                          ? <span className="si-delivery-tag" data-delivery="steered">{tr('已切入')} · Steer</span>
+                          : null)}
+                  </header>
+                  {item.kind === 'user'
+                    ? <div className="si-user">{item.text}<ChatImageGallery images={item.images}/></div>
+                    : <div className="si-assistant"><ConsoleMarkdown text={item.text} vaultRoot={board.walk.root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote}/></div>}
+                </article>}
+            </Fragment>)}
+            {changesInsertBefore === timeline.length && inlineChanges.length > 0 && <SessionChanges mode="inline" changes={inlineChanges}
               vaultRoot={board.walk.root} cwd={t.cwd} zedTarget={zed.target} projectHref={projectZedHref}
               onOpenNote={openVaultNote} onOpenSplit={() => setSplitTab('changes')}/>}
             {fallbackMessage && !hasDialogue && <div className="si-topic-note">
@@ -884,7 +895,7 @@ export function SessionInspector({
             vaultRoot={board.walk.root} cwd={t.cwd} zedTarget={zed.target} projectHref={projectZedHref} onOpenNote={openVaultNote}/>}
           {splitTab === 'context' && <SessionContextPane root={board.walk.root} cwd={t.cwd} machine={machineLabel}
             machineKey={zed.machineKey} zedTarget={zed.target} onUpdateZed={zed.update} projectZedHref={projectZedHref}
-            model={modelLabel} taskPath={taskPath} links={links} onOpenNote={openVaultNote}/>}
+            model={modelLabel} contextInfo={contextInfo} taskPath={taskPath} links={links} onOpenNote={openVaultNote}/>}
           {splitTab === 'compare' && space && inbox && pick && peers.length > 0 && <SessionCompare
             key={comparePeerKey || 'first'} root={board.walk.root} current={row}
             currentModel={usage?.model} currentProvider={data?.agent.provider || t.agent} currentStatus={status}
@@ -904,7 +915,7 @@ export function SessionInspector({
   </div>
 }
 
-function SessionContextPane({root, cwd, machine, machineKey, zedTarget, onUpdateZed, projectZedHref, model, taskPath, links, onOpenNote}: {
+function SessionContextPane({root, cwd, machine, machineKey, zedTarget, onUpdateZed, projectZedHref, model, contextInfo, taskPath, links, onOpenNote}: {
   root: string
   cwd?: string
   machine: string
@@ -913,6 +924,7 @@ function SessionContextPane({root, cwd, machine, machineKey, zedTarget, onUpdate
   onUpdateZed: (next: ZedHostConfig | null) => void
   projectZedHref: string
   model: string
+  contextInfo?: ContextMeterInfo
   taskPath?: string
   links: ReactNode
   onOpenNote?: (path: string) => void
@@ -927,6 +939,13 @@ function SessionContextPane({root, cwd, machine, machineKey, zedTarget, onUpdate
     <dl className="si-context-meta">
       <div><dt>{tr('机器')}</dt><dd><code className="ui-meta">{machine}</code></dd></div>
       <div><dt>{tr('模型')}</dt><dd><code className="ui-meta">{model}</code></dd></div>
+      {contextInfo && <div><dt>{tr('上下文')}</dt><dd className="si-context-meter">
+        <ContextRing pct={contextInfo.pct} tone={contextInfo.tone} size={15}/>
+        <code className="ui-meta">
+          {contextInfo.pairLabel}{contextInfo.pct != null ? ` (${contextInfo.pct}%)` : ''}
+          {contextInfo.remainingLabel ? ` · ${tr('剩余 {0}', contextInfo.remainingLabel)}` : ''}
+        </code>
+      </dd></div>}
       {cwd && <div><dt>{tr('目录')}</dt><dd><PathLabel path={cwd}/></dd></div>}
       {taskPath && <div><dt>{tr('任务')}</dt><dd><PathLabel path={taskPath}/></dd></div>}
       {cwd && <div className="si-zed-row">
@@ -1015,8 +1034,13 @@ const styles = `
 .si-bar-btn[aria-expanded=true]:not([data-active=true]) { background:transparent }
 .si-bar-btn:hover,.si-bar-btn[data-active=true],.si-bar-btn[aria-pressed=true] { background:var(--aui-control); color:var(--aui-ink) }
 .si-bar-btn .icon { width:16px; height:16px }
-.si-meter { gap:5px; padding:0 6px; color:var(--aui-nav) }
-.si-ring { width:16px; height:16px; flex:none }
+.si-meter { display:inline-flex; align-items:center; gap:5px; height:28px; padding:0 8px; border-radius:var(--aui-radius-sm); color:var(--aui-nav); white-space:nowrap }
+.si-meter:hover { background:var(--aui-row-hover); color:var(--aui-ink) }
+.si-meter-pct { color:var(--aui-muted) }
+.si-context-meter { display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap }
+.ctx-ring { width:16px; height:16px; flex:none; color:var(--aui-muted) }
+.ctx-ring[data-tone=warn] { color:var(--aui-warning) }
+.ctx-ring[data-tone=danger] { color:var(--aui-danger) }
 .si-model-pill { padding:0 6px; color:var(--aui-muted); max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 
 /* Main Canvas Split Body + Dual 44px Floating Rails */

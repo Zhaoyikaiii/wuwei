@@ -35,12 +35,19 @@ type SessionMessage struct {
 	Text string `json:"text"`
 }
 
+type SessionContext struct {
+	Used   uint64 `json:"used"`
+	Window uint64 `json:"window,omitempty"`
+	Model  string `json:"model,omitempty"`
+}
+
 type SessionTools struct {
 	Provider string              `json:"provider,omitempty"`
 	Calls    []personal.ToolCall `json:"tools,omitempty"`
 	Issue    string              `json:"tools_issue,omitempty"`
 	Progress []SessionProgress   `json:"progress,omitempty"`
 	Messages []SessionMessage    `json:"messages,omitempty"`
+	Context  *SessionContext     `json:"context,omitempty"`
 }
 
 func ReadSessionTools(ctx context.Context, req SessionToolRequest) SessionTools {

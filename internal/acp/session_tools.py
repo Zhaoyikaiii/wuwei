@@ -499,14 +499,56 @@ def clean_dialogue_text(raw, limit):
     return text if text and text != MASK else ""
 
 
+MODEL_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$")
+MAX_CONTEXT_TOKENS = (1 << 53) - 1
+
+
+def clean_model(raw):
+    if isinstance(raw, str):
+        value = raw.strip()
+        if MODEL_RE.fullmatch(value):
+            return value
+    return ""
+
+
+def positive_int(raw):
+    if isinstance(raw, int) and not isinstance(raw, bool) and 0 < raw <= MAX_CONTEXT_TOKENS:
+        return raw
+    return 0
+
+
+def model_context_window(provider, model):
+    low = (model or "").lower()
+    if "claude" in low or provider == "claude":
+        return 1_000_000 if ("1m" in low or "1000k" in low) else 200_000
+    if "gemini" in low or provider == "agy" or any(k in low for k in ("neon", "carbon", "helium", "hydrogen", "argon")):
+        return 1_000_000
+    if any(k in low for k in ("gpt-", "codex", "o1", "o3", "o4")) or provider == "codex":
+        return 258_400
+    return 0
+
+
 def collect(path, req, sid, markers):
     messages = []
     progress = []
     dialogue = []
+    ctx = None
+    ctx_model = ""
     want_dialogue = req.get("transcript") is True
     provider = req["provider"]
     calls = {}
     bg_tasks = {}
+
+    def record_context(used, window, model):
+        nonlocal ctx
+        if not (0 < used <= MAX_CONTEXT_TOKENS):
+            return
+        entry = dict(used=used)
+        if window:
+            entry["window"] = window
+        if model:
+            entry["model"] = model
+        ctx = entry
 
     def push_dialogue(at, role, raw, limit):
         if not want_dialogue or not at or at < req["created_ms"] or role not in ("user", "assistant"):
@@ -542,7 +584,20 @@ def collect(path, req, sid, markers):
             p = e.get("payload") or {}
             if kind == "session_meta" and (not isinstance(p, dict) or p.get("id") != sid):
                 raise ValueError("ambiguous")
+            if kind == "turn_context" and isinstance(p, dict):
+                ctx_model = clean_model(p.get("model")) or ctx_model
+                continue
             if kind not in ("response_item", "event_msg") or not isinstance(p, dict):
+                continue
+            if kind == "event_msg" and p.get("type") == "token_count":
+                info = p.get("info")
+                if isinstance(info, dict):
+                    last = info.get("last_token_usage")
+                    used = positive_int(last.get("total_tokens")) if isinstance(last, dict) else 0
+                    if not used and isinstance(last, dict):
+                        used = positive_int(last.get("input_tokens"))
+                    window = positive_int(info.get("model_context_window")) or model_context_window("codex", ctx_model)
+                    record_context(used, window, ctx_model)
                 continue
             if kind == "response_item" and p.get("type") == "message" and p.get("role") == "assistant":
                 if markers:
@@ -596,7 +651,17 @@ def collect(path, req, sid, markers):
         elif provider == "claude":
             if e.get("isSidechain") or kind not in ("assistant", "user") or e.get("sessionId", sid) != sid:
                 continue
-            content = (e.get("message") or {}).get("content")
+            msg = e.get("message") or {}
+            if kind == "assistant" and isinstance(msg, dict):
+                ctx_model = clean_model(msg.get("model")) or ctx_model
+                usage = msg.get("usage")
+                if isinstance(usage, dict):
+                    used = sum(
+                        positive_int(usage.get(k))
+                        for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+                    )
+                    record_context(used, model_context_window("claude", ctx_model), ctx_model)
+            content = msg.get("content") if isinstance(msg, dict) else None
             if want_dialogue and not e.get("isMeta"):
                 if kind == "user":
                     if isinstance(content, str):
@@ -651,6 +716,17 @@ def collect(path, req, sid, markers):
             if not isinstance(step, int) or e.get("source", "MODEL") != "MODEL":
                 continue
             if kind == "PLANNER_RESPONSE":
+                ctx_model = clean_model(e.get("model")) or ctx_model
+                used = sum(
+                    positive_int(e.get(k))
+                    for k in ("input_tokens", "cache_read_tokens", "cache_creation_tokens")
+                )
+                window = (
+                    positive_int(e.get("context_window"))
+                    or positive_int(e.get("model_context_window"))
+                    or model_context_window("agy", ctx_model)
+                )
+                record_context(used, window, ctx_model)
                 if want_dialogue and isinstance(e.get("content"), str):
                     push_dialogue(at, "assistant", e.get("content"), 8192)
                 for index, item in enumerate(e.get("tool_calls") or [], 1):
@@ -675,7 +751,7 @@ def collect(path, req, sid, markers):
     if markers and (len(messages) < len(markers) or
                     any(abs(a - b) > 100 for a, b in zip(markers, messages[-len(markers):]))):
         raise ValueError("ambiguous")
-    return list(calls.values()), progress, dialogue
+    return list(calls.values()), progress, dialogue, ctx
 
 
 def read(req):
@@ -705,7 +781,7 @@ def read(req):
     path = locate(provider, sid)
     if path is None:
         return dict(result, tools_issue="missing")
-    calls, progress, dialogue = collect(path, dict(req, provider=provider), sid, markers)
+    calls, progress, dialogue, ctx = collect(path, dict(req, provider=provider), sid, markers)
     if binding:
         try:
             if foreground(req) != binding:
@@ -716,6 +792,8 @@ def read(req):
         result["progress"] = progress
     if dialogue:
         result["messages"] = dialogue
+    if ctx:
+        result["context"] = ctx
     return dict(result, tools=calls)
 
 

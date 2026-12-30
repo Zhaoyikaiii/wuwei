@@ -542,3 +542,37 @@ func TestSessionToolsAgyBackgroundTaskLifecycle(t *testing.T) {
 		t.Fatalf("expected still-running background task to stay started, got %+v", data.Calls[1])
 	}
 }
+
+func TestSessionToolsContextUsage(t *testing.T) {
+	cases := []struct {
+		provider string
+		log      string
+		want     SessionContext
+	}{
+		{
+			provider: "agy",
+			log: `{"type":"PLANNER_RESPONSE","step_index":10,"source":"MODEL","created_at":"2026-01-01T00:00:01Z","model":"gemini-4-neon-xhigh","input_tokens":13157,"cache_read_tokens":213841,"output_tokens":883,"content":"done"}`,
+			want: SessionContext{Used: 226998, Window: 1000000, Model: "gemini-4-neon-xhigh"},
+		},
+		{
+			provider: "codex",
+			log: `{"type":"session_meta","timestamp":"2026-01-01T00:00:00Z","payload":{"id":"` + toolSID + `"}}
+{"type":"turn_context","timestamp":"2026-01-01T00:00:01Z","payload":{"model":"gpt-6.3-astra"}}
+{"type":"event_msg","timestamp":"2026-01-01T00:00:02Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":138714,"output_tokens":303,"total_tokens":139017},"model_context_window":258400}}}`,
+			want: SessionContext{Used: 139017, Window: 258400, Model: "gpt-6.3-astra"},
+		},
+		{
+			provider: "claude",
+			log: `{"type":"assistant","sessionId":"` + toolSID + `","timestamp":"2026-01-01T00:00:01Z","message":{"model":"claude-sonnet-4-6","usage":{"input_tokens":1200,"cache_creation_input_tokens":5000,"cache_read_input_tokens":42000,"output_tokens":350},"content":[{"type":"text","text":"ok"}]}}`,
+			want: SessionContext{Used: 48200, Window: 200000, Model: "claude-sonnet-4-6"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.provider, func(t *testing.T) {
+			data := readToolFixture(t, tc.provider, tc.log, 0)
+			if data.Context == nil || *data.Context != tc.want {
+				t.Fatalf("context = %+v, want %+v", data.Context, tc.want)
+			}
+		})
+	}
+}

@@ -187,3 +187,20 @@ export function extractSessionChanges(tools?: PersonalToolCall[], cwd?: string):
   }
   return [...byPath.values()]
 }
+
+// Place inline diffs right before a trailing assistant reply so the latest
+// assistant message stays visible at the bottom of the conversation stream.
+export function inlineChangesInsertBefore(
+  messages: readonly {kind: string; at?: number}[],
+  changes: readonly SessionFileChange[],
+): number {
+  if (!changes.length) return -1
+  const last = messages.at(-1)
+  if (last?.kind === 'assistant') {
+    const latestChangeAt = changes.reduce((max, item) => Math.max(max, item.at || 0), 0)
+    if (!latestChangeAt || !last.at || last.at >= latestChangeAt) {
+      return messages.length - 1
+    }
+  }
+  return messages.length
+}

@@ -12,6 +12,15 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: "Symbols Nerd Font Mono";
+  src: url("../fonts/symbols-nerd-font.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+23FB-23FE, U+2630, U+2665, U+26A1, U+276C-2771, U+2B58, U+E000-F8FF, U+F0001-F1AF0;
+}
+
 /* The same chrome surrounds every view. Syntax themes only affect document and graph data. */
 :root, [data-theme="light"] {
   color-scheme: light;
@@ -161,7 +170,7 @@
 
 :root {
   --aui-font: Inter, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
-  --font-mono: "Geist Mono", "SFMono-Regular", ui-monospace, monospace;
+  --font-mono: "Geist Mono", "SFMono-Regular", ui-monospace, "Symbols Nerd Font Mono", monospace;
   --aui-text-xs: 12px;
   --aui-text-sm: 13px;
   --aui-text-base: 14px;

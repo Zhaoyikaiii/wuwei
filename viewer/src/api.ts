@@ -569,11 +569,17 @@ export interface PersonalExecutionMessage {
   text: string
   delivery?: 'queued' | 'steered'
 }
+export interface PersonalExecutionContext {
+  used: number
+  window?: number
+  model?: string
+}
 export interface PersonalExecution {
   agent: PersonalChatAgent
   pid?: number
   replies?: {at: number; text: string}[]
   messages?: PersonalExecutionMessage[]
+  context?: PersonalExecutionContext
   controls?: SessionControls
   tools?: PersonalToolCall[]
   turn?: number

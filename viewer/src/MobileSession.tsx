@@ -1,10 +1,11 @@
 import {useFollowOutput} from './useFollowOutput'
-import {type ReactNode, useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {useQueryClient} from '@tanstack/react-query'
 import {errorText, agentApi, inboxSnapshot, permissionSnapshot, type HerdrTerminal, type PersonalChatAgent} from './api'
 import {displayIdentity, isLiveTerminal} from './agentLabels'
 import {ChatImageGallery} from './ChatImages'
 import {ConsoleMarkdown} from './ConsoleMarkdown'
+import {ContextRing, describeContextUsage} from './ContextMeter'
 import {useDesk} from './desk'
 import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, toolsNotice} from './HerdrActivity'
 import {Icon} from './Icon'
@@ -22,7 +23,7 @@ import {HerdrScreen} from './HerdrScreen'
 import {mobileExecutionKey, useExecution} from './PersonalExecution'
 import {matchesSession, sessionState} from './PersonalSessions'
 import {Modal} from './Search'
-import {extractSessionChanges} from './sessionChanges'
+import {extractSessionChanges, inlineChangesInsertBefore} from './sessionChanges'
 import type {AgentController} from './useAgentCards'
 import {useSessionDraft} from './WorkspaceDrafts'
 import {isShellSession, terminalAgent} from './workspaceTerminal'
@@ -92,6 +93,7 @@ export function useKeyboardViewport<T extends HTMLElement = HTMLTextAreaElement>
 export function MobileSession({origin, session, workspace, space, agents, onSelectRow, selected, current, title, target, machine, group, inbox, connected, refresh, close, startInTerminal}: Props) {
   const {root} = useDesk()
   const [details, setDetails] = useState(false)
+  const [contextOpen, setContextOpen] = useState(false)
   const [deliveryOpen, setDeliveryOpen] = useState(false)
   const [handoffOpen, setHandoffOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<'chat' | 'approvals' | 'changes' | 'terminal'>(startInTerminal === true ? 'terminal' : 'chat')
@@ -184,6 +186,19 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   const inlineChanges = useMemo(
     () => (lastUserAt ? fileChanges.filter(f => !f.at || f.at >= lastUserAt) : fileChanges),
     [fileChanges, lastUserAt],
+  )
+  const changesInsertBefore = useMemo(
+    () => inlineChangesInsertBefore(messages, inlineChanges),
+    [messages, inlineChanges],
+  )
+  const machineMetrics = agents?.herdr?.machines?.find(m => m.state === 'connected' &&
+    (t.machine ? m.name === t.machine : m.local))?.metrics
+  const fallbackUsage = live && !ended && machineMetrics?.activity?.details &&
+    Date.now() - machineMetrics.sample_ms <= 35000 && machineMetrics.sample_ms >= (selected.created_ms ?? 0)
+    ? machineMetrics.activity.usage?.find(u => t.address === (t.machine ? t.machine + '/' : '') + u.terminal) : undefined
+  const contextInfo = useMemo(
+    () => describeContextUsage(preview?.context, fallbackUsage?.tokens, fallbackUsage?.model),
+    [preview?.context, fallbackUsage?.tokens, fallbackUsage?.model],
   )
   const totalAdded = useMemo(() => fileChanges.reduce((sum, f) => sum + f.added, 0), [fileChanges])
   const totalRemoved = useMemo(() => fileChanges.reduce((sum, f) => sum + f.removed, 0), [fileChanges])
@@ -362,13 +377,27 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
       {!shell && activeTab === 'changes' && fileChanges.length > 0 ? <span className="mdeck-head-diff ui-meta">
         {totalAdded > 0 && <span className="mdeck-diff-add">+{totalAdded}</span>}
         {totalRemoved > 0 && <span className="mdeck-diff-del">-{totalRemoved}</span>}
-      </span> : !shell && permission ? <span className="mdeck-head-pending ui-meta">1 {tr('待批准')}</span> : null}
+      </span> : !shell && permission ? <span className="mdeck-head-pending ui-meta">1 {tr('待批准')}</span>
+      : !shell && contextInfo ? <button type="button" className="mdeck-ctx-btn ui-meta"
+        aria-expanded={contextOpen} aria-label={contextInfo.ariaLabel} title={contextInfo.detailLabel}
+        onClick={() => setContextOpen(v => !v)}>
+        <ContextRing pct={contextInfo.pct} tone={contextInfo.tone} size={16}/>
+        <span>{contextInfo.shortLabel}</span>
+      </button> : null}
       <button type="button" className="icon-button" aria-label={tr('详情')} aria-expanded={details} onClick={() => setDetails(!details)}>
         <Icon name="more" />
       </button>
       <button type="button" aria-label={tr('刷新')} className="icon-button" disabled={inbox.query.isFetching || query.isFetching}
         onClick={() => { refresh(); if (live) void query.refetch(); setEnded(false) }}><Icon name="refresh" /></button>
     </header>
+    {!shell && contextOpen && contextInfo && <div className="mdeck-ctx-bar ui-meta" role="status">
+      <ContextRing pct={contextInfo.pct} tone={contextInfo.tone} size={15}/>
+      <span className="mdeck-ctx-summary">
+        {tr('上下文')} · {contextInfo.pairLabel}{contextInfo.pct != null ? ` (${contextInfo.pct}%)` : ''}
+        {contextInfo.remainingLabel ? ` · ${tr('剩余 {0}', contextInfo.remainingLabel)}` : ''}
+      </span>
+      {contextInfo.model && <code className="mdeck-ctx-model">{contextInfo.model}</code>}
+    </div>}
     {!shell && spotlight && <AgentSpotlight origin={spotlight} terminal={t} close={() => setSpotlight(undefined)}
       state={pose} animate={motion}>
       <strong>{title}</strong>
@@ -389,6 +418,11 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
           {turn != null && <code> · {tr('第 {0} 轮', turn)}</code>}
           {exit_code != null && <code> · {tr('退出码 {0}', exit_code)}</code>}
         </dd>
+        {contextInfo && <><dt>{tr('上下文')}</dt><dd>
+          <code>{contextInfo.pairLabel}{contextInfo.pct != null ? ` (${contextInfo.pct}%)` : ''}</code>
+          {contextInfo.remainingLabel && <code> · {tr('剩余 {0}', contextInfo.remainingLabel)}</code>}
+          {contextInfo.model && <code> · {contextInfo.model}</code>}
+        </dd></>}
         <dt>{tr('目标机器')}</dt><dd><code>{machine}</code></dd>
         <dt>{tr('终端地址')}</dt><dd><code>{displayIdentity(t.address)}</code></dd>
         <dt>{tr('工作目录')}</dt><dd><code>{t.cwd || '—'}</code></dd>
@@ -502,24 +536,29 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
       </div>
       : <div className="mobile-scroll" ref={setViewport} aria-label={tr('对话')} role="log">
           <div>
-            {messages.map(message => message.kind === 'activity'
-              ? <ConsoleActivity groupBare key={message.id} parts={message.parts} activeId={activeId} terminal={showTerminal} />
-              : <div key={message.id} className="mobile-message" data-user={message.kind === 'user'}>
-                <div className="console-meta">
-                  <span>{message.kind === 'user' ? 'you' : 'agent'}</span>
-                  <time>{activityTime(message.at)}</time>
-                  {message.kind === 'user' && (message.pending
-                    ? <span>{tr('发送中…')}</span>
-                    : working && message.delivery === 'queued'
-                      ? <span className="mdeck-delivery-tag" data-delivery="queued">{tr('排队中')} · Queue</span>
-                      : working && message.delivery === 'steered'
-                        ? <span className="mdeck-delivery-tag" data-delivery="steered">{tr('已切入')} · Steer</span>
-                        : null)}
-                </div>
-                <ConsoleMarkdown text={message.text} vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote} />
-                {message.kind === 'user' && <ChatImageGallery images={message.images} />}
-              </div>)}
-            {inlineChanges.length > 0 && <SessionChanges mode="inline" changes={inlineChanges}
+            {messages.map((message, index) => <Fragment key={message.id}>
+              {changesInsertBefore === index && inlineChanges.length > 0 && <SessionChanges mode="inline" changes={inlineChanges}
+                vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} projectHref={projectZedHref}
+                onOpenNote={openVaultNote} onOpenSplit={() => setActiveTab('changes')}/>}
+              {message.kind === 'activity'
+                ? <ConsoleActivity groupBare parts={message.parts} activeId={activeId} terminal={showTerminal} />
+                : <div className="mobile-message" data-user={message.kind === 'user'}>
+                  <div className="console-meta">
+                    <span>{message.kind === 'user' ? 'you' : 'agent'}</span>
+                    <time>{activityTime(message.at)}</time>
+                    {message.kind === 'user' && (message.pending
+                      ? <span>{tr('发送中…')}</span>
+                      : working && message.delivery === 'queued'
+                        ? <span className="mdeck-delivery-tag" data-delivery="queued">{tr('排队中')} · Queue</span>
+                        : working && message.delivery === 'steered'
+                          ? <span className="mdeck-delivery-tag" data-delivery="steered">{tr('已切入')} · Steer</span>
+                          : null)}
+                  </div>
+                  <ConsoleMarkdown text={message.text} vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote} />
+                  {message.kind === 'user' && <ChatImageGallery images={message.images} />}
+                </div>}
+            </Fragment>)}
+            {changesInsertBefore === messages.length && inlineChanges.length > 0 && <SessionChanges mode="inline" changes={inlineChanges}
               vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} projectHref={projectZedHref}
               onOpenNote={openVaultNote} onOpenSplit={() => setActiveTab('changes')}/>}
             {toolsIssue && <p>{toolsIssue}</p>}
