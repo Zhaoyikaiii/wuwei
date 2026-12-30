@@ -4138,6 +4138,7 @@ export const english = {
   "新建会话": "New session",
   "已有会话": "Existing session",
   "向当前轮次发送中断请求，保留会话。": "Request an interruption of the current turn and keep the session open.",
+  "中断当前轮次并保留会话，不发送批准或拒绝。": "Interrupt the current turn and keep the session open without sending an approval or denial.",
   "向原会话发送「请从上次中断的地方继续。」": "Send “Please continue where you left off” in Chinese to this session.",
   "只向 {0} 发送下方说明，原会话保持不变。": "Send only the brief below to {0}. The original session stays unchanged.",
   "只发送你填写的交接说明，原会话保持不变。": "Send only the brief you enter. The original session stays unchanged.",

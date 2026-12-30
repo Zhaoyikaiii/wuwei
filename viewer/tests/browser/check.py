@@ -34,11 +34,11 @@ def check_mobile_approvals(page):
     launch.get_by_role("button", name="返回").tap()
 
 
-def check_session_pause(page):
+def check_session_pause(page, permission=False):
     page.set_viewport_size({"width": 320, "height": 640})
     page.emulate_media(reduced_motion="reduce", color_scheme="dark")
     page.goto("http://reader.test/index.html?view=mobile&kanban&review&projects&briefing&firstApproval&workspaceTest&agentFlow#personal")
-    page.evaluate("""() => {
+    page.evaluate("""permission => {
         const id = 'devbox/t6b', machine = 'devbox', pid = 43, created_ms = 1200
         const terminal = {title:'核对发布计划', address:id, machine, pid, turn:1,
             state:'live', status:'working', program:'codex', group_id:'default'}
@@ -47,19 +47,29 @@ def check_session_pause(page):
             agent:{id, machine, state:'working', provider:'codex', herdr:true}, pid, created_ms, turn:1,
             tools_issue:'unidentified', controls:{version:'v1', pause:true, fork:'brief'},
             messages:[{role:'user',text:'检查移动端和桌面端',at:created_ms}], events:[], observed_ms:Date.now()}
+        if (permission) {
+            terminal.status = execution.agent.state = 'permission'
+            execution.detail = agentFlow.sessions[0].message = '是否运行检查？'
+            delete execution.tools_issue
+        }
         const fetch = window.fetch
         window.turnRequests = []
         window.fetch = async (url, init) => {
+            if (url === '/api/agent/herdr/keys') {
+                turnRequests.push('unexpected input')
+                return Response.json({ok:false})
+            }
             if (url !== '/api/personal/session') return fetch(url, init)
             const req = JSON.parse(init.body)
             turnRequests.push(req)
             const paused = req.action === 'pause'
             terminal.status = execution.agent.state = paused ? 'idle' : 'working'
             delete execution.tools_issue
+            delete execution.detail
             execution.controls = paused ? {version:'v2', resume:true, fork:'brief'} : {version:'v3', pause:true, fork:'brief'}
             return Response.json({id, action:req.action})
         }
-    }""")
+    }""", permission)
     page.locator(".mobile-row").filter(has_text="核对发布计划").tap(timeout=10000)
     panel = page.locator(".mobile-session")
     expect(panel.locator(".mobile-message")).to_contain_text("检查移动端和桌面端")
@@ -78,6 +88,16 @@ def check_session_pause(page):
     expect(dialog).not_to_be_attached()
     expect(pause).to_be_focused()
     assert page.evaluate("turnRequests.length") == 0
+    if permission:
+        expect(panel.locator(".mdeck-key-allow")).to_be_enabled()
+        panel.locator(".mdeck-bottom-tabs button").filter(has_text="待处理").tap()
+        expect(panel.locator(".mdeck-approval-card .session-turn button")).to_be_enabled()
+        assert panel.locator(".mdeck-approval-card").evaluate("el => el.scrollWidth <= el.clientWidth")
+        pause.tap()
+        expect(dialog).to_contain_text("不发送批准或拒绝")
+        dialog.get_by_role("button", name="取消", exact=True).tap()
+        panel.locator(".mdeck-bottom-tabs button").filter(has_text="对话").tap()
+        expect(draft).to_have_value("保留草稿")
     pause.tap()
     dialog.get_by_role("button", name="确认暂停", exact=True).tap()
     page.emulate_media(color_scheme="light")
@@ -3186,6 +3206,10 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
     touch.locator(".nav-coordinator .al-open").nth(1).tap()
     expect(touch.locator(".si-name strong")).to_contain_text("验证安装包")
     check_session_pause(touch)
+    # The same session is restored on reload, including its open dialog and draft.
+    approval_page = open_page(touch=True)
+    check_session_pause(approval_page, permission=True)
+    approval_page.close()
     check_mobile_approvals(touch)
     check_touch_terminal(touch)
     check_touch_images(open_page(touch=True))

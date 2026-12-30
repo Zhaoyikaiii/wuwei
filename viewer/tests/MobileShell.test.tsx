@@ -2313,6 +2313,68 @@ test('a running mobile session polls quietly, reports persistent read failures a
   expect(inputRequest).not.toHaveBeenCalled()
 })
 
+test.each(['codex','agy','claude','gemini'])('pauses a %s permission without approving, denying, or sending the draft', async provider => {
+  items[1].kind = 'permission'
+  items[1].terminal.status = 'blocked'
+  items[1].terminal.agent = execution.agent.provider = provider
+  execution.controls = {pause:true, version:'permission-v1', fork:'brief'}
+  const posts: unknown[] = []
+  const original = globalThis.fetch
+  let release!: () => void
+  const ready = new Promise<void>(resolve => { release = resolve })
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url !== '/api/personal/session') return original(url, init)
+    const req = JSON.parse(String(init.body))
+    posts.push(req)
+    await ready
+    items[1].terminal.status = execution.agent.state = 'idle'
+    items[1].kind = undefined
+    execution.controls = {resume:true, version:'idle-v2', fork:'brief'}
+    return Response.json({id:req.id, action:req.action})
+  })
+  await render()
+  await click('.mobile-row', 'Review release')
+  await draft('保留草稿')
+  expect(el('.mdeck-key-allow').disabled).toBe(false)
+  await click('.mobile-compose .session-turn > button', '暂停')
+  expect(el('.session-turn-dialog').textContent).toContain('不发送批准或拒绝')
+  await click('.session-turn-dialog .plain-button','取消')
+  expect(posts).toHaveLength(0)
+  await click('.mdeck-bottom-tabs button','待处理')
+  await click('.mdeck-approval-card .session-turn > button','暂停')
+  await click('.session-turn-dialog .primary-button','确认暂停')
+  expect(el('.mdeck-approval-allow').disabled).toBe(true)
+  expect(el('.mdeck-approval-deny').disabled).toBe(true)
+  expect(posts).toEqual([{id:'ykmac-mini/t34', version:'permission-v1', action:'pause'}])
+  await act(async () => release())
+  await tick()
+  await tick()
+  expect(el('.mdeck-approval-card')).toBeNull()
+  await click('.mdeck-bottom-tabs button','对话')
+  expect(el('.session-turn > button').textContent).toBe('继续')
+  expect(composer().value).toBe('保留草稿')
+  expect(inputRequest).not.toHaveBeenCalled()
+})
+
+test('missing permission text still permits a versioned interrupt, but a stale idle action never appears', async () => {
+  execution.detail = items[1].message = ''
+  execution.controls = {pause:true, version:'approval', fork:'brief'}
+  await render()
+  await click('.mobile-row', 'Review release')
+  expect(el('.mdeck-key-allow').disabled).toBe(true)
+  expect(el('.mdeck-key-deny').disabled).toBe(true)
+  expect(el('.session-turn > button').disabled).toBe(false)
+  await click('.session-turn > button','暂停')
+  execution.agent.state = 'idle'
+  execution.controls = {resume:true, version:'next', fork:'brief'}
+  await tick(2600)
+  await tick()
+  expect(el('.session-turn')).toBeNull()
+  expect(el('.session-turn-dialog')).toBeNull()
+  expect(requests).not.toContain('/api/personal/session')
+  expect(inputRequest).not.toHaveBeenCalled()
+})
+
 test('mobile composer can pause and resume an exact session without sending its draft or terminal keys', async () => {
   items[1].terminal.status = execution.agent.state = 'working'
   execution.detail = ''

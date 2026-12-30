@@ -7,7 +7,7 @@ import {ChatImageGallery} from './ChatImages'
 import {ConsoleMarkdown} from './ConsoleMarkdown'
 import {ContextRing, describeContextUsage} from './ContextMeter'
 import {useDesk} from './desk'
-import {SessionTurnControl} from './SessionActions'
+import {SessionTurnControl, usePausingSession} from './SessionActions'
 import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, pendingApprovalPrompt} from './HerdrActivity'
 import {toolsNotice} from './executionTools'
 import {Icon} from './Icon'
@@ -179,8 +179,11 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   const {draft: {sent, text, shellCommand, images, delivery, refreshing}, update} = useSessionDraft(session)
   const sending = useRef(false)
   const unverified = permission && !verified
-  const locked = !available || ended || !!refreshing || delivery?.state === 'sending'
+  const pausing = usePausingSession(t.address)
+  const locked = !available || ended || pausing || !!refreshing || delivery?.state === 'sending'
   const inputLocked = locked || unverified
+  const turnControl = preview && available && !ended && !shell &&
+    <SessionTurnControl data={preview} waiting={permission || waiting} unavailable={locked} />
   const messages = useMemo(() => buildTimeline(sent, parts, replies, serverMessages), [sent, parts, replies, serverMessages])
   const hasContent = messages.length > 0 || !!detail || !!prompt
   const toolsIssue = !notice && available && toolsNotice(preview, hasContent)
@@ -495,6 +498,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
             <i className="mdeck-phase-glyph" data-phase="attention" aria-hidden="true"/>
             <strong>{tr('需要授权')}</strong>
             <code className="ui-meta">{machine}</code>
+            {permission && turnControl}
           </div>
           {(() => {
             const approvalText = prompt || (permission ? (preview?.detail || message || pendingToolPrompt || title) : '')
@@ -649,8 +653,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
         {activeTab === 'chat' && <Composer className="mobile-compose" ref={input} value={text} sendOnEnter={false}
           images={images} onImages={attach ? images => update({images, delivery:undefined}) : undefined}
           pending={delivery?.state === 'sending'} blocked={inputLocked || imageBlocked} disabled={!available || ended}
-          beforeSend={preview && available && !ended && !permission && !waiting && !shell &&
-            <SessionTurnControl data={preview} unavailable={locked} />}
+          beforeSend={turnControl}
           tools={camera => <TerminalKeys camera={camera} blocked={inputLocked} locked={locked} send={key => void send({keys: [key]})} />}
           aria-label={tr('发给会话 {0}', displayIdentity(t.address))} sendLabel={tr(retry ? '重试' : '发送')}
           placeholder={available && !ended ? tr('发消息...') : tr('已断开')}

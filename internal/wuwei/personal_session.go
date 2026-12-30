@@ -26,11 +26,11 @@ type sessionControls struct {
 
 func availableControls(ctx context.Context, agent *hostv2.AgentInstance) *sessionControls {
 	info, ok := personalAgent(agent)
-	if !ok || !info.Herdr || !info.Control || !agentProvider(info.Kind) || info.Created == 0 || agent.State != "live" {
+	if !ok || !info.Herdr || !info.Control || !agentProvider(info.Kind) || info.Created == 0 || agent.State != "live" || agent.HasExitCode {
 		return nil
 	}
 	controls := &sessionControls{
-		Pause:  info.State == "working",
+		Pause:  info.State == "working" || info.State == "permission",
 		Resume: info.State == "idle" || info.State == "done",
 		Fork:   "brief",
 	}
@@ -40,7 +40,13 @@ func availableControls(ctx context.Context, agent *hostv2.AgentInstance) *sessio
 			controls.Fork = "native"
 		}
 	}
-	sum := sha256.Sum256(fmt.Appendf(nil, "%q %d %d %d %q %q %q %q", agent.AgentId, agent.Pid, agent.CreatedMs, agent.Turn, info.Kind, info.State, agent.Cwd, controls.thread))
+	version := fmt.Appendf(nil, "%q %d %d %d %q %q %q %q", agent.AgentId, agent.Pid, agent.CreatedMs, agent.Turn, info.Kind, info.State, agent.Cwd, controls.thread)
+	// Successive permission prompts can belong to the same turn. A confirmation
+	// for an earlier prompt must not interrupt the next one.
+	if info.State == "permission" {
+		version = fmt.Appendf(version, " %q", agent.Status.GetMessage())
+	}
+	sum := sha256.Sum256(version)
 	controls.Version = fmt.Sprintf("%x", sum[:16])
 	return controls
 }

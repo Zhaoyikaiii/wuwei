@@ -14,9 +14,17 @@ export function SessionActions(props: Props) {
   return <Actions key={props.data.agent.id} {...props} />
 }
 
-export function SessionTurnControl({data, unavailable}: Props) {
+// A pause can be requested even when we cannot verify the approval text.
+// Do not offer a stale working/idle action while the inbox is ahead of execution.
+export function SessionTurnControl({data, unavailable, waiting}: Props & {waiting: boolean}) {
+  if (waiting && (data.agent.state !== 'permission' || !data.controls?.pause)) return null
   const key = JSON.stringify([data.agent.machine, data.agent.id, data.created_ms, data.pid])
   return <Actions key={key} data={data} unavailable={unavailable} composer />
+}
+
+export function usePausingSession(id: string) {
+  return useIsMutating({mutationKey: [...mutationKey, id], predicate: mutation =>
+    (mutation.state.variables as SessionRequest | undefined)?.action === 'pause'}) > 0
 }
 
 async function submit(request: SessionRequest) {
@@ -47,12 +55,14 @@ function Actions({data, unavailable = false, follow, composer}: Props & {compose
   const targetVersion = plan?.target && !missingTarget && target?.agent.id === plan.target && target.controls?.resume
     ? target.controls.version : undefined
   const run = useMutation({
-    mutationKey, mutationFn: submit, retry: false, gcTime: 0, networkMode: 'always',
+    mutationKey: [...mutationKey, id], mutationFn: submit, retry: false, gcTime: 0, networkMode: 'always',
     onSuccess: () => setPlan(undefined),
-    onSettled: () => {
-      void cache.invalidateQueries({queryKey: ['personal', 'agents']})
+    onSettled: async (_, _error, request) => {
+      const execution = cache.invalidateQueries({queryKey: ['personal', 'agents']})
       void cache.invalidateQueries({queryKey: ['personal', 'overview']})
-      void cache.invalidateQueries({queryKey: ['herdr-inbox']})
+      const inbox = cache.invalidateQueries({queryKey: ['herdr-inbox']})
+      // Keep the previous approval disabled until both reads have settled.
+      if (request.action === 'pause') await Promise.all([execution, inbox])
     },
   })
   // A final status can drop controls while a brief or destination is still
@@ -100,7 +110,9 @@ function Actions({data, unavailable = false, follow, composer}: Props & {compose
           {targets.map(s => <option key={s.id} value={'@' + s.id}>@{s.id} · {s.title || s.provider}</option>)}
         </optgroup>}
       </select>}
-      <p>{plan.action === 'pause' ? tr('向当前轮次发送中断请求，保留会话。')
+      <p>{plan.action === 'pause' && data.agent.state === 'permission'
+        ? tr('中断当前轮次并保留会话，不发送批准或拒绝。')
+        : plan.action === 'pause' ? tr('向当前轮次发送中断请求，保留会话。')
         : plan.action === 'resume' ? tr('向原会话发送「请从上次中断的地方继续。」')
         : plan.target ? tr('只向 {0} 发送下方说明，原会话保持不变。', '@' + plan.target)
         : handoff && !plan.provider ? tr('只发送你填写的交接说明，原会话保持不变。')

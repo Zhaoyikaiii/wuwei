@@ -953,16 +953,19 @@ test('SessionInspector terminal tab can open a separate shell terminal in the Ag
   expect(dirBtn.getAttribute('data-active')).toBe('true')
 })
 
-test('desktop agy keeps transient failures quiet and rejects a stale pause confirmation', async () => {
-  const row = makeRow('workspace/t1', {status:'working', message:'继续跟进', current_vault:true})
-  row.terminal.status = 'working'
+test.each(['working', 'permission'])('desktop agy %s rejects a stale pause confirmation and never sends an approval', async state => {
+  const permission = state === 'permission'
+  const row = makeRow('workspace/t1', {status:permission ? 'blocked' : 'working', message:'继续跟进', current_vault:true})
+  if (permission) row.kind = 'permission'
+  row.terminal.status = row.status
   let version = 'a'
   const original = globalThis.fetch
   const writes = vi.fn()
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (url.startsWith('/api/personal/execution?')) return Response.json({
-      agent:{id:'workspace/t1', provider:'agy', machine:'workspace', state:'working', herdr:true},
-      pid:1001, created_ms:1000, observed_ms:Date.now(), turn:1, events:[], tools_issue:'unidentified',
+      agent:{id:'workspace/t1', provider:'agy', machine:'workspace', state, herdr:true},
+      pid:1001, created_ms:1000, observed_ms:Date.now(), turn:1, events:[],
+      ...(permission ? {detail:row.message} : {tools_issue:'unidentified'}),
       controls:{version, pause:true, fork:'brief'},
     })
     if (url === '/api/personal/session') {
@@ -978,6 +981,10 @@ test('desktop agy keeps transient failures quiet and rejects a stale pause confi
   expect(document.querySelector('.si-log')?.textContent).not.toContain('无法确认会话 ID')
   expect(control('.session-turn > button').textContent).toBe('暂停')
   await act(async () => control('.session-turn > button').click())
+  if (permission) {
+    expect(document.querySelector('.decision-inbox')).not.toBeNull()
+    expect(control('.session-turn-dialog').textContent).toContain('不发送批准或拒绝')
+  }
   version = 'b'
   await act(async () => {
     await client.invalidateQueries({queryKey:['personal','agents']})

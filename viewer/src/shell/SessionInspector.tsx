@@ -17,7 +17,7 @@ import type {useHerdrInbox} from '../Inbox'
 import {MobileTerminal} from '../MobileTerminal'
 import {useExecution} from '../PersonalExecution'
 import {sessionState} from '../PersonalSessions'
-import {SessionTurnControl} from '../SessionActions'
+import {SessionTurnControl, usePausingSession} from '../SessionActions'
 import {useProjects} from '../ProjectControls'
 import type {AgentController} from '../useAgentCards'
 import type {Board} from '../WalkLayer'
@@ -149,6 +149,7 @@ export function SessionInspector({
   const messageField = useRef<HTMLTextAreaElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const [sending, setSending] = useState(false)
+  const pausing = usePausingSession(t.address)
   const [receipt, setReceipt] = useState<{text: string; error?: boolean}>()
   const [removing, setRemoving] = useState(false)
   const {setViewport, pinned, jump} = useFollowOutput()
@@ -332,7 +333,7 @@ export function SessionInspector({
   const toolsIssue = !offline && !ended && !exec.isError && !exec.isPaused && toolsNotice(data, hasTimelineContent)
 
   async function send(action: {text: string; images?: string[]} | {keys: string[]}) {
-    if (!snapshot || sending) return false
+    if (!snapshot || sending || pausing) return false
     setSending(true)
     setReceipt(undefined)
     const sentItem = 'text' in action
@@ -700,7 +701,7 @@ export function SessionInspector({
           {workflow?.approval}
           {mismatch && <span role="alert">{tr('终端已变化，请刷新后重试')}</span>}
           {exec.isError && live && !offline && <button type="button" className="si-retry-btn" onClick={() => void exec.refetch()}>{tr('无法刷新会话状态')} · {tr('重试')}</button>}
-          <DecisionInbox key={sessionKey} decisions={permission ? [decision] : []} disabled={sending || !verified}
+          <DecisionInbox key={sessionKey} decisions={permission ? [decision] : []} disabled={sending || pausing || !verified}
             onDecide={(_, approve) => !!verified && send({keys: [approve ? 'y' : 'n', 'enter']})}/>
           {permission && !verified && <span role="status">{tr('授权请求尚未核实，请刷新后重试。')}</span>}
           {!offline && receipt?.error && <span role="alert">{receipt.text}</span>}
@@ -767,8 +768,8 @@ export function SessionInspector({
                 onEdit={text => { setCmdDismissed(false); setCmdPicker(null); setCmdIndex(0); updateDraft({text}) }}
                 onKeyDown={handleComposerKeyDown}
                 onSend={submitText}
-                beforeSend={data && snapshot && !exec.isError && !exec.isPaused && !permission && !waiting &&
-                  !workflow?.approval && !shellOnlyCenter && <SessionTurnControl data={data} unavailable={sending} />}
+                beforeSend={data && snapshot && !exec.isError && !exec.isPaused && !workflow?.approval && !shellOnlyCenter &&
+                  <SessionTurnControl data={data} waiting={permission || waiting} unavailable={sending} />}
                 tools={camera => <TerminalKeys camera={camera} locked={!snapshot || sending} blocked={!snapshot || sending || !!workflow?.approval} send={key => void send({keys: [key]})} />}/>
             </div>
             <div className="si-composer-bar">
