@@ -1896,3 +1896,79 @@ test('batch updates pin only selected online targets and display queued and tran
   expect(el('.device-upgrade[data-state=queued]').textContent).toContain('等待更新')
   expect(el('.device-batch')).toBeNull()
 })
+
+test('mobile shell and session render grouped directory and 4-tab OpenPencil views (chat, approvals, changes, terminal)', async () => {
+  const created = 1000
+  const item = {
+    terminal: {
+      address: 'ykmac-mini/t99', machine: 'ykmac-mini', name: 'Coordinator 重构', title: 'Coordinator 重构',
+      agent: 'codex', program: 'codex', cwd: '/data/workspace/wuwei', state: 'live', status: 'permission',
+      pid: 99, turn: 3, group_id: 'g1', vault: '/work',
+    },
+    created_ms: created, current_vault: true, machine_state: 'connected', status: 'blocked', filter: 'attention', kind: 'permission',
+    message: 'npm run test:browser',
+  }
+  vi.spyOn(agentApi, 'watchInboxTerminal').mockImplementation(() => () => {})
+  const origFetch = globalThis.fetch
+  const sent: unknown[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url === '/api/agent/herdr/inbox') return Response.json([item])
+    if (url.startsWith('/api/personal/execution')) {
+      return Response.json({
+        agent: {id: 'ykmac-mini/t99', machine: 'ykmac-mini', provider: 'codex', state: 'permission', group_id: 'g1', created_ms: created, herdr: true},
+        pid: 99, created_ms: created, turn: 3, observed_ms: 4000, detail: 'npm run test:browser',
+        events: [],
+        tools: [{
+          call_id: 'e1', name: 'edit_file', state: 'completed', started_ms: 2000, completed_ms: 2200,
+          summary: 'edit terminalScroll.ts',
+          args: JSON.stringify({
+            Path: '/data/workspace/wuwei/viewer/src/terminalScroll.ts',
+            Target: 'const old = 1\n',
+            Replacement: 'const next = 2\nconst extra = 3\n',
+          }),
+        }],
+        messages: [
+          {at: 1500, role: 'user', text: '把手机端按设计稿重构'},
+          {at: 2500, role: 'assistant', text: '已完成手机端 4 视图调整'},
+        ],
+      })
+    }
+    if (url === '/api/agent/herdr/keys') {
+      sent.push(JSON.parse(String(init?.body)))
+      return Response.json({ok: true})
+    }
+    return origFetch(input, init)
+  })
+  await render('/?view=mobile')
+  // 06a: footer connection summary + attention spotlight
+  expect(el('.mdeck-footer .mobile-connection')).toBeTruthy()
+  await click('.mdeck-spotlight-actions button', '立即处理')
+  await tick()
+
+  // 06b: bottom 4-tab dock + user/assistant messages + inline changes
+  expect(el('.mdeck-bottom-tabs')).toBeTruthy()
+  expect(el('.mobile-message[data-user=true]').textContent).toContain('把手机端按设计稿重构')
+  expect(el('.si-changes')).toBeTruthy()
+
+  // 06c: approvals tab shows approval card + completed rail
+  await click('.mdeck-bottom-tabs button', '待处理')
+  expect(el('.mdeck-approval-card').textContent).toContain('npm run test:browser')
+  expect(el('.mdeck-completed-rail').textContent).toContain('edit terminalScroll.ts')
+
+  // 06d: changes tab shows compact diff + Zed icon
+  await click('.mdeck-bottom-tabs button', '变更')
+  expect(el('.mdeck-diff-bar').textContent).toContain('terminalScroll.ts')
+  expect(el('.mdeck-diff-bar .si-zed-icon-link svg')).toBeTruthy()
+
+  // 06d: terminal tab shows dark terminal card + direct command input
+  await click('.mdeck-bottom-tabs button', '终端')
+  expect(el('.mdeck-term-card')).toBeTruthy()
+  const termInput = document.querySelector<HTMLInputElement>('.mdeck-term-cmd input')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(termInput, 'git status')
+    termInput.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  await click('.mdeck-term-cmd button[type=submit]')
+  expect(sent).toContainEqual(expect.objectContaining({text: 'git status'}))
+})

@@ -10,7 +10,9 @@ import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, 
 import {Icon} from './Icon'
 import {AgentPortrait, AgentSpotlight} from './shell/AgentPortrait'
 import type {ProjectSpace} from './shell/ProjectSessions'
+import {SessionChanges} from './shell/SessionChanges'
 import {SessionHandoff} from './shell/SessionHandoff'
+import {extractRunningTasks, extractSessionPlan, SessionBackgroundTasks, SessionSteps} from './shell/SessionSteps'
 import {tr} from './i18n'
 import {inboxQueryKey, type useHerdrInbox} from './Inbox'
 import type {InboxRow} from './inboxModel'
@@ -19,9 +21,11 @@ import {HerdrScreen} from './HerdrScreen'
 import {mobileExecutionKey, useExecution} from './PersonalExecution'
 import {matchesSession, sessionState} from './PersonalSessions'
 import {Modal} from './Search'
+import {extractSessionChanges} from './sessionChanges'
 import type {AgentController} from './useAgentCards'
 import {useSessionDraft} from './WorkspaceDrafts'
 import {isShellSession, terminalAgent} from './workspaceTerminal'
+import {buildZedHref, useZedTarget} from './zedLinks'
 import {Composer, TerminalKeys} from './ui'
 
 type Props = {
@@ -70,7 +74,9 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   const {root} = useDesk()
   const [details, setDetails] = useState(false)
   const [handoffOpen, setHandoffOpen] = useState(false)
-  const [terminal, setTerminal] = useState(startInTerminal === true)
+  const [activeTab, setActiveTab] = useState<'chat' | 'approvals' | 'changes' | 'terminal'>(startInTerminal === true ? 'terminal' : 'chat')
+  const [changeIndex, setChangeIndex] = useState(0)
+  const [termCmd, setTermCmd] = useState('')
   const [launchingAgent, setLaunchingAgent] = useState(startInTerminal === false)
   const [ended, setEnded] = useState(false)
   const end = useCallback(() => setEnded(true), [])
@@ -108,7 +114,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
       const timer = window.setTimeout(() => setLaunchingAgent(false), 5000)
       return () => clearTimeout(timer)
     } else {
-      setTerminal(false)
+      setActiveTab('chat')
       setEnded(false)
     }
     return
@@ -142,6 +148,46 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   const locked = !available || ended || !!refreshing || delivery?.state === 'sending'
   const inputLocked = locked || unverified
   const messages = useMemo(() => buildTimeline(sent, parts, replies, serverMessages), [sent, parts, replies, serverMessages])
+  const fileChanges = useMemo(() => extractSessionChanges(tools, t.cwd), [tools, t.cwd])
+  const totalAdded = useMemo(() => fileChanges.reduce((sum, f) => sum + f.added, 0), [fileChanges])
+  const totalRemoved = useMemo(() => fileChanges.reduce((sum, f) => sum + f.removed, 0), [fileChanges])
+  const sessionPlan = useMemo(() => extractSessionPlan(tools), [tools])
+  const activeTurnStartMs = useMemo(() => {
+    const turnEvent = (events ?? []).find(e => e.kind === 'status' && e.turn === turn)
+    const lastUser = [...(serverMessages ?? [])].reverse().find(m => m.role === 'user')
+    return Math.max(turnEvent?.at ?? 0, lastUser?.at ?? 0)
+  }, [events, serverMessages, turn])
+  const runningTasks = useMemo(
+    () => extractRunningTasks(tools, active, provider || t.agent || t.program, activeTurnStartMs),
+    [tools, active, provider, t.agent, t.program, activeTurnStartMs],
+  )
+  const completedReceipts = useMemo(() => {
+    const list: {id: string; label: string; meta: string}[] = []
+    for (const tool of [...(tools ?? [])].reverse()) {
+      if (tool.state !== 'completed') continue
+      const label = displayIdentity(tool.summary || tool.name || '')
+      if (!label) continue
+      const dur = tool.started_ms && tool.completed_ms && tool.completed_ms >= tool.started_ms
+        ? (tool.completed_ms - tool.started_ms < 1000
+          ? `${tool.completed_ms - tool.started_ms}ms`
+          : `${((tool.completed_ms - tool.started_ms) / 1000).toFixed(1)}s`)
+        : tool.completed_ms ? activityTime(tool.completed_ms).slice(0, 5) : ''
+      list.push({id: `t-${tool.call_id || tool.name}-${tool.started_ms || list.length}`, label, meta: dur})
+      if (list.length >= 6) break
+    }
+    return list
+  }, [tools])
+  const serverMachine = agents?.herdr?.machines?.find(m => m.local)
+  const zedMachine = t.machine && t.machine !== 'local' ? t.machine : (serverMachine?.name || '')
+  const machineOs = agents?.herdr?.machines?.find(m => (t.machine ? m.name === t.machine : m.local))?.os
+  const zed = useZedTarget(zedMachine, machineOs, t.cwd)
+  const projectZedHref = useMemo(() => t.cwd ? buildZedHref(t.cwd, {target: zed.target}) : '', [t.cwd, zed.target])
+  const openVaultNote = useMemo(
+    () => space ? (path: string) => space.enter(space.walk.group.id, path) : undefined,
+    [space],
+  )
+  const safeChangeIndex = fileChanges.length ? changeIndex % fileChanges.length : 0
+  const activeChange = fileChanges[safeChangeIndex]
   const keyContext = JSON.stringify([snapshot, turn, state, preview?.detail, events?.at(-1)])
 
   async function send(action: {text: string; images?: string[]} | {keys: Keys}) {
@@ -198,14 +244,14 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   const motion = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   const pose = working ? 'work' : waiting ? 'listen' : 'idle'
   const address = displayIdentity(t.address).split('/').at(-1)
-  const showTerminal = () => setTerminal(true)
+  const showTerminal = () => setActiveTab('terminal')
   const retry = delivery?.state === 'error' && !delivery.key
   const retryKeys = delivery?.state === 'error' && delivery.key?.context === keyContext && delivery.key.keys
   return <Modal title={tr('会话详情')} close={close} className="mobile-detail mobile-session">
     <header className="mdeck-sheet-header mobile-header">
       <button type="button" className="mobile-back icon-button" aria-label={tr('返回')} onClick={close}><Icon name="left" /></button>
       <div className="mobile-title" data-offline={!connected}>
-        {!shell && <AgentPortrait terminal={t} size={44} state={pose} animate={motion && !spotlight} label={tr('查看 {0} 的进度',title)} onActivate={setSpotlight}/>}
+        {!shell && <AgentPortrait terminal={t} size={28} state={pose} animate={motion && !spotlight} label={tr('查看 {0} 的进度',title)} onActivate={setSpotlight}/>}
         <div className="mdeck-session-head">
           <div className="mdeck-session-top">
             <strong title={title}>{cli && !title.toLowerCase().includes(cli.name.toLowerCase()) && cli.name + ' · '}{title}</strong>
@@ -218,6 +264,10 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
             {working && !!preview?.agent.progress && ' · ' + preview.agent.progress + '%'}</code>
         </div>
       </div>
+      {!shell && activeTab === 'changes' && fileChanges.length > 0 ? <span className="mdeck-head-diff ui-meta">
+        {totalAdded > 0 && <span className="mdeck-diff-add">+{totalAdded}</span>}
+        {totalRemoved > 0 && <span className="mdeck-diff-del">-{totalRemoved}</span>}
+      </span> : !shell && permission ? <span className="mdeck-head-pending ui-meta">1 {tr('待批准')}</span> : null}
       <button type="button" className="icon-button" aria-label={tr('详情')} aria-expanded={details} onClick={() => setDetails(!details)}>
         <Icon name="more" />
       </button>
@@ -229,7 +279,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
       <strong>{title}</strong>
       <span className="ui-meta">{machine} · {statusText}{working && !!preview?.agent.progress && ' · ' + preview.agent.progress + '%'}</span>
       <div className="ap-actions">
-        <button type="button" onClick={() => {setSpotlight(undefined); setTerminal(false); requestAnimationFrame(() => input.current?.focus())}}>{tr('继续对话')}</button>
+        <button type="button" onClick={() => {setSpotlight(undefined); setActiveTab('chat'); requestAnimationFrame(() => input.current?.focus())}}>{tr('继续对话')}</button>
         <button type="button" disabled={!available} onClick={() => {setSpotlight(undefined); showTerminal()}}>{tr('查看终端')}</button>
       </div>
       {workspace}
@@ -259,18 +309,81 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
       {shellCommand && delivery?.state === 'error' && <div className="console-receipt" role="alert">
         {tr('未确认送达，请先核对终端再重试。')}
       </div>}
-    </div> : <div className="mobile-thread" ref={thread}>
-      <div className="mobile-switch">
-        <button type="button" aria-pressed={!terminal} onClick={() => setTerminal(false)}>{tr('动态')}</button>
-        <button type="button" aria-pressed={terminal} disabled={!available} onClick={showTerminal}>{tr('终端')}</button>
-        {space && agents && onSelectRow && <button type="button" className="mobile-handoff-btn" aria-expanded={handoffOpen}
-          onClick={() => setHandoffOpen(true)}>{tr('换模型')}</button>}
-        {!terminal && waiting && <span>{statusText}</span>}
-        {!terminal && preview && <time title={tr('上次刷新')}>{activityTime(preview.observed_ms)}</time>}
+    </div> : <div className="mobile-thread" ref={thread} data-tab={activeTab}>
+      {activeTab === 'terminal' ? (available && !ended ? <div className="mdeck-term-stage">
+        <div className="mdeck-term-card">
+          <div className="mdeck-term-head ui-meta">
+            <span className="mdeck-term-host">{cli?.name || provider || 'shell'} · {machine}</span>
+          </div>
+          <MobileTerminal session={selected} end={end} />
+          <form className="mdeck-term-cmd" onSubmit={e => {
+            e.preventDefault()
+            const cmd = termCmd.trim()
+            if (!cmd || inputLocked) return
+            setTermCmd('')
+            void send({text: cmd})
+          }}>
+            <input type="text" className="ui-meta" value={termCmd} disabled={inputLocked}
+              spellCheck={false} autoCapitalize="off" autoCorrect="off"
+              aria-label={tr('输入命令')} placeholder={tr('输入命令')}
+              onChange={e => setTermCmd(e.target.value)}/>
+            <button type="submit" disabled={inputLocked || !termCmd.trim()}>{tr('发送')}</button>
+          </form>
+        </div>
+      </div> : <div className="mobile-scroll"><p role="status">{notice}</p></div>)
+      : activeTab === 'approvals' ? <div className="mobile-scroll mdeck-approvals-view">
+        {permission || prompt ? <section className="mdeck-approval-card" aria-label={tr('待处理')}>
+          <div className="mdeck-approval-head">
+            <i className="mdeck-phase-glyph" data-phase="attention" aria-hidden="true"/>
+            <strong>{tr('需要授权')}</strong>
+            <code className="ui-meta">{machine}</code>
+          </div>
+          {(() => {
+            const approvalText = prompt || (permission ? (preview?.detail || message) : '')
+            return approvalText ? <pre className="mdeck-approval-code"><code>{approvalText}</code></pre> : null
+          })()}
+          {unverified && available && !ended && <p className="mdeck-approval-note" role="status">{tr('授权请求尚未核实，请刷新后重试。')}</p>}
+          <div className="mdeck-approval-actions">
+            <button type="button" className="mdeck-approval-deny" key={'na' + keyContext} disabled={locked || !verified}
+              aria-label={tr('拒绝 (n)')} onClick={() => void send({keys: ['n', 'enter']})}>{tr('拒绝')}</button>
+            <button type="button" className="mdeck-approval-allow" key={'ya' + keyContext} disabled={locked || !verified}
+              aria-label={tr('允许 (y)')} onClick={() => void send({keys: ['y', 'enter']})}>{tr('允许一次')}</button>
+          </div>
+        </section> : <p className="mdeck-empty-tab" role="status">{tr('当前没有待批准项')}</p>}
+        {completedReceipts.length > 0 && <section className="mdeck-completed" aria-label={tr('已处理记录')}>
+          <h3 className="mdeck-completed-title">{tr('已处理记录')} · {completedReceipts.length}</h3>
+          <ul className="mdeck-completed-rail">
+            {completedReceipts.map(item => <li key={item.id} className="mdeck-completed-row">
+              <span className="mdeck-completed-mark" aria-hidden="true">✓</span>
+              <span className="mdeck-completed-label">{item.label}</span>
+              {item.meta && <time className="mdeck-completed-time ui-meta">{item.meta}</time>}
+            </li>)}
+          </ul>
+        </section>}
       </div>
-      {terminal ? available && !ended ? <MobileTerminal session={selected} end={end} /> :
-        <div className="mobile-scroll"><p role="status">{notice}</p></div> :
-        <div className="mobile-scroll" ref={setViewport} aria-label={tr('动态')} role="log">
+      : activeTab === 'changes' ? <div className="mobile-scroll mdeck-changes-view">
+        {activeChange ? <section className="mdeck-diff-card" aria-label={tr('变更文件')}>
+          <header className="mdeck-diff-bar">
+            <div className="mdeck-diff-file">
+              <code className="ui-meta" title={activeChange.path}>{activeChange.displayPath}</code>
+              <span className="ui-meta">{safeChangeIndex + 1} / {fileChanges.length}</span>
+            </div>
+            <div className="mdeck-diff-actions">
+              {buildZedHref(activeChange.path, {target: zed.target}) && <a
+                href={buildZedHref(activeChange.path, {target: zed.target})}
+                className="si-source-link si-zed-icon-link"
+                aria-label={tr('在 Zed 打开')} title={tr('在 Zed 打开') + ' · ' + activeChange.path}>
+                <Icon name="zed"/>
+              </a>}
+              {fileChanges.length > 1 && <button type="button" className="mdeck-diff-next"
+                onClick={() => setChangeIndex(i => (i + 1) % fileChanges.length)}>{tr('下个文件')}</button>}
+            </div>
+          </header>
+          <SessionChanges mode="pane" changes={[activeChange]} vaultRoot={root} cwd={t.cwd}
+            zedTarget={zed.target} projectHref={projectZedHref} onOpenNote={openVaultNote}/>
+        </section> : <p className="mdeck-empty-tab" role="status">{tr('暂无文件变更')}</p>}
+      </div>
+      : <div className="mobile-scroll" ref={setViewport} aria-label={tr('动态')} role="log">
           <div>
             {messages.map(message => message.kind === 'activity'
               ? <ConsoleActivity groupBare key={message.id} parts={message.parts} activeId={activeId} terminal={showTerminal} />
@@ -280,29 +393,35 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
                   <time>{activityTime(message.at)}</time>
                   {message.kind === 'user' && message.pending && <span>{tr('发送中…')}</span>}
                 </div>
-                <ConsoleMarkdown text={message.text} />
+                <ConsoleMarkdown text={message.text} vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote} />
                 {message.kind === 'user' && <ChatImageGallery images={message.images} />}
               </div>)}
+            {fileChanges.length > 0 && <SessionChanges mode="inline" changes={fileChanges}
+              vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} projectHref={projectZedHref}
+              onOpenNote={openVaultNote} onOpenSplit={() => setActiveTab('changes')}/>}
             {toolsIssue && <p>{toolsIssue}</p>}
             {!messages.length && !detail && !prompt && !notice && !toolsIssue && <p>{tr('暂无执行记录，切换到「终端」查看实时输出。')}</p>}
-            {detail && !changed && <div className="mobile-step"><ConsoleMarkdown text={detail} /></div>}
+            {detail && !changed && <div className="mobile-step"><ConsoleMarkdown text={detail} vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote} /></div>}
             {notice && <p role="status">{notice}</p>}
           </div>
         </div>}
+
       <footer className="mobile-controls">
-        {!terminal && latest && <button className="console-latest" type="button" onClick={jump} disabled={pinned} title={tr('回到最新消息')}>
+        {activeTab === 'chat' && sessionPlan && <SessionSteps plan={sessionPlan} live={working}/>}
+        {activeTab === 'chat' && runningTasks.length > 0 && <SessionBackgroundTasks tasks={runningTasks} onInspect={available ? showTerminal : undefined}/>}
+        {activeTab === 'chat' && latest && <button className="console-latest" type="button" onClick={jump} disabled={pinned} title={tr('回到最新消息')}>
           <span>{displayIdentity(latest)}</span>{activeId && <small>{tr('运行中')}</small>}<Icon name="down" />
         </button>}
-        {prompt && <div className="mobile-prompt" key={prompt}>{prompt}</div>}
-        {unverified && available && !ended && <div className="mobile-prompt" role="status">{tr('授权请求尚未核实，请刷新后重试。')}</div>}
+        {activeTab === 'chat' && prompt && <div className="mobile-prompt" key={prompt}>{prompt}</div>}
+        {activeTab === 'chat' && unverified && available && !ended && <div className="mobile-prompt" role="status">{tr('授权请求尚未核实，请刷新后重试。')}</div>}
         <div className="mobile-keys">
-          {permission && <>
-            <button type="button" key={'y' + keyContext} disabled={locked || !verified} aria-label={tr('允许 (y)')} onClick={() => void send({keys: ['y','enter']})}>{tr('批准')}</button>
-            <button type="button" key={'n' + keyContext} disabled={locked || !verified} aria-label={tr('拒绝 (n)')} onClick={() => void send({keys: ['n','enter']})}>{tr('拒绝')}</button>
+          {activeTab === 'chat' && permission && <>
+            <button type="button" key={'y' + keyContext} className="mdeck-key-allow" disabled={locked || !verified} aria-label={tr('允许 (y)')} onClick={() => void send({keys: ['y','enter']})}>{tr('批准')}</button>
+            <button type="button" key={'n' + keyContext} className="mdeck-key-deny" disabled={locked || !verified} aria-label={tr('拒绝 (n)')} onClick={() => void send({keys: ['n','enter']})}>{tr('拒绝')}</button>
           </>}
           <div className="console-receipt" role={delivery?.state === 'error' ? 'alert' : 'status'}>
             {delivery?.state === 'sending' && tr('发送中…')}
-            {!terminal && delivery?.state === 'sent' && <>{tr('已发送')} <time>{activityTime(delivery.at).slice(0, 5)}</time></>}
+            {activeTab === 'chat' && delivery?.state === 'sent' && <>{tr('已发送')} <time>{activityTime(delivery.at).slice(0, 5)}</time></>}
             {delivery?.state === 'error' && <span>{delivery.issue || tr('未确认送达，请先核对终端再重试。')}</span>}
             {retry && <button type="button" disabled={inputLocked || (!text.trim() && !images?.length) || imageBlocked} onClick={submit}>{tr('重试')}</button>}
             {retryKeys && <button type="button" disabled={retryKeys[0] === 'ctrl+c' ? locked : inputLocked} onClick={() => void send({keys: retryKeys})}>
@@ -310,7 +429,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
             </button>}
           </div>
         </div>
-        {!terminal && <Composer className="mobile-compose" ref={input} value={text} sendOnEnter={false}
+        {activeTab === 'chat' && <Composer className="mobile-compose" ref={input} value={text} sendOnEnter={false}
           images={images} onImages={attach ? images => update({images, delivery:undefined}) : undefined}
           pending={delivery?.state === 'sending'} blocked={inputLocked || imageBlocked} disabled={!available || ended}
           tools={camera => <TerminalKeys camera={camera} blocked={inputLocked} locked={locked} send={key => void send({keys: [key]})} />}
@@ -318,6 +437,21 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
           placeholder={available && !ended ? tr('发消息...') : tr('已断开')}
           onEdit={text => update({text, delivery: undefined})} onSend={submit} />}
       </footer>
+
+      <nav className="mobile-switch mdeck-bottom-tabs" aria-label={tr('会话视图')}>
+        <button type="button" aria-pressed={activeTab === 'chat'} onClick={() => setActiveTab('chat')}>{tr('动态')}</button>
+        <button type="button" aria-pressed={activeTab === 'approvals'} onClick={() => setActiveTab('approvals')}>
+          <span>{tr('待处理')}</span>
+          {permission && <b className="mdeck-tab-pill">1</b>}
+        </button>
+        <button type="button" aria-pressed={activeTab === 'changes'} onClick={() => setActiveTab('changes')}>
+          <span>{tr('变更')}</span>
+          {fileChanges.length > 0 && <b className="mdeck-tab-count">{fileChanges.length}</b>}
+        </button>
+        <button type="button" aria-pressed={activeTab === 'terminal'} disabled={!available} onClick={showTerminal}>{tr('终端')}</button>
+        {space && agents && onSelectRow && <button type="button" className="mobile-handoff-btn" aria-expanded={handoffOpen}
+          onClick={() => setHandoffOpen(true)}>{tr('换模型')}</button>}
+      </nav>
     </div>}
     {handoffOpen && space && agents && onSelectRow && <Modal title={tr('换模型接力')} close={() => setHandoffOpen(false)} className="mobile-detail mobile-handoff">
       <header className="mdeck-sheet-header mobile-header">

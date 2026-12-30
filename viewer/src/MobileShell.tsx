@@ -8,7 +8,7 @@ import type {Walk} from './useWalk'
 import {isPdf, pdfPath} from './pdf'
 import {machineLabel} from './HerdrHub'
 import {Icon} from './Icon'
-import {tr, type Message} from './i18n'
+import {getLocale, tr, type Message} from './i18n'
 import type {useHerdrInbox} from './Inbox'
 import {inboxKey, inboxMachine, markInboxRead, type InboxRow, type InboxStatus} from './inboxModel'
 import {MobileSession} from './MobileSession'
@@ -102,6 +102,38 @@ const matchFilter = (row: InboxRow, id: Filter) => id === 'all' || row.filter ==
 const LOCAL_MACHINE_VALUE = '__local__'
 const encodeMachine = (id: string) => id === '' ? LOCAL_MACHINE_VALUE : id
 const decodeMachine = (v: string) => v === LOCAL_MACHINE_VALUE ? '' : v
+
+function mobileBucketName(row: InboxRow, groups: Map<string, string>, local: string) {
+  const t = row.terminal
+  if (row.current_vault && t.group_id && groups.has(t.group_id)) return groups.get(t.group_id)!
+  const raw = t.cwd?.replace(/[\\/]+$/, '')
+  if (raw) {
+    const segs = raw.split(/[\\/]/).filter(Boolean)
+    const tail = segs.at(-1)
+    if (tail && !/\.[a-z0-9]{1,5}$/i.test(tail)) return tail
+    const parent = segs.at(-2)
+    if (parent) return parent
+  }
+  return t.machine || local
+}
+
+function mobileShortTime(ms?: number) {
+  if (!ms || !Number.isFinite(ms)) return ''
+  const date = new Date(ms)
+  const now = new Date()
+  if (date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate()) {
+    return date.toTimeString().slice(0, 5)
+  }
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const startTarget = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+  const days = Math.round((startToday - startTarget) / 86400000)
+  if (days === 1) return tr('昨天')
+  if (days > 1 && days < 7) {
+    if (getLocale().startsWith('zh')) return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][date.getDay()]
+    return date.toLocaleDateString(getLocale(), {weekday: 'short'})
+  }
+  return `${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`
+}
 
 function WorkflowDrop({feed, open}: {feed: WorkflowFeed; open: OpenRun}) {
   const run = feed.first
@@ -238,6 +270,18 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
   const leadAttention = filter === 'all' ? attentionRows[0] : undefined
   const restAttention = attentionRows.slice(1)
   const sessionRows = leadAttention ? visible.filter(row => !attentionRows.includes(row)) : visible
+  const groupedSessions: {label: string; items: InboxRow[]}[] = []
+  const byBucket = new Map<string, InboxRow[]>()
+  for (const row of sessionRows) {
+    const label = mobileBucketName(row, names, local)
+    let items = byBucket.get(label)
+    if (!items) {
+      items = []
+      byBucket.set(label, items)
+      groupedSessions.push({label, items})
+    }
+    items.push(row)
+  }
 
   return <main className="mobile-shell mdeck-shell">
     {botOrigin && <AgentSpotlight origin={botOrigin} close={() => setBotOrigin(undefined)} animate={motion}
@@ -252,28 +296,22 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
     </AgentSpotlight>}
     <header key={tab} className="mdeck-header mobile-header">
       <div className="mdeck-brand">
-        <AgentPortrait label={tr('和 Bloub 互动')} size={42} animate={motion && !botOrigin && !selected}
+        <AgentPortrait label={tr('和 Bloub 互动')} size={28} animate={motion && !botOrigin && !selected}
           state={workflow.attention ? 'listen' : 'idle'} onActivate={setBotOrigin}/>
-        {!searching && <button type="button" className="mdeck-fleet mobile-connection" aria-haspopup="dialog"
-          data-warning={!!warning || offline} onClick={() => setStatusOpen(true)}>
-          <strong className="mdeck-vault" title={vault}>{vault}</strong>
-          <span className="ui-meta">{connection}<Icon name="down"/></span>
-        </button>}
+        {!searching && <strong className="mdeck-vault" title={vault}>{vault}</strong>}
       </div>
       {searching ? <div className="mdeck-find">
         <input ref={focusSearch} type="search" aria-label={tr('搜索会话')}
-          placeholder={tr('搜索会话、机器或工作区')} value={sessionSearch} onChange={event => setSessionSearch(event.target.value)}
+          placeholder={tr('搜索会话')} value={sessionSearch} onChange={event => setSessionSearch(event.target.value)}
           onKeyDown={event => { if (event.key === 'Escape') {event.preventDefault(); setSessionSearch(undefined)} }}/>
         <button type="button" onClick={() => setSessionSearch(undefined)}>{tr('取消')}</button>
       </div> : <>
         <div className="mdeck-header-actions">
           {tab === '会话' && !history && <IconButton icon={<Icon name="search"/>} label={tr('搜索会话')} onClick={() => setSessionSearch('')}/>}
-          {tab === '会话' && !history && <Button variant="accent" className="mdeck-new mobile-new"
-            aria-haspopup="dialog" aria-label={tr('新建会话')} onClick={() => startSession(machine)}>
-            {tr('新建')}
-          </Button>}
+          {tab === '会话' && !history && <IconButton className="mdeck-new mobile-new" icon={<Icon name="squarePen"/>}
+            aria-haspopup="dialog" label={tr('新建会话')} onClick={() => startSession(machine)}/>}
           {tab !== '任务' && <IconButton icon={<Icon name="refresh" />} label={tr('刷新')} disabled={query.isFetching} onClick={refresh} />}
-          <IconButton className="mobile-workspace" icon={<Icon name="tabs" />} label={tr('工作区')} onClick={() => projectSpace.enter(walk.group.id)} />
+          <IconButton className="mobile-workspace" icon={<Icon name="menu" />} label={tr('工作区')} onClick={() => projectSpace.enter(walk.group.id)} />
         </div>
       </>}
     </header>
@@ -422,35 +460,56 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
           </p>}
 
           <div className="mdeck-card-list">
-            {sessionRows.map(row => {
-              const t = row.terminal, key = inboxKey(t), name = terminalName(t), host = machineLabel(t, local)
-              const isOnline = online(t.machine || '')
-              const since = times.get(key)
-              const snippet = rowSnippet(row, name)
-              const run = workflow.forSession(row)
-              return <div className="mdeck-agent" key={key} data-offline={!isOnline}>
-                {!isShellSession(t) && <AgentPortrait terminal={t} size={44} label={tr('查看 {0} 的进度', name)} onActivate={origin => inspect(row,origin)}/>}
-                <button type="button" className="mdeck-run-card mobile-row" data-offline={!isOnline} data-status={isOnline ? row.status : undefined} onClick={() => inspect(row)}>
-                  <span className="mdeck-run-top">
-                    <strong className="mdeck-run-title">{name}</strong>
-                    {!isOnline ? <span>{tr('离线')}</span> : run ? <span className="mobile-state">{workflow.status(run)}</span> : <State status={row.status}/>}
-                  </span>
-                  <span className="mobile-meta">
-                    <code>{displayIdentity(t.address.includes('/') ? t.address : host + '/' + t.address)}</code>
-                    {t.cwd && <code title={t.cwd}>{leaf(t.cwd)}</code>}
-                    {t.turn != null ? <code className="mobile-turn">{tr('第 {0} 轮', t.turn)}</code> : row.status === 'working' && since &&
-                      <code className="mobile-turn">{tr('已观察 {0} 秒', Math.max(0, Math.round((query.dataUpdatedAt - since) / 1000)))}</code>}
-                  </span>
-                  {snippet && <span className="mdeck-run-snippet mobile-reason">
-                    {row.exit_code ? <code>{snippet}</code> : looksLikePath(snippet) ? <PathLabel path={snippet} /> : snippet}
-                  </span>}
-                </button>
-              </div>
-            })}
+            {groupedSessions.map(group => <section key={group.label} className="mdeck-bucket" aria-label={group.label}>
+              <h3 className="mdeck-bucket-head">{group.label}</h3>
+              {group.items.map(row => {
+                const t = row.terminal, key = inboxKey(t), name = terminalName(t), host = machineLabel(t, local)
+                const isOnline = online(t.machine || '')
+                const since = times.get(key)
+                const snippet = rowSnippet(row, name)
+                const run = workflow.forSession(row)
+                const activeRow = selected && inboxKey(selected.row.terminal) === key
+                const phase = !isOnline ? 'offline' : row.filter === 'attention' || run?.status === 'blocked' ? 'attention'
+                  : row.status === 'working' && isLiveTerminal(t) && row.exit_code == null ? 'working' : 'idle'
+                const stamp = mobileShortTime(since || row.created_ms)
+                return <div className="mdeck-agent" key={key} data-offline={!isOnline} data-selected={activeRow || undefined}>
+                  <i className={phase === 'working' ? 'mdeck-phase-dot' : 'mdeck-phase-glyph'} data-phase={phase} aria-hidden="true"/>
+                  {!isShellSession(t) && <AgentPortrait terminal={t} size={24} label={tr('查看 {0} 的进度', name)} onActivate={origin => inspect(row, origin)}/>}
+                  <button type="button" className="mdeck-run-card mobile-row" data-offline={!isOnline} data-status={isOnline ? row.status : undefined} onClick={() => inspect(row)}>
+                    <span className="mdeck-run-top">
+                      <strong className="mdeck-run-title">{name}</strong>
+                      {!isOnline ? <span className="mdeck-row-flag">{tr('离线')}</span>
+                        : run ? <span className="mobile-state">{workflow.status(run)}</span>
+                        : <State status={row.status}/>}
+                      {stamp && <time className="mdeck-row-time">{stamp}</time>}
+                    </span>
+                    <span className="mobile-meta">
+                      <code>{displayIdentity(t.address.includes('/') ? t.address : host + '/' + t.address)}</code>
+                      {t.cwd && <code title={t.cwd}>{leaf(t.cwd)}</code>}
+                      {t.turn != null ? <code className="mobile-turn">{tr('第 {0} 轮', t.turn)}</code> : row.status === 'working' && since &&
+                        <code className="mobile-turn">{tr('已观察 {0} 秒', Math.max(0, Math.round((query.dataUpdatedAt - since) / 1000)))}</code>}
+                    </span>
+                    {snippet && <span className="mdeck-run-snippet mobile-reason">
+                      {row.exit_code ? <code>{snippet}</code> : looksLikePath(snippet) ? <PathLabel path={snippet} /> : snippet}
+                    </span>}
+                  </button>
+                </div>
+              })}
+            </section>)}
           </div>
         </>}
       </div>
     </>}
+
+    <footer className="mdeck-footer">
+      {notifications.supported ? <button type="button" className="mdeck-notif-pill" onClick={notifications.toggle}>
+        {notifications.enabled ? tr('关闭通知') : tr('开启通知')}
+      </button> : <span />}
+      <button type="button" className="mdeck-fleet mobile-connection ui-meta" aria-haspopup="dialog"
+        data-warning={!!warning || offline} onClick={() => setStatusOpen(true)}>
+        <span>{connection}</span>
+      </button>
+    </footer>
 
     {(openedTasks || selected) && <ProjectHub active inbox={inbox} openNote={openNote}
       space={{...projectSpace, inspect, manage: () => { setHistory(false); setTab('会话') }, launch: () => startSession(machine)}}
