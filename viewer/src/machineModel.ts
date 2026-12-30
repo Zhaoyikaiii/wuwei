@@ -41,11 +41,16 @@ export function terminalCounts(rows: HerdrInboxItem[], connected: ReadonlySet<st
   return {machines, live, current}
 }
 
+export function sameHostdVersion(a?: string, b?: string) {
+  if (!a || !b) return false
+  return a.split('+', 1)[0] === b.split('+', 1)[0]
+}
+
 export function versionCounts(clients: HerdrMachine[], target: string) {
   let different = 0, unknown = 0
   for (const {hostd_version: version} of clients) {
     if (!version) unknown++
-    else if (version !== target) different++
+    else if (!sameHostdVersion(version, target)) different++
   }
   return {different, unknown, matched: clients.length - different - unknown}
 }

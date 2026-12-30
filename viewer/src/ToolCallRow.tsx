@@ -4,6 +4,7 @@ import type {TimedTool} from './agentState'
 import {ConsoleCode} from './ConsoleMarkdown'
 import {Icon} from './Icon'
 import {displayIdentity} from './agentLabels'
+import {formatStepToolSummary} from './shell/SessionSteps'
 import {executionLabel} from './toolActivity'
 import {tr} from './i18n'
 
@@ -97,7 +98,7 @@ export function consoleTool(tool: PersonalToolCall) {
   const output = tool.output && unquote(tool.output)
   const token = consoleToken(name)
   const {command, path, description, sections, raw} = consoleInput(name, args, parsed)
-  let summary = command || path || unquote(tool.summary?.trim() || '') || description
+  let summary = command || path || formatStepToolSummary(args) || unquote(tool.summary?.trim() || '') || description
   if (!summary && args) {
     const value = ['pattern', 'query', 'Query', 'url'].map(key => parsed[key]).find(v => typeof v === 'string' && v)
     const {urls} = parsed

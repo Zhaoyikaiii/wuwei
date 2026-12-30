@@ -14,17 +14,24 @@ var toolReader string
 
 // Identity fields come from the managed terminal, never the HTTP request.
 type SessionToolRequest struct {
-	Provider string `json:"provider"`
-	Thread   string `json:"id,omitempty"`
-	Created  uint64 `json:"created_ms"`
-	PID      uint32 `json:"pid,omitempty"`
-	Cwd      string `json:"cwd,omitempty"`
-	Title    string `json:"title,omitempty"`
-	Progress bool   `json:"progress,omitempty"`
+	Provider   string `json:"provider"`
+	Thread     string `json:"id,omitempty"`
+	Created    uint64 `json:"created_ms"`
+	PID        uint32 `json:"pid,omitempty"`
+	Cwd        string `json:"cwd,omitempty"`
+	Title      string `json:"title,omitempty"`
+	Progress   bool   `json:"progress,omitempty"`
+	Transcript bool   `json:"transcript,omitempty"`
 }
 
 type SessionProgress struct {
 	At   uint64 `json:"at"`
+	Text string `json:"text"`
+}
+
+type SessionMessage struct {
+	At   uint64 `json:"at"`
+	Role string `json:"role"`
 	Text string `json:"text"`
 }
 
@@ -33,6 +40,7 @@ type SessionTools struct {
 	Calls    []personal.ToolCall `json:"tools,omitempty"`
 	Issue    string              `json:"tools_issue,omitempty"`
 	Progress []SessionProgress   `json:"progress,omitempty"`
+	Messages []SessionMessage    `json:"messages,omitempty"`
 }
 
 func ReadSessionTools(ctx context.Context, req SessionToolRequest) SessionTools {

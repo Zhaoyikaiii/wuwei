@@ -3,7 +3,7 @@ import {useMutation, useQueryClient} from '@tanstack/react-query'
 import {agentApi, errorText, type HerdrMachine, type MCPStatusSnapshot} from './api'
 import {getLocale, tr} from './i18n'
 import type {DeviceUpgrade, UpgradeTarget} from './mygo'
-import {versionCounts} from './machineModel'
+import {sameHostdVersion, versionCounts} from './machineModel'
 import {Modal} from './Search'
 
 export function useDeviceUpdate<T>(mutationFn: (req: T) => Promise<MCPStatusSnapshot>) {
@@ -31,9 +31,11 @@ export function DeviceTime({ms, short = false}: {ms?: number; short?: boolean}) 
   return <time dateTime={date.toISOString()}>{text}</time>
 }
 
-export function DeviceDetails({machine, target, online, children}: {machine: HerdrMachine; target: string; online: boolean; children?: ReactNode}) {
+export function DeviceDetails({machine, target, online, upgradeStatus, children}: {
+  machine: HerdrMachine; target: string; online: boolean; upgradeStatus?: string; children?: ReactNode
+}) {
   const {hostd_version: version, latency_ms: latency, last_seen_ms: seen} = machine
-  const mismatch = online && !!version && !!target && version !== target
+  const mismatch = online && !!version && !!target && upgradeStatus !== 'current' && !sameHostdVersion(version, target)
   return <details className="device-details">
     <summary title={tr('查看 {0} 的连接详情', machine.name)}>
       <code title={version} data-mismatch={mismatch || undefined}>hostd {version || '—'}</code>

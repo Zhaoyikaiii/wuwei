@@ -387,3 +387,33 @@ func TestToolCacheRechecksShellWithoutTurnChange(t *testing.T) {
 		}
 	}
 }
+
+func TestPersonalExecutionMessagesAndRecordedInputs(t *testing.T) {
+	h := lookupLibrary(t)
+	a := executionAgent("codex")
+	a.Pid = 77
+	root, _ := mockToolRelay(t, h, a)
+	dir := filepath.Join(root, "sessions", "2026", "01", "01")
+	const log = `{"timestamp":"2026-01-01T00:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"请检查构建状态"}]}}
+{"timestamp":"2026-01-01T00:00:01Z","type":"response_item","payload":{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"已检查 send_keys 链路并验证通过，TOKEN=PRIVATE"}]}}`
+	if err := os.WriteFile(filepath.Join(dir, "rollout-now-"+executionSID+".jsonl"), []byte(log), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h.recordedInputs.record(a.AgentId, int(a.Pid), a.CreatedMs, "继续推送远端")
+
+	call := personalTestAPI(t, h)
+	var out executionSnapshot
+	raw := call("execution?id=ykmac-mini%2Ft32&replies=1", nil, 200, &out)
+	if strings.Contains(raw, "PRIVATE") || len(out.Messages) != 3 {
+		t.Fatalf("unexpected messages: %+v (%s)", out.Messages, raw)
+	}
+	if out.Messages[0].Role != "user" || out.Messages[0].Text != "请检查构建状态" ||
+		out.Messages[1].Role != "assistant" || !strings.Contains(out.Messages[1].Text, "send_keys") ||
+		!strings.Contains(out.Messages[1].Text, "•••") ||
+		out.Messages[2].Role != "user" || out.Messages[2].Text != "继续推送远端" {
+		t.Fatalf("unexpected message sequence: %+v", out.Messages)
+	}
+	if rawNoReplies := call("execution?id=ykmac-mini%2Ft32", nil, 200, nil); strings.Contains(rawNoReplies, "请检查构建状态") || strings.Contains(rawNoReplies, "继续推送远端") {
+		t.Fatalf("messages leaked without replies=1: %s", rawNoReplies)
+	}
+}

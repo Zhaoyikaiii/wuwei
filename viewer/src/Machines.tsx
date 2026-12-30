@@ -74,7 +74,7 @@ export function MachineList({herdr, mcp, inbox, sessions, startSession, configur
             <code>MCP {port || '—'}</code><Icon name="settings" />
           </button> : <code title={address}>MCP {port || '—'}</code>)}
       </div>
-      {!isServer && m && <DeviceDetails machine={m} target={target} online={active}>
+      {!isServer && m && <DeviceDetails machine={m} target={target} online={active} upgradeStatus={offer?.status}>
         {active && m.can_manage && !!m.connected_ms && <div className="device-actions">
           <button type="button" className="text-button" onClick={() => setService({machine:m, restart:false})}>{tr('诊断与日志')}</button>
           {!m.collect_only && <button type="button" className="text-button" disabled={busy} onClick={() => setService({machine:m, restart:true})}>{tr('重启 hostd')}</button>}

@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
+import {useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode} from 'react'
 import {useQuery} from '@tanstack/react-query'
 import {agentApi, errorText, inboxSnapshot, permissionSnapshot, readStorage, readVaultNote} from '../api'
 import {displayIdentity, isLiveTerminal, terminalName} from '../agentLabels'
@@ -21,15 +21,26 @@ import {agentKey, sessionBadge} from './agentFeed'
 import {AgentSpotlight} from './AgentPortrait'
 import {useDismissedSessions} from './dismissedSessions'
 import {SessionCompare} from './SessionCompare'
+import {SessionChanges} from './SessionChanges'
+import {
+  applyCliCommand,
+  buildCliCommandEntries,
+  detectCliTrigger,
+  normalizeCliProvider,
+  SessionCommandMenu,
+  type CliCommandEntry,
+} from './SessionCommands'
 import {SessionHandoff} from './SessionHandoff'
+import {extractRunningTasks, extractSessionPlan, SessionBackgroundTasks, SessionSteps} from './SessionSteps'
 import {rankPeerSessions} from './sessionHandoffModel'
+import {extractSessionChanges} from '../sessionChanges'
 import {SessionWorkspace} from './SessionWorkspace'
 import type {ProjectSpace} from './ProjectSessions'
 import {useSessionDraft} from '../WorkspaceDrafts'
 import {Composer, TerminalKeys, DecisionInbox, DropdownMenu, IconButton, PathLabel} from '../ui'
 import {useFollowOutput} from '../useFollowOutput'
 
-type SplitTab = 'none' | 'terminal' | 'context' | 'compare' | 'handoff'
+type SplitTab = 'none' | 'terminal' | 'changes' | 'context' | 'compare' | 'handoff'
 
 export interface SessionInspectorProps {
   row: InboxRow
@@ -91,6 +102,9 @@ export function SessionInspector({
   )
   const [comparePeerKey, setComparePeerKey] = useState<string>()
   const [tracesCollapsed, setTracesCollapsed] = useState(false)
+  const [cmdPicker, setCmdPicker] = useState<'slash' | 'skill' | null>(null)
+  const [cmdDismissed, setCmdDismissed] = useState(false)
+  const [cmdIndex, setCmdIndex] = useState(0)
   const [ended, setEnded] = useState(false)
   const messageField = useRef<HTMLTextAreaElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -127,28 +141,67 @@ export function SessionInspector({
   const prompt = permission ? (row.message || data?.detail || '') : ''
 
   const showActiveCalls = live && !ended && !offline && !exec.isError && (working || state === 'live')
-  const {parts, activeId} = useMemo(() => {
-    const titles = new Set((data?.replies ?? []).map(reply => reply.text.trim()))
-    if (prompt) titles.add(prompt.trim())
-    const rows = (data?.events ?? []).filter(e => e.kind !== 'status' || !e.title || !titles.has(e.title.trim()))
-    return consoleParts(rows, data?.tools ?? [], showActiveCalls, data?.agent.provider)
-  }, [data?.events, data?.tools, data?.replies, data?.agent.provider, prompt, showActiveCalls])
+  const assistantTexts = useMemo(() => {
+    const list: string[] = []
+    for (const r of data?.replies ?? []) {
+      if (r.text.trim()) list.push(r.text.trim())
+    }
+    for (const m of data?.messages ?? []) {
+      if (m.role === 'assistant' && m.text.trim()) list.push(m.text.trim())
+    }
+    return list
+  }, [data?.replies, data?.messages])
+
+  const {parts, activeId, statusSummaries} = useMemo(() => {
+    const plain = (s: string) => s.replace(/[`*_~#>]+/g, '').replace(/\s+/g, ' ').trim()
+    const knownReplies = assistantTexts.map(plain)
+    const matchesReply = (title: string) => {
+      const norm = plain(title)
+      if (!norm) return false
+      return knownReplies.some(text => text === norm || text.startsWith(norm.slice(0, Math.min(norm.length, 28))))
+    }
+    const promptTrim = prompt.trim()
+    const promoted: {at: number; text: string; summary: true}[] = []
+    const rows = (data?.events ?? []).filter(e => {
+      if (e.kind !== 'status' || !e.title) return true
+      const trimmed = e.title.trim()
+      if ((promptTrim && trimmed === promptTrim) || matchesReply(trimmed)) return false
+      if (!assistantTexts.length && e.state === 'done' && !bareStatus(trimmed)) {
+        if (!promoted.some(p => p.text === trimmed)) {
+          promoted.push({at: e.at, text: trimmed, summary: true})
+        }
+        return false
+      }
+      return true
+    })
+    return {...consoleParts(rows, data?.tools ?? [], showActiveCalls, data?.agent.provider), statusSummaries: promoted}
+  }, [data?.events, data?.tools, data?.agent.provider, assistantTexts, prompt, showActiveCalls])
 
   const timeline = useMemo(
-    () => buildTimeline(sent, parts, data?.replies),
-    [sent, parts, data?.replies],
+    () => buildTimeline(sent, parts, data?.replies, data?.messages, statusSummaries),
+    [sent, parts, data?.replies, data?.messages, statusSummaries],
   )
+  const fileChanges = useMemo(() => extractSessionChanges(data?.tools, t.cwd), [data?.tools, t.cwd])
+  const sessionPlan = useMemo(() => extractSessionPlan(data?.tools), [data?.tools])
+  const runningTasks = useMemo(() => extractRunningTasks(data?.tools, showActiveCalls), [data?.tools, showActiveCalls])
+  const openVaultNote = useMemo(
+    () => space ? (path: string) => space.enter(space.walk.group.id, path) : undefined,
+    [space],
+  )
+  const hasDialogue = timeline.some(item => item.kind === 'user' || item.kind === 'assistant')
 
   const step = data?.detail || (waiting ? row.message : '')
   const detail = !bareStatus(step) && step !== prompt &&
-    !(data?.replies ?? []).some(r => r.text.trim() === step?.trim()) &&
+    !assistantTexts.some(text => text === step?.trim()) &&
+    !(data?.messages ?? []).some(m => m.text.trim() === step?.trim()) &&
     !(data?.events ?? []).some(e => e.title === step)
     ? step
     : ''
   const fallbackMessage = row.message &&
     row.message !== prompt &&
     row.message !== detail &&
-    !(data?.replies ?? []).some(r => r.text.trim() === row.message?.trim())
+    !assistantTexts.some(text => text === row.message?.trim()) &&
+    !(data?.messages ?? []).some(m => m.text.trim() === row.message?.trim())
     ? row.message
     : ''
   const toolsIssue = toolsNotice(data?.tools_issue)
@@ -230,7 +283,7 @@ export function SessionInspector({
     () => inbox ? rankPeerSessions(row, inbox.rows.filter(r => activeSession(r) && !dismissed.has(inboxKey(r.terminal))), r => inboxKey(r.terminal)) : [],
     [inbox, row, dismissed],
   )
-  const latestReply = data?.replies?.at(-1)?.text || fallbackMessage
+  const latestReply = assistantTexts.at(-1) || statusSummaries.at(-1)?.text || fallbackMessage
   const taskPath = projects?.taskPaths?.get(row)
   const pendingCount = Number(permission) + Number(!!workflow?.approval)
   const contextCount = Number(!!taskPath) + Number(!!t.cwd) + Number(!!workflow)
@@ -238,6 +291,75 @@ export function SessionInspector({
     ? Math.round(progress)
     : undefined
   const modelLabel = usage?.model || data?.agent.provider || t.agent || 'Agent'
+  const cliProvider = normalizeCliProvider(data?.agent.provider || t.agent || t.program)
+  const skillMachine = t.machine && t.machine !== 'local' ? t.machine : ''
+  const skillCatalog = useQuery({
+    queryKey: ['session-skills', skillMachine || 'local'],
+    enabled: live && !offline && !ended && isAgentSession,
+    staleTime: 60_000,
+    retry: false,
+    queryFn: () => agentApi.capabilityCatalog('skill', skillMachine),
+  })
+  const providerSkills = useMemo(() => {
+    const map = skillCatalog.data
+    if (!map) return []
+    if (cliProvider && map[cliProvider]?.skills?.length) return map[cliProvider].skills
+    if (!cliProvider) {
+      return [...new Set(Object.values(map).flatMap(entry => entry.skills ?? []))]
+    }
+    return []
+  }, [skillCatalog.data, cliProvider])
+  const cliTrigger = useMemo(() => (cmdDismissed ? null : detectCliTrigger(input)), [input, cmdDismissed])
+  const activeCmdMode = cmdPicker ?? cliTrigger?.mode ?? null
+  const cmdItems = useMemo(
+    () => activeCmdMode ? buildCliCommandEntries(cliProvider, providerSkills, activeCmdMode, cmdPicker ? '' : cliTrigger?.query ?? '') : [],
+    [activeCmdMode, cliProvider, providerSkills, cmdPicker, cliTrigger?.query],
+  )
+  const safeCmdIndex = cmdItems.length ? Math.min(cmdIndex, cmdItems.length - 1) : 0
+  const showCmdMenu = !!activeCmdMode && isAgentSession && live && !ended && !permission && !workflow?.approval
+
+  function chooseCliCommand(entry: CliCommandEntry) {
+    const next = applyCliCommand(input, entry, cmdPicker ? null : cliTrigger)
+    updateDraft({text: next})
+    setCmdPicker(null)
+    setCmdDismissed(true)
+    setCmdIndex(0)
+    requestAnimationFrame(() => {
+      const el = messageField.current
+      if (!el) return
+      el.focus({preventScroll: true})
+      el.setSelectionRange(next.length, next.length)
+    })
+  }
+
+  function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (!showCmdMenu) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setCmdPicker(null)
+      setCmdDismissed(true)
+      return
+    }
+    if (!cmdItems.length) return
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      setCmdIndex((safeCmdIndex + 1) % cmdItems.length)
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      setCmdIndex((safeCmdIndex - 1 + cmdItems.length) % cmdItems.length)
+    } else if ((event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) || event.key === 'Tab') {
+      event.preventDefault()
+      chooseCliCommand(cmdItems[safeCmdIndex])
+    }
+  }
+  const speakerLabel = (() => {
+    const p = (data?.agent.provider || t.agent || '').toLowerCase()
+    if (p === 'agy') return 'agy'
+    if (p === 'codex') return 'Codex'
+    if (p === 'claude') return 'Claude'
+    if (p === 'gemini') return 'Gemini'
+    return 'Agent'
+  })()
   const shellOnlyCenter = !isAgentSession && canShowTerminal && splitTab === 'none'
   const toggleSplit = (next: Exclude<SplitTab, 'none'>) => setSplitTab(cur => cur === next ? 'none' : next)
 
@@ -359,13 +481,26 @@ export function SessionInspector({
                 : <ConsoleActivity key={item.id} parts={item.parts} activeId={activeId} terminal={() => setSplitTab('terminal')}
                   retry={snapshot && isAgentSession && !waiting && !working && !workflow?.approval && !sending ? text => send({text}) : undefined}/>)
               : <article key={item.id} data-role={item.kind}>
-                {item.kind === 'user' ? <div className="si-user" title={activityTime(item.at)}>
-                  {item.text}
-                  {item.pending && <span className="si-pending-tag">{tr('发送中…')}</span>}
-                </div> : <ConsoleMarkdown text={item.text}/>}
+                <header className="si-msg-head">
+                  <span className="si-msg-role">{item.kind === 'user' ? tr('你') : item.summary ? tr('Agent 摘要') : speakerLabel}</span>
+                  <time className="ui-meta" title={new Date(item.at).toLocaleString()}>{activityTime(item.at).slice(0, 5)}</time>
+                  {item.kind === 'user' && item.pending && <span className="si-pending-tag">{tr('发送中…')}</span>}
+                </header>
+                {item.kind === 'user'
+                  ? <div className="si-user">{item.text}</div>
+                  : <div className="si-assistant"><ConsoleMarkdown text={item.text} vaultRoot={board.walk.root} cwd={t.cwd} onOpenNote={openVaultNote}/></div>}
               </article>)}
-            {fallbackMessage && !data?.replies?.length && <ConsoleMarkdown text={fallbackMessage}/>}
-            {detail && <ConsoleMarkdown text={displayIdentity(detail)}/>}
+            {fileChanges.length > 0 && <SessionChanges mode="inline" changes={fileChanges}
+              vaultRoot={board.walk.root} cwd={t.cwd} onOpenNote={openVaultNote}
+              onOpenSplit={() => setSplitTab('changes')}/>}
+            {fallbackMessage && !hasDialogue && <div className="si-topic-note">
+              <span className="si-topic-label">{tr('会话主题')}</span>
+              <ConsoleMarkdown text={fallbackMessage} vaultRoot={board.walk.root} cwd={t.cwd} onOpenNote={openVaultNote}/>
+            </div>}
+            {detail && (!hasDialogue || waiting) && <div className="si-topic-note">
+              <span className="si-topic-label">{tr('当前状态')}</span>
+              <ConsoleMarkdown text={displayIdentity(detail)} vaultRoot={board.walk.root} cwd={t.cwd} onOpenNote={openVaultNote}/>
+            </div>}
             {!offline && toolsIssue && <p>{toolsIssue}</p>}
             {!hasTimelineContent && <p>{offline ? tr('离线') : exec.isPending ? tr('正在读取执行状态…') : tr('等待第一条消息')}</p>}
             {ended && <p role="status">{tr('终端已断开')}</p>}
@@ -374,6 +509,8 @@ export function SessionInspector({
         </div>}
 
         <div className="si-bottom" ref={bottomRef}>
+          {sessionPlan && <SessionSteps plan={sessionPlan} live={running}/>}
+          {runningTasks.length > 0 && <SessionBackgroundTasks tasks={runningTasks} onInspect={canShowTerminal ? () => setSplitTab('terminal') : undefined}/>}
           {workflow?.approval}
           {mismatch && <span role="alert">{tr('终端已变化，请刷新后重试')}</span>}
           {exec.isError && live && !offline && <button type="button" className="si-retry-btn" onClick={() => void exec.refetch()}>{tr('无法刷新会话状态')} · {tr('重试')}</button>}
@@ -382,17 +519,41 @@ export function SessionInspector({
           {permission && !verified && <span role="status">{tr('授权请求尚未核实，请刷新后重试。')}</span>}
           {!offline && receipt?.error && <span role="alert">{receipt.text}</span>}
           {live && !ended && !(shellOnlyCenter && canAttach) && <>
-            <Composer ref={messageField} className="si-compose"
-              aria-label={tr('输入消息')} sendLabel={tr('发送')} value={input} pending={sending} images={images}
-              onImages={images?.length || (isAgentSession && !shellOnlyCenter && !permission && !waiting) ? images => updateDraft({images}) : undefined}
-              placeholder={shellOnlyCenter ? tr('输入命令') : tr('给 Agent 发消息')}
-              blocked={!!workflow?.approval || permission || !snapshot || (!!images?.length && (waiting || shellOnlyCenter))}
-              onEdit={text => updateDraft({text})} onSend={submitText}
-              tools={camera => <TerminalKeys camera={camera} locked={!snapshot || sending} blocked={!snapshot || sending || !!workflow?.approval} send={key => void send({keys: [key]})} />}/>
+            <div className="si-compose-wrap">
+              {showCmdMenu && activeCmdMode && <SessionCommandMenu
+                items={cmdItems}
+                selectedIndex={safeCmdIndex}
+                mode={activeCmdMode}
+                loading={skillCatalog.isPending}
+                onHover={setCmdIndex}
+                onSelect={chooseCliCommand}
+              />}
+              <Composer ref={messageField} className="si-compose"
+                aria-label={tr('输入消息')} sendLabel={tr('发送')} value={input} pending={sending} images={images}
+                onImages={images?.length || (isAgentSession && !shellOnlyCenter && !permission && !waiting) ? images => updateDraft({images}) : undefined}
+                placeholder={shellOnlyCenter ? tr('输入命令') : tr('给 Agent 发消息')}
+                blocked={!!workflow?.approval || permission || !snapshot || (!!images?.length && (waiting || shellOnlyCenter))}
+                onEdit={text => { setCmdDismissed(false); setCmdPicker(null); setCmdIndex(0); updateDraft({text}) }}
+                onKeyDown={handleComposerKeyDown}
+                onSend={submitText}
+                tools={camera => <TerminalKeys camera={camera} locked={!snapshot || sending} blocked={!snapshot || sending || !!workflow?.approval} send={key => void send({keys: [key]})} />}/>
+            </div>
             <div className="si-composer-bar">
               <div className="si-composer-tools">
+                {isAgentSession && !shellOnlyCenter && <button type="button" className="ui-meta"
+                  data-active={activeCmdMode === 'slash' || undefined}
+                  title={tr('常用指令')} aria-label={tr('常用指令')}
+                  onClick={() => { setCmdDismissed(false); setCmdIndex(0); setCmdPicker(cur => cur === 'slash' ? null : 'slash') }}>/</button>}
+                {isAgentSession && !shellOnlyCenter && <button type="button"
+                  data-active={activeCmdMode === 'skill' || undefined}
+                  title={tr('可用 Skill')}
+                  onClick={() => { setCmdDismissed(false); setCmdIndex(0); setCmdPicker(cur => cur === 'skill' ? null : 'skill') }}>
+                  {providerSkills.length > 0 ? `Skill · ${providerSkills.length}` : 'Skill'}
+                </button>}
                 <button type="button" data-active={splitTab === 'terminal' || undefined} disabled={!canShowTerminal}
                   onClick={() => toggleSplit('terminal')}>{tr('终端')}</button>
+                {fileChanges.length > 0 && <button type="button" data-active={splitTab === 'changes' || undefined}
+                  onClick={() => toggleSplit('changes')}>{tr('变更')} · {fileChanges.length}</button>}
                 <button type="button" data-active={splitTab === 'context' || undefined}
                   onClick={() => toggleSplit('context')}>{tr('上下文')}</button>
                 {space && inbox && pick && peers.length > 0 && <button type="button" data-active={splitTab === 'compare' || undefined}
@@ -428,6 +589,8 @@ export function SessionInspector({
         <div className="si-split-tabs" role="tablist" aria-label={tr('检视分栏')}>
           <button type="button" role="tab" aria-selected={splitTab === 'terminal'} disabled={!canShowTerminal}
             onClick={() => setSplitTab('terminal')}>{tr('终端')}</button>
+          {fileChanges.length > 0 && <button type="button" role="tab" aria-selected={splitTab === 'changes'}
+            onClick={() => setSplitTab('changes')}>{tr('变更')}</button>}
           <button type="button" role="tab" aria-selected={splitTab === 'context'}
             onClick={() => setSplitTab('context')}>{tr('上下文')}</button>
           {space && inbox && pick && peers.length > 0 && <button type="button" role="tab" aria-selected={splitTab === 'compare'}
@@ -443,8 +606,10 @@ export function SessionInspector({
             {canShowTerminal ? (canAttach ? <AttachedTerminal row={row} root={board.walk.root}/> : <WatchTerminal row={row} end={end}/>)
               : <p className="si-split-empty">{tr('终端已断开')}</p>}
           </div>}
+          {splitTab === 'changes' && <SessionChanges mode="pane" changes={fileChanges}
+            vaultRoot={board.walk.root} cwd={t.cwd} onOpenNote={openVaultNote}/>}
           {splitTab === 'context' && <SessionContextPane root={board.walk.root} cwd={t.cwd} machine={machineLabel}
-            model={modelLabel} taskPath={taskPath} links={links}/>}
+            model={modelLabel} taskPath={taskPath} links={links} onOpenNote={openVaultNote}/>}
           {splitTab === 'compare' && space && inbox && pick && peers.length > 0 && <SessionCompare
             key={comparePeerKey || 'first'} root={board.walk.root} current={row}
             currentModel={usage?.model} currentProvider={data?.agent.provider || t.agent} currentStatus={status}
@@ -464,8 +629,8 @@ export function SessionInspector({
   </div>
 }
 
-function SessionContextPane({root, cwd, machine, model, taskPath, links}: {
-  root: string; cwd?: string; machine: string; model: string; taskPath?: string; links: ReactNode
+function SessionContextPane({root, cwd, machine, model, taskPath, links, onOpenNote}: {
+  root: string; cwd?: string; machine: string; model: string; taskPath?: string; links: ReactNode; onOpenNote?: (path: string) => void
 }) {
   const note = useQuery({
     queryKey: ['session-context-note', root, taskPath],
@@ -482,7 +647,7 @@ function SessionContextPane({root, cwd, machine, model, taskPath, links}: {
     </dl>
     <div className="si-context-links">{links}</div>
     {taskPath ? (note.isPending ? <p className="si-split-empty" role="status">{tr('正在读取…')}</p>
-      : note.data?.content ? <div className="si-context-doc"><ConsoleMarkdown text={note.data.content}/></div>
+      : note.data?.content ? <div className="si-context-doc"><ConsoleMarkdown text={note.data.content} vaultRoot={root} cwd={cwd} onOpenNote={onOpenNote}/></div>
       : <p className="si-split-empty">{tr('无法读取笔记')}</p>)
       : <p className="si-split-empty">{tr('未关联任务笔记')}</p>}
   </div>
@@ -562,9 +727,15 @@ const styles = `
 .si-scroll { overflow:auto; overscroll-behavior:contain }
 .si-log,.si-bottom { width:min(700px,100% - 40px); margin-inline:auto }
 .si-log { padding:28px 0 36px; gap:24px; user-select:text; font:var(--aui-text-base)/var(--aui-leading) var(--aui-font); overflow-wrap:anywhere }
-.si-log article[data-role=user] { max-width:78%; align-self:flex-end }
+.si-log article[data-role=user] { max-width:78%; align-self:flex-end; display:flex; flex-direction:column; align-items:flex-end; gap:5px }
+.si-log article[data-role=assistant] { align-self:stretch; display:flex; flex-direction:column; gap:6px; min-width:0 }
+.si-msg-head { display:flex; align-items:baseline; gap:8px; font-size:var(--aui-text-xs); color:var(--aui-muted); line-height:1.3 }
+.si-msg-role { font-weight:500; color:var(--aui-nav) }
 .si-user { white-space:pre-wrap; background:var(--ui-si-bubble); border-radius:var(--aui-radius-lg); padding:11px 16px; font-size:var(--aui-text-base); line-height:1.65; color:var(--aui-ink) }
-.si-pending-tag { display:block; margin-top:4px; font-size:var(--aui-text-xs); color:var(--aui-muted) }
+.si-assistant { color:var(--aui-ink); min-width:0 }
+.si-pending-tag { font-size:var(--aui-text-xs); color:var(--aui-muted) }
+.si-topic-note { display:flex; flex-direction:column; gap:4px; padding-inline-start:12px; border-inline-start:2px solid var(--ui-si-rail); color:var(--aui-muted); font-size:var(--aui-text-sm) }
+.si-topic-label { font-size:var(--aui-text-xs); font-weight:500; color:var(--aui-muted) }
 .si-log :is(h1,h2,h3,h4,h5,h6,b,strong) { font-size:var(--aui-text-base); font-weight:600 }
 .si-log :is(code,pre) { font-size:var(--aui-text-xs); overflow:auto; border:none }
 .si-log .console-activity { margin:0; border-inline-start:2px solid var(--ui-si-rail); padding-inline-start:14px }
@@ -574,11 +745,12 @@ const styles = `
 .si-jump { position:sticky; bottom:8px; align-self:center; padding:4px 12px; border-radius:var(--aui-radius); background:var(--aui-panel); color:var(--aui-ink); font-size:var(--aui-text-xs); box-shadow:var(--aui-shadow-paper) }
 
 /* Two-Layer Quiet Bottom Composer */
-.si-bottom { gap:10px; flex:none }
-.si-bottom:not(:empty) { padding:4px 0 16px; max-height:46%; overflow:auto }
+.si-bottom { position:relative; gap:10px; flex:none }
+.si-bottom:not(:empty) { padding:4px 0 16px; overflow:visible }
+.si-compose-wrap { position:relative; min-width:0 }
 .si-retry-btn { align-self:center; padding:4px 10px; border-radius:var(--aui-radius-sm); font-size:var(--aui-text-xs); color:var(--aui-muted) }
 .si-retry-btn:hover { background:var(--aui-row-hover); color:var(--aui-ink) }
-.si-compose { background:var(--ui-si-bubble); border-color:transparent; box-shadow:none }
+.si-compose { background:var(--ui-si-compose); border-color:transparent; box-shadow:none }
 .si-compose:focus-within { border-color:var(--aui-border-strong) }
 .si-compose .ui-compose-body { padding:12px 14px 10px }
 .si-compose .ui-compose-send { border-radius:var(--aui-radius-round) }

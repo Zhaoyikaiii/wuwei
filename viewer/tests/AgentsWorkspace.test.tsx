@@ -50,7 +50,7 @@ function makeRow(address: string, overrides: Partial<InboxRow> = {}): InboxRow {
 }
 
 let fresh: InboxRow[]
-function renderWorkspace(rows: InboxRow[], initialKey = '') {
+function renderWorkspace(rows: InboxRow[], initialKey = '', onEnter?: (group: string, path?: string) => void) {
   const board = {
     walk: {
       root: '/vault',
@@ -93,7 +93,7 @@ function renderWorkspace(rows: InboxRow[], initialKey = '') {
         return {data:[...rows,created]}
       })},
     } as unknown as ReturnType<typeof useHerdrInbox>
-    const space = {board,walk:board.walk,enter:vi.fn(),manage:vi.fn(),launch:vi.fn()}
+    const space = {board,walk:board.walk,enter:vi.fn((g: string, path?: string) => { onEnter?.(g, path) }),manage:vi.fn(),launch:vi.fn()}
     return <>
       <AgentList walk={board.walk} inbox={inbox} selected={selected} agents={agents} feed={feed} pick={pick}
         collapsed={false} onUsage={vi.fn()} onLog={vi.fn()}/>
@@ -358,4 +358,262 @@ test('SessionCompare drawer compares peer sessions and hands off directly from t
   expect(document.querySelector('.sc-drawer')).toBeNull()
   expect(document.querySelector('.sh-drawer')).toBeTruthy()
   expect(document.querySelector('.si-name strong')?.textContent).toBe('t2')
+})
+
+test('SessionInspector renders server user inputs and agent replies with distinct speaker roles and deduplicates sent messages', async () => {
+  const now = Date.now()
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.startsWith('/api/personal/execution')) {
+      return Response.json({
+        agent: {id: 'workspace/t1', machine: 'workspace', provider: 'agy', state: 'working'},
+        created_ms: 1000,
+        turn: 8,
+        observed_ms: now,
+        detail: '重构 pencil ade-project 设计方案',
+        events: [
+          {at: now - 4000, kind: 'status', state: 'done', title: '已推送远端仓库 origin/main', turn: 7},
+        ],
+        tools: [],
+        replies: [{at: now - 4000, text: '已推送远端仓库 origin/main'}],
+        messages: [
+          {at: now - 6000, role: 'user', text: '可以推送远端'},
+          {at: now - 4000, role: 'assistant', text: '已推送远端仓库 origin/main'},
+        ],
+      })
+    }
+    if (url === '/api/agent/herdr/keys') {
+      sentInputs.push(JSON.parse(String(init?.body)))
+      return Response.json({ok: true})
+    }
+    return Response.json({ok: true})
+  })
+  const row = makeRow('workspace/t1', {status: 'working', message: '重构 pencil ade-project 设计方案'})
+  await renderWorkspace([row], agentKey('/vault', row))
+  await act(async () => { await new Promise(r => setTimeout(r, 30)) })
+
+  const userArticles = [...document.querySelectorAll('.si-log article[data-role=user]')]
+  const assistantArticles = [...document.querySelectorAll('.si-log article[data-role=assistant]')]
+  expect(userArticles).toHaveLength(1)
+  expect(userArticles[0].querySelector('.si-msg-role')?.textContent).toBe('你')
+  expect(userArticles[0].querySelector('.si-user')?.textContent).toBe('可以推送远端')
+  expect(assistantArticles).toHaveLength(1)
+  expect(assistantArticles[0].querySelector('.si-msg-role')?.textContent).toBe('agy')
+  expect(assistantArticles[0].querySelector('.si-assistant')?.textContent).toContain('已推送远端仓库 origin/main')
+  // Duplicate status event and redundant session topic note should not pollute active dialogue.
+  expect(document.querySelector('.console-event')).toBeNull()
+  expect(document.querySelector('.si-topic-note')).toBeNull()
+
+  // Sending the same text again should not duplicate an already-synced server user message.
+  const textarea = document.querySelector<HTMLTextAreaElement>('.si-compose textarea')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, '可以推送远端')
+    textarea.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  await act(async () => {
+    textarea.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
+  })
+  await act(async () => { await new Promise(r => setTimeout(r, 20)) })
+  expect(document.querySelectorAll('.si-log article[data-role=user]')).toHaveLength(1)
+})
+
+test('SessionInspector promotes substantive done status summary when server replies are absent and labels fallback topic', async () => {
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.startsWith('/api/personal/execution')) {
+      return Response.json({
+        agent: {id: 'workspace/t1', machine: 'workspace', provider: 'agy', state: 'working'},
+        created_ms: 1000,
+        turn: 7,
+        observed_ms: 3000,
+        events: [
+          {at: 2000, kind: 'status', state: 'done', title: '已完成桌面端工作台调整并通过检查', turn: 7},
+        ],
+        tools: [],
+      })
+    }
+    return Response.json({ok: true})
+  })
+  const row = makeRow('workspace/t1', {status: 'working', message: '重构 pencil ade-project 设计方案'})
+  await renderWorkspace([row], agentKey('/vault', row))
+  await act(async () => { await new Promise(r => setTimeout(r, 30)) })
+
+  const assistantArticles = [...document.querySelectorAll('.si-log article[data-role=assistant]')]
+  expect(assistantArticles).toHaveLength(1)
+  expect(assistantArticles[0].querySelector('.si-msg-role')?.textContent).toBe('Agent 摘要')
+  expect(assistantArticles[0].textContent).toContain('已完成桌面端工作台调整并通过检查')
+  expect(document.querySelector('.console-event')).toBeNull()
+})
+
+test('SessionInspector renders clickable vault, Zed, and external links plus inline git file diffs', async () => {
+  const now = Date.now()
+  let openedNote = ''
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.startsWith('/api/personal/execution')) {
+      return Response.json({
+        agent: {id: 'workspace/t1', machine: 'workspace', provider: 'agy', state: 'done'},
+        created_ms: 1000,
+        turn: 2,
+        observed_ms: now,
+        events: [],
+        tools: [{
+          call_id: 'e1',
+          name: 'edit_file',
+          state: 'completed',
+          started_ms: now - 3000,
+          completed_ms: now - 2500,
+          args: JSON.stringify({
+            Path: '/data/workspace/wuwei/viewer/src/shell/SessionInspector.tsx',
+            Target: 'const oldLine = 1\n',
+            Replacement: 'const newLine = 2\nconst extraLine = 3\n',
+          }),
+        }],
+        messages: [
+          {at: now - 4000, role: 'user', text: '把改动和链接都接上'},
+          {
+            at: now - 1000,
+            role: 'assistant',
+            text: '已更新 [SessionInspector.tsx](file:///data/workspace/wuwei/viewer/src/shell/SessionInspector.tsx#L42) 与 [[projects/personal/leaf/notes/spec|设计笔记]]，参考 [Panelo](https://www.paneloui.com/components)。',
+          },
+        ],
+      })
+    }
+    if (url.startsWith('/api/agent/capabilities')) {
+      return Response.json({codex: {servers: [], skills: []}, agy: {servers: [], skills: []}})
+    }
+    return Response.json({ok: true})
+  })
+  const row = makeRow('workspace/t1', {status: 'done', terminal: {address: 'workspace/t1', machine: 'workspace', state: 'live', cwd: '/data/workspace/wuwei'}})
+  await renderWorkspace([row], agentKey('/vault', row), (_g, path) => { if (path) openedNote = path })
+  await act(async () => { await new Promise(r => setTimeout(r, 30)) })
+
+  const zedLink = document.querySelector<HTMLAnchorElement>('a[data-link-kind="zed"]')!
+  const vaultLink = document.querySelector<HTMLAnchorElement>('a[data-link-kind="vault"]')!
+  const extLink = document.querySelector<HTMLAnchorElement>('a[data-link-kind="external"]')!
+  expect(zedLink.getAttribute('href')).toBe('zed://file/data/workspace/wuwei/viewer/src/shell/SessionInspector.tsx:42')
+  expect(zedLink.dataset.linkTag).toBe('Zed')
+  expect(vaultLink.dataset.linkTag).toBe('笔记')
+  expect(extLink.dataset.linkTag).toBe('↗')
+
+  await act(async () => { vaultLink.click() })
+  expect(openedNote).toBe('projects/personal/leaf/notes/spec.md')
+
+  const changes = document.querySelector('.si-changes')!
+  expect(changes.textContent).toContain('变更 1 个文件')
+  expect(changes.textContent).toContain('+2')
+  expect(changes.textContent).toContain('-1')
+  const fileToggle = changes.querySelector<HTMLButtonElement>('.si-change-file')!
+  await act(async () => { fileToggle.click() })
+  expect(changes.querySelector('.sc-diff-line[data-kind="del"]')?.textContent).toContain('const oldLine = 1')
+  expect(changes.querySelector('.sc-diff-line[data-kind="add"]')?.textContent).toContain('const newLine = 2')
+})
+
+test('SessionInspector shows Codex slash commands and machine skills popover via typing and toolbar', async () => {
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.startsWith('/api/personal/execution')) {
+      return Response.json({
+        agent: {id: 'workspace/t1', machine: 'workspace', provider: 'codex', state: 'idle'},
+        created_ms: 1000,
+        turn: 1,
+        observed_ms: 2000,
+        events: [],
+        tools: [],
+      })
+    }
+    if (url.startsWith('/api/agent/capabilities')) {
+      return Response.json({
+        codex: {servers: [], skills: ['boss-crawler', 'site-design']},
+        claude: {servers: [], skills: ['other-claude-skill']},
+      })
+    }
+    return Response.json({ok: true})
+  })
+  const row = makeRow('workspace/t1', {status: 'idle', terminal: {address: 'workspace/t1', machine: 'workspace', state: 'live', program: 'codex', agent: 'codex'}})
+  await renderWorkspace([row], agentKey('/vault', row))
+  await act(async () => { await new Promise(r => setTimeout(r, 30)) })
+
+  const skillBtn = [...document.querySelectorAll<HTMLButtonElement>('.si-composer-tools button')].find(b => b.textContent?.includes('Skill'))!
+  expect(skillBtn.textContent).toBe('Skill · 2')
+
+  const textarea = document.querySelector<HTMLTextAreaElement>('.si-compose textarea')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, '/com')
+    textarea.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  const menu = document.querySelector('.si-cmd-menu')!
+  expect(menu).toBeTruthy()
+  expect(menu.textContent).toContain('/compact')
+
+  await act(async () => {
+    textarea.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
+  })
+  expect(textarea.value).toBe('/compact ')
+  expect(sentInputs).toHaveLength(0)
+
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, '$boss')
+    textarea.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  const skillMenu = document.querySelector('.si-cmd-menu')!
+  expect(skillMenu.textContent).toContain('$boss-crawler')
+  expect(skillMenu.textContent).not.toContain('other-claude-skill')
+})
+
+test('SessionInspector renders live step checklist with statuses from update_steps tool calls', async () => {
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.startsWith('/api/personal/execution')) {
+      return Response.json({
+        agent: {id: 'workspace/t1', machine: 'workspace', provider: 'agy', state: 'working'},
+        created_ms: 1000,
+        turn: 8,
+        observed_ms: 3000,
+        events: [],
+        tools: [{
+          call_id: 'step-1',
+          name: 'update_steps',
+          state: 'completed',
+          started_ms: 2000,
+          completed_ms: 2100,
+          args: JSON.stringify({
+            steps: JSON.stringify([
+              {title: 'Project opt-in dialogue turns', status: 'done'},
+              {title: 'Run full test suite', status: 'in_progress'},
+              {title: 'Capture UI screenshots', status: 'pending'},
+            ]),
+          }),
+        }, {
+          call_id: 'bg-1',
+          name: 'run_command',
+          state: 'started',
+          started_ms: 2200,
+          summary: 'npm --prefix viewer run test:browser',
+          output: 'Tool is running as a background task with task id: conv/task-1010',
+        }],
+      })
+    }
+    if (url.startsWith('/api/agent/capabilities')) return Response.json({})
+    return Response.json({ok: true})
+  })
+  const row = makeRow('workspace/t1', {status: 'working', terminal: {address: 'workspace/t1', machine: 'workspace', state: 'live', program: 'agy', agent: 'agy'}})
+  await renderWorkspace([row], agentKey('/vault', row))
+  await act(async () => { await new Promise(r => setTimeout(r, 30)) })
+
+  const steps = document.querySelector('.si-steps')!
+  expect(steps).toBeTruthy()
+  expect(steps.querySelector('.si-steps-count')?.textContent).toBe('1/3')
+  expect(steps.querySelectorAll('.si-step-row')).toHaveLength(3)
+  expect(steps.querySelector('.si-step-row[data-status="done"]')?.textContent).toContain('Project opt-in dialogue turns')
+  expect(steps.querySelector('.si-step-row[data-status="in_progress"]')?.textContent).toContain('Run full test suite')
+  expect(steps.querySelector('.si-step-row[data-status="in_progress"]')?.textContent).toContain('进行中')
+  expect(steps.querySelector('.si-step-row[data-status="pending"]')?.textContent).toContain('Capture UI screenshots')
+  // Tool row summary also surfaces the step progress instead of bare "3 steps"
+  expect(document.querySelector('.console-summary')?.textContent).toContain('1/3 · Run full test suite')
+  // Live running background task row is shown right above the composer
+  const bg = document.querySelector('.si-bg-tasks')!
+  expect(bg).toBeTruthy()
+  expect(bg.textContent).toContain('npm --prefix viewer run test:browser')
+  expect(bg.textContent).toContain('运行中')
 })

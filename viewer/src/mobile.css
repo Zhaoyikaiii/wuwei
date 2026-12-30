@@ -1230,6 +1230,20 @@
   text-underline-offset: 3px;
 }
 
+.console-markdown a[data-link-tag]::after {
+  content: attr(data-link-tag);
+  display: inline-block;
+  margin-inline-start: 4px;
+  font: 500 11px / 1 var(--font-mono);
+  vertical-align: 1px;
+  color: var(--aui-muted);
+  text-decoration: none;
+}
+
+.console-markdown a[data-link-kind="vault"]::after {
+  color: var(--aui-nav);
+}
+
 .console-markdown table {
   display: block;
   overflow: auto;

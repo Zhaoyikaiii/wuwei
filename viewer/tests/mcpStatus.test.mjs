@@ -76,6 +76,6 @@ test('machine totals include unbound terminals without counting exited terminals
 })
 
 test('hostd comparisons ignore the Herdr version and count unreported versions separately', () => {
-  const clients = [{version:'0.1.0'}, {hostd_version:'0.1.0'}, {hostd_version:'0.1.0-rc.1'}]
-  assert.deepEqual(versionCounts(clients, '0.1.0'), {matched:1, different:1, unknown:1})
+  const clients = [{version:'0.1.0'}, {hostd_version:'0.1.0'}, {hostd_version:'0.1.0+feedback.1'}, {hostd_version:'0.1.0-rc.1'}]
+  assert.deepEqual(versionCounts(clients, '0.1.0'), {matched:2, different:1, unknown:1})
 })

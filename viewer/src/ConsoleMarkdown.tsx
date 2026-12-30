@@ -1,7 +1,8 @@
 import DOMPurify from 'dompurify'
 import highlight from 'highlight.js/lib/common'
 import {Marked} from 'marked'
-import {memo, useMemo} from 'react'
+import {memo, useMemo, type MouseEvent} from 'react'
+import {tr} from './i18n'
 import {lex} from './markdown'
 
 function escape(text: string) {
@@ -14,36 +15,161 @@ function highlighted(text: string, language: string) {
   return highlight.highlight(text, {language: lang, ignoreIllegals: true}).value
 }
 
-// Keep this renderer local. Activity can contain untrusted HTML and remote
-// media, and should never resolve note embeds or run interactive diagrams.
-const markdown = new Marked({
-  extensions: ['wiki', 'formula'].map(name => ({name, renderer: token => escape(token.raw)})),
-  renderer: {
-    html: token => escape(token.raw),
-    image: token => escape(token.text),
-    paragraph({raw, tokens}) {
-      return '<p>' + (raw.match(/^ +/)?.[0] ?? '') + this.parser.parseInline(tokens) + '</p>'
-    },
-    link({href, tokens, autolink}) {
-      const label = this.parser.parseInline(tokens)
-      if (!/^https?:\/\//i.test(href)) return label
-      // GFM bare URLs can absorb the rest of a Chinese sentence.
-      const end = autolink ? href.search(/[，。；！？、）]/) : -1
-      const url = end < 0 ? href : href.slice(0, end)
-      return '<a href="' + escape(url) + '" target="_blank" rel="noopener noreferrer">' +
-        (end < 0 ? label : escape(url)) + '</a>' + (end < 0 ? '' : escape(href.slice(end)))
-    },
-    code: ({text, lang}) => '<pre><code class="hljs">' + highlighted(text, lang ?? '') + '</code></pre>',
-  },
-})
+function normalizeSlash(path: string) {
+  return path.replaceAll('\\', '/').replace(/\/+$/, '')
+}
 
-export const ConsoleMarkdown = memo(function ConsoleMarkdown({text}: {text: string}) {
-  const html = DOMPurify.sanitize(markdown.parser(lex(text)), {
+function safeFilePath(path: string) {
+  if (!path || /[\0\r\n"<>`]/.test(path)) return ''
+  return path
+}
+
+function parseLineSuffix(raw: string): {path: string; line?: string} {
+  const hash = raw.match(/#L(\d+)(?:-L?\d+)?$/i)
+  if (hash) return {path: raw.slice(0, hash.index), line: hash[1]}
+  const colon = raw.match(/:(\d+)(?::\d+)?$/)
+  if (colon && !/^[A-Za-z]:\d+$/.test(raw)) return {path: raw.slice(0, colon.index), line: colon[1]}
+  return {path: raw}
+}
+
+export function zedFileHref(absPath: string, line?: string) {
+  const clean = safeFilePath(normalizeSlash(absPath))
+  if (!clean || !/^(\/|[A-Za-z]:\/)/.test(clean)) return ''
+  const encoded = clean.split('/').map((seg, i) => (i === 0 && /^[A-Za-z]:$/.test(seg) ? seg : encodeURIComponent(seg))).join('/')
+  const prefix = encoded.startsWith('/') ? encoded : '/' + encoded
+  return `zed://file${prefix}${line ? ':' + line : ''}`
+}
+
+export function classifyConsoleLink(href: string, opts: {vaultRoot?: string; cwd?: string; canOpenNote?: boolean}) {
+  const raw = href.trim()
+  if (!raw || /^(?:javascript|vbscript|data):/i.test(raw)) return null
+  if (/^https?:\/\//i.test(raw)) {
+    return {kind: 'external' as const, href: raw, tag: '↗'}
+  }
+  if (/^zed:\/\/file\//i.test(raw)) {
+    const clean = safeFilePath(raw)
+    if (!clean) return null
+    return {kind: 'zed' as const, href: clean, tag: 'Zed', title: decodeURIComponent(clean.replace(/^zed:\/\/file/i, ''))}
+  }
+  if (/^file:\/\//i.test(raw)) {
+    let body = raw.replace(/^file:\/\//i, '')
+    try { body = decodeURIComponent(body) } catch { /* keep raw */ }
+    const {path: decodedPath, line} = parseLineSuffix(body)
+    let path = normalizeSlash(decodedPath)
+    if (/^\/[A-Za-z]:\//.test(path)) path = path.slice(1)
+    if (!safeFilePath(path)) return null
+    const vault = opts.vaultRoot ? normalizeSlash(opts.vaultRoot) : ''
+    if (opts.canOpenNote && vault && path.toLowerCase().startsWith(vault.toLowerCase() + '/') && /\.md$/i.test(path)) {
+      const rel = path.slice(vault.length + 1)
+      return {kind: 'vault' as const, href: '#wuwei-note', notePath: rel, tag: tr('笔记'), title: rel}
+    }
+    const zed = zedFileHref(path, line)
+    if (!zed) return null
+    return {kind: 'zed' as const, href: zed, tag: 'Zed', title: line ? `${path}:${line}` : path}
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) return null
+  const {path: relRaw, line} = parseLineSuffix(raw.replace(/^\.\//, ''))
+  const rel = safeFilePath(normalizeSlash(relRaw))
+  if (!rel || rel.startsWith('..') || rel.includes('/../')) return null
+  if (opts.canOpenNote && /\.md$/i.test(rel) && !opts.cwd) {
+    return {kind: 'vault' as const, href: '#wuwei-note', notePath: rel, tag: tr('笔记'), title: rel}
+  }
+  if (opts.canOpenNote && /\.md$/i.test(rel) && /^(?:projects|notes|daily|inbox|areas|resources|archive)\//i.test(rel)) {
+    return {kind: 'vault' as const, href: '#wuwei-note', notePath: rel, tag: tr('笔记'), title: rel}
+  }
+  if (opts.cwd) {
+    const abs = normalizeSlash(opts.cwd) + '/' + rel
+    const vault = opts.vaultRoot ? normalizeSlash(opts.vaultRoot) : ''
+    if (opts.canOpenNote && vault && abs.toLowerCase().startsWith(vault.toLowerCase() + '/') && /\.md$/i.test(abs)) {
+      const notePath = abs.slice(vault.length + 1)
+      return {kind: 'vault' as const, href: '#wuwei-note', notePath, tag: tr('笔记'), title: notePath}
+    }
+    const zed = zedFileHref(abs, line)
+    if (zed) return {kind: 'zed' as const, href: zed, tag: 'Zed', title: line ? `${abs}:${line}` : abs}
+  }
+  return null
+}
+
+function renderConsoleMarkdown(text: string, opts: {vaultRoot?: string; cwd?: string; canOpenNote?: boolean}) {
+  const noteTag = escape(tr('笔记'))
+  const parser = new Marked({
+    extensions: [
+      {
+        name: 'wiki',
+        renderer(token) {
+          if (!opts.canOpenNote) return escape(token.raw)
+          const inner = token.raw.slice(2, -2).trim()
+          if (!inner || /[\0\r\n"<>`]/.test(inner)) return escape(token.raw)
+          const [target, alias] = inner.split('|')
+          const clean = normalizeSlash(target.trim()).replace(/\.md$/i, '') + '.md'
+          if (!clean || clean.startsWith('..') || clean.includes('/../')) return escape(token.raw)
+          const label = escape((alias || target).trim())
+          return `<a href="#wuwei-note" class="cm-link" data-link-kind="vault" data-link-tag="${noteTag}" data-note-path="${escape(clean)}" title="${escape(clean)}">${label}</a>`
+        },
+      },
+      {name: 'formula', renderer: token => escape(token.raw)},
+    ],
+    renderer: {
+      html: token => escape(token.raw),
+      image: token => escape(token.text),
+      paragraph({raw, tokens}) {
+        return '<p>' + (raw.match(/^ +/)?.[0] ?? '') + this.parser.parseInline(tokens) + '</p>'
+      },
+      link({href, tokens, autolink}) {
+        const label = this.parser.parseInline(tokens)
+        if (/^https?:\/\//i.test(href)) {
+          // GFM bare URLs can absorb the rest of a Chinese sentence.
+          const end = autolink ? href.search(/[，。；！？、）]/) : -1
+          const url = end < 0 ? href : href.slice(0, end)
+          return '<a href="' + escape(url) + '" class="cm-link" data-link-kind="external" data-link-tag="↗" target="_blank" rel="noopener noreferrer">' +
+            (end < 0 ? label : escape(url)) + '</a>' + (end < 0 ? '' : escape(href.slice(end)))
+        }
+        if (autolink) return label
+        const typed = classifyConsoleLink(href, opts)
+        if (!typed) return label
+        if (typed.kind === 'vault' && typed.notePath) {
+          return `<a href="#wuwei-note" class="cm-link" data-link-kind="vault" data-link-tag="${escape(typed.tag)}" data-note-path="${escape(typed.notePath)}" title="${escape(typed.title)}">${label}</a>`
+        }
+        if (typed.kind === 'zed') {
+          return `<a href="${escape(typed.href)}" class="cm-link" data-link-kind="zed" data-link-tag="Zed" title="${escape(typed.title)}">${label}</a>`
+        }
+        return label
+      },
+      code: ({text, lang}) => '<pre><code class="hljs">' + highlighted(text, lang ?? '') + '</code></pre>',
+    },
+  })
+  return DOMPurify.sanitize(parser.parser(lex(text)), {
     ALLOWED_TAGS: ['p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 'blockquote', 'pre',
       'code', 'span', 'a', 'ol', 'ul', 'li', 'table', 'thead', 'tbody', 'tr', 'td', 'th'],
-    ALLOWED_ATTR: ['href', 'target', 'rel', 'class', 'start'],
+    ALLOWED_ATTR: ['href', 'target', 'rel', 'class', 'start', 'title', 'data-link-kind', 'data-link-tag', 'data-note-path'],
+    ALLOWED_URI_REGEXP: /^(?:(?:https?|zed):|[^a-z]|[a-z+.-]+(?:[^a-z+.-:]|$))/i,
   })
-  return <div className="console-markdown" dangerouslySetInnerHTML={{__html: html}} />
+}
+
+export const ConsoleMarkdown = memo(function ConsoleMarkdown({
+  text,
+  vaultRoot,
+  cwd,
+  onOpenNote,
+}: {
+  text: string
+  vaultRoot?: string
+  cwd?: string
+  onOpenNote?: (path: string) => void
+}) {
+  const html = useMemo(
+    () => renderConsoleMarkdown(text, {vaultRoot, cwd, canOpenNote: !!onOpenNote}),
+    [text, vaultRoot, cwd, onOpenNote],
+  )
+  function handleClick(e: MouseEvent<HTMLDivElement>) {
+    if (!onOpenNote) return
+    const target = (e.target as HTMLElement | null)?.closest<HTMLAnchorElement>('a[data-note-path]')
+    const path = target?.dataset.notePath
+    if (!path) return
+    e.preventDefault()
+    onOpenNote(path)
+  }
+  return <div className="console-markdown" onClick={handleClick} dangerouslySetInnerHTML={{__html: html}} />
 })
 
 function toolCode(text: string, language?: string) {

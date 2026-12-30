@@ -326,6 +326,7 @@ type libraryHost struct {
 	sessionActionMu   sync.Mutex
 	skillMu           sync.Mutex
 	executionTools    toolCache
+	recordedInputs    sessionInputStore
 	hostdHub          acp.WSHub
 	monitor           hostdMonitor
 	upgrades          upgradeJobs
@@ -1236,7 +1237,13 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 		Instance *acp.HerdrInboxInput `json:"instance"`
 	}) (any, error) {
 		if req.Instance != nil {
-			return okMap, m.SendInboxInput(ctx, req.Terminal, *req.Instance, req.Text, req.Keys)
+			if err := m.SendInboxInput(ctx, req.Terminal, *req.Instance, req.Text, req.Keys); err != nil {
+				return nil, err
+			}
+			if len(req.Keys) == 0 && strings.TrimSpace(req.Text) != "" {
+				h.recordedInputs.record(req.Terminal, req.Instance.PID, req.Instance.CreatedMS, req.Text)
+			}
+			return okMap, nil
 		}
 		if req.Text != "" {
 			return nil, errors.New("缺少终端身份")

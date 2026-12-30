@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -22,6 +23,7 @@ import (
 type executionSnapshot struct {
 	PID        uint32              `json:"pid,omitempty"`
 	Replies    []executionReply    `json:"replies,omitempty"`
+	Messages   []executionMessage  `json:"messages,omitempty"`
 	Controls   *sessionControls    `json:"controls,omitempty"`
 	Tools      []personal.ToolCall `json:"tools,omitempty"`
 	ToolsIssue string              `json:"tools_issue,omitempty"`
@@ -31,6 +33,12 @@ type executionSnapshot struct {
 
 type executionReply struct {
 	At   uint64 `json:"at"`
+	Text string `json:"text"`
+}
+
+type executionMessage struct {
+	At   uint64 `json:"at"`
+	Role string `json:"role"`
 	Text string `json:"text"`
 }
 
@@ -90,6 +98,8 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 	if replies {
 		out.PID = agent.GetPid()
 		out.Replies = assistantReplies(recent.GetEvents(), info)
+		out.Messages = conversationMessages(recent.GetEvents(), info)
+		out.Messages = mergeExecutionMessages(out.Messages, h.recordedInputs.list(info.ID, int(agent.GetPid()), info.Created), info.Created)
 	}
 	out.Controls = availableControls(ctx, agent)
 	shell := toolShell(info.Kind) && agent.State == "live" && agent.GetPid() != 0
@@ -105,7 +115,25 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 			if replies && out.Agent.Provider == "codex" && tools.Issue == "" {
 				out.Replies = mergeProgress(out.Replies, tools.Progress, info.Created)
 			}
+			if replies && tools.Issue == "" && len(tools.Messages) > 0 {
+				transcript := make([]executionMessage, 0, len(tools.Messages))
+				for _, m := range tools.Messages {
+					if m.Role != "user" && m.Role != "assistant" {
+						continue
+					}
+					transcript = append(transcript, executionMessage{At: m.At, Role: m.Role, Text: m.Text})
+				}
+				out.Messages = mergeExecutionMessages(transcript, out.Messages, info.Created)
+				out.Replies = mergeAssistantMessages(out.Replies, transcript, info.Created)
+			}
 		}
+	}
+	if replies && len(out.Replies) > 0 {
+		replyMsgs := make([]executionMessage, 0, len(out.Replies))
+		for _, r := range out.Replies {
+			replyMsgs = append(replyMsgs, executionMessage{At: r.At, Role: "assistant", Text: r.Text})
+		}
+		out.Messages = mergeExecutionMessages(out.Messages, replyMsgs, info.Created)
 	}
 	out.ObservedMS = time.Now().UnixMilli()
 	writeJSON(w, http.StatusOK, out)
@@ -158,6 +186,178 @@ func assistantReplies(events []*hostv2.HostEvent, agent agentSummary) []executio
 		replies[i].Text = clipPersonal(redactExecutionSecrets(replies[i].Text), 8192)
 	}
 	return replies
+}
+
+func conversationMessages(events []*hostv2.HostEvent, agent agentSummary) []executionMessage {
+	var messages []executionMessage
+	var turn, lastRole string
+	var partial bool
+	for _, event := range events {
+		msg := event.GetMessage()
+		role := msg.GetRole()
+		if (role != "assistant" && role != "user") || event.GetAgentId() != agent.ID || event.GetMachine() != agent.Machine ||
+			event.GetTimestampMs() < agent.Created || msg.Text == "" {
+			continue
+		}
+		if !partial || msg.TurnId != turn || role != lastRole {
+			messages = append(messages, executionMessage{At: event.TimestampMs, Role: role})
+		}
+		last := &messages[len(messages)-1]
+		if msg.Delta {
+			last.Text += msg.Text
+		} else {
+			last.Text = msg.Text
+		}
+		turn, lastRole, partial = msg.TurnId, role, !msg.Final
+	}
+	messages = messages[max(0, len(messages)-24):]
+	out := make([]executionMessage, 0, len(messages))
+	for _, m := range messages {
+		limit := 8192
+		if m.Role == "user" {
+			limit = 4096
+		}
+		text := clipPersonal(redactDialogueSecrets(m.Text), limit)
+		if text != "" && text != "•••" {
+			out = append(out, executionMessage{At: m.At, Role: m.Role, Text: text})
+		}
+	}
+	return out
+}
+
+func mergeExecutionMessages(primary, extra []executionMessage, created uint64) []executionMessage {
+	merged := make([]executionMessage, 0, len(primary)+len(extra))
+	add := func(m executionMessage) {
+		if m.Role != "user" && m.Role != "assistant" {
+			return
+		}
+		if m.At < created {
+			return
+		}
+		limit := 8192
+		window := uint64(10_000)
+		if m.Role == "user" {
+			limit = 4096
+			window = 180_000
+		}
+		text := clipPersonal(redactDialogueSecrets(strings.TrimSpace(m.Text)), limit)
+		if text == "" || text == "•••" {
+			return
+		}
+		if slices.ContainsFunc(merged, func(cur executionMessage) bool {
+			return cur.Role == m.Role && strings.TrimSpace(cur.Text) == text && max(cur.At, m.At)-min(cur.At, m.At) < window
+		}) {
+			return
+		}
+		merged = append(merged, executionMessage{At: m.At, Role: m.Role, Text: text})
+	}
+	for _, m := range primary {
+		add(m)
+	}
+	for _, m := range extra {
+		add(m)
+	}
+	slices.SortStableFunc(merged, func(a, b executionMessage) int { return cmp.Compare(a.At, b.At) })
+	if len(merged) > 24 {
+		merged = merged[len(merged)-24:]
+	}
+	return merged
+}
+
+func mergeAssistantMessages(replies []executionReply, messages []executionMessage, created uint64) []executionReply {
+	for _, m := range messages {
+		if m.Role != "assistant" || m.At < created {
+			continue
+		}
+		text := clipPersonal(redactDialogueSecrets(strings.TrimSpace(m.Text)), 8192)
+		if text == "" || text == "•••" {
+			continue
+		}
+		if slices.ContainsFunc(replies, func(r executionReply) bool {
+			return strings.TrimSpace(r.Text) == text && max(r.At, m.At)-min(r.At, m.At) < 10_000
+		}) {
+			continue
+		}
+		replies = append(replies, executionReply{At: m.At, Text: text})
+	}
+	slices.SortStableFunc(replies, func(a, b executionReply) int { return cmp.Compare(a.At, b.At) })
+	if len(replies) > 12 {
+		replies = replies[len(replies)-12:]
+	}
+	return replies
+}
+
+type sessionInputKey struct {
+	address string
+	pid     int
+	created uint64
+}
+
+type sessionInputEntry struct {
+	updated  time.Time
+	messages []executionMessage
+}
+
+type sessionInputStore struct {
+	mu      sync.Mutex
+	entries map[sessionInputKey]*sessionInputEntry
+}
+
+func (s *sessionInputStore) record(address string, pid int, created uint64, text string) {
+	if address == "" || pid <= 0 || created == 0 {
+		return
+	}
+	clean := clipPersonal(redactDialogueSecrets(strings.TrimSpace(text)), 4096)
+	if clean == "" || clean == "•••" {
+		return
+	}
+	now := time.Now()
+	at := uint64(now.UnixMilli())
+	if at < created {
+		at = created
+	}
+	key := sessionInputKey{address: address, pid: pid, created: created}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.entries == nil {
+		s.entries = make(map[sessionInputKey]*sessionInputEntry)
+	}
+	entry := s.entries[key]
+	if entry == nil {
+		if len(s.entries) >= 64 {
+			var oldestKey sessionInputKey
+			var oldest time.Time
+			for k, v := range s.entries {
+				if oldest.IsZero() || v.updated.Before(oldest) {
+					oldest, oldestKey = v.updated, k
+				}
+			}
+			delete(s.entries, oldestKey)
+		}
+		entry = &sessionInputEntry{}
+		s.entries[key] = entry
+	}
+	entry.updated = now
+	entry.messages = append(entry.messages, executionMessage{At: at, Role: "user", Text: clean})
+	if len(entry.messages) > 24 {
+		entry.messages = entry.messages[len(entry.messages)-24:]
+	}
+}
+
+func (s *sessionInputStore) list(address string, pid int, created uint64) []executionMessage {
+	if address == "" || pid <= 0 || created == 0 {
+		return nil
+	}
+	key := sessionInputKey{address: address, pid: pid, created: created}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry := s.entries[key]
+	if entry == nil || len(entry.messages) == 0 {
+		return nil
+	}
+	out := make([]executionMessage, len(entry.messages))
+	copy(out, entry.messages)
+	return out
 }
 
 func (a agentSummary) executionActivity() executionActivity {
@@ -257,6 +457,21 @@ var executionSecret = regexp.MustCompile(`(?i)` +
 
 func redactExecutionSecrets(s string) string {
 	return executionSecret.ReplaceAllString(s, "•••")
+}
+
+var dialoguePrivateKey = regexp.MustCompile(`(?s)-----BEGIN [^-]*PRIVATE KEY-----.*?(?:-----END [^-]*PRIVATE KEY-----|$)`)
+
+var dialogueSecret = regexp.MustCompile(`(?i)` +
+	`\b(?:authorization|proxy-authorization|cookie|set-cookie)["']?\s*[:=]\s*[^\r\n]+` +
+	`|\b(?:[a-z0-9]+[_-])*(?:api[-_]?key|access[-_]?token|client[-_]?secret|passwd|password|secret[-_]?key|token)\b["']?\s*(?:[:=]\s*|\s+(?:basic|bearer)\s+)` + executionValue +
+	`|\b(?:bearer|basic)\s+[\w._+/=-]+` +
+	`|\b(?:sk-(?:proj-)?|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA)[a-z0-9_-]{4,}` +
+	`|\beyJ[\w-]+\.[\w-]+\.[\w-]+` +
+	`|://[^/\s:@]*:[^/\s@]+@` +
+	`|(?:^|[\s"'])(?:--(?:user|cookie)(?:=|\s+|["'],\s*)|-[ub](?:["'],\s*|\s*))` + executionValue)
+
+func redactDialogueSecrets(s string) string {
+	return dialogueSecret.ReplaceAllString(dialoguePrivateKey.ReplaceAllString(s, "•••"), "•••")
 }
 
 func executionText(s string) string {

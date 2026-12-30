@@ -93,7 +93,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
     (sessionState(state).tone === 'blocked' || state === 'waiting' || state === 'attention')
   const working = available && (state === 'working' || state === 'running' || state === 'pending')
   const turn = preview?.turn ?? t.turn
-  const {events, tools, replies} = preview ?? {}
+  const {events, tools, replies, messages: serverMessages} = preview ?? {}
   const cli = terminalAgent(t, preview)
   const provider = cli?.provider || preview?.agent.provider
   const foregroundShell = isShellSession(t, preview) && !['permission', 'question', 'auth'].includes(kind || '')
@@ -117,11 +117,14 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   const verified = available && !ended ? permissionSnapshot(snapshot, preview) : undefined
   const prompt = verified?.instance.message
   const {parts, activeId, latest} = useMemo(() => {
-    const titles = new Set(replies?.map(reply => reply.text.trim()))
+    const titles = new Set([
+      ...(replies ?? []).map(reply => reply.text.trim()),
+      ...(serverMessages ?? []).filter(m => m.role === 'assistant').map(m => m.text.trim()),
+    ])
     if (prompt) titles.add(prompt)
     const rows = events?.filter(e => e.kind !== 'status' || !e.title || !titles.has(e.title.trim()))
     return consoleParts(rows ?? [], tools ?? [], active, provider)
-  }, [events, tools, replies, prompt, active, provider])
+  }, [events, tools, replies, serverMessages, prompt, active, provider])
   // Inbox messages can be the session's opening prompt, even hours later.
   const step = preview?.detail || (waiting ? message : '')
   const detail = !bareStatus(step) && step !== prompt && !replies?.some(r => r.text.trim() === step?.trim()) &&
@@ -137,7 +140,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   const unverified = permission && !verified
   const locked = !available || ended || !!refreshing || delivery?.state === 'sending'
   const inputLocked = locked || unverified
-  const messages = useMemo(() => buildTimeline(sent, parts, replies), [sent, parts, replies])
+  const messages = useMemo(() => buildTimeline(sent, parts, replies, serverMessages), [sent, parts, replies, serverMessages])
   const keyContext = JSON.stringify([snapshot, turn, state, preview?.detail, events?.at(-1)])
 
   async function send(action: {text: string; images?: string[]} | {keys: Keys}) {

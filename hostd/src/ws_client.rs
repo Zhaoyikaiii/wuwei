@@ -1100,7 +1100,7 @@ fn spawn_params(p: Value) -> Reply {
                     | "WUWEI_CONTEXT_URL"
                     | "WUWEI_CLI_RULES"
                     | "WUWEI_CLI_MODE"
-            ) || !v.as_str().is_some_and(|s| !s.contains('\0'))
+            ) || v.as_str().is_none_or(|s| s.contains('\0'))
             {
                 return Err("invalid environment");
             }
@@ -1344,11 +1344,21 @@ async fn run_reader(
     .map_err(std::io::Error::other)?
 }
 
-// Only projected tool fields and requested public progress leave the client.
+// Only projected tool fields, requested public progress and opt-in dialogue leave the client.
 fn sanitize_tools(mut value: Value) -> Value {
     static SECRET: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(
  r#"(?i)authorization|cookie|\b(?:bearer|basic)\s+|(?:api[-_ ]?key|token|password|passwd|secret|credentials?|private[-_ ]?key|密码|密钥|令牌)["']?\s*[:= ,]|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA)[\w.-]{4,}|://[^/\s:@]*:[^/\s@]+@|eyJ[\w-]+\.[\w-]+\.[\w-]+|write_stdin|send_input|send_keys|send_command_input"#).unwrap()
+    });
+    static PRIVATE_KEY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?s)-----BEGIN [^-]*PRIVATE KEY-----.*?(?:-----END [^-]*PRIVATE KEY-----|$)",
+        )
+        .unwrap()
+    });
+    static MSG_SECRET: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+ r#"(?i)\b(?:authorization|proxy-authorization|cookie|set-cookie)["']?\s*[:=]\s*[^\r\n]+|\b[a-z0-9_-]{0,48}(?:api[-_ ]?key|access[-_ ]?key|token|password|passwd|pwd|secret(?:[-_ ]?key)?|private[-_ ]?key|credentials?|密码|密钥|令牌)["']?\s*(?:[:=]\s*|\s+(?:bearer|basic)\s+)(?:(?:"(?:\\.|[^"\\])*(?:"|$)|'[^']*(?:'|$)|[^\s,;]+))|\b(?:bearer|basic)\s+[\w.+/=-]+|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA)[\w.-]{4,}|\beyJ[\w-]+\.[\w-]+\.[\w-]+|://[^/\s:@]*:[^/\s@]+@"#).unwrap()
     });
     let mut result = json!({});
     if matches!(
@@ -1372,6 +1382,36 @@ fn sanitize_tools(mut value: Value) -> Value {
         }
         progress.reverse();
         result["progress"] = progress.into();
+    }
+    if let Some(rows) = value["messages"].as_array() {
+        let mut messages = Vec::new();
+        for row in rows.iter().rev().take(24) {
+            if let (Some(at), Some(role), Some(raw)) = (
+                row["at"].as_u64(),
+                row["role"]
+                    .as_str()
+                    .filter(|r| matches!(*r, "user" | "assistant")),
+                row["text"].as_str(),
+            ) {
+                let unescaped =
+                    raw.contains("\\\"") && MSG_SECRET.is_match(&raw.replace("\\\"", "\""));
+                let norm = if unescaped {
+                    raw.replace("\\\"", "\"")
+                } else {
+                    raw.to_string()
+                };
+                let cleaned = PRIVATE_KEY.replace_all(&norm, "•••");
+                let redacted = MSG_SECRET.replace_all(&cleaned, "•••");
+                let text: String = redacted.trim().chars().take(8192).collect();
+                if !text.is_empty() && text != "•••" {
+                    messages.push(json!({"at": at, "role": role, "text": text}));
+                }
+            }
+        }
+        messages.reverse();
+        if !messages.is_empty() {
+            result["messages"] = messages.into();
+        }
     }
     if let Some(calls) = value["tools"].as_array_mut() {
         let mut tools = Vec::new();
@@ -1609,10 +1649,22 @@ mod tests {
         assert!(!checked(&p, &t));
         let out = sanitize_tools(
             json!({"raw":"PRIVATE","tools":[{"name":"ok","args":"token=PRIVATE","output":"Bearer PRIVATE","junk":"PRIVATE"}],
-                "progress":[{"at":1,"text":"Checking files","raw":"PRIVATE"},{"at":2,"text":"token=PRIVATE"}]}),
+            "progress":[{"at":1,"text":"Checking files","raw":"PRIVATE"},{"at":2,"text":"token=PRIVATE"}],
+            "messages":[
+                {"at":10,"role":"user","text":"检查 cookie 和 send_keys 处理"},
+                {"at":11,"role":"system","text":"PRIVATE system"},
+                {"at":12,"role":"assistant","text":"已修复 TOKEN=PRIVATE 并通过验证"}
+            ]}),
         );
         assert!(!out.to_string().contains("PRIVATE"));
         assert_eq!(out["progress"], json!([{"at":1,"text":"Checking files"}]));
+        assert_eq!(
+            out["messages"],
+            json!([
+                {"at":10,"role":"user","text":"检查 cookie 和 send_keys 处理"},
+                {"at":12,"role":"assistant","text":"已修复 ••• 并通过验证"}
+            ])
+        );
     }
     #[tokio::test]
     async fn invalid_tool_identity() {

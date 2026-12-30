@@ -1,4 +1,4 @@
-import {useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type Ref} from 'react'
+import {useImperativeHandle, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode, type Ref} from 'react'
 import {useChatImages, type ImageEdit} from '../ChatImages'
 import {tr} from '../i18n'
 import {DropdownMenu} from './dropdown-menu'
@@ -21,6 +21,7 @@ export type ComposerProps = {
   sendLabel: string
   onEdit: (text: string) => void
   onSend: (text: string) => void
+  onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void
   images?: string[]
   onImages?: ImageEdit
   tools?: ReactNode | ((camera: ReturnType<typeof useChatImages>['camera']) => ReactNode)
@@ -30,7 +31,7 @@ export type ComposerProps = {
   sendOnEnter?: boolean
 }
 
-export function Composer({ref, className, 'aria-label': label, placeholder, value, onEdit, onSend,
+export function Composer({ref, className, 'aria-label': label, placeholder, value, onEdit, onSend, onKeyDown,
   images, onImages, tools, pending, disabled, blocked, sendLabel, sendOnEnter = true}: ComposerProps) {
   const field = useRef<HTMLTextAreaElement>(null)
   useImperativeHandle(ref, () => field.current!, [])
@@ -62,6 +63,8 @@ export function Composer({ref, className, 'aria-label': label, placeholder, valu
           placeholder={placeholder} aria-label={label} autoCapitalize="off" autoCorrect="off" spellCheck={false}
           onChange={event => onEdit(event.currentTarget.value)}
           onKeyDown={event => {
+            onKeyDown?.(event)
+            if (event.defaultPrevented) return
             if (!sendOnEnter || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
             event.preventDefault()
             if (!locked && !event.repeat) event.currentTarget.form?.requestSubmit()

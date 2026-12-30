@@ -1,4 +1,4 @@
-"""Read a bounded tail. Project tool fields and opt-in public progress only."""
+"""Read a bounded tail. Project tool fields, opt-in progress and opt-in dialogue."""
 import datetime
 import subprocess
 import time
@@ -451,11 +451,57 @@ def records(path, codex_id):
             yield event
 
 
+AGY_USER_WRAPPER = re.compile(r"<USER_REQUEST>\s*(.*?)(?:</USER_REQUEST>|<(?:ADDITIONAL_METADATA|CONTEXT_SUMMARY|SYSTEM_MESSAGE|MEMORY)\b|\Z)", re.S)
+AGY_META_TAIL = re.compile(r"\s*<(?:ADDITIONAL_METADATA|CONTEXT_SUMMARY|SYSTEM_MESSAGE|MEMORY)\b.*\Z", re.S)
+AGY_BG_START = re.compile(r"Tool is running as a background task with task id:\s*(\S+)")
+AGY_BG_END = re.compile(r'Task id "([^"]+)" (finished|was canceled|was cancelled) with result:')
+AGY_EXIT_CODE = re.compile(r"Command exited with code\s*(-?\d+)")
+CODEX_USER_SKIP = (
+    "# AGENTS.md instructions", "<INSTRUCTIONS>", "<environment_context>",
+    "<turn_aborted>", "<collaboration_mode>", "<permissions instructions>",
+    "<app-context>", "<user_instructions>", "<skill>",
+)
+CLAUDE_USER_SKIP = (
+    "<command-name>", "<local-command-stdout>", "<local-command-caveat>",
+    "<system-reminder>", "<task-notification>",
+)
+
+
+def agy_user_text(raw):
+    if not isinstance(raw, str):
+        return ""
+    match = AGY_USER_WRAPPER.search(raw)
+    text = match[1] if match else AGY_META_TAIL.sub("", raw)
+    return text.strip()
+
+
+def clean_dialogue_text(raw, limit):
+    if not isinstance(raw, str):
+        return ""
+    text = clip(redact(raw), limit)
+    return text if text and text != MASK else ""
+
+
 def collect(path, req, sid, markers):
     messages = []
     progress = []
+    dialogue = []
+    want_dialogue = req.get("transcript") is True
     provider = req["provider"]
     calls = {}
+    bg_tasks = {}
+
+    def push_dialogue(at, role, raw, limit):
+        if not want_dialogue or not at or at < req["created_ms"] or role not in ("user", "assistant"):
+            return
+        text = clean_dialogue_text(raw, limit)
+        if not text:
+            return
+        if dialogue and dialogue[-1]["role"] == role and dialogue[-1]["text"] == text and abs(dialogue[-1]["at"] - at) <= 5000:
+            return
+        dialogue.append(dict(at=at, role=role, text=text))
+        if len(dialogue) > 24:
+            del dialogue[:-24]
 
     def begin(key, name, raw, at):
         if not key or not isinstance(name, str) or not re.fullmatch(r"[\w.:-]{1,120}", name) or redact(name) != name:
@@ -495,6 +541,21 @@ def collect(path, req, sid, markers):
                     if text and MASK not in text:
                         progress.append(dict(at=at, text=text))
                         progress = progress[-12:]
+                if (want_dialogue and p.get("phase") in ("commentary", "final_answer", None)
+                        and p.get("channel") in (None, "commentary", "final")
+                        and p.get("recipient") in (None, "all") and isinstance(p.get("content"), list)):
+                    text = "\n".join(b["text"] for b in p["content"] if isinstance(b, dict)
+                                     and b.get("type") == "output_text" and isinstance(b.get("text"), str))
+                    push_dialogue(at, "assistant", text, 8192)
+            elif kind == "response_item" and p.get("type") == "message" and p.get("role") == "user":
+                if want_dialogue and isinstance(p.get("content"), list):
+                    parts = [b["text"].strip() for b in p["content"] if isinstance(b, dict)
+                             and b.get("type") in ("input_text", "text") and isinstance(b.get("text"), str)
+                             and b["text"].strip() and not b["text"].lstrip().startswith(CODEX_USER_SKIP)]
+                    if parts:
+                        push_dialogue(at, "user", "\n\n".join(parts), 4096)
+            elif kind == "event_msg" and p.get("type") == "user_message":
+                push_dialogue(at, "user", p.get("message"), 4096)
             key, typ = p.get("call_id"), p.get("type")
             if typ in ("function_call", "custom_tool_call"):
                 begin(key, p.get("name"), p.get("arguments", p.get("input")), at)
@@ -519,6 +580,24 @@ def collect(path, req, sid, markers):
             if e.get("isSidechain") or kind not in ("assistant", "user") or e.get("sessionId", sid) != sid:
                 continue
             content = (e.get("message") or {}).get("content")
+            if want_dialogue and not e.get("isMeta"):
+                if kind == "user":
+                    if isinstance(content, str):
+                        raw_user = content.strip()
+                    elif isinstance(content, list):
+                        raw_user = "\n\n".join(b["text"].strip() for b in content if isinstance(b, dict)
+                                               and b.get("type") == "text" and isinstance(b.get("text"), str)
+                                               and b["text"].strip())
+                    else:
+                        raw_user = ""
+                    if raw_user and not raw_user.lstrip().startswith(CLAUDE_USER_SKIP):
+                        push_dialogue(at, "user", raw_user, 4096)
+                elif kind == "assistant" and isinstance(content, list):
+                    raw_asst = "\n\n".join(b["text"].strip() for b in content if isinstance(b, dict)
+                                           and b.get("type") == "text" and isinstance(b.get("text"), str)
+                                           and b["text"].strip())
+                    if raw_asst:
+                        push_dialogue(at, "assistant", raw_asst, 8192)
             if not isinstance(content, list):
                 continue
             for b in content:
@@ -530,21 +609,54 @@ def collect(path, req, sid, markers):
                     finish(calls.get(b.get("tool_use_id")), at, b, b.get("content"))
         elif provider == "agy":
             # A planner's N calls own the next N numbered GENERIC steps.
-            # Never export planner content, thinking, system or user messages.
+            # Never export thinking or system messages; dialogue turns are opt-in.
             if e.get("conversation_id", sid) != sid:
                 raise ValueError("ambiguous")
+            if kind == "USER_INPUT":
+                if want_dialogue and e.get("source") in (None, "USER_EXPLICIT"):
+                    push_dialogue(at, "user", agy_user_text(e.get("content")), 4096)
+                continue
+            if kind == "SYSTEM_MESSAGE":
+                raw_sys = str(e.get("content") or "")
+                for m in AGY_BG_END.finditer(raw_sys):
+                    call = bg_tasks.pop(m[1], None)
+                    if not call:
+                        continue
+                    if "cancel" in m[2]:
+                        call["state"] = "stopped"
+                    else:
+                        code_match = AGY_EXIT_CODE.search(raw_sys[m.end():m.end() + 400])
+                        call["state"] = "failed" if code_match and code_match[1] != "0" else "completed"
+                    if at >= call["started_ms"]:
+                        call["completed_ms"] = at
+                continue
             step = e.get("step_index")
             if not isinstance(step, int) or e.get("source", "MODEL") != "MODEL":
                 continue
             if kind == "PLANNER_RESPONSE":
+                if want_dialogue and isinstance(e.get("content"), str):
+                    push_dialogue(at, "assistant", e.get("content"), 8192)
                 for index, item in enumerate(e.get("tool_calls") or [], 1):
                     begin(step + index, item.get("name"), item.get("args") or {}, at)
             elif kind == "GENERIC":
-                finish(calls.get(step), at, e, e.get("error") or e.get("content"))
+                call = calls.get(step)
+                raw_generic = str(e.get("content") or "")
+                finish(call, at, e, e.get("error") or e.get("content"))
+                if call and (bg := AGY_BG_START.search(raw_generic)):
+                    call["state"] = "started"
+                    call.pop("completed_ms", None)
+                    bg_tasks[bg[1]] = call
+                elif "No background tasks are currently running." in raw_generic:
+                    for active_call in bg_tasks.values():
+                        if active_call.get("state") == "started":
+                            active_call["state"] = "completed"
+                            if at >= active_call["started_ms"]:
+                                active_call["completed_ms"] = at
+                    bg_tasks.clear()
     if markers and (len(messages) < len(markers) or
                     any(abs(a - b) > 100 for a, b in zip(markers, messages[-len(markers):]))):
         raise ValueError("ambiguous")
-    return list(calls.values()), progress
+    return list(calls.values()), progress, dialogue
 
 
 def read(req):
@@ -574,7 +686,7 @@ def read(req):
     path = locate(provider, sid)
     if path is None:
         return dict(result, tools_issue="missing")
-    calls, progress = collect(path, dict(req, provider=provider), sid, markers)
+    calls, progress, dialogue = collect(path, dict(req, provider=provider), sid, markers)
     if binding:
         try:
             if foreground(req) != binding:
@@ -583,6 +695,8 @@ def read(req):
             raise ValueError("ambiguous")
     if progress:
         result["progress"] = progress
+    if dialogue:
+        result["messages"] = dialogue
     return dict(result, tools=calls)
 
 

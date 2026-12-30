@@ -76,7 +76,10 @@
   --ui-al-amber-soft: light-dark(#fbf6ec, #262014);
   --ui-al-amber-ink: light-dark(#8e5b12, #e9be74);
   --ui-si-rail: light-dark(#e5e5e2, #2e2e2a);
-  --ui-si-bubble: light-dark(#f0f0ee, #242421);
+  --ui-si-bubble: light-dark(#efefec, #2e2e2a);
+  --ui-si-compose: light-dark(#f0f0ee, #232320);
+  --ui-diff-add-bg: light-dark(rgb(36 116 78 / 10%), rgb(139 211 179 / 12%));
+  --ui-diff-del-bg: light-dark(rgb(176 44 64 / 9%), rgb(246 162 175 / 12%));
   --ui-sh-surface: light-dark(#ffffff, #191918);
   --ui-al-time: light-dark(#8a8a84, #7a7a74);
   --ui-mc-active-bg: var(--aui-highlight-bg);

@@ -229,24 +229,39 @@ export function consoleParts(events: PersonalExecutionEvent[], tools: PersonalTo
 
 type TimelineItem =
   | {kind: 'user'; id: string; at: number; text: string; pending: boolean}
-  | {kind: 'assistant'; id: string; at: number; text: string}
+  | {kind: 'assistant'; id: string; at: number; text: string; summary?: boolean}
   | {kind: 'activity'; id: string; parts: ActivityPart[]}
+
+export type AssistantFallback = {at: number; text: string; summary?: boolean}
 
 export function buildTimeline(
   sent: {id: string; at: number; text: string; pending: boolean}[],
   parts: ActivityPart[],
   replies?: PersonalExecution['replies'],
+  serverMessages?: PersonalExecution['messages'],
+  fallbackReplies?: AssistantFallback[],
 ): TimelineItem[] {
-  const messages: Extract<TimelineItem, {kind: 'user' | 'assistant'}>[] = sent.map(item => ({
-    kind: 'user',
-    id: item.id,
-    at: item.at,
-    text: item.text,
-    pending: item.pending,
-  }))
+  const messages: Extract<TimelineItem, {kind: 'user' | 'assistant'}>[] = []
+  for (const [i, item] of (serverMessages ?? []).entries()) {
+    const text = item.text.trim()
+    if (!text) continue
+    const prev = messages.at(-1)
+    if (prev && prev.kind === item.role && prev.at === item.at && prev.text.trim() === text) continue
+    if (item.role === 'user') {
+      messages.push({kind: 'user', id: `msg-user-${item.at}-${i}`, at: item.at, text: item.text, pending: false})
+    } else if (item.role === 'assistant') {
+      messages.push({kind: 'assistant', id: `msg-asst-${item.at}-${i}`, at: item.at, text: item.text})
+    }
+  }
+  const serverAssistant = messages.filter(m => m.kind === 'assistant')
   for (const [i, reply] of (replies ?? []).entries()) {
     const previous = replies?.[i - 1]
     if (previous?.at === reply.at && previous.text === reply.text) continue
+    const trimmed = reply.text.trim()
+    if (!trimmed) continue
+    if (serverAssistant.some(m => m.text.trim() === trimmed && Math.abs(m.at - reply.at) <= 10_000)) {
+      continue
+    }
     messages.push({
       kind: 'assistant',
       id: `reply-${reply.at}-${i}`,
@@ -254,7 +269,37 @@ export function buildTimeline(
       text: reply.text,
     })
   }
-  messages.sort((a, b) => a.at - b.at)
+  for (const [i, reply] of (fallbackReplies ?? []).entries()) {
+    const trimmed = reply.text.trim()
+    if (!trimmed) continue
+    if (messages.some(m => m.kind === 'assistant' && m.text.trim() === trimmed && Math.abs(m.at - reply.at) <= 10_000)) {
+      continue
+    }
+    messages.push({
+      kind: 'assistant',
+      id: `summary-${reply.at}-${i}`,
+      at: reply.at,
+      text: reply.text,
+      summary: reply.summary ?? true,
+    })
+  }
+  for (const item of sent) {
+    const trimmed = item.text.trim()
+    if (!trimmed) continue
+    const matched = messages.some(
+      m => m.kind === 'user' && m.text.trim() === trimmed &&
+        (Math.abs(m.at - item.at) <= 180_000 || m.at >= item.at - 15_000),
+    )
+    if (matched) continue
+    messages.push({
+      kind: 'user',
+      id: item.id,
+      at: item.at,
+      text: item.text,
+      pending: item.pending,
+    })
+  }
+  messages.sort((a, b) => a.at - b.at || (a.kind === b.kind ? 0 : a.kind === 'user' ? -1 : 1))
 
   const result: TimelineItem[] = []
   let start = 0

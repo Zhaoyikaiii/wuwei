@@ -156,7 +156,7 @@ pub(crate) fn classify_process(proc_name: &str, argv: &[String]) -> Option<Agent
         "sh" | "bash" | "zsh" | "fish" | "cmd" | "pwsh" | "powershell" => {
             let command = args
                 .iter()
-                .find(|s| !s.starts_with('-') && !(name == "cmd" && s.starts_with('/')))?;
+                .find(|s| !(s.starts_with('-') || name == "cmd" && s.starts_with('/')))?;
             let mut words = command.split_whitespace();
             let first = words.next()?;
             let exec = if first == "exec" {

@@ -563,10 +563,16 @@ export interface SessionRequest {
   target_version?: string
   provider?: string
 }
+export interface PersonalExecutionMessage {
+  at: number
+  role: 'user' | 'assistant'
+  text: string
+}
 export interface PersonalExecution {
   agent: PersonalChatAgent
   pid?: number
   replies?: {at: number; text: string}[]
+  messages?: PersonalExecutionMessage[]
   controls?: SessionControls
   tools?: PersonalToolCall[]
   turn?: number

@@ -453,3 +453,92 @@ func TestSessionToolsLongRolloutIdentityAndBoundary(t *testing.T) {
 	readToolFixture(t, "codex", header+"\n"+tail, 1)
 	readToolFixture(t, "codex", header+"\npartial"+tail, 0)
 }
+
+func TestSessionTranscriptDialogueIsOptInAndRedacted(t *testing.T) {
+	cases := []struct {
+		provider string
+		log      string
+		want     []SessionMessage
+	}{
+		{
+			provider: "agy",
+			log: `{"type":"USER_INPUT","step_index":1,"source":"USER_EXPLICIT","created_at":"2026-01-01T00:00:01Z","content":"<USER_REQUEST>\n可以推送远端\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nPRIVATE metadata\n</ADDITIONAL_METADATA>"}
+{"type":"SYSTEM_MESSAGE","step_index":2,"source":"SYSTEM","created_at":"2026-01-01T00:00:02Z","content":"PRIVATE system"}
+{"type":"PLANNER_RESPONSE","step_index":3,"source":"MODEL","created_at":"2026-01-01T00:00:03Z","thinking":"PRIVATE thought","content":"已推送到远端 TOKEN=PRIVATE"}`,
+			want: []SessionMessage{
+				{At: toolStart + 1000, Role: "user", Text: "可以推送远端"},
+				{At: toolStart + 3000, Role: "assistant", Text: "已推送到远端 •••"},
+			},
+		},
+		{
+			provider: "codex",
+			log: `{"timestamp":"2026-01-01T00:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"# AGENTS.md instructions\nPRIVATE"},{"type":"input_text","text":"<environment_context>\nPRIVATE\n</environment_context>"}]}}
+{"timestamp":"2026-01-01T00:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"检查构建并修复"}]}}
+{"timestamp":"2026-01-01T00:00:02Z","type":"response_item","payload":{"type":"message","role":"assistant","phase":"commentary","channel":"analysis","content":[{"type":"output_text","text":"PRIVATE analysis"}]}}
+{"timestamp":"2026-01-01T00:00:03Z","type":"response_item","payload":{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"构建通过 Bearer PRIVATE"}]}}`,
+			want: []SessionMessage{
+				{At: toolStart + 1000, Role: "user", Text: "检查构建并修复"},
+				{At: toolStart + 3000, Role: "assistant", Text: "构建通过 •••"},
+			},
+		},
+		{
+			provider: "claude",
+			log: `{"timestamp":"2026-01-01T00:00:00Z","type":"user","isMeta":true,"message":{"content":"PRIVATE meta"}}
+{"timestamp":"2026-01-01T00:00:01Z","type":"user","message":{"content":[{"type":"text","text":"查看服务日志"}]}}
+{"timestamp":"2026-01-01T00:00:02Z","type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"PRIVATE tool"}]}}
+{"timestamp":"2026-01-01T00:00:03Z","type":"assistant","message":{"content":[{"type":"thinking","thinking":"PRIVATE"},{"type":"text","text":"日志正常 sk-PRIVATE1234"}]}}`,
+			want: []SessionMessage{
+				{At: toolStart + 1000, Role: "user", Text: "查看服务日志"},
+				{At: toolStart + 3000, Role: "assistant", Text: "日志正常 •••"},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.provider, func(t *testing.T) {
+			req, _ := toolFixture(t, tc.provider, tc.log)
+			// Opt-out default must never emit dialogue turns.
+			rawOff, err := runSessionReader(t.Context(), toolReader, mustJSON(t, req))
+			if err != nil || strings.Contains(string(rawOff), "PRIVATE") || strings.Contains(string(rawOff), `"messages"`) {
+				t.Fatalf("unexpected default output: %s (%v)", rawOff, err)
+			}
+			// Opt-in returns clean, redacted user + assistant turns only.
+			req.Transcript = true
+			rawOn, err := runSessionReader(t.Context(), toolReader, mustJSON(t, req))
+			if err != nil || strings.Contains(string(rawOn), "PRIVATE") {
+				t.Fatalf("unsafe transcript output: %s (%v)", rawOn, err)
+			}
+			var got SessionTools
+			if err := json.Unmarshal(rawOn, &got); err != nil || got.Issue != "" || len(got.Messages) != len(tc.want) {
+				t.Fatalf("got %+v (%s), want %+v", got, rawOn, tc.want)
+			}
+			for i := range tc.want {
+				if got.Messages[i] != tc.want[i] {
+					t.Fatalf("message[%d] = %+v, want %+v", i, got.Messages[i], tc.want[i])
+				}
+			}
+		})
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestSessionToolsAgyBackgroundTaskLifecycle(t *testing.T) {
+	const log = `{"type":"PLANNER_RESPONSE","step_index":10,"source":"MODEL","created_at":"2026-01-01T00:00:01Z","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"npm test\"","toolSummary":"\"Run tests\""}},{"name":"run_command","args":{"CommandLine":"\"npm run test:browser\"","toolSummary":"\"Browser suite\""}}]}
+{"type":"GENERIC","step_index":11,"source":"MODEL","status":"DONE","created_at":"2026-01-01T00:00:02Z","content":"Tool is running as a background task with task id: conv/task-11\nTask Description: npm test"}
+{"type":"GENERIC","step_index":12,"source":"MODEL","status":"DONE","created_at":"2026-01-01T00:00:02Z","content":"Tool is running as a background task with task id: conv/task-12\nTask Description: npm run test:browser"}
+{"type":"SYSTEM_MESSAGE","step_index":13,"source":"SYSTEM","created_at":"2026-01-01T00:00:10Z","content":"<SYSTEM_MESSAGE>Task id \"conv/task-11\" finished with result:\nCommand exited with code 0.\nPRIVATE output</SYSTEM_MESSAGE>"}`
+	data := readToolFixture(t, "agy", log, 2)
+	if data.Calls[0].State != "completed" || data.Calls[0].CompletedMS != toolStart+10000 {
+		t.Fatalf("expected finished background task to complete, got %+v", data.Calls[0])
+	}
+	if data.Calls[1].State != "started" || data.Calls[1].CompletedMS != 0 {
+		t.Fatalf("expected still-running background task to stay started, got %+v", data.Calls[1])
+	}
+}

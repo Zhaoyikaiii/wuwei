@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
@@ -136,5 +137,15 @@ func (h *libraryHost) sessionImages(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, err)
 		return
 	}
+	note := strings.TrimSpace(req.Text)
+	if len(images) > 0 {
+		label := fmt.Sprintf("附图 %d 张", len(images))
+		if note != "" {
+			note += "\n" + label
+		} else {
+			note = label
+		}
+	}
+	h.recordedInputs.record(req.Terminal, req.Instance.PID, req.Instance.CreatedMS, note)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
