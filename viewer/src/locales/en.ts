@@ -51,7 +51,7 @@ export const english = {
   "展开差异": "Show diff",
   "在 Zed 打开": "Open in Zed",
   "发消息启动新会话": "Send a message to start",
-  "输入命令，留空进终端": "Command or blank",
+  "选择 Agent": "Select Agent",
   "常用路径": "Recent folders",
   "常用指令": "Slash commands",
   "可用 Skill": "Available skills",

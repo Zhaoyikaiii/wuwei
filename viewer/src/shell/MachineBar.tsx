@@ -25,21 +25,28 @@ export function hostLabel(host: BotHost) {
   return host.id === 'local' ? host.device?.host || tr('本机') : host.id
 }
 
-export function MachineBar({title, portrait, children, actions = [], tools}: {
-  title: string; portrait?: ReactNode; children?: ReactNode; actions?: MenuAction[]; tools?: ReactNode
-}) {
+export function MachinePicker({disabled}: {disabled?: boolean}) {
   const {host, hosts, select} = useBotMachine()
-  const [models, showModels] = useState(false)
-  return <header className="mw-bar">
-    {portrait}
-    <strong>{title}</strong>
+  return <>
     <label className="mw-switch">
       <span>{hostLabel(host)}</span><Glyph name="down"/>
-      <select aria-label={tr('目标机器')} value={host.id} onChange={e => select(e.target.value)}>
+      <select aria-label={tr('目标机器')} value={host.id} disabled={disabled} onChange={e => select(e.target.value)}>
         {hosts.map(h => <option key={h.id} value={h.id}>{hostLabel(h)}{!h.online && ' · ' + tr('离线')}</option>)}
       </select>
     </label>
     {!host.online && <span className="mw-presence" role="status">{tr('离线')}</span>}
+  </>
+}
+
+export function MachineBar({title, portrait, children, actions = [], tools}: {
+  title: string; portrait?: ReactNode; children?: ReactNode; actions?: MenuAction[]; tools?: ReactNode
+}) {
+  const {host} = useBotMachine()
+  const [models, showModels] = useState(false)
+  return <header className="mw-bar">
+    {portrait}
+    <strong>{title}</strong>
+    <MachinePicker/>
     <div className="mw-tools">
       {children}
       <DropdownMenu label={tr('更多操作')} button={{className: 'icon-button', children: <Icon name="more" />}}

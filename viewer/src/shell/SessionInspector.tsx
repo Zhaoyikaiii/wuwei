@@ -125,10 +125,17 @@ export function SessionInspector({
   const {draft: {text: input, sent, images}, update: updateDraft} = useSessionDraft(sessionKey)
   const exec = useExecution(t.address, {session: sessionKey, live: !offline && live && !ended, fetchOnce: !offline})
   const result = exec.data
+  const serverMachine = agents.herdr?.machines?.find(m => m.local)
+  const localMachineMismatch = !!result?.agent.machine && (!t.machine || t.machine === 'local') &&
+    result.agent.id.includes('/') &&
+    ![serverMachine?.name, serverMachine?.host, 'local']
+      .filter((n): n is string => !!n)
+      .some(n => n.toLowerCase() === result.agent.machine!.toLowerCase())
   const mismatch = !!result && ((result.pid != null && t.pid != null && result.pid !== t.pid)
     || (result.created_ms != null && row.created_ms != null && result.created_ms !== row.created_ms)
     || (result.agent.created_ms != null && row.created_ms != null && result.agent.created_ms !== row.created_ms)
-    || !!(result.agent.machine && result.agent.machine !== (t.machine || 'local')))
+    || !!(t.machine && t.machine !== 'local' && result.agent.machine && result.agent.machine !== t.machine)
+    || localMachineMismatch)
   const rawData = mismatch ? undefined : result
   // Hold the last verified tools/messages for this exact process incarnation across brief transient reader hiccups.
   const [cachedTools, setCachedTools] = useState<{key: string; data: NonNullable<typeof rawData>; misses: number}>()
@@ -240,7 +247,6 @@ export function SessionInspector({
     () => space ? (path: string) => space.enter(space.walk.group.id, path) : undefined,
     [space],
   )
-  const serverMachine = agents.herdr?.machines?.find(m => m.local)
   const zedMachine = t.machine && t.machine !== 'local' ? t.machine : (serverMachine?.name || '')
   const machineOs = hosts.find(h => h.id === (t.machine || 'local'))?.device?.os ||
     agents.herdr?.machines?.find(m => (t.machine ? m.name === t.machine : m.local))?.os

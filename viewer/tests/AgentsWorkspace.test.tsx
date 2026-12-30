@@ -123,6 +123,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   HTMLDialogElement.prototype.close = function () { this.open = false }
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} })
   setLanguage('zh-CN')
   localStorage.clear()
   clearRecentDirs()
@@ -763,13 +764,52 @@ test('new session directory input recommends per-machine frequent paths and live
   expect(readRecentDirs('local')[0]).toBe('/data/workspace/wuwei')
 })
 
-test('new terminal launcher runs an optional shell command and switches into dialogue when an agent CLI is detected', async () => {
-  let detectedProvider = 'zsh'
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+test('new session allows selecting machine, directory, and Agent CLI inline before dispatching on Enter', async () => {
+  client.setQueryData(['personal', 'config'], {config: {machines: {local: {
+    bot: {provider: 'codex', model: ''}, agent: {provider: 'codex', model: ''},
+  }}}})
+  await renderWorkspace([], 'agent')
+
+  // Machine selector is visible in the top-left alongside 新建会话.
+  expect(document.querySelector('.aw-top-left select[aria-label="目标机器"]')).toBeTruthy()
+  const agentSelect = document.querySelector<HTMLSelectElement>('select[aria-label="选择 Agent"]')!
+  expect(agentSelect).toBeTruthy()
+  await act(async () => {
+    agentSelect.value = 'agy'
+    agentSelect.dispatchEvent(new Event('change', {bubbles: true}))
+  })
+  expect(document.querySelector('.aw-provider-icon')?.getAttribute('data-provider')).toBe('gemini')
+
+  const folder = document.querySelector<HTMLInputElement>('.aw-launch .aw-folder')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(folder, '/data/workspace/wuwei')
+    folder.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  const text = document.querySelector<HTMLTextAreaElement>('.aw-launch textarea')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(text, '开始检查')
+    text.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  await act(async () => {
+    text.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
+  })
+  expect(spawnTerminal).toHaveBeenCalledWith({
+    machine: undefined,
+    cwd: '/data/workspace/wuwei',
+    command: 'agy',
+    args: [],
+    prompt: '开始检查',
+  })
+})
+
+test('switching to 终端 immediately opens a shell without bottom composer, ignores local hostname mismatch, and pops up dialogue on codex', async () => {
+  let detectedProvider = 'bash'
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     const url = String(input)
     if (url.startsWith('/api/personal/execution')) {
       return Response.json({
-        agent: {id: 't3', machine: 'local', provider: detectedProvider, state: 'live'},
+        // Local server returns its real hostname ("vm-0-8-ubuntu") while inbox terminal.machine is "".
+        agent: {id: 't3', machine: 'vm-0-8-ubuntu', provider: detectedProvider, state: 'live'},
         created_ms: 1000,
         pid: 1234,
         observed_ms: Date.now(),
@@ -777,34 +817,24 @@ test('new terminal launcher runs an optional shell command and switches into dia
         tools: [],
       })
     }
-    if (url === '/api/agent/herdr/keys') {
-      sentInputs.push(JSON.parse(String(init?.body)))
-      return Response.json({ok: true})
+    if (url === '/api/agent/start') {
+      return Response.json({terminal: 't3', generation: 1})
     }
     if (url.startsWith('/api/agent/capabilities')) return Response.json({codex: {servers: [], skills: ['site-design']}})
     return Response.json({ok: true})
   })
   await renderWorkspace([], 'terminal')
+  await act(async () => { await new Promise(r => setTimeout(r, 40)) })
 
-  const cmdInput = document.querySelector<HTMLTextAreaElement>('.aw-launch .aw-shell-input')!
-  expect(cmdInput).toBeTruthy()
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(cmdInput, 'codex')
-    cmdInput.dispatchEvent(new Event('input', {bubbles: true}))
-  })
-  const submit = document.querySelector<HTMLButtonElement>('.aw-launch [type=submit]')!
-  expect(submit.textContent).toBe('创建并运行')
-  await act(async () => { submit.click() })
-  await act(async () => { await new Promise(r => setTimeout(r, 30)) })
-
-  // Interactive shell spawns without a one-shot command, then receives the typed shell command.
+  // Immediately opens an interactive shell with no bottom dialogue composer and no mismatch alert.
+  expect(spawnTerminal).toHaveBeenCalledTimes(1)
   expect(spawnTerminal).toHaveBeenCalledWith({machine: undefined, cwd: undefined})
-  expect(sentInputs).toContainEqual(expect.objectContaining({text: 'codex'}))
-  // Starts in live shell PTY before codex is detected.
   expect(document.querySelector('.si-pty')).toBeTruthy()
   expect(document.querySelector('.si-log')).toBeNull()
+  expect(document.querySelector('.si-compose')).toBeNull()
+  expect(document.querySelector('[role="alert"]')).toBeNull()
 
-  // Once execution detects foreground codex inside the shell, it transitions automatically into the Agent dialogue.
+  // Once the user runs codex inside the shell, the Agent dialogue + composer pop up automatically.
   detectedProvider = 'codex'
   await act(async () => { await client.invalidateQueries() })
   await act(async () => { await new Promise(r => setTimeout(r, 40)) })

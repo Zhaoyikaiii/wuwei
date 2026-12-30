@@ -1,5 +1,5 @@
-import {useMemo, useRef, useState} from 'react'
-import {agentApi, errorText, inboxSnapshot, type HerdrMachine, type HerdrTerminal} from '../api'
+import {useEffect, useMemo, useRef, useState} from 'react'
+import {agentApi, errorText, type Engine, type HerdrMachine, type HerdrTerminal} from '../api'
 import {isLiveTerminal} from '../agentLabels'
 import {DirectoryInput} from '../DirectoryHints'
 import {groupLabel} from '../groupState'
@@ -7,16 +7,16 @@ import {Icon} from '../Icon'
 import type {useHerdrInbox} from '../Inbox'
 import {inboxKey, sameCandidate, type InboxRow} from '../inboxModel'
 import {tr} from '../i18n'
-import {agentLaunch, modelsFor, useBotMachine} from '../machineBot'
+import {agentLaunch, cliNames, detectedCLI, modelsFor, useBotMachine} from '../machineBot'
 import type {WorkflowRecord} from '../mygo'
 import {normalizeDir, recommendDirsForMachine, recordRecentDir} from '../recentDirs'
-import {Button, SegmentedControl} from '../ui'
+import {Button, DropdownMenu, SegmentedControl} from '../ui'
 import type {AgentController} from '../useAgentCards'
 import {useWorkflowApprovalRecords, WorkflowDecisions} from '../WorkflowControls'
 import {useSessionDrafts} from '../WorkspaceDrafts'
 import {agentKey, groupSession, type OpenRun, type WorkflowFeed} from './agentFeed'
 import {useDismissedSessions} from './dismissedSessions'
-import {hostLabel, MachineBar, MachineWorkspace, useMachineConfig} from './MachineBar'
+import {Glyph, hostLabel, MachineModelDialog, MachinePicker, MachineWorkspace, useMachineConfig} from './MachineBar'
 import type {ProjectSpace} from './ProjectSessions'
 import {SessionInspector} from './SessionInspector'
 
@@ -85,22 +85,25 @@ function Launcher({kind, agents, space, inbox, pick, sidebarCollapsed, onToggleS
 }) {
   const {host} = useBotMachine()
   const config = useMachineConfig()
-  const engine = modelsFor(config.data?.config,host.id).agent
-  const [dirs,setDirs] = useState<Record<string,string>>({})
-  const [tasks,setTasks] = useState<Record<string,string>>({})
-  const [commands,setCommands] = useState<Record<string,string>>({})
-  const [created,setCreated] = useState<{terminal: HerdrTerminal; at: number; prompt?:string; command?:string}>()
-  const [recentRev,setRecentRev] = useState(0)
-  const [busy,setBusy] = useState(false)
-  const [error,setError] = useState('')
+  const configured = modelsFor(config.data?.config, host.id).agent
+  const [providers, setProviders] = useState<Record<string, Engine['provider']>>({})
+  const [modelsOpen, showModels] = useState(false)
+  const [dirs, setDirs] = useState<Record<string, string>>({})
+  const [tasks, setTasks] = useState<Record<string, string>>({})
+  const [created, setCreated] = useState<{terminal: HerdrTerminal; at: number; prompt?: string}>()
+  const [recentRev, setRecentRev] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   const form = useRef<HTMLFormElement>(null)
   const drafts = useSessionDrafts()
   const agent = kind === 'agent'
+  const chosenProvider = providers[host.id]
+  const activeProvider = chosenProvider ?? configured.provider
+  const engine: Engine = activeProvider === configured.provider ? configured : {provider: activeProvider, model: ''}
   const dir = dirs[host.id] || ''
   const prompt = agent ? tasks[host.id]?.trim() : ''
-  const shellCmd = !agent ? commands[host.id]?.trim() : ''
   const {walk} = space
-  const disabled = busy || (!created && (!host.online || (agent && !config.data)))
+  const disabled = busy || (!created && (!host.online || (agent && !chosenProvider && !config.data)))
   const machines = agents.herdr?.machines || []
   const targetMachine: HerdrMachine | undefined = host.id === 'local'
     ? (host.device ?? machines.find(m => m.local) ?? (host.online
@@ -116,37 +119,65 @@ function Launcher({kind, agents, space, inbox, pick, sidebarCollapsed, onToggleS
       extra: [configuredDir],
     })
   }, [host.id, host.device?.name, host.device?.host, targetMachine?.name, targetMachine?.host, inbox.rows, configuredDir, recentRev])
-  async function start() {
-    if (disabled) return
+
+  async function findSession(terminal: HerdrTerminal) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const fresh = await inbox.query.refetch({throwOnError: true})
+      const item = groupSession(fresh.data ?? [], terminal)
+      if (item) return item
+      if (attempt < 3) await new Promise(resolve => window.setTimeout(resolve, 250))
+    }
+    return undefined
+  }
+
+  async function start(mode: 'agent' | 'terminal' = kind) {
+    const isAgent = mode === 'agent'
+    if (busy || (!created && (!host.online || (isAgent && !chosenProvider && !config.data)))) return
     setBusy(true)
     setError('')
     try {
       const launchDir = normalizeDir(dir)
-      const session = created ?? {at:Date.now(), prompt, command:shellCmd, terminal:await agents.spawnTerminal({
-        machine:host.id === 'local' ? undefined : host.id, cwd:launchDir || undefined,
-        ...agent && agentLaunch(engine,prompt),
+      const session = created ?? {at: Date.now(), prompt: isAgent ? prompt : '', terminal: await agents.spawnTerminal({
+        machine: host.id === 'local' ? undefined : host.id, cwd: launchDir || undefined,
+        ...isAgent && agentLaunch(engine, prompt),
       })}
       if (!created && launchDir) {
         recordRecentDir(host.id, launchDir)
         setRecentRev(n => n + 1)
       }
       setCreated(session)
-      const fresh = await inbox.query.refetch({throwOnError:true})
-      const item = groupSession(fresh.data ?? [],session.terminal)
+      const item = await findSession(session.terminal)
       if (!item) throw new Error(tr('已创建会话，正在等待机器回报。'))
-      const id = agentKey(walk.root,item)
+      const id = agentKey(walk.root, item)
       if (session.prompt) {
-        drafts(id).update({sent:[{id:'initial',at:session.at,text:session.prompt,pending:false}]})
-      } else if (!agent && !created && session.command) {
-        const snap = inboxSnapshot(item)
-        const ok = snap ? await agentApi.sendInboxInput(snap, {text: session.command}).then(r => !!r?.ok, () => false) : false
-        if (!ok) drafts(id).update({text: session.command})
+        drafts(id).update({sent: [{id: 'initial', at: session.at, text: session.prompt, pending: false}]})
       }
       if (form.current) pick(id)
-    } catch (err) {setError(errorText(err))}
-    finally {setBusy(false)}
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
   }
-  const modelMeta = `${hostLabel(host)} · ${agent ? [engine.provider, engine.model].filter(Boolean).join(' / ') : 'Shell'}`
+
+  const startRef = useRef(start)
+  startRef.current = start
+  const autoSpawnedKey = useRef('')
+  useEffect(() => {
+    if (kind !== 'terminal') {
+      autoSpawnedKey.current = ''
+      return
+    }
+    setError('')
+    setCreated(undefined)
+    if (!host.online) return
+    const key = `${host.id}:${walk.group.id}`
+    if (autoSpawnedKey.current === key) return
+    autoSpawnedKey.current = key
+    void startRef.current('terminal')
+  }, [kind, host.id, host.online, walk.group.id])
+
+  const modelMeta = `${hostLabel(host)} · ${agent ? [cliNames[engine.provider], engine.model].filter(Boolean).join(' / ') : 'Shell'}`
   const providerIcon = (() => {
     if (!agent) return 'terminal' as const
     const p = `${engine.provider || ''} ${engine.model || ''}`.toLowerCase()
@@ -155,6 +186,7 @@ function Launcher({kind, agents, space, inbox, pick, sidebarCollapsed, onToggleS
     if (p.includes('codex') || p.includes('openai') || p.includes('gpt')) return 'codex' as const
     return 'terminal' as const
   })()
+
   return <form ref={form} className="aw-launch" onSubmit={e => {e.preventDefault(); void start()}}>
     <header className="aw-topbar">
       <div className="aw-top-left">
@@ -165,6 +197,7 @@ function Launcher({kind, agents, space, inbox, pick, sidebarCollapsed, onToggleS
           <Icon name="panelLeft"/>
         </button>}
         <strong className="aw-heading">{tr('新建会话')}</strong>
+        <MachinePicker disabled={busy}/>
         <label className="aw-target">
           <select aria-label={tr('工作区')} value={walk.group.id} disabled={busy || !!created} onChange={e => walk.selectGroup(e.target.value)}>
             {walk.groups.map(group => <option key={group.id} value={group.id}>{groupLabel(group)}</option>)}
@@ -172,54 +205,70 @@ function Launcher({kind, agents, space, inbox, pick, sidebarCollapsed, onToggleS
         </label>
       </div>
       <div className="aw-top-right">
-        <MachineBar title={tr('目标机器')}>
-          <SegmentedControl aria-label={tr('新建会话')} selected={kind} disabled={busy || !!created} onSelect={pick}
-            items={[{id:'agent',label:'Agent'},{id:'terminal',label:tr('终端')}]} />
-        </MachineBar>
+        <SegmentedControl aria-label={tr('新建会话')} selected={kind} disabled={busy} onSelect={next => {
+          setError('')
+          setCreated(undefined)
+          pick(next)
+        }} items={[{id: 'agent', label: 'Agent'}, {id: 'terminal', label: tr('终端')}]} />
+        <DropdownMenu label={tr('更多操作')} button={{className: 'icon-button aw-bar-btn', children: <Icon name="more"/>}}
+          actions={[{label: tr('机器模型'), run: () => showModels(true)}]} />
       </div>
     </header>
+    {modelsOpen && <MachineModelDialog key={host.id} close={() => showModels(false)}/>}
 
-    <div className="aw-stage">
+    <div className="aw-stage" data-mode={kind}>
       <div className="aw-thread">
-        <p className="aw-empty-cue">{agent ? tr('发消息启动新会话') : tr('打开终端')}</p>
-        {(error || (agent && config.error)) && <p className="aw-error" role="alert">{error || errorText(config.error)}</p>}
+        {agent ? <>
+          <p className="aw-empty-cue">{tr('发消息启动新会话')}</p>
+          {(error || config.error) && <p className="aw-error" role="alert">{error || errorText(config.error)}</p>}
+        </> : <div className="aw-shell-opening">
+          <p className="aw-empty-cue" role="status">
+            {busy ? tr('正在打开终端…') : !host.online ? tr('离线') : error ? '' : tr('正在打开终端…')}
+          </p>
+          {error && <p className="aw-error" role="alert">{error}</p>}
+          {(!busy && (error || !host.online || created)) && <Button type="submit" variant="accent" disabled={disabled}>
+            {created ? tr('重新查找会话') : tr('打开终端')}
+          </Button>}
+        </div>}
       </div>
     </div>
 
-    <div className="aw-bottom">
+    {agent && <div className="aw-bottom">
       <div className="aw-compose">
-        {agent ? <div className="aw-compose-row">
+        <div className="aw-compose-row">
           <textarea rows={2} disabled={busy || !!created} value={tasks[host.id] || ''} placeholder={tr('给 Agent 发消息')} aria-label={tr('输入消息')}
-            onChange={e => setTasks({...tasks,[host.id]:e.target.value})}
+            onChange={e => setTasks({...tasks, [host.id]: e.target.value})}
             onKeyDown={e => {if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {e.preventDefault(); void start()}}}/>
           <button type="submit" className="aw-send" disabled={disabled}
             aria-label={created ? tr('重新查找会话') : tr('打开 Agent')} title={created ? tr('重新查找会话') : tr('打开 Agent')}>
             <Icon name="arrowUp"/>
           </button>
-        </div> : <div className="aw-compose-row aw-terminal-row">
-          <textarea className="aw-shell-input ui-meta" rows={2} disabled={busy || !!created} value={commands[host.id] || ''}
-            spellCheck={false} autoCapitalize="off" autoCorrect="off"
-            placeholder={tr('输入命令，留空进终端')} aria-label={tr('输入命令')}
-            onChange={e => setCommands({...commands,[host.id]:e.target.value})}
-            onKeyDown={e => {if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {e.preventDefault(); void start()}}}/>
-          <Button type="submit" variant="accent" disabled={disabled}>
-            {created ? tr('重新查找会话') : shellCmd ? tr('创建并运行') : tr('打开终端')}
-          </Button>
-        </div>}
+        </div>
       </div>
       <div className="aw-composer-bar">
         <DirectoryInput key={host.id} machine={targetMachine} label={tr('工作目录（可选）')}
           value={dir} placeholder={tr('留空沿用当前目录')} recent={recentDirs}
           placement="above" compact disabled={busy || !!created} inputClassName="aw-folder ui-meta"
-          onChange={path => setDirs({...dirs,[host.id]:path})} />
+          onChange={path => setDirs({...dirs, [host.id]: path})} />
         <div className="aw-meta-right">
-          <code className="ui-meta aw-model-meta" title={modelMeta}>{hostLabel(host)}</code>
-          <span className="aw-provider-icon" role="img" aria-label={modelMeta} title={modelMeta} data-provider={providerIcon}>
+          <span className="aw-provider-icon" role="img" aria-label={cliNames[engine.provider]} title={modelMeta} data-provider={providerIcon}>
             <Icon name={providerIcon}/>
           </span>
+          <label className="aw-agent-select" title={modelMeta}>
+            <span className="ui-meta">{cliNames[engine.provider]}{engine.model ? ` · ${engine.model}` : ''}</span>
+            <Glyph name="down"/>
+            <select aria-label={tr('选择 Agent')} value={engine.provider} disabled={busy || !!created}
+              onChange={e => setProviders({...providers, [host.id]: e.target.value as Engine['provider']})}>
+              {(Object.keys(cliNames) as Engine['provider'][]).map(id => (
+                <option key={id} value={id}>
+                  {cliNames[id]}{detectedCLI(host, config.data, id) === false ? ' · ' + tr('未检测到') : ''}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       </div>
-    </div>
+    </div>}
   </form>
 }
 
@@ -237,11 +286,11 @@ const styles = `
 .aw-target { display:inline-flex; align-items:center; min-width:0 }
 .aw-target select { max-width:180px; height:28px; padding:0 6px; font-size:var(--aui-text-xs); color:var(--aui-muted); border:none; border-radius:var(--aui-radius-sm); background:transparent }
 .aw-target select:hover { background:var(--aui-row-hover); color:var(--aui-ink) }
-.aw-launch .mw-bar { padding:0; height:auto; gap:6px; background:none; border:none }
-.aw-launch .mw-bar>strong { display:none }
 .aw-stage { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; justify-content:flex-end }
+.aw-stage[data-mode=terminal] { justify-content:center }
 .aw-thread,.aw-bottom { width:min(700px,100% - 40px); margin-inline:auto }
 .aw-thread { padding:24px 0 18px; display:flex; flex-direction:column; gap:10px }
+.aw-shell-opening { display:flex; flex-direction:column; align-items:center; gap:12px; text-align:center }
 .aw-empty-cue { margin:0; font-size:var(--aui-text-sm); color:var(--aui-muted) }
 .aw-error { margin:0; font-size:var(--aui-text-sm); color:var(--aui-danger) }
 .aw-bottom { flex:none; display:flex; flex-direction:column; gap:8px; padding:4px 0 18px }
@@ -249,7 +298,6 @@ const styles = `
 .aw-compose:focus-within { border-color:var(--aui-border-strong) }
 .aw-compose-row { display:flex; align-items:flex-end; gap:10px; min-width:0 }
 .aw-compose textarea { flex:1; min-width:0; min-height:46px; max-height:180px; field-sizing:content; font:var(--aui-text-base)/1.55 var(--aui-font); color:var(--aui-ink); padding:0; border:0; background:transparent; resize:none; outline:none }
-.aw-compose textarea.aw-shell-input { font:var(--aui-text-sm)/1.55 var(--font-mono); font-variant-numeric:tabular-nums }
 .aw-send { width:30px; height:30px; flex:none; display:grid; place-items:center; border-radius:var(--aui-radius-round); background:var(--aui-primary); color:var(--aui-on-primary); box-shadow:var(--aui-shadow-specular) }
 .aw-send:disabled { opacity:.35; cursor:default }
 .aw-send .icon { width:15px; height:15px }
@@ -257,8 +305,13 @@ const styles = `
 .aw-composer-bar .launch-directory { flex:1; min-width:120px; max-width:340px }
 .aw-folder { width:100%; height:26px; padding:0 6px; border:0; border-radius:var(--aui-radius-sm); background:transparent; color:var(--aui-ink); outline:none }
 .aw-folder:hover,.aw-folder:focus { background:var(--aui-row-hover) }
-.aw-meta-right { display:inline-flex; align-items:center; gap:6px; margin-inline-start:auto; min-width:0 }
-.aw-model-meta { color:var(--aui-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.aw-meta-right { display:inline-flex; align-items:center; gap:4px; margin-inline-start:auto; min-width:0 }
 .aw-provider-icon { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; flex:none; color:var(--aui-muted) }
 .aw-provider-icon .icon { width:15px; height:15px }
+.aw-agent-select { position:relative; display:inline-flex; align-items:center; gap:4px; height:26px; padding:0 6px; border-radius:var(--aui-radius-sm); color:var(--aui-muted); cursor:pointer; max-width:220px }
+.aw-agent-select:hover { background:var(--aui-row-hover); color:var(--aui-ink) }
+.aw-agent-select:has(select:focus-visible) { box-shadow:var(--aui-shadow-focus) }
+.aw-agent-select > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.aw-agent-select svg { flex:none }
+.aw-agent-select select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer }
 `
