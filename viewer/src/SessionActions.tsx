@@ -3,6 +3,7 @@ import {useIsMutating, useMutation, useQueryClient} from '@tanstack/react-query'
 import {controlSession, getPersonalExecution, type PersonalExecution, type SessionOperation, type SessionRequest} from './api'
 import {tr} from './i18n'
 import {useSessionList} from './PersonalSessions'
+import {Modal} from './Search'
 
 const mutationKey = ['personal', 'session']
 const providers = ['codex', 'claude', 'agy', 'gemini']
@@ -11,6 +12,11 @@ type Props = {data: PersonalExecution; unavailable?: boolean; follow?: (id: stri
 
 export function SessionActions(props: Props) {
   return <Actions key={props.data.agent.id} {...props} />
+}
+
+export function SessionTurnControl({data, unavailable}: Props) {
+  const key = JSON.stringify([data.agent.machine, data.agent.id, data.created_ms, data.pid])
+  return <Actions key={key} data={data} unavailable={unavailable} composer />
 }
 
 async function submit(request: SessionRequest) {
@@ -23,7 +29,7 @@ async function submit(request: SessionRequest) {
   return result
 }
 
-function Actions({data, unavailable = false, follow}: Props) {
+function Actions({data, unavailable = false, follow, composer}: Props & {composer?: boolean}) {
   const {agent: {id, provider}, controls} = data
   const cache = useQueryClient()
   const busy = useIsMutating({mutationKey}) > 0
@@ -46,6 +52,7 @@ function Actions({data, unavailable = false, follow}: Props) {
     onSettled: () => {
       void cache.invalidateQueries({queryKey: ['personal', 'agents']})
       void cache.invalidateQueries({queryKey: ['personal', 'overview']})
+      void cache.invalidateQueries({queryKey: ['herdr-inbox']})
     },
   })
   // A final status can drop controls while a brief or destination is still
@@ -57,9 +64,9 @@ function Actions({data, unavailable = false, follow}: Props) {
     pause: tr('暂停'), resume: tr('继续'), fork: nativeFork ? tr('分叉会话') : tr('从说明新建'),
     handoff: tr('交接任务'),
   }
-  const choices: SessionOperation[] = controls?.version ? ['fork', 'handoff'] : []
-  if (controls?.pause) choices.unshift('pause')
-  if (controls?.resume) choices.unshift('resume')
+  const choices: SessionOperation[] = controls?.version && !composer ? ['fork', 'handoff'] : []
+  if (controls?.version && controls.pause) choices.unshift('pause')
+  if (controls?.version && controls.resume) choices.unshift('resume')
 
   function review(action?: SessionOperation) {
     run.reset()
@@ -74,11 +81,7 @@ function Actions({data, unavailable = false, follow}: Props) {
   const locked = busy || run.isError || stale || unavailable
   const blocked = locked || invalid || text === '' || handoff && !plan.provider && !targetVersion
 
-  return <div className="session-actions">
-    {!plan ? !!choices.length && <div className="personal-row">
-      {choices.map(action => <button className="plain-button" key={action} type="button"
-        disabled={locked} onClick={() => review(action)}>{names[action]}</button>)}
-    </div> : <>
+  const confirmation = plan && <>
       {handoff && <select aria-label={tr('交接目标')} disabled={locked}
         value={plan.target ? '@' + plan.target : plan.provider ?? ''}
         onChange={e => {
@@ -113,14 +116,38 @@ function Actions({data, unavailable = false, follow}: Props) {
       {stale && !busy && !run.error && <p role="alert">{tr('会话状态已变化，请取消后重新选择。')}</p>}
       {run.error && <p role="alert">{'status' in run.error && run.error.status === 409
         ? tr('操作冲突，请核对最新会话状态后重新选择。') : tr('未能确认操作结果，请先查看会话状态，避免重复操作。')}</p>}
-      <div className="personal-row">
+      <div className={composer ? 'modal-actions' : 'personal-row'}>
         <button type="button" className="plain-button" disabled={busy} onClick={() => review()}>{tr('取消')}</button>
         <button type="button" className="primary-button" disabled={blocked} onClick={() => {
           if (blocked || cache.isMutating({mutationKey})) return
           run.mutate({...plan, text, target_version: targetVersion})
         }}>{run.isPending ? tr('正在处理…') : tr('确认{0}', names[plan.action])}</button>
       </div>
-    </>}
+    </>
+
+  if (composer) {
+    const action = choices[0]
+    if (!action && !plan) return null
+    const submitted = result?.action === action && run.variables?.version === controls?.version
+    return <div className="session-turn">
+      <style href="wuwei-session-turn" precedence="default">{turnStyles}</style>
+      {action && <button type="button" aria-haspopup="dialog" aria-expanded={!!plan} disabled={locked || submitted}
+        onClick={() => review(action)}>
+        {submitted ? action === 'pause' ? tr('已请求暂停') : tr('已请求继续') : names[action]}
+      </button>}
+      {plan && <Modal className="session-turn-dialog" title={tr('确认{0}', names[plan.action])}
+        close={() => { if (!busy) review() }}>
+        <div className="modal-head"><h2>{tr('确认{0}', names[plan.action])}</h2></div>
+        {confirmation}
+      </Modal>}
+    </div>
+  }
+
+  return <div className="session-actions">
+    {plan ? confirmation : !!choices.length && <div className="personal-row">
+      {choices.map(action => <button className="plain-button" key={action} type="button"
+        disabled={locked} onClick={() => review(action)}>{names[action]}</button>)}
+    </div>}
     {result && <div className="personal-row">
       <p role="status">{result.action === 'pause' ? tr('已发送中断请求')
         : result.action === 'resume' ? tr('已发送继续请求') : run.variables?.target ? tr('已发送交接说明') : tr('已创建会话')} <code>{result.id}</code></p>
@@ -129,3 +156,13 @@ function Actions({data, unavailable = false, follow}: Props) {
     </div>}
   </div>
 }
+
+const turnStyles = `
+.session-turn { margin-inline-start:auto; min-width:0 }
+.session-turn > button { min-height:36px; padding:0 10px; border-radius:var(--aui-radius); color:var(--aui-ink); font:500 var(--aui-text-sm)/1.4 var(--aui-font); background:var(--aui-row-hover) }
+.session-turn > button:enabled:hover { background:var(--aui-control) }
+.session-turn + .ui-compose-send { margin-inline-start:0 }
+.session-turn-dialog > p { margin:10px 0 0; color:var(--aui-muted); font-size:var(--aui-text-sm); line-height:1.6; overflow-wrap:anywhere }
+.session-turn-dialog > [role=alert] { color:var(--aui-danger) }
+@media (pointer:coarse) { .session-turn button { min-height:40px } }
+`

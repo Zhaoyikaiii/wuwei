@@ -7,7 +7,9 @@ import {ChatImageGallery} from './ChatImages'
 import {ConsoleMarkdown} from './ConsoleMarkdown'
 import {ContextRing, describeContextUsage} from './ContextMeter'
 import {useDesk} from './desk'
-import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, pendingApprovalPrompt, toolsNotice} from './HerdrActivity'
+import {SessionTurnControl} from './SessionActions'
+import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, pendingApprovalPrompt} from './HerdrActivity'
+import {toolsNotice} from './executionTools'
 import {Icon} from './Icon'
 import {AgentPortrait, AgentSpotlight} from './shell/AgentPortrait'
 import type {ProjectSpace} from './shell/ProjectSessions'
@@ -149,8 +151,8 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   const permission = state === 'permission' || kind === 'permission' || t.status === 'permission'
   const verified = available && !ended ? permissionSnapshot(snapshot, preview) : undefined
   const pendingToolPrompt = useMemo(
-    () => (permission ? pendingApprovalPrompt(tools) : ''),
-    [permission, tools],
+    () => (permission && !preview?.tools_issue ? pendingApprovalPrompt(tools) : ''),
+    [permission, preview?.tools_issue, tools],
   )
   const prompt = verified?.instance.message || (verified ? pendingToolPrompt : '')
   const {parts, activeId, latest} = useMemo(() => {
@@ -169,7 +171,6 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
     !replies?.some(r => r.text.trim() === step?.trim()) &&
     !(serverMessages ?? []).some(m => m.text.trim() === step?.trim()) &&
     !events?.some(e => e.title === step) ? step : ''
-  const toolsIssue = toolsNotice(preview?.tools_issue)
   const notice = changed ? tr('终端已变化，请刷新后重试') : inbox.query.isError || query.isError ? tr('刷新失败，以下为上次结果')
     : !live || stopped ? tr('会话已离线，保留历史供查看') : ended ? tr('终端已断开')
     : query.isPending ? tr('正在读取执行状态…') : !preview || preview.events_unavailable ? tr('暂时无法读取执行记录') : ''
@@ -181,6 +182,8 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   const locked = !available || ended || !!refreshing || delivery?.state === 'sending'
   const inputLocked = locked || unverified
   const messages = useMemo(() => buildTimeline(sent, parts, replies, serverMessages), [sent, parts, replies, serverMessages])
+  const hasContent = messages.length > 0 || !!detail || !!prompt
+  const toolsIssue = !notice && available && toolsNotice(preview, hasContent)
   const lastUserAt = useMemo(() => {
     let latestAt = 0
     for (const item of messages) if (item.kind === 'user' && item.at > latestAt) latestAt = item.at
@@ -565,11 +568,9 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
             {changesInsertBefore === messages.length && inlineChanges.length > 0 && <SessionChanges mode="inline" changes={inlineChanges}
               vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} projectHref={projectZedHref}
               onOpenNote={openVaultNote} onOpenSplit={() => setActiveTab('changes')}/>}
-            {toolsIssue && (messages.length > 0 || detail || prompt) && <p>{toolsIssue}</p>}
-            {!messages.length && !detail && !prompt && !notice && <div className="mdeck-empty-chat" role="status">
-              <p>{preview?.tools_issue && preview.tools_issue !== 'unidentified'
-                ? toolsIssue
-                : tr('暂无对话记录，可直接发消息开始，或切换到终端查看当前画面。')}</p>
+            {toolsIssue && hasContent && <p role="status">{toolsIssue}</p>}
+            {!hasContent && !notice && <div className="mdeck-empty-chat" role="status">
+              <p>{toolsIssue || tr('暂无对话记录，可直接发消息开始，或切换到终端查看当前画面。')}</p>
               {canOpenMobileTerminal && <button type="button" className="text-button" onClick={showTerminal}>{tr('打开终端')}</button>}
             </div>}
             {detail && !changed && (!serverMessages?.length || waiting) && <div className="mobile-step"><ConsoleMarkdown text={detail} vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote} /></div>}
@@ -648,6 +649,8 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
         {activeTab === 'chat' && <Composer className="mobile-compose" ref={input} value={text} sendOnEnter={false}
           images={images} onImages={attach ? images => update({images, delivery:undefined}) : undefined}
           pending={delivery?.state === 'sending'} blocked={inputLocked || imageBlocked} disabled={!available || ended}
+          beforeSend={preview && available && !ended && !permission && !waiting && !shell &&
+            <SessionTurnControl data={preview} unavailable={locked} />}
           tools={camera => <TerminalKeys camera={camera} blocked={inputLocked} locked={locked} send={key => void send({keys: [key]})} />}
           aria-label={tr('发给会话 {0}', displayIdentity(t.address))} sendLabel={tr(retry ? '重试' : '发送')}
           placeholder={available && !ended ? tr('发消息...') : tr('已断开')}

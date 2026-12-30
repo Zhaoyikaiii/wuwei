@@ -3,6 +3,7 @@ import {type PersonalExecution, type PersonalExecutionEvent, type PersonalToolCa
 import {ConsoleMarkdown} from './ConsoleMarkdown'
 import {Icon} from './Icon'
 import {displayIdentity} from './agentLabels'
+import {toolsNotice, type ExecutionView} from './executionTools'
 import {tr} from './i18n'
 import {SessionState, sessionState} from './PersonalSessions'
 import {consoleTool, ToolCallRow} from './ToolCallRow'
@@ -16,13 +17,6 @@ function toolLabel(name: string, state: string) {
   if (state === 'failed') return tr('{0} 调用失败', name)
   if (state === 'stopped') return name + ' · ' + tr('已停止')
   return tr('{0} 调用完成', name)
-}
-
-export function toolsNotice(issue: PersonalExecution['tools_issue']) {
-  if (issue === 'unidentified') return tr('无法确认会话 ID，未读取工具详情。')
-  if (issue === 'ambiguous') return tr('会话标识不唯一，未读取工具详情。')
-  if (issue === 'missing') return tr('目标机器上未找到会话记录。')
-  return issue ? tr('暂时无法读取工具详情。') : ''
 }
 
 export function pendingApprovalPrompt(tools?: PersonalToolCall[]) {
@@ -129,7 +123,7 @@ export function herdrParts(events: Activity[]) {
   return parts
 }
 
-export function HerdrActivity({data, since}: {data: PersonalExecution; since?: number}) {
+export function HerdrActivity({data, since}: {data: ExecutionView; since?: number}) {
   const compact = since != null
   const {agent, turn} = data
   const events = useMemo(() => {
@@ -137,15 +131,15 @@ export function HerdrActivity({data, since}: {data: PersonalExecution; since?: n
     return since == null ? rows : rows.filter(row => at(row) >= since)
   }, [data.events, data.tools, since])
   const summary = compact && latestTool(data, since)
-  const notice = !compact && toolsNotice(data.tools_issue)
-  if (!events.length && notice) return <p className="execution-empty">{notice}</p>
+  const notice = !compact && toolsNotice(data, !!events.length)
+  if (!events.length && notice) return <p className="execution-empty" role="status">{notice}</p>
   if (!events.length) return compact ? <span className="execution-current">{tr('会话状态')}<SessionState agent={agent} /></span> : null
   return <>
     <ActivityGroup events={events} compact={compact} live={['working','running'].includes(agent.state)}>
       {compact && <><SessionState agent={agent} />{!!turn && <code>{tr('第 {0} 轮', turn)}</code>}</>}
       {summary && <span className="tool-latest">{displayIdentity(summary)}</span>}
     </ActivityGroup>
-    {notice && <p className="execution-empty">{notice}</p>}
+    {notice && <p className="execution-empty" role="status">{notice}</p>}
   </>
 }
 

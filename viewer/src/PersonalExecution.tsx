@@ -5,6 +5,7 @@ import {SessionActions} from './SessionActions'
 import {useQuery} from '@tanstack/react-query'
 import {getPersonalExecution, type PersonalChatAgent, type PersonalChatMessage, type PersonalExecution} from './api'
 import {activityTime, executionStep, HerdrActivity} from './HerdrActivity'
+import {trackToolRead, type ExecutionView} from './executionTools'
 import {Icon} from './Icon'
 import {displayIdentity, sessionName} from './agentLabels'
 import {tr} from './i18n'
@@ -53,7 +54,8 @@ export function useExecution(id: string, mobile?: {session: string; live: boolea
     queryFn: async ({signal, queryKey, client}) => {
       const next = await getPersonalExecution(id, signal, replies)
       if (next.agent.id !== id) throw new Error(tr('无法刷新会话状态'))
-      return withRecentEvents(client.getQueryData<PersonalExecution>(queryKey), next)
+      const previous = client.getQueryData<ExecutionView>(queryKey)
+      return trackToolRead(previous, withRecentEvents(previous, next), Date.now())
     },
     enabled: !!id && (!mobile || mobile.live || !!mobile.fetchOnce), retry: false, gcTime: 0, staleTime: mobile ? 0 : 1000,
     refetchInterval: q => {

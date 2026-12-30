@@ -952,3 +952,42 @@ test('SessionInspector terminal tab can open a separate shell terminal in the Ag
   expect(spawnTerminal).toHaveBeenCalledWith({machine: 'workspace', cwd: '/data/workspace/wuwei'})
   expect(dirBtn.getAttribute('data-active')).toBe('true')
 })
+
+test('desktop agy keeps transient failures quiet and rejects a stale pause confirmation', async () => {
+  const row = makeRow('workspace/t1', {status:'working', message:'继续跟进', current_vault:true})
+  row.terminal.status = 'working'
+  let version = 'a'
+  const original = globalThis.fetch
+  const writes = vi.fn()
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url.startsWith('/api/personal/execution?')) return Response.json({
+      agent:{id:'workspace/t1', provider:'agy', machine:'workspace', state:'working', herdr:true},
+      pid:1001, created_ms:1000, observed_ms:Date.now(), turn:1, events:[], tools_issue:'unidentified',
+      controls:{version, pause:true, fork:'brief'},
+    })
+    if (url === '/api/personal/session') {
+      const req = JSON.parse(String(init.body))
+      writes(req)
+      return Response.json({id:req.id, action:req.action})
+    }
+    return original(url, init)
+  })
+  await renderWorkspace([row], agentKey('/vault', row))
+  const control = (selector: string) => document.querySelector<HTMLButtonElement>('.si-compose ' + selector)!
+  await act(async () => { await new Promise(r => setTimeout(r, 30)) })
+  expect(document.querySelector('.si-log')?.textContent).not.toContain('无法确认会话 ID')
+  expect(control('.session-turn > button').textContent).toBe('暂停')
+  await act(async () => control('.session-turn > button').click())
+  version = 'b'
+  await act(async () => {
+    await client.invalidateQueries({queryKey:['personal','agents']})
+    await new Promise(r => setTimeout(r, 20))
+  })
+  expect(control('.session-turn-dialog .primary-button').disabled).toBe(true)
+  expect(writes).not.toHaveBeenCalled()
+  await act(async () => control('.session-turn-dialog .plain-button').click())
+  await act(async () => control('.session-turn > button').click())
+  await act(async () => control('.session-turn-dialog .primary-button').click())
+  expect(writes).toHaveBeenCalledWith({id:'workspace/t1', version:'b', action:'pause'})
+  expect(sentInputs).toHaveLength(0)
+})

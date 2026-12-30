@@ -34,6 +34,64 @@ def check_mobile_approvals(page):
     launch.get_by_role("button", name="返回").tap()
 
 
+def check_session_pause(page):
+    page.set_viewport_size({"width": 320, "height": 640})
+    page.emulate_media(reduced_motion="reduce", color_scheme="dark")
+    page.goto("http://reader.test/index.html?view=mobile&kanban&review&projects&briefing&firstApproval&workspaceTest&agentFlow#personal")
+    page.evaluate("""() => {
+        const id = 'devbox/t6b', machine = 'devbox', pid = 43, created_ms = 1200
+        const terminal = {title:'核对发布计划', address:id, machine, pid, turn:1,
+            state:'live', status:'working', program:'codex', group_id:'default'}
+        agentFlow.sessions.unshift({current_vault:true, created_ms, machine_state:'connected', terminal})
+        const execution = kanban.executions[id] = {
+            agent:{id, machine, state:'working', provider:'codex', herdr:true}, pid, created_ms, turn:1,
+            tools_issue:'unidentified', controls:{version:'v1', pause:true, fork:'brief'},
+            messages:[{role:'user',text:'检查移动端和桌面端',at:created_ms}], events:[], observed_ms:Date.now()}
+        const fetch = window.fetch
+        window.turnRequests = []
+        window.fetch = async (url, init) => {
+            if (url !== '/api/personal/session') return fetch(url, init)
+            const req = JSON.parse(init.body)
+            turnRequests.push(req)
+            const paused = req.action === 'pause'
+            terminal.status = execution.agent.state = paused ? 'idle' : 'working'
+            delete execution.tools_issue
+            execution.controls = paused ? {version:'v2', resume:true, fork:'brief'} : {version:'v3', pause:true, fork:'brief'}
+            return Response.json({id, action:req.action})
+        }
+    }""")
+    page.locator(".mobile-row").filter(has_text="核对发布计划").tap(timeout=10000)
+    panel = page.locator(".mobile-session")
+    expect(panel.locator(".mobile-message")).to_contain_text("检查移动端和桌面端")
+    expect(panel).not_to_contain_text("无法确认会话 ID")
+    draft = panel.locator(".mobile-compose textarea")
+    draft.fill("保留草稿")
+    pause = panel.get_by_role("button", name="暂停", exact=True)
+    expect(pause).to_be_enabled()
+    assert pause.bounding_box()["height"] >= 40
+    assert panel.locator(".mobile-compose").evaluate("el => el.scrollWidth <= el.clientWidth")
+    pause.tap()
+    dialog = page.get_by_role("dialog", name="确认暂停")
+    expect(dialog).to_be_visible()
+    assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+    page.keyboard.press("Escape")
+    expect(dialog).not_to_be_attached()
+    expect(pause).to_be_focused()
+    assert page.evaluate("turnRequests.length") == 0
+    pause.tap()
+    dialog.get_by_role("button", name="确认暂停", exact=True).tap()
+    page.emulate_media(color_scheme="light")
+    page.set_viewport_size({"width": 390, "height": 700})
+    panel.get_by_role("button", name="继续", exact=True).tap()
+    page.get_by_role("dialog", name="确认继续").get_by_role("button", name="确认继续").tap()
+    expect(pause).to_be_enabled()
+    expect(draft).to_have_value("保留草稿")
+    assert page.evaluate("turnRequests") == [
+        {"action": "pause", "id": "devbox/t6b", "version": "v1"},
+        {"action": "resume", "id": "devbox/t6b", "version": "v2"},
+    ]
+
+
 def check_touch_terminal(page):
     page.set_viewport_size({"width": 320, "height": 480})
     page.emulate_media(reduced_motion="reduce", color_scheme="dark")
@@ -3127,6 +3185,7 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
     expect(touch.locator(".nav-coordinator .al-open")).to_have_count(20)
     touch.locator(".nav-coordinator .al-open").nth(1).tap()
     expect(touch.locator(".si-name strong")).to_contain_text("验证安装包")
+    check_session_pause(touch)
     check_mobile_approvals(touch)
     check_touch_terminal(touch)
     check_touch_images(open_page(touch=True))

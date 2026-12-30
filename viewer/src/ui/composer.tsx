@@ -25,6 +25,7 @@ export type ComposerProps = {
   images?: string[]
   onImages?: ImageEdit
   tools?: ReactNode | ((camera: ReturnType<typeof useChatImages>['camera']) => ReactNode)
+  beforeSend?: ReactNode
   pending?: boolean
   disabled?: boolean
   blocked?: boolean
@@ -32,7 +33,7 @@ export type ComposerProps = {
 }
 
 export function Composer({ref, className, 'aria-label': label, placeholder, value, onEdit, onSend, onKeyDown,
-  images, onImages, tools, pending, disabled, blocked, sendLabel, sendOnEnter = true}: ComposerProps) {
+  images, onImages, tools, beforeSend, pending, disabled, blocked, sendLabel, sendOnEnter = true}: ComposerProps) {
   const field = useRef<HTMLTextAreaElement>(null)
   useImperativeHandle(ref, () => field.current!, [])
   const photos = useChatImages(images, onImages, pending || disabled)
@@ -72,6 +73,7 @@ export function Composer({ref, className, 'aria-label': label, placeholder, valu
         <footer>
           {typeof tools === 'function' ? tools(photos.camera) : tools}
           {photos.button}
+          {beforeSend}
           <button className="ui-compose-send" type="submit" aria-label={sendLabel} title={sendLabel} disabled={locked}>
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
               strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6"><path d="M3 7.5 8 2.5l5 5M8 3v10.5" /></svg>

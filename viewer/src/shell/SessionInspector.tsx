@@ -5,7 +5,8 @@ import {displayIdentity, isLiveTerminal, terminalName} from '../agentLabels'
 import {ChatImageGallery} from '../ChatImages'
 import {ConsoleMarkdown} from '../ConsoleMarkdown'
 import {ContextRing, describeContextUsage, type ContextMeterInfo} from '../ContextMeter'
-import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, pendingApprovalPrompt, toolsNotice} from '../HerdrActivity'
+import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, pendingApprovalPrompt} from '../HerdrActivity'
+import {toolsNotice} from '../executionTools'
 import {HerdrScreen} from '../HerdrScreen'
 import {Icon} from '../Icon'
 import {sessionOffline, useBotMachine} from '../machineBot'
@@ -16,6 +17,7 @@ import type {useHerdrInbox} from '../Inbox'
 import {MobileTerminal} from '../MobileTerminal'
 import {useExecution} from '../PersonalExecution'
 import {sessionState} from '../PersonalSessions'
+import {SessionTurnControl} from '../SessionActions'
 import {useProjects} from '../ProjectControls'
 import type {AgentController} from '../useAgentCards'
 import type {Board} from '../WalkLayer'
@@ -166,36 +168,7 @@ export function SessionInspector({
     || (result.agent.created_ms != null && row.created_ms != null && result.agent.created_ms !== row.created_ms)
     || !!(t.machine && t.machine !== 'local' && result.agent.machine && result.agent.machine !== t.machine)
     || localMachineMismatch)
-  const rawData = mismatch ? undefined : result
-  // Hold the last verified tools/messages for this exact process incarnation across brief transient reader hiccups.
-  const [cachedTools, setCachedTools] = useState<{key: string; data: NonNullable<typeof rawData>; misses: number}>()
-  const incarnationKey = `${sessionKey}|${rawData?.pid ?? t.pid ?? ''}|${rawData?.created_ms ?? row.created_ms ?? ''}`
-  useEffect(() => {
-    if (!rawData) return
-    const transient = rawData.tools_issue === 'unidentified' || rawData.tools_issue === 'reader'
-    if (!rawData.tools_issue && (rawData.tools?.length || rawData.messages?.length)) {
-      setCachedTools({key: incarnationKey, data: rawData, misses: 0})
-    } else if (transient) {
-      setCachedTools(cur => (cur && cur.key === incarnationKey ? {...cur, misses: cur.misses + 1} : undefined))
-    } else {
-      setCachedTools(undefined)
-    }
-  }, [rawData, incarnationKey])
-  const data = useMemo(() => {
-    if (!rawData) return undefined
-    const transient = rawData.tools_issue === 'unidentified' || rawData.tools_issue === 'reader'
-    if (transient && !rawData.tools?.length && cachedTools && cachedTools.key === incarnationKey && cachedTools.misses < 3) {
-      return {
-        ...rawData,
-        tools: cachedTools.data.tools,
-        messages: rawData.messages?.length ? rawData.messages : cachedTools.data.messages,
-        replies: rawData.replies?.length ? rawData.replies : cachedTools.data.replies,
-        context: rawData.context ?? cachedTools.data.context,
-        tools_issue: undefined,
-      }
-    }
-    return rawData
-  }, [rawData, cachedTools, incarnationKey])
+  const data = mismatch ? undefined : result
   const snapshot = useMemo(() => (live && !offline && !ended && !mismatch ? inboxSnapshot(row) : undefined),
     [live, offline, ended, mismatch, row])
   const isShellProgram = !!(t.program && SHELL_NAMES.test(t.program.trim().replace(/^.*[\\/]/, '').replace(/\.exe$/i, '')))
@@ -259,8 +232,8 @@ export function SessionInspector({
   const permission = !!snapshot && !workflow?.approval && (row.kind === 'permission' || t.status === 'permission')
   const verified = permissionSnapshot(snapshot, data)
   const pendingToolPrompt = useMemo(
-    () => (permission ? pendingApprovalPrompt(data?.tools) : ''),
-    [permission, data?.tools],
+    () => (permission && !data?.tools_issue ? pendingApprovalPrompt(data?.tools) : ''),
+    [permission, data?.tools_issue, data?.tools],
   )
   const prompt = permission ? (row.message || data?.detail || pendingToolPrompt || '') : ''
 
@@ -355,8 +328,8 @@ export function SessionInspector({
     !(data?.messages ?? []).some(m => m.text.trim() === row.message?.trim())
     ? row.message
     : ''
-  const toolsIssue = toolsNotice(data?.tools_issue)
   const hasTimelineContent = timeline.length > 0 || !!detail || !!fallbackMessage || !!prompt
+  const toolsIssue = !offline && !ended && !exec.isError && !exec.isPaused && toolsNotice(data, hasTimelineContent)
 
   async function send(action: {text: string; images?: string[]} | {keys: string[]}) {
     if (!snapshot || sending) return false
@@ -714,8 +687,8 @@ export function SessionInspector({
               <span className="si-topic-label">{tr('当前状态')}</span>
               <ConsoleMarkdown text={displayIdentity(detail)} vaultRoot={board.walk.root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote}/>
             </div>}
-            {!offline && toolsIssue && !(data?.tools_issue === 'unidentified' && !hasTimelineContent) && <p>{toolsIssue}</p>}
-            {!hasTimelineContent && <p>{offline ? tr('离线') : exec.isPending ? tr('正在读取执行状态…') : tr('暂无对话记录，可直接发消息开始，或切换到终端查看当前画面。')}</p>}
+            {toolsIssue && <p role="status">{toolsIssue}</p>}
+            {!hasTimelineContent && !toolsIssue && <p>{offline ? tr('离线') : exec.isPending ? tr('正在读取执行状态…') : tr('暂无对话记录，可直接发消息开始，或切换到终端查看当前画面。')}</p>}
             {ended && <p role="status">{tr('终端已断开')}</p>}
             {!pinned && <button className="si-jump" type="button" onClick={jump}>{tr('回到最新消息')}</button>}
           </div>
@@ -794,6 +767,8 @@ export function SessionInspector({
                 onEdit={text => { setCmdDismissed(false); setCmdPicker(null); setCmdIndex(0); updateDraft({text}) }}
                 onKeyDown={handleComposerKeyDown}
                 onSend={submitText}
+                beforeSend={data && snapshot && !exec.isError && !exec.isPaused && !permission && !waiting &&
+                  !workflow?.approval && !shellOnlyCenter && <SessionTurnControl data={data} unavailable={sending} />}
                 tools={camera => <TerminalKeys camera={camera} locked={!snapshot || sending} blocked={!snapshot || sending || !!workflow?.approval} send={key => void send({keys: [key]})} />}/>
             </div>
             <div className="si-composer-bar">

@@ -2287,3 +2287,70 @@ test('mobile session approves empty-message Codex permissions via pending tool j
   expect(el('.mdeck-empty-chat').textContent).not.toContain('无法确认会话 ID')
   expect(el('.mdeck-empty-chat button').textContent).toBe('打开终端')
 })
+
+test('a running mobile session polls quietly, reports persistent read failures and recovers', async () => {
+  items[1].terminal.status = execution.agent.state = 'working'
+  execution.detail = ''
+  execution.tools_issue = 'unidentified'
+  execution.messages = [{at:2000, role:'user', text:'继续检查'}]
+  await render()
+  await click('.mobile-row', 'Review release')
+  const thread = el('.mobile-thread')
+  expect(thread.textContent).toContain('继续检查')
+  expect(thread.textContent).not.toContain('无法确认会话 ID')
+  expect(thread.textContent).not.toContain('工具详情')
+  for (let i = 0; i < 5; i++) await tick(2600)
+  expect(thread.textContent).not.toContain('工具详情')
+  await tick(2600)
+  await tick()
+  expect(thread.textContent).toContain('会话运行中，工具详情暂时不可用。')
+  execution.tools_issue = undefined
+  execution.tools = [{name:'read_file', state:'completed', started_ms:3000, summary:'README.md'}]
+  await tick(2600)
+  await tick()
+  expect(thread.textContent).not.toContain('工具详情')
+  expect(el('.console-toggle')).toBeTruthy()
+  expect(inputRequest).not.toHaveBeenCalled()
+})
+
+test('mobile composer can pause and resume an exact session without sending its draft or terminal keys', async () => {
+  items[1].terminal.status = execution.agent.state = 'working'
+  execution.detail = ''
+  execution.tools_issue = 'unidentified'
+  execution.controls = {pause:true, version:'v1', fork:'brief'}
+  const posts: unknown[] = []
+  const original = globalThis.fetch
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url !== '/api/personal/session') return original(url, init)
+    const req = JSON.parse(String(init.body))
+    posts.push(req)
+    const pausing = req.action === 'pause'
+    items[1].terminal.status = execution.agent.state = pausing ? 'idle' : 'working'
+    execution.controls = pausing ? {resume:true, version:'v2', fork:'brief'} : {pause:true, version:'v3', fork:'brief'}
+    execution.tools_issue = undefined
+    return Response.json({id:req.id, action:req.action})
+  })
+  await render()
+  await click('.mobile-row', 'Review release')
+  expect(el('.mdeck-empty-chat').textContent).toContain('会话运行中')
+  await draft('保留草稿')
+  await click('.mobile-compose .session-turn > button', '暂停')
+  expect(posts).toHaveLength(0)
+  await click('.session-turn-dialog .plain-button','取消')
+  await click('.session-turn > button','暂停')
+  const confirm = el('.session-turn-dialog .primary-button')
+  await act(async () => { confirm.click(); confirm.click() })
+  await tick()
+  expect(posts).toEqual([{id:'ykmac-mini/t34', version:'v1', action:'pause'}])
+  expect(composer().value).toBe('保留草稿')
+  await click('.session-turn > button', '继续')
+  await click('.session-turn-dialog .primary-button', '确认继续')
+  expect(posts[1]).toEqual({id:'ykmac-mini/t34', version:'v2', action:'resume'})
+  expect(composer().value).toBe('保留草稿')
+  expect(inputRequest).not.toHaveBeenCalled()
+  expect(el('.session-turn > button').textContent).toBe('暂停')
+  execution.controls = undefined
+  await tick(2600)
+  await tick()
+  expect(el('.session-turn')).toBeNull()
+})
