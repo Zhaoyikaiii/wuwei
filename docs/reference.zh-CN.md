@@ -422,7 +422,11 @@ just web examples/CS329Z
 
 点「工作目录」可浏览目标机器的子目录。输入目录名前缀缩小范围，点子目录继续向下，点上箭头返回上一级，点 `~` 回到主目录。点路径栏可将当前目录填为绝对路径。目录提示只列出单层目录名，每次最多 32 项。以点开头的目录在输入 `.` 后显示。远端机器需要 hostd 0.1.4 或更高版本，提示不可用时仍可手填路径。
 
-选择会话，在「动态」中查看回复、展开实时工具调用。「终端」显示实时输出，输入框和快捷键会向所选会话发送操作。未确认送达时，先核对终端再重试。查看 Codex、Claude Code 和 agy 的工具详情需要会话所在机器安装 Python 3 并能读取对应的 CLI 日志。
+打开普通 Shell 后，点一下终端即可在光标处输入，按回车执行。底部提供 Esc、Tab、Ctrl+C 和方向键。命令直接发到所选终端，不会进入聊天记录。终端行列数随手机可用空间调整。
+
+在同一个 Shell 里启动 Codex、Claude 等 Agent，Wuwei 识别到前台程序后会自动打开「动态」。你可以在这里发消息、查看回复和工具调用，或切到「终端」只读查看输出。退出 Agent 回到 Shell 后，手机会恢复直接输入。聊天草稿会保留，不会填入 Shell。
+
+未确认送达时，先核对终端再重试。查看 Codex、Claude Code 和 agy 的工具详情需要会话所在机器安装 Python 3 并能读取对应的 CLI 日志。
 
 ## 快速开始
 
@@ -994,6 +998,7 @@ flowchart TD
 | `GET /api/personal/config` | 读取个人助手配置。`local_bot_clis` 按工具名标记服务端能否找到对应的可执行文件。此检测不检查登录状态。 |
 | `GET /api/personal/execution?id=…&replies=1` | 读取会话动态。传入 `replies=1` 时，`replies` 包含主机上报的近期助手回复，以及可用时从已核实的 Codex 会话补充的最多 12 条公开进度说明。`tools` 列出最近最多 40 次工具调用的状态、时间及脱敏后的参数和输出预览。`tools_issue` 说明详情不可用的原因（`unidentified`、`ambiguous`、`missing` 或 `reader`）。 |
 | `GET /api/agent/herdr/watch` | 将收件箱选中行的 `terminal.address`、`terminal.pid` 和 `created_ms` 分别作为 `terminal`、`pid` 和 `created_ms` 传入，缺失的数值填零。只读 SSE 流先发送含 `cols` 和 `rows` 的 JSON 帧，随后用 `data` 传递 Base64 数据。收到 `ended` 或断开时关闭流，重新连接前刷新会话。 |
+| `POST /api/agent/herdr/shell` | 直接操作收件箱中的 Shell。传入 `terminal`、`instance`（`pid`、`created_ms`、`turn`、`group_id`、`vault`）和独立的 `watch_id`。用 `action: "open"` 和 `cols`、`rows` 接入，连续 `read` 获取终端帧，按顺序发送 `input`（Base64 编码的 `data`）和 `resize`。`close` 只断开当前连接。 |
 | `POST /api/agent/herdr/keys` | 从收件箱操作时，传入 `terminal` 地址和 `instance` 快照（`pid`、`created_ms`、`turn`、`status`、`group_id`、`vault`、`kind`、`message`）。另传非空白的 `text`（必须带 `instance`，按原文粘贴并回车提交）或 `keys` 数组（如 `["esc"]`），二选一。终端实例或提示已变化时，请刷新并核对后再试。 |
 | `POST /api/agent/herdr/watch` | 传入 `card_id`、`generation`、每次连接唯一的 `watch_id` 和 `action`。先 `open`，再依次 `read`，最后 `close`。按返回的 `cols` 和 `rows` 创建终端，依次写入 Base64 解码后的 `data`。空帧继续读，`ended` 表示结束。共享事件流只传递 Herdr 会话状态。默认只读。尺寸帧带有 `can_control: true` 时，可用新的 ID 和 `control: true`、`cols`、`rows` 重新 `open` 接管同一终端。接管期间可按顺序发送 `input`（Base64 编码的 `data`，解码后每次最多 32 KiB）和 `resize`（`cols`、`rows`）。`close` 仅断开连接。 |
 | `POST /api/reindex` | 将索引与磁盘重新核对，返回 `202`。 |

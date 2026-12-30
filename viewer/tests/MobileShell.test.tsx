@@ -311,13 +311,26 @@ test('mobile starts a shell on the filtered machine, submits one line to its exa
   expect(inputRequest).toHaveBeenCalledTimes(1)
   expect(inputRequest).toHaveBeenCalledWith({terminal:'ykmac-mini/t42', text:command,
     instance:{pid:42,created_ms:4000,group_id:'default',vault:'/work'}})
-  expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').textContent).toBe('终端')
-  await draft('pwd')
-  await click('.mobile-compose .ui-compose-send')
-  expect(inputRequest).toHaveBeenLastCalledWith(expect.objectContaining({terminal:'ykmac-mini/t42', text:'pwd'}))
+  expect(el('.mobile-pty .herdr-viewport')).toBeTruthy()
+  expect(el('.mobile-compose,.mobile-detail .mobile-switch')).toBeNull()
+  execution.agent.provider = 'claude'
+  await tick(2600)
+  await tick()
+  expect(el('.mobile-title strong').textContent).toContain('Claude')
+  expect(composer().value).toBe('')
+  expect(el('.mobile-message')).toBeNull()
+  execution.agent.provider = 'shell'
+  await tick(2600)
+  await tick()
+  expect(el('.mobile-pty .herdr-viewport')).toBeTruthy()
   await click('.mobile-back')
   expect(el('.mdeck-machine-select .ui-selc__value').textContent).toBe('ykmac-mini')
   expect(el('.mdeck-filters [aria-checked=true]').textContent).toContain('全部')
+  await click('.mobile-row', 'shell')
+  await tick(4100)
+  expect(el('.mobile-pty .herdr-viewport')).toBeTruthy()
+  expect(el('.mobile-message,.mobile-compose')).toBeNull()
+  expect(inputRequest).toHaveBeenCalledOnce()
 })
 
 test('mobile requires a destination, clears machine-specific input, and can open a server shell without typing', async () => {
@@ -340,7 +353,8 @@ test('mobile requires a destination, clears machine-specific input, and can open
   await click('.mobile-launch .primary-button','打开终端')
   expect(spawn).toHaveBeenCalledWith({machine:undefined,cwd:undefined,group_id:'default',vault_root:'/work'})
   expect(inputRequest).not.toHaveBeenCalled()
-  expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').textContent).toBe('终端')
+  expect(el('.mobile-pty .herdr-viewport')).toBeTruthy()
+  expect(el('.mobile-compose')).toBeNull()
   await act(async () => { await vi.dynamicImportSettled() })
 })
 
@@ -382,7 +396,8 @@ test('mobile checks the new shell PID, does not spawn twice or replay a command 
   await act(async () => { await vi.dynamicImportSettled() })
   expect(spawn).toHaveBeenCalledTimes(1)
   expect(inputRequest).not.toHaveBeenCalled()
-  expect(composer().value).toBe('cd work')
+  expect(el('.terminal-preview p').textContent).toBe('cd work')
+  expect(el('.mobile-compose')).toBeNull()
 })
 
 test('mobile preserves an unacknowledged first command for manual retry on the same terminal', async () => {
@@ -399,7 +414,8 @@ test('mobile preserves an unacknowledged first command for manual retry on the s
   await click('.mobile-launch .primary-button')
   await act(async () => { await vi.dynamicImportSettled() })
   await tick(4100)
-  expect(composer().value).toBe('cd work')
+  expect(el('.terminal-preview p').textContent).toBe('cd work')
+  expect(el('.mobile-compose')).toBeNull()
   expect(el('.console-receipt').textContent).toContain('未确认送达')
   expect(inputRequest).toHaveBeenCalledTimes(1)
 })
@@ -1384,10 +1400,8 @@ test('a failed permission key can only be retried for the same prompt and never 
   expect(composer().value).toBe('keep local')
 })
 
-test('terminal follows read-only SSE, decodes split ANSI and UTF-8, and detaches on switch and close', async () => {
+function terminalStreams() {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
-  await render()
-  await click('.mobile-row','Review release')
   const streams: Stream[] = []
   class Stream {
     onmessage?: (event: MessageEvent) => void
@@ -1396,6 +1410,13 @@ test('terminal follows read-only SSE, decodes split ANSI and UTF-8, and detaches
     frame(data: object) { this.onmessage?.(new MessageEvent('message', {data:JSON.stringify(data)})) }
   }
   vi.stubGlobal('EventSource', Stream)
+  return streams
+}
+
+test('terminal follows read-only SSE, decodes split ANSI and UTF-8, and detaches on switch and close', async () => {
+  await render()
+  const streams = terminalStreams()
+  await click('.mobile-row','Review release')
   await draft('Unsent')
   await click('.mobile-detail .mobile-switch button','终端')
   await act(async () => { await vi.dynamicImportSettled() })
@@ -1408,12 +1429,12 @@ test('terminal follows read-only SSE, decodes split ANSI and UTF-8, and detaches
   }
   await tick(100)
   expect(el('.mobile-screen pre').textContent).toBe('实时 output\nnext')
-  expect(el('.mobile-terminal-status span').textContent).toBe('100×32 · live')
+  expect(el('.mobile-terminal-status span').textContent).toBe('100×32')
   const screen = el('.mobile-screen')
   Object.defineProperties(screen, {scrollHeight:{value:900}, clientHeight:{value:250}})
   screen.scrollTop = 150
   await act(async () => { screen.dispatchEvent(new Event('scroll')) })
-  expect(el('.mobile-terminal-status span').textContent).toBe('100×32 · paused')
+  expect(el('.mobile-terminal-status span').textContent).toBe('100×32 · 已暂停')
   streams[0].frame({data:btoa('\r\x1b[2Kdone')})
   await tick(100)
   expect(el('.mobile-screen pre').textContent).toBe('实时 output\ndone')
@@ -1426,7 +1447,7 @@ test('terminal follows read-only SSE, decodes split ANSI and UTF-8, and detaches
   expect(getComputedStyle(el('.mobile-screen pre')).whiteSpace).toBe('pre')
   await click('.mobile-terminal-status button','折行')
   expect(getComputedStyle(el('.mobile-screen pre')).whiteSpace).toBe('pre-wrap')
-  expect(el('.mobile-terminal-status span').textContent).toBe('100×32 · paused')
+  expect(el('.mobile-terminal-status span').textContent).toBe('100×32 · 已暂停')
   await click('.mobile-terminal-status button','原宽')
   expect(getComputedStyle(el('.mobile-screen pre')).whiteSpace).toBe('pre')
   await tick(4100)
@@ -1437,7 +1458,7 @@ test('terminal follows read-only SSE, decodes split ANSI and UTF-8, and detaches
   await click('.mobile-detail .mobile-switch button','终端')
   await act(async () => streams[1].frame({ended:true}))
   expect(el('.mobile-detail').textContent).toContain('终端已断开')
-  expect(composer().disabled).toBe(true)
+  expect(el('.mobile-compose')).toBeNull()
   expect(streams[1].close).toHaveBeenCalledOnce()
   await click('.mobile-detail [aria-label="刷新"]')
   await click('.mobile-detail .mobile-back')
@@ -1446,19 +1467,52 @@ test('terminal follows read-only SSE, decodes split ANSI and UTF-8, and detaches
   expect(requests.some(path => path.includes('/herdr/watch'))).toBe(false)
 })
 
-test('a local shell can receive explicit input without a linked vault, agent card or structured events', async () => {
+test('an unbound local shell opens a direct terminal without a chat composer or card', async () => {
   items[0] = {current_vault:false, created_ms:200, terminal:{address:'t1',program:'shell',pid:22,state:'live'}}
   execution = {agent:{id:'t1',machine:'vm',state:'live',provider:'shell',herdr:true},created_ms:200,observed_ms:Date.now(),events:[]}
   await render()
   await click('.mobile-row','shell')
-  expect(el('.mobile-thread').textContent).toContain('查看实时输出')
-  await draft('pwd')
-  await act(async () => {
-    composer().dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}))
-  })
+  expect(el('.mobile-pty .herdr-viewport')).toBeTruthy()
+  expect(el('.mobile-compose,.mobile-detail .mobile-switch')).toBeNull()
   expect(inputRequest).not.toHaveBeenCalled()
-  await click('.mobile-compose [aria-label="发送"]')
-  expect(inputRequest).toHaveBeenCalledExactlyOnceWith({terminal:'t1',text:'pwd',instance:{pid:22,created_ms:200}})
+})
+
+test('the foreground job switches between a Shell and Agent chat without transferring drafts or pinning the view', async () => {
+  items[1].terminal = {...items[1].terminal, title:'cd work', program:'/bin/zsh', status:'idle', turn:undefined}
+  items[1].message = 'cd work'
+  execution = {...execution, agent:{...execution.agent, provider:'zsh', state:'idle'}, turn:undefined, detail:undefined,
+    events:[{at:1000, kind:'lifecycle', state:'created'}]}
+  await render()
+  const streams = terminalStreams()
+  await click('.mobile-row','cd work')
+  expect(el('.mobile-pty .herdr-viewport')).toBeTruthy()
+  expect(el('.mobile-title .ap-face, .mobile-message, .mobile-compose')).toBeNull()
+  execution.agent.provider = 'codex'
+  execution.replies = [{at:2000,text:'Ready'}]
+  await tick(2600)
+  await tick()
+  expect(el('.mobile-message[data-user=false]').textContent).toContain('Ready')
+  expect(el('.mobile-message[data-user=true]')).toBeNull()
+  expect(composer().placeholder).toBe('发消息...')
+  expect(el('.mobile-compose .photos-add')).toBeTruthy()
+  await draft('Unsent chat')
+  await click('.mobile-detail .mobile-switch button', '终端')
+  await act(async () => { await vi.dynamicImportSettled() })
+  await tick(4100)
+  expect(el('.mobile-screen')).toBeTruthy()
+  expect(streams).toHaveLength(1)
+  execution.agent.provider = 'zsh'
+  await tick(2600)
+  await tick()
+  expect(streams[0].close).toHaveBeenCalledOnce()
+  expect(el('.mobile-pty .herdr-viewport')).toBeTruthy()
+  expect(el('.mobile-compose,.terminal-preview')).toBeNull()
+  execution.agent.provider = 'claude'
+  await tick(2600)
+  await tick()
+  expect(el('.mobile-pty')).toBeNull()
+  expect(composer().value).toBe('Unsent chat')
+  expect(inputRequest).not.toHaveBeenCalled()
 })
 
 test.each(['disconnected','exited','replaced','offline','removed'])('%s disables both chat and quick keys', async reason => {

@@ -82,19 +82,27 @@ func (w *herdrObserver) handleControl(req HerdrWatchRequest) error {
 	return st.WriteData(data)
 }
 
-func (m *Manager) observeHerdr(w *herdrObserver, terminal string, size *herdrSize) {
+func (m *Manager) observeHerdr(w *herdrObserver, terminal string, size *herdrSize, inbox *HerdrInboxInput) {
 	defer close(w.frames)
-	client, err := m.terminalClient(w.ctx, terminal)
+	ctx, cancel := context.WithTimeout(w.ctx, 8*time.Second)
+	defer cancel()
+	var client terminalClient
+	var err error
+	if inbox != nil {
+		client, err = m.inboxShellClient(ctx, terminal, *inbox)
+	} else {
+		client, err = m.terminalClient(ctx, terminal)
+	}
 	if err != nil {
 		w.err = err
 		return
 	}
 	if remote, ok := client.(*wsTerminal); ok {
-		ctx, cancel := context.WithTimeout(w.ctx, 8*time.Second)
-		defer cancel()
-		if _, err := remote.getTerminal(ctx, terminal); err != nil {
-			w.err = err
-			return
+		if inbox == nil {
+			if _, err := remote.getTerminal(ctx, terminal); err != nil {
+				w.err = err
+				return
+			}
 		}
 		frames, err := remote.watch(w.ctx, ctx, terminal, w, size)
 		if err != nil {
@@ -116,9 +124,14 @@ func (m *Manager) observeHerdr(w *herdrObserver, terminal string, size *herdrSiz
 	if size != nil {
 		cols, rows = int(size.Cols), int(size.Rows)
 	}
-	st, err := c.attachTerminal(w.ctx, terminal, cols, rows, 300, observe)
+	st, err := c.attachTerminal(ctx, terminal, cols, rows, 300, observe)
 	if err != nil {
 		w.err = err
+		return
+	}
+	if inbox != nil && !inbox.matches(terminal, st.Terminal()) {
+		st.Close()
+		w.err = errInboxChanged
 		return
 	}
 	w.relay(st, size)
@@ -205,7 +218,7 @@ func (m *Manager) WatchHerdr(ctx context.Context, req HerdrWatchRequest) (HerdrF
 		w = &herdrObserver{id: req.WatchID, ctx: viewCtx, cancel: cancel, frames: make(chan HerdrFrame, 16)}
 		w.expiry = time.AfterFunc(idle, cancel)
 		s.observer = w
-		go m.observeHerdr(w, s.terminal, size)
+		go m.observeHerdr(w, s.terminal, size, nil)
 	case "close":
 		if w != nil && w.id == req.WatchID {
 			w.expiry.Stop()
@@ -230,6 +243,10 @@ func (m *Manager) WatchHerdr(ctx context.Context, req HerdrWatchRequest) (HerdrF
 	}
 	m.mu.Unlock()
 
+	return w.read(ctx)
+}
+
+func (w *herdrObserver) read(ctx context.Context) (HerdrFrame, error) {
 	select {
 	case <-ctx.Done():
 		return HerdrFrame{}, ctx.Err()

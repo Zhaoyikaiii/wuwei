@@ -32,6 +32,7 @@ import {Modal} from './Search'
 import type {AgentController} from './useAgentCards'
 import type {MCPStatusController} from './useMCPStatus'
 import {readVisits, recordVisits, visitsKey} from './workspaceHistory'
+import {isShellSession} from './workspaceTerminal'
 import {
   Button, IconButton, SegmentedControl, Select, TextField,
   type SelectOption,
@@ -443,7 +444,7 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
               const snippet = rowSnippet(row, name)
               const run = workflow.forSession(row)
               return <div className="mdeck-agent" key={key} data-offline={!isOnline}>
-                <AgentPortrait terminal={t} size={44} label={tr('查看 {0} 的进度', name)} onActivate={origin => inspect(row,origin)}/>
+                {!isShellSession(t) && <AgentPortrait terminal={t} size={44} label={tr('查看 {0} 的进度', name)} onActivate={origin => inspect(row,origin)}/>}
                 <button type="button" className="mdeck-run-card mobile-row" data-offline={!isOnline} data-status={isOnline ? row.status : undefined} onClick={() => inspect(row)}>
                   <span className="mdeck-run-top">
                     <strong className="mdeck-run-title">{name}</strong>
@@ -523,7 +524,7 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
         setHistory(false)
         setFilter('all')
         setMachine(row.terminal.machine || '')
-        select({row, terminal: !agent})
+        select({row, terminal: agent ? false : undefined})
       }} />}
 
   </main>

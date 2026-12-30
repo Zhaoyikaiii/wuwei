@@ -50,6 +50,7 @@ type Manager struct {
 	lifetime         context.Context
 	retire           context.CancelFunc
 	sessions         map[string]*cardSession
+	inboxShells      map[string]*inboxShell
 	permissions      map[string]*pendingPermission
 	herdrInterrupts  map[string]<-chan struct{} // terminal address, guarded by mu
 	epoch, seq       uint64
@@ -586,6 +587,10 @@ func (m *Manager) CloseAll() {
 	m.epoch++
 	host := m.host
 	m.host = nil
+	for _, shell := range m.inboxShells {
+		shell.cancel()
+	}
+	clear(m.inboxShells)
 	var events []Event
 	for _, s := range m.sessions {
 		if ev := m.closeLocked(s); ev.TurnID != "" {

@@ -515,6 +515,9 @@ func inboxItems(root string, list herdrListResult) []HerdrInboxItem {
 			continue
 		}
 		term := toHerdrTerminal(t, norm)
+		if agent := inboxAgentProgram(t); agent != "" {
+			term.Program = agent
+		}
 		_, message, kind := herdrStatus(t.Status)
 		items = append(items, HerdrInboxItem{
 			Terminal: term, CreatedMS: t.CreatedMS, CurrentVault: sameVaultPath(term.Vault, root),

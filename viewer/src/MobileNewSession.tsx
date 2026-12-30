@@ -79,13 +79,12 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
         // A delayed lookup or an unexpected prompt requires manual input.
         // Never automatically retry a command, even if its reply was lost.
         if (created || item.kind || t.turn || (t.status && t.status !== 'idle' && t.status !== 'live')) {
-          draft.update({text: command})
+          draft.update({shellCommand:command})
         } else {
-          const at = Date.now()
           const result = await agentApi.sendInboxInput(snapshot, {text:command}).catch(() => undefined)
           draft.update(result?.ok
-            ? {sent:[{id:'mobile-0', text:command, at, pending:false}], delivery:{state:'sent', at:Date.now()}}
-            : {text:command, delivery:{state:'error'}})
+            ? {delivery:{state:'sent', at:Date.now()}}
+            : {shellCommand:command, delivery:{state:'error'}})
         }
       }
       if (input.current) open(row, agent)

@@ -13,10 +13,12 @@ import {tr} from './i18n'
 import {inboxQueryKey, type useHerdrInbox} from './Inbox'
 import type {InboxRow} from './inboxModel'
 import {MobileTerminal} from './MobileTerminal'
+import {HerdrScreen} from './HerdrScreen'
 import {mobileExecutionKey, useExecution} from './PersonalExecution'
 import {matchesSession, sessionState} from './PersonalSessions'
 import {Modal} from './Search'
 import {useSessionDraft} from './WorkspaceDrafts'
+import {isShellSession, terminalAgent} from './workspaceTerminal'
 import {Composer, TerminalKeys} from './ui'
 
 type Props = {
@@ -30,7 +32,7 @@ type Props = {
 type Sent = {id: string; at: number; text: string; pending: boolean}
 type Keys = ['enter' | 'esc' | 'ctrl+c'] | ['y' | 'n', 'enter']
 type Delivery = {state: 'sending'} | {state: 'sent'; at: number} | {state: 'error'; issue?: string; key?: {keys: Keys; context: string}}
-export type SessionDraft = {images?: string[]; text: string; sent: Sent[]; delivery?: Delivery; refreshing?: boolean}
+export type SessionDraft = {images?: string[]; text: string; shellCommand?: string; sent: Sent[]; delivery?: Delivery; refreshing?: boolean}
 const offlineStates = new Set(['finished', 'removed', 'exited', 'disconnected', 'lost', 'offline'])
 
 export function useKeyboardViewport<T extends HTMLElement = HTMLTextAreaElement>() {
@@ -61,7 +63,8 @@ export function useKeyboardViewport<T extends HTMLElement = HTMLTextAreaElement>
 export function MobileSession({origin, session, workspace, selected, current, title, target, machine, group, inbox, connected, refresh, close, startInTerminal}: Props) {
   const {root} = useDesk()
   const [details, setDetails] = useState(false)
-  const [terminal, setTerminal] = useState(!!startInTerminal)
+  const [terminal, setTerminal] = useState(startInTerminal === true)
+  const [launchingAgent, setLaunchingAgent] = useState(startInTerminal === false)
   const [ended, setEnded] = useState(false)
   const end = useCallback(() => setEnded(true), [])
   const {terminal: t, status, current_vault, message, exit_code, kind} = current ?? selected
@@ -85,7 +88,24 @@ export function MobileSession({origin, session, workspace, selected, current, ti
   const working = available && (state === 'working' || state === 'running' || state === 'pending')
   const turn = preview?.turn ?? t.turn
   const {events, tools, replies} = preview ?? {}
-  const provider = preview?.agent.provider
+  const cli = terminalAgent(t, preview)
+  const provider = cli?.provider || preview?.agent.provider
+  const foregroundShell = isShellSession(t, preview) && !['permission', 'question', 'auth'].includes(kind || '')
+  const shell = foregroundShell && !launchingAgent
+  // A newly launched Agent can briefly report its bootstrap shell. Once it
+  // has launched, follow the foreground job in both directions.
+  useEffect(() => {
+    if (!available) return
+    if (!foregroundShell) setLaunchingAgent(false)
+    else if (launchingAgent) {
+      const timer = window.setTimeout(() => setLaunchingAgent(false), 5000)
+      return () => clearTimeout(timer)
+    } else {
+      setTerminal(false)
+      setEnded(false)
+    }
+    return
+  }, [available, foregroundShell, launchingAgent])
   const active = available && !ended && (working || state === 'live')
   const permission = state === 'permission' || kind === 'permission' || t.status === 'permission'
   const verified = available && !ended ? permissionSnapshot(snapshot, preview) : undefined
@@ -104,8 +124,9 @@ export function MobileSession({origin, session, workspace, selected, current, ti
   const notice = changed ? tr('终端已变化，请刷新后重试') : inbox.query.isError || query.isError ? tr('刷新失败，以下为上次结果')
     : !live || stopped ? tr('会话已离线，保留历史供查看') : ended ? tr('终端已断开')
     : query.isPending ? tr('正在读取执行状态…') : !preview || preview.events_unavailable ? tr('暂时无法读取执行记录') : ''
-  const input = useKeyboardViewport()
-  const {draft: {sent, text, images, delivery, refreshing}, update} = useSessionDraft(session)
+  const thread = useKeyboardViewport<HTMLDivElement>()
+  const input = useRef<HTMLTextAreaElement>(null)
+  const {draft: {sent, text, shellCommand, images, delivery, refreshing}, update} = useSessionDraft(session)
   const sending = useRef(false)
   const unverified = permission && !verified
   const locked = !available || ended || !!refreshing || delivery?.state === 'sending'
@@ -128,8 +149,11 @@ export function MobileSession({origin, session, workspace, selected, current, ti
           execution?.status !== 'success' || execution.isInvalidated || execution.data !== data) return
     }
     sending.current = true
-    const item = 'text' in action ? {text: action.images?.length ? action.text + '\n' + tr('附图 {0} 张', action.images.length) : action.text, id: 'mobile-' + sent.length, at: Date.now(), pending: true} : undefined
-    update({delivery: {state: 'sending'}, sent: item ? [...sent, item] : sent, text: item ? '' : text})
+    const item = 'text' in action ? {
+      text: action.images?.length ? action.text + '\n' + tr('附图 {0} 张', action.images.length) : action.text,
+      id: 'mobile-' + sent.length, at: Date.now(), pending: true,
+    } : undefined
+    update({delivery: {state: 'sending'}, sent: item ? [...sent, item] : sent, text: 'text' in action ? '' : text})
     try {
       const result = await agentApi.sendInboxInput(expected, action)
       if (!result?.ok) throw Error(tr('发送失败，请重试。'))
@@ -147,8 +171,8 @@ export function MobileSession({origin, session, workspace, selected, current, ti
     }
   }
   const {setViewport, pinned, jump} = useFollowOutput()
-  const imageBlocked = !!images?.length && (terminal || waiting)
-  const attach = images?.length || (!terminal && !waiting && (t.agent || provider || t.turn))
+  const imageBlocked = !!images?.length && waiting
+  const attach = images?.length || (!waiting && (t.agent || provider || t.turn))
   function submit() {
     if (imageBlocked) return
     if (images?.length) void send({text: text.trim() || tr('请查看图片'), images})
@@ -170,10 +194,10 @@ export function MobileSession({origin, session, workspace, selected, current, ti
     <header className="mdeck-sheet-header mobile-header">
       <button type="button" className="mobile-back icon-button" aria-label={tr('返回')} onClick={close}><Icon name="left" /></button>
       <div className="mobile-title" data-offline={!connected}>
-        <AgentPortrait terminal={t} size={44} state={pose} animate={motion && !spotlight} label={tr('查看 {0} 的进度',title)} onActivate={setSpotlight}/>
+        {!shell && <AgentPortrait terminal={t} size={44} state={pose} animate={motion && !spotlight} label={tr('查看 {0} 的进度',title)} onActivate={setSpotlight}/>}
         <div className="mdeck-session-head">
           <div className="mdeck-session-top">
-            <strong title={title}>{title}</strong>
+            <strong title={title}>{cli && !title.toLowerCase().includes(cli.name.toLowerCase()) && cli.name + ' · '}{title}</strong>
             <span className="mobile-state" data-status={!available || ended ? 'unknown' : waiting ? 'blocked' : working ? 'working' : status}
               title={statusText}>
               {(!available || ended || waiting || status === 'error') && statusText}
@@ -189,7 +213,7 @@ export function MobileSession({origin, session, workspace, selected, current, ti
       <button type="button" aria-label={tr('刷新')} className="icon-button" disabled={inbox.query.isFetching || query.isFetching}
         onClick={() => { refresh(); if (live) void query.refetch(); setEnded(false) }}><Icon name="refresh" /></button>
     </header>
-    {spotlight && <AgentSpotlight origin={spotlight} terminal={t} close={() => setSpotlight(undefined)}
+    {!shell && spotlight && <AgentSpotlight origin={spotlight} terminal={t} close={() => setSpotlight(undefined)}
       state={pose} animate={motion}>
       <strong>{title}</strong>
       <span className="ui-meta">{machine} · {statusText}{working && !!preview?.agent.progress && ' · ' + preview.agent.progress + '%'}</span>
@@ -216,14 +240,22 @@ export function MobileSession({origin, session, workspace, selected, current, ti
       </dl>
     </div>}
     {workspace}
-    <div className="mobile-switch">
-      <LiquidSelection active={terminal}/>
-      <button type="button" aria-pressed={!terminal} onClick={() => setTerminal(false)}>{tr('动态')}</button>
-      <button type="button" aria-pressed={terminal} disabled={!available} onClick={showTerminal}>{tr('终端')}</button>
-      {waiting && <span>{statusText}</span>}
-      {preview && <time title={tr('上次刷新')}>{activityTime(preview.observed_ms)}</time>}
-    </div>
-    <div className="mobile-thread">
+    {shell ? <div className="mobile-pty" ref={thread}>
+      {available && snapshot && !locked ? <HerdrScreen inbox={snapshot} autoFocus={false}
+        onSubmit={() => { void query.refetch({cancelRefetch:false}); void inbox.query.refetch({cancelRefetch:false}) }}
+        draft={shellCommand} dismissDraft={() => update({shellCommand:undefined, delivery:undefined})} /> :
+        <div className="mobile-scroll"><p role="status">{notice || tr('正在连接终端…')}</p></div>}
+      {shellCommand && delivery?.state === 'error' && <div className="console-receipt" role="alert">
+        {tr('未确认送达，请先核对终端再重试。')}
+      </div>}
+    </div> : <div className="mobile-thread" ref={thread}>
+      <div className="mobile-switch">
+        <LiquidSelection active={terminal}/>
+        <button type="button" aria-pressed={!terminal} onClick={() => setTerminal(false)}>{tr('动态')}</button>
+        <button type="button" aria-pressed={terminal} disabled={!available} onClick={showTerminal}>{tr('终端')}</button>
+        {!terminal && waiting && <span>{statusText}</span>}
+        {!terminal && preview && <time title={tr('上次刷新')}>{activityTime(preview.observed_ms)}</time>}
+      </div>
       {terminal ? available && !ended ? <MobileTerminal session={selected} end={end} /> :
         <div className="mobile-scroll"><p role="status">{notice}</p></div> :
         <div className="mobile-scroll" ref={setViewport} aria-label={tr('动态')} role="log">
@@ -257,7 +289,7 @@ export function MobileSession({origin, session, workspace, selected, current, ti
           </>}
           <div className="console-receipt" role={delivery?.state === 'error' ? 'alert' : 'status'}>
             {delivery?.state === 'sending' && tr('发送中…')}
-            {delivery?.state === 'sent' && <>{tr('已发送')} <time>{activityTime(delivery.at).slice(0, 5)}</time></>}
+            {!terminal && delivery?.state === 'sent' && <>{tr('已发送')} <time>{activityTime(delivery.at).slice(0, 5)}</time></>}
             {delivery?.state === 'error' && <span>{delivery.issue || tr('未确认送达，请先核对终端再重试。')}</span>}
             {retry && <button type="button" disabled={inputLocked || (!text.trim() && !images?.length) || imageBlocked} onClick={submit}>{tr('重试')}</button>}
             {retryKeys && <button type="button" disabled={retryKeys[0] === 'ctrl+c' ? locked : inputLocked} onClick={() => void send({keys: retryKeys})}>
@@ -265,14 +297,14 @@ export function MobileSession({origin, session, workspace, selected, current, ti
             </button>}
           </div>
         </div>
-        <Composer className="mobile-compose" ref={input} value={text} sendOnEnter={false}
+        {!terminal && <Composer className="mobile-compose" ref={input} value={text} sendOnEnter={false}
           images={images} onImages={attach ? images => update({images, delivery:undefined}) : undefined}
           pending={delivery?.state === 'sending'} blocked={inputLocked || imageBlocked} disabled={!available || ended}
           tools={camera => <TerminalKeys camera={camera} blocked={inputLocked} locked={locked} send={key => void send({keys: [key]})} />}
           aria-label={tr('发给会话 {0}', displayIdentity(t.address))} sendLabel={tr(retry ? '重试' : '发送')}
-          placeholder={available && !ended ? terminal ? tr('输入命令') : tr('发消息...') : tr('已断开')}
-          onEdit={text => update({text, delivery: undefined})} onSend={submit} />
+          placeholder={available && !ended ? tr('发消息...') : tr('已断开')}
+          onEdit={text => update({text, delivery: undefined})} onSend={submit} />}
       </footer>
-    </div>
+    </div>}
   </Modal>
 }

@@ -1202,6 +1202,13 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 		return okMap, m.UnbindHerdr(ctx, req.Terminal)
 	}))
 	mux.HandleFunc("GET /api/agent/herdr/watch", h.watchInboxTerminal)
+	mux.HandleFunc("POST /api/agent/herdr/shell", agentPost(h, http.StatusOK, func(ctx context.Context, m *acp.Manager, req struct {
+		acp.HerdrWatchRequest
+		Terminal string              `json:"terminal"`
+		Instance acp.HerdrInboxInput `json:"instance"`
+	}) (any, error) {
+		return m.WatchInboxShell(ctx, req.Terminal, req.Instance, req.HerdrWatchRequest)
+	}))
 	mux.HandleFunc("POST /api/agent/herdr/watch", agentPost(h, http.StatusOK, func(ctx context.Context, m *acp.Manager, req acp.HerdrWatchRequest) (any, error) {
 		return m.WatchHerdr(ctx, req)
 	}))

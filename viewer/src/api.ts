@@ -345,6 +345,10 @@ export const agentApi = {
     await (native ? Agent.unbindHerdr(terminal) : webPost('agent/herdr/unbind', {terminal}))
   },
   watchHerdr: (req: HerdrWatchRequest, signal?: AbortSignal) => (native ? Agent.watchHerdr.with({signal})(req) : webPost<HerdrFrame>('agent/herdr/watch', req, signal)),
+  watchInboxShell: ({terminal, instance}: NonNullable<ReturnType<typeof inboxSnapshot>>, req: Omit<HerdrWatchRequest, 'card_id' | 'generation'>, signal?: AbortSignal) => {
+    const {pid, created_ms, turn, group_id, vault} = instance
+    return webPost<HerdrFrame>('agent/herdr/shell', {terminal, instance:{pid, created_ms, turn, group_id, vault}, ...req}, signal)
+  },
   watchInboxTerminal: ({terminal, created_ms}: HerdrInboxItem, receive: (frame: HerdrFrame) => void, end: () => void) => {
     const params = new URLSearchParams({terminal: terminal.address, pid: String(terminal.pid ?? 0), created_ms: String(created_ms ?? 0)})
     const stream = new EventSource(WUWEI_API_ORIGIN + '/api/agent/herdr/watch?' + params)

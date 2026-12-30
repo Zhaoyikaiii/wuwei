@@ -2,6 +2,7 @@ import {tr} from './i18n.ts'
 import {useEffect, useRef, useState, type ReactNode} from 'react'
 import {useNearCanvas} from './useNearCanvas'
 import type {Terminal} from '@xterm/xterm'
+import type {HerdrWatchRequest} from './mygo'
 import terminalCss from '@xterm/xterm/css/xterm.css' with {type: 'text'}
 import {terminalRetryDelay} from './workspaceTerminal'
 import {agentApi, copyText, errorText, type HerdrTerminal} from './api'
@@ -172,10 +173,14 @@ function panelSize(t: Terminal, grid: HTMLElement, box: HTMLElement) {
   }
 }
 
-export function HerdrScreen({id, generation, live, save, reconnect, rebuild, autoFocus = true, draft, dismissDraft}: {
+type ScreenSource = {id: string; generation: number; inbox?: never} |
+  {inbox: Parameters<typeof agentApi.watchInboxShell>[0]; id?: never; generation?: never}
+
+export function HerdrScreen({id, generation, inbox, live, save, reconnect, rebuild, autoFocus = true, draft, dismissDraft, onSubmit}: ScreenSource & {
   reconnect?: () => void; rebuild?: ReactNode
+  onSubmit?: () => void
   draft?: string; dismissDraft?: () => void
-  id: string; generation: number; live?: HerdrTerminal; save?: (text: string) => void; autoFocus?: boolean
+  live?: HerdrTerminal; save?: (text: string) => void; autoFocus?: boolean
 }) {
   const host = useRef<HTMLDivElement>(null), viewport = useRef<HTMLDivElement>(null)
   const view = useRef<ReturnType<typeof terminalScroll> | null>(null)
@@ -202,11 +207,12 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
   const fontSizeRef = useRef(fontSize); fontSizeRef.current = fontSize
   const [following, setFollowing] = useState(true), [pending, setPending] = useState(false)
   const autoFocusRef = useRef(autoFocus); autoFocusRef.current = autoFocus
+  const submitRef = useRef(onSubmit); submitRef.current = onSubmit
 
   // 后台只释放屏幕订阅和渲染器，不结束 Herdr 进程。保留正在阅读的滚动历史和选区。
   const [suspended, suspend] = useState(true)
   // 快速经过时跳过后台终端的首次排版。已连接或正在激活的终端照常响应。
-  const near = useNearCanvas(viewport, true, suspended && !autoFocus)
+  const near = useNearCanvas(viewport, !inbox, suspended && !autoFocus) || !!inbox
   useEffect(() => {
     const box = viewport.current!
     let timer: number | undefined
@@ -232,19 +238,25 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
   useEffect(() => {
     if (suspended) return
     const ctl = new AbortController(), {signal} = ctl
-    const request = {card_id: id, generation, watch_id: crypto.getRandomValues(new Uint32Array(4)).join('-')}
+    const watch_id = crypto.getRandomValues(new Uint32Array(4)).join('-')
+    function request(event: Omit<HerdrWatchRequest, 'card_id' | 'generation' | 'watch_id'>) {
+      const abort = event.action === 'close' ? undefined : signal
+      return inbox ? agentApi.watchInboxShell(inbox, {watch_id, ...event}, abort)
+        : agentApi.watchHerdr({card_id: id, generation, watch_id, ...event}, abort)
+    }
     const grid = host.current!, box = viewport.current!
     const measurable = () => box.clientWidth >= 40 && box.clientHeight >= 40
     setIssue(''); setSelection(''); setSize(''); setFollowing(true); setPending(false)
     box.scrollTo(0, 0)
-    let observer: ResizeObserver | undefined, timer: number | undefined
+    let observer: ResizeObserver | undefined, timer: number | undefined, checkJob: number | undefined
     let t: Terminal | undefined, queue = Promise.resolve(), paused = false, unread = false
     const close = () => {
       if (signal.aborted) return
       ctl.abort()
       observer?.disconnect()
       clearTimeout(timer)
-      if (t) void agentApi.watchHerdr({...request, action: 'close'}).catch(() => {})
+      clearTimeout(checkJob)
+      if (t) void request({action: 'close'}).catch(() => {})
     }
     let reconnect: number | undefined, stable: number | undefined
     const fail = (err: unknown) => {
@@ -264,15 +276,33 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
       if (t) t.options.disableStdin = true
       close()
     }
-    // Serialize input and sizes independently of the outstanding screen read.
-    function send(event: {action: 'input'; data: string} | {action: 'resize'; cols: number; rows: number}) {
+    // Send the first key immediately. Combine adjacent bytes queued behind a
+    // slow mobile write, without crossing a resize or a submitted command.
+    type Write = {action: 'input'; bytes: string} | {action: 'resize'; cols: number; rows: number}
+    let tail: Write | undefined
+    function send(event: Write) {
+      if (inbox && tail?.action === 'input' && event.action === 'input' && !tail.bytes.includes('\r') &&
+          tail.bytes.length + event.bytes.length <= 16384) {
+        tail.bytes += event.bytes
+        return
+      }
+      tail = event
       queue = queue.then(async () => {
-        if (!signal.aborted) await agentApi.watchHerdr({...request, ...event}, signal)
+        if (signal.aborted) return
+        if (tail === event) tail = undefined
+        if (event.action === 'resize') await request(event)
+        else {
+          await request({action:'input', data:btoa(event.bytes)})
+          if (!signal.aborted && submitRef.current && event.bytes.includes('\r')) {
+            clearTimeout(checkJob)
+            checkJob = window.setTimeout(() => submitRef.current?.(), 600)
+          }
+        }
       }).catch(fail)
     }
     function write(bytes: Uint8Array) {
       for (let i = 0; i < bytes.length; i += 16384) {
-        send({action: 'input', data: btoa(String.fromCharCode(...bytes.subarray(i, i + 16384)))})
+        send({action: 'input', bytes: String.fromCharCode(...bytes.subarray(i, i + 16384))})
       }
     }
     const watch = async () => {
@@ -318,7 +348,7 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
       }
       signal.addEventListener('abort', clearEsc, {once: true})
       term.attachCustomKeyEventHandler((ev) => {
-        if (ev.type !== 'keydown') return true
+        if (inbox || ev.type !== 'keydown') return true
         if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && (ev.code === 'Enter' || ev.key === 'Enter')) {
           const termCard = grid.closest<HTMLElement>('.terminal-card')
           if (termCard?.dataset.terminalId) {
@@ -443,13 +473,13 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
       term.open(terminalHost(grid))
       grid.dataset.mounted = 'true'
       const dimensions = panelSize(term, grid, box)
-      let frame = await agentApi.watchHerdr({...request, action: 'open', control: true, ...dimensions}, signal)
+      let frame = await request({action: 'open', control: true, ...dimensions})
       // Slow startup can yield empty responses before the initial size frame.
       while (!signal.aborted && !frame.ended && (!frame.cols || !frame.rows)) {
-        frame = await agentApi.watchHerdr({...request, action: 'read'}, signal)
+        frame = await request({action: 'read'})
       }
       if (signal.aborted) return
-      if (!frame.cols || !frame.rows) throw new Error(tr('终端连接失败'))
+      if (!frame.cols || !frame.rows || (inbox && !frame.can_control)) throw new Error(tr('终端连接失败'))
       if (frame.ended) throw new Error(tr('终端已断开'))
       stable = window.setTimeout(() => { attempts.current = 0 }, 30_000)
       term.resize(frame.cols, frame.rows)
@@ -467,6 +497,19 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
       term.options.disableStdin = false
       term.onData((s) => write(new TextEncoder().encode(s)))
       term.onBinary((s) => write(Uint8Array.from(s, (c) => c.charCodeAt(0))))
+      if (inbox && term.textarea) {
+        term.textarea.setAttribute('aria-label', tr('终端'))
+        term.textarea.style.fontSize = '16px'
+        // Software keyboards can edit without a keydown. Let xterm handle
+        // regular keys, composition, paste and the remote echo.
+        term.textarea.addEventListener('beforeinput', e => {
+          if (e.isComposing || !e.cancelable) return
+          const key = e.inputType === 'deleteContentBackward' ? '\x7f'
+            : e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph' ? '\r' : ''
+          if (key) { e.preventDefault(); term.input(key) }
+        }, {signal})
+        term.onData(() => scroll.follow(true))
+      }
       if (autoFocusRef.current && measurable()) term.focus()
 
       let visible = measurable()
@@ -481,7 +524,7 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
       if (visible) scroll.layout(false)
 
       while (!signal.aborted) {
-        frame = await agentApi.watchHerdr({...request, action: 'read'}, signal)
+        frame = await request({action: 'read'})
         if (signal.aborted) return
         if (frame.ended) throw new Error(tr('终端已断开'))
         if (!frame.data) continue
@@ -513,13 +556,17 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
       delete grid.dataset.mounted
       grid.shadowRoot?.replaceChildren()
     }
-  }, [id, generation, retry, suspended])
+  // Polling replaces the inbox row. Keep the same PTY, cursor and keyboard
+  // until the actual process, binding or turn changes.
+  }, [id, generation, inbox?.terminal, inbox?.instance.pid, inbox?.instance.created_ms, inbox?.instance.group_id,
+    inbox?.instance.vault, inbox?.instance.turn, retry, suspended])
 
   return (
     <div
       className="herdr-screen"
       data-control="true"
       onKeyDownCapture={(e) => {
+        if (inbox) return
         if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'Enter' || e.key === 'Enter')) {
           const termCard = e.currentTarget.closest<HTMLElement>('.terminal-card')
           if (termCard?.dataset.terminalId) {
@@ -584,8 +631,9 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
         }))
       }}
     >
-      <div className="herdr-viewport" ref={viewport}
-        onPointerDown={() => { terminal.current?.focus() }}
+      <div className="herdr-viewport" ref={viewport} role={inbox ? 'region' : undefined} aria-label={inbox && tr('终端')}
+        onPointerDown={e => { if (!inbox || e.pointerType !== 'touch') terminal.current?.focus() }}
+        onClick={() => { if (inbox) terminal.current?.focus() }}
         onKeyDown={(e) => { e.stopPropagation() }}>
         <div className="herdr-size"><div className="herdr-grid" ref={host} /></div>
       </div>
@@ -606,6 +654,8 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
       <div className="herdr-info">
         {issue ? <><span role="alert" title={issue}>{issue}</span><button onClick={() => { attempts.current = 0; if (reconnect) reconnect(); else setRetry((n) => n + 1) }}>{tr('重新连接')}</button>{rebuild}</>
           : selection ? <><span>{tr('已选中 {0} 字', selection.length)}</span><button onClick={() => void copyText(selection)}>{tr('复制')}</button>{save && <button onClick={() => save(selection)}>{tr('存为笔记')}</button>}</>
+          : inbox ? !size || !terminal.current ? <span role="status">{tr('正在连接终端…')}</span> :
+            <MobileKeys terminal={terminal.current} />
           : <>
             <span>{size ? activity + ' · ' + size : tr('正在连接终端…')}</span>
             <button type="button" title={tr('终端字号（Ctrl++ / Ctrl+- 调整，点击或 Ctrl+0 还原）')}
@@ -626,4 +676,16 @@ export function HerdrScreen({id, generation, live, save, reconnect, rebuild, aut
       </div>
     </div>
   )
+}
+
+function MobileKeys({terminal}: {terminal: Terminal}) {
+  const keys = [['Esc', '\x1b'], ['Tab', '\t'], ['Ctrl+C', '\x03'],
+    ['←', 'D', tr('向左键')], ['↑', 'A', tr('向上键')],
+    ['↓', 'B', tr('向下键')], ['→', 'C', tr('向右键')]]
+  return keys.map(([label, data, name]) => <button type="button" key={label} aria-label={name}
+    onPointerDown={e => e.preventDefault()} onClick={() => {
+      const arrow = terminal.modes.applicationCursorKeysMode ? '\x1bO' : '\x1b['
+      terminal.input(name ? arrow + data : data)
+      terminal.focus()
+    }}>{label}</button>)
 }

@@ -633,6 +633,47 @@ func TestHostdWSEmbedded(t *testing.T) {
 		t.Fatal("spawn", err)
 	}
 	defer m.KillHerdr(t.Context(), term.Address)
+	// The phone connects to the selected process before any desktop card
+	// exists. Check that the raw input reaches the shell without a submit.
+	items, err := m.HerdrInbox(ctx, h.activeRoot())
+	if err != nil || len(items) != 1 || items[0].Terminal.Address != term.Address {
+		t.Fatalf("inbox: %+v %v", items, err)
+	}
+	row := items[0]
+	shell := func(action, data string) acp.HerdrFrame {
+		t.Helper()
+		payload, _ := json.Marshal(map[string]any{
+			"terminal": term.Address, "watch_id": "phone", "action": action, "cols": 42, "rows": 18,
+			"instance": acp.HerdrInboxInput{
+				HerdrInstance: acp.HerdrInstance{PID: row.Terminal.PID, CreatedMS: row.CreatedMS},
+				Turn:          row.Terminal.Turn, GroupID: row.Terminal.GroupID, Vault: row.Terminal.Vault,
+			},
+			"data": base64.StdEncoding.EncodeToString([]byte(data)),
+		})
+		r := httptest.NewRequestWithContext(ctx, "POST", "http://127.0.0.1:4317/api/agent/herdr/shell", bytes.NewReader(payload))
+		r.Header.Set("X-Wuwei-Request", "1")
+		res := httptest.NewRecorder()
+		server.Config.Handler.ServeHTTP(res, r)
+		var f acp.HerdrFrame
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &f) != nil || f.Ended != (action == "close") {
+			t.Fatalf("shell %s: %d %s", action, res.Code, res.Body.String())
+		}
+		return f
+	}
+	if frame := shell("open", ""); !frame.CanControl || frame.Cols != 42 {
+		t.Fatal(frame)
+	}
+	shell("input", "printf '%s%s\\n' 'phone-' ")
+	shell("input", "'ok'\r")
+	var mobileOutput strings.Builder
+	for !strings.Contains(mobileOutput.String(), "phone-ok") {
+		data, err := base64.StdEncoding.DecodeString(shell("read", "").Data)
+		if err != nil || ctx.Err() != nil {
+			t.Fatalf("mobile PTY output: %q %v", mobileOutput.String(), err)
+		}
+		mobileOutput.Write(data)
+	}
+	shell("close", "")
 	info, err := m.Start(ctx, acp.StartRequest{CardID: "live-card", GroupID: "ws", Terminal: term.Address, Provider: "herdr:terminal"})
 	if err != nil {
 		t.Fatal("attach to card", err)

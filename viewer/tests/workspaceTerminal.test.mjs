@@ -2,10 +2,30 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {chooseModel, modelKey} from '../src/agentModels.ts'
 import {createGroup, current, restoreGroups, saveGroups, selectGroup, setLaunch, snapshotGroups} from '../src/groupState.ts'
-import {groupActivity, liveTerminal, terminalRetryDelay, launchRequest, preferredTerminal, readProfile, resumeAgent, resumeArgs, terminalQuote, yoloArgs} from '../src/workspaceTerminal.ts'
+import {groupActivity, isShellSession, liveTerminal, terminalRetryDelay, launchRequest, preferredTerminal, readProfile, resumeAgent, resumeArgs, terminalQuote, yoloArgs} from '../src/workspaceTerminal.ts'
 
 const profile = {machine: 'workspace', command: 'codex', cwd: '/data/workspace/wuwei'}
 const root = 'D:/notes'
+
+test('按终端进程和已核实的前台 Agent 选择视图，忽略标题和启动事件', () => {
+  const shell = {title:'codex', program:'/bin/zsh'}
+  const execution = provider => ({agent:{provider}, events:[{kind:'lifecycle',state:'created'}]})
+  for (const program of ['-zsh','/bin/bash','C:\\Windows\\System32\\cmd.exe','pwsh.exe','herdr:shell','terminal','']) {
+    assert.equal(isShellSession({program}, execution(program)), true)
+  }
+  assert.equal(isShellSession(shell, execution('zsh')), true)
+  assert.equal(isShellSession(shell, {...execution('zsh'), agent:{provider:'zsh', state:'permission'}}), false)
+  assert.equal(isShellSession({...shell,program:'codex'}, execution('node')), false)
+  assert.equal(isShellSession({...shell, agent:'shell'}, execution('shell')), true)
+  for (const provider of ['codex','claude-code','agy','gemini','herdr:codex']) {
+    assert.equal(isShellSession(shell, execution(provider)), false)
+  }
+  assert.equal(isShellSession({program:'C:\\tools\\Codex.exe'}), false)
+  assert.equal(isShellSession({agent:'custom',program:'node'}), false)
+  assert.equal(isShellSession({turn:2}), false)
+  assert.equal(isShellSession({status:'permission'}), false)
+  assert.equal(isShellSession({}, {...execution('node'), replies:[{text:'OK'}]}), false)
+})
 
 test('断线后只接续原机器和工作组的活动终端，拒绝授权时停止重试', () => {
   const card = {terminal:'tty', machine:'devbox'}

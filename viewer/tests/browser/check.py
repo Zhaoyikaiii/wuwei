@@ -7,6 +7,91 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright, expect
 
 
+def check_touch_terminal(page):
+    page.set_viewport_size({"width": 320, "height": 480})
+    page.emulate_media(reduced_motion="reduce", color_scheme="dark")
+    page.goto("http://reader.test/index.html?view=mobile&kanban&review&projects&briefing&firstApproval&workspaceTest&agentFlow#personal")
+    page.evaluate(r"""() => {
+        const id = 'devbox/t3z', machine = 'devbox', pid = 42, created_ms = 1000
+        agentFlow.sessions.push({current_vault:true, created_ms, machine_state:'connected',
+            terminal:{title:'cd work', address:id, machine, pid, state:'live', program:'zsh'}})
+        kanban.executions[id] = {agent:{id, machine, state:'live', provider:'zsh', herdr:true}, pid, created_ms,
+            events:[{kind:'lifecycle', state:'created', at:created_ms}], observed_ms:Date.now()}
+        const fetch = window.fetch, watches = new Map()
+        window.tty = {input:'', opened:[], closed:[], sizes:[]}
+        window.fetch = async (url, init) => {
+            if (url !== '/api/agent/herdr/shell') return fetch(url, init)
+            const req = JSON.parse(init.body), key = req.watch_id
+            if (req.terminal !== id || req.instance.pid !== pid || req.instance.created_ms !== created_ms)
+                throw Error('Wrong terminal')
+            if (req.action === 'open') {
+                tty.opened.push(key)
+                tty.sizes.push([req.cols,req.rows])
+                watches.set(key, {pending:['~ % cd work\r\nwork % ']})
+                return Response.json({cols:req.cols, rows:req.rows, can_control:true})
+            }
+            const stream = watches.get(key)
+            if (req.action === 'read') {
+                const chunk = stream.pending.shift() ?? await new Promise(resolve => stream.read = resolve)
+                return Response.json(chunk ? {data:btoa(chunk)} : {ended:true})
+            }
+            if (req.action === 'close') {
+                tty.closed.push(key)
+                stream?.read?.('')
+                watches.delete(key)
+            }
+            if (req.action === 'resize') tty.sizes.push([req.cols,req.rows])
+            if (req.action === 'input') {
+                const raw = atob(req.data)
+                tty.input += raw
+                const echo = raw.replaceAll('\r', '\r\n/Users/demo/work\r\nwork % ')
+                if (stream.read) { stream.read(echo); delete stream.read }
+                else stream.pending.push(echo)
+            }
+            return Response.json({})
+        }
+    }""")
+    page.locator(".mobile-header").get_by_role("button", name="刷新").tap()
+    page.locator(".mobile-row").filter(has_text="cd work").tap()
+    detail = page.locator(".mobile-session")
+    screen = detail.get_by_role("region", name="终端")
+    rows = screen.locator(".xterm-rows")
+    expect(rows).to_contain_text("work %")
+    expect(detail.locator(".mobile-message,.ap-face,.mobile-compose,.mobile-switch")).to_have_count(0)
+    screen.tap()
+    expect(screen.locator(".xterm-helper-textarea")).to_be_focused()
+    page.keyboard.type("pwd")
+    page.wait_for_function("tty.input === 'pwd'")
+    expect(rows).to_contain_text("work % pwd")
+    page.keyboard.press("Enter")
+    expect(rows).to_contain_text("/Users/demo/work")
+    for key in ["Tab", "向上键", "Ctrl+C", "Esc"]:
+        detail.get_by_role("button", name=key, exact=True).tap()
+    page.keyboard.press("Backspace")
+    page.wait_for_function(r"tty.input === 'pwd\r\t\x1b[A\x03\x1b\x7f'")
+    # Soft keyboards can commit text or delete a character without keydown.
+    page.keyboard.insert_text("中文")
+    screen.locator(".xterm-helper-textarea").evaluate("""el => {
+        for (const inputType of ['deleteContentBackward', 'insertLineBreak'])
+            el.dispatchEvent(new InputEvent('beforeinput', {inputType, cancelable:true}))
+    }""")
+    page.wait_for_function(r"new TextDecoder().decode(Uint8Array.from(tty.input, c => c.charCodeAt(0))).endsWith('中文\x7f\r')")
+    assert detail.evaluate("e => e.scrollWidth <= e.clientWidth")
+    page.set_viewport_size({"width":320, "height":380})
+    page.wait_for_function("tty.sizes.at(-1)[1] < tty.sizes[0][1]")
+    assert page.evaluate("tty.sizes.every(([cols]) => cols === tty.sizes[0][0])")
+    page.evaluate("kanban.executions['devbox/t3z'].agent.provider = 'codex'")
+    expect(detail.locator(".mobile-compose textarea")).to_be_visible()
+    expect(detail.locator(".mobile-title strong")).to_contain_text("Codex")
+    expect(screen).not_to_be_attached()
+    assert page.evaluate("tty.opened.length === 1 && tty.opened[0] === tty.closed[0]")
+    detail.locator(".mobile-compose textarea").fill("保留草稿")
+    page.evaluate("kanban.executions['devbox/t3z'].agent.provider = 'zsh'")
+    expect(rows).to_contain_text("work %")
+    expect(detail.locator(".mobile-compose,.terminal-preview")).to_have_count(0)
+    assert page.evaluate("tty.opened.length === 2 && !requests.includes('/api/agent/herdr/keys')")
+
+
 def check_touch_images(page):
     page.set_viewport_size({"width": 375, "height": 800})
     page.emulate_media(reduced_motion="reduce", color_scheme="light")
@@ -1316,7 +1401,7 @@ def check_task_workspace(page):
     modes.get_by_role("button",name="阅读").click()
     tabs.get_by_role("tab",name=re.compile("签名授权")).click()
     expect(page.locator(".tw-session")).to_contain_text("签名授权")
-    page.keyboard.press("Control+w")
+    page.keyboard.press("ControlOrMeta+w")
     expect(tabs.get_by_role("tab",selected=True)).to_contain_text("验证签名构建")
     tabs.get_by_role("tab",name=re.compile("签名授权")).click()
     tabs.get_by_role("tab",selected=True).press("Home")
@@ -2897,6 +2982,7 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
     touch.locator(".ap-hero button").tap()
     touch.locator(".ap-spotlight").get_by_role("button",name="关闭").tap()
     expect(touch.locator(".ap-spotlight")).not_to_be_attached()
+    check_touch_terminal(touch)
     check_touch_images(open_page(touch=True))
     browser.close()
     print("Browser checks passed")

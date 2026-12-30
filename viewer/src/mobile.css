@@ -1125,6 +1125,7 @@
 }
 
 .mobile-session .mobile-switch button {
+  flex: none;
   height: 40px;
   padding: 0 12px;
   border-radius: var(--aui-radius);
@@ -1135,6 +1136,7 @@
 .mobile-session .mobile-switch button[aria-pressed=true] {
   color: var(--aui-highlight);
   font-weight: 500;
+  box-shadow: var(--aui-shadow-specular);
 }
 
 .mobile-session .mobile-switch span {
@@ -1148,13 +1150,14 @@
 }
 
 .mobile-thread {
-  display: flex;
+  display: grid;
   flex: 1;
   min-height: 0;
-  flex-direction: column;
+  grid-template: auto minmax(0, 1fr) auto / minmax(min-content, 1fr) auto;
 }
 
 .mobile-thread .mobile-scroll {
+  grid-column: 1 / -1;
   user-select: text;
   padding: 8px var(--ui-session-gutter) 16px;
 }
@@ -1353,6 +1356,10 @@
   overflow-wrap: anywhere;
 }
 
+.mobile-thread .mobile-screen pre {
+  padding: 0;
+}
+
 .mobile-terminal-status {
   display: flex;
   flex: none;
@@ -1361,12 +1368,19 @@
   padding: 0 16px;
   font-size: var(--aui-text-xs);
   color: var(--aui-muted);
+}
 
+.mobile-thread .mobile-terminal-status {
+  grid-area: 1 / 2;
+  min-width: 0;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 var(--ui-session-gutter) 0 0;
 }
 
 /* Session Controls & Composer */
 .mobile-controls {
-  flex: none;
+  grid-column: 1 / -1;
   padding-bottom: env(safe-area-inset-bottom);
 
   background: var(--aui-panel);
@@ -1461,6 +1475,43 @@
 
 .mobile-compose { margin: 10px var(--ui-session-gutter) 16px; }
 .mobile-compose .ui-compose-body { padding: 14px 16px 10px; }
+.mobile-pty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.mobile-pty .herdr-viewport {
+  margin: 12px 10px 0;
+  /* Opening the keyboard must not steal a column for a temporary scrollbar. */
+  scrollbar-width: none;
+  overflow-x: hidden;
+  touch-action: pan-y;
+}
+
+.mobile-pty .herdr-screen {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.mobile-pty .herdr-info {
+  height: 44px;
+  padding: 0 4px;
+  gap: 0;
+}
+
+.mobile-pty .herdr-screen > .herdr-info button {
+  flex: 1 0 auto;
+  justify-content: center;
+  height: 44px;
+  min-width: 40px;
+  font: 500 var(--aui-text-sm) / 1 var(--font-mono);
+  color: var(--aui-ansi-foreground);
+}
+
+.mobile-pty .terminal-preview button { min-height: 40px; }
+
 .mobile-message[data-user=true] {
   margin: 8px 0 8px auto;
   width: fit-content; max-width: 94%;
@@ -1470,6 +1521,9 @@
 .mobile-compose .ui-compose-body :is(button, textarea) { min-height: 40px; }
 
 @container (width < 380px) {
+  .mobile-session .mobile-switch button {
+    padding-inline: 6px;
+  }
   .mobile-title {
     gap: 4px;
   }

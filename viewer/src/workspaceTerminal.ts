@@ -1,7 +1,7 @@
 import {selectedModel} from './agentModels.ts'
 import {tr} from './i18n.ts'
 import type {Annotation} from './mygo'
-import type {HerdrTerminal} from './api'
+import type {HerdrTerminal, PersonalExecution} from './api'
 
 export const launchers = {shell: 'Shell', codex: 'Codex', claude: 'Claude'}
 export type Launcher = keyof typeof launchers
@@ -63,12 +63,47 @@ export function resumeArgs(agent: ResumeAgent, session = '') {
   return id ? [flag, id] : [flag]
 }
 
+const shellProgram = /^(shell|pwsh|powershell|cmd|bash|zsh|sh|fish|nu|nushell)$/
+const agentPrograms: Record<string, string> = {
+  codex:'Codex', claude:'Claude', 'claude-code':'Claude Code', agy:'Antigravity', gemini:'Gemini',
+  cursor:'Cursor', 'cursor-agent':'Cursor', aider:'Aider', opencode:'OpenCode', copilot:'Copilot',
+}
+function programName(value = '') {
+  const name = value.trim().toLowerCase().split(/[\\/]/).at(-1) || ''
+  return name.replace(/^(?:herdr:|-)/, '').replace(/\.(exe|cmd|bat)$/, '')
+}
+
+// A title or lifecycle event can just describe the last command in a shell.
+export function terminalAgent(t: HerdrTerminal, execution?: PersonalExecution) {
+  for (const value of [execution?.agent.provider, t.program, t.agent]) {
+    const provider = programName(value)
+    if (Object.hasOwn(agentPrograms, provider)) return {provider, name:agentPrograms[provider]}
+  }
+  return undefined
+}
+
+export function isShellSession(t: HerdrTerminal, execution?: PersonalExecution) {
+  const prompts = ['blocked', 'permission', 'question', 'waiting', 'attention', 'auth', 'needs_login']
+  if (prompts.includes(t.status || '') || prompts.includes(execution?.agent.state || '')) return false
+  const agent = programName(t.agent)
+  const program = programName(t.program)
+  const provider = programName(execution?.agent.provider)
+  if (terminalAgent(t, execution)) return false
+  if (agent && agent !== 'terminal') return shellProgram.test(agent)
+  if (shellProgram.test(program) || shellProgram.test(provider)) return true
+  // Older hosts sometimes identify only the turn or report Agent events.
+  const state = execution?.agent.state || t.status || ''
+  return !['working','running'].includes(state) &&
+    !t.turn && !execution?.turn && !execution?.replies?.length && !execution?.tools?.length &&
+    !execution?.events.some(e => e.kind === 'tool' || e.kind === 'permission')
+}
+
 export function preferredTerminal(terms: HerdrTerminal[], profile?: LaunchProfile, command = profile?.command || 'shell') {
   return terms.find(t => {
     const cwd = profile?.cwd || profile?.repository
     if (profile && ((t.machine || '') !== profile.machine || (cwd && t.cwd !== cwd))) return false
     const program = (t.agent || t.program || '').toLowerCase().replace(/\.exe$/, '')
-    return command === 'shell' ? !program || /^(shell|pwsh|powershell|cmd|bash|zsh|sh|fish|nu|nushell)$/.test(program) : program === command
+    return command === 'shell' ? !program || shellProgram.test(program) : program === command
   })
 }
 

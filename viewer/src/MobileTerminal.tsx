@@ -60,15 +60,15 @@ export function MobileTerminal({session, end}: {session: HerdrInboxItem; end: ()
     }
   }, [session, end])
   return <>
-    <div ref={view} className="mobile-scroll mobile-screen" onScroll={event => {
+    <div ref={view} className="mobile-scroll mobile-screen" tabIndex={0} role="region" aria-label={tr('终端')} onScroll={event => {
       const el = event.currentTarget
       follow.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 24
       setPaused(!follow.current)
     }}>
-      {screen ? <pre aria-label={tr('终端')} data-wrap={wrap}>{screen.text}</pre> : <p role="status">{tr('正在读取终端…')}</p>}
+      {screen ? <pre data-wrap={wrap}>{screen.text}</pre> : <p role="status">{tr('正在读取终端…')}</p>}
     </div>
     {screen && <div className="mobile-terminal-status">
-      <span>{screen.cols}×{screen.rows} · {paused ? 'paused' : 'live'}</span>
+      <span>{screen.cols}×{screen.rows}{paused && ' · ' + tr('已暂停')}</span>
       <button type="button" onClick={() => setWrap(!wrap)}>{tr(wrap ? '原宽' : '折行')}</button>
     </div>}
   </>
