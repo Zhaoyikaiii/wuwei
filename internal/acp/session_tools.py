@@ -141,7 +141,8 @@ def tui_markers(files):
     return [timestamp(s.decode("ascii")) for s in stamps[-3:]]
 
 
-CODEX_TITLE_PREFIX = re.compile(r"^\[[^\]]{1,16}\]\s+[^|]{1,48}\s+\|\s+")
+CODEX_TITLE_PREFIX = re.compile(r"^(?:\[[^\]]{1,16}\]\s+[^|]{1,48}\s+\|\s+)+")
+CODEX_STATUS_GLYPH = re.compile(r"^(?:[\u2800-\u28ff◐◑◒◓◴◵◶◷●•✓✔✗✖✳✴✦✧⚡⚠⏳]+|\[\s*[!✓✔✗×?•*.]\s*\])\s+")
 
 
 def codex_title_candidates(title, cwd):
@@ -152,13 +153,20 @@ def codex_title_candidates(title, cwd):
     if not raw:
         return []
     out = [raw]
-    stripped = CODEX_TITLE_PREFIX.sub("", raw).strip()
-    if stripped and stripped not in out:
-        out.append(stripped)
+
+    def add(value):
+        value = value.strip()
+        if value and value not in out:
+            out.append(value)
+
+    stripped = CODEX_TITLE_PREFIX.sub("", raw)
+    add(stripped)
+    add(CODEX_STATUS_GLYPH.sub("", raw))
+    add(CODEX_STATUS_GLYPH.sub("", stripped))
     if " | " in raw:
-        tail = raw.rsplit(" | ", 1)[-1].strip()
-        if tail and tail not in out:
-            out.append(tail)
+        tail = raw.rsplit(" | ", 1)[-1]
+        add(tail)
+        add(CODEX_STATUS_GLYPH.sub("", tail))
     return out
 
 
@@ -190,8 +198,8 @@ def codex_binding(req, cwd, child=None, files=()):
         try:
             for where, values in queries:
                 rows = db.execute("""SELECT id, created_at_ms FROM threads
-                    WHERE cwd=? AND archived=0 AND thread_source='user' AND """ + where + " LIMIT 2",
-                                  (cwd, *values)).fetchall()
+                    WHERE cwd=? AND archived=0 AND thread_source='user' AND created_at_ms>=? AND """ + where + " LIMIT 2",
+                                  (cwd, req["created_ms"], *values)).fetchall()
                 if rows:
                     break
         finally:

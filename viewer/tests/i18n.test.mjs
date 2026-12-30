@@ -10,6 +10,8 @@ test('session labels omit UUIDs and executable prefixes without changing address
   const program = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'
   assert.equal(terminalName({address, name: address, program}), 'pwsh')
   assert.equal(sessionName(address, '/Users/dev/viewer'), 'viewer')
+  assert.equal(sessionName('[ ! ] Action Required | 跟进通知修复 | wuwei'), '跟进通知修复 | wuwei')
+  assert.equal(sessionName('⠇ 提交改动 | wuwei'), '提交改动 | wuwei')
   assert.equal(displayIdentity('worker ' + address), 'worker 0d09a8…9abc')
   assert.equal(displayIdentity('/usr/local/bin/zsh'), 'zsh')
   assert.equal(displayIdentity('/Applications/iTerm.app/Contents/MacOS/iTerm2'), 'iTerm2')

@@ -7,7 +7,7 @@ import {ChatImageGallery} from './ChatImages'
 import {ConsoleMarkdown} from './ConsoleMarkdown'
 import {ContextRing, describeContextUsage} from './ContextMeter'
 import {useDesk} from './desk'
-import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, toolsNotice} from './HerdrActivity'
+import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, pendingApprovalPrompt, toolsNotice} from './HerdrActivity'
 import {Icon} from './Icon'
 import {AgentPortrait, AgentSpotlight} from './shell/AgentPortrait'
 import type {ProjectSpace} from './shell/ProjectSessions'
@@ -148,13 +148,10 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   const active = available && !ended && (working || state === 'live')
   const permission = state === 'permission' || kind === 'permission' || t.status === 'permission'
   const verified = available && !ended ? permissionSnapshot(snapshot, preview) : undefined
-  const pendingToolPrompt = useMemo(() => {
-    if (!permission) return ''
-    const started = [...(tools ?? [])].reverse().find(call => call.state === 'started')
-    if (!started) return ''
-    const text = started.summary || started.args || ''
-    return [started.name, text].filter(Boolean).join(' · ').slice(0, 240)
-  }, [permission, tools])
+  const pendingToolPrompt = useMemo(
+    () => (permission ? pendingApprovalPrompt(tools) : ''),
+    [permission, tools],
+  )
   const prompt = verified?.instance.message || (verified ? pendingToolPrompt : '')
   const {parts, activeId, latest} = useMemo(() => {
     const titles = new Set([
@@ -568,9 +565,11 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
             {changesInsertBefore === messages.length && inlineChanges.length > 0 && <SessionChanges mode="inline" changes={inlineChanges}
               vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} projectHref={projectZedHref}
               onOpenNote={openVaultNote} onOpenSplit={() => setActiveTab('changes')}/>}
-            {toolsIssue && !(preview?.tools_issue === 'unidentified' && !messages.length && !detail && !prompt) && <p>{toolsIssue}</p>}
-            {!messages.length && !detail && !prompt && !notice && (!toolsIssue || preview?.tools_issue === 'unidentified') && <div className="mdeck-empty-chat" role="status">
-              <p>{tr('暂无对话记录，可直接发消息开始，或切换到终端查看当前画面。')}</p>
+            {toolsIssue && (messages.length > 0 || detail || prompt) && <p>{toolsIssue}</p>}
+            {!messages.length && !detail && !prompt && !notice && <div className="mdeck-empty-chat" role="status">
+              <p>{preview?.tools_issue && preview.tools_issue !== 'unidentified'
+                ? toolsIssue
+                : tr('暂无对话记录，可直接发消息开始，或切换到终端查看当前画面。')}</p>
               {canOpenMobileTerminal && <button type="button" className="text-button" onClick={showTerminal}>{tr('打开终端')}</button>}
             </div>}
             {detail && !changed && (!serverMessages?.length || waiting) && <div className="mobile-step"><ConsoleMarkdown text={detail} vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote} /></div>}

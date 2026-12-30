@@ -1581,6 +1581,31 @@
   gap: 14px;
 }
 
+.mdeck-empty-chat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 2px;
+  color: var(--aui-muted);
+  font-size: var(--aui-text-sm);
+  line-height: 1.6;
+}
+
+.mdeck-empty-chat p {
+  margin: 0;
+}
+
+.mdeck-empty-chat .text-button {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--aui-radius);
+  background: var(--aui-control);
+  color: var(--aui-ink);
+  font-size: var(--aui-text-xs);
+  font-weight: 500;
+}
+
 /* OpenPencil 06c Approvals View */
 .mdeck-approvals-view {
   display: flex;

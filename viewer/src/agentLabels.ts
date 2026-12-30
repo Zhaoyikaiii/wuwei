@@ -21,10 +21,13 @@ export function displayIdentity(value: string) {
     .replace(/\/Applications\/[^<>\n]+?\.app\/Contents\/MacOS\/([\w.-]+)/g, '$1')
 }
 
+const terminalStatusPrefix = /^(?:(?:\[[^\]]{1,16}\]\s+[^|]{1,48}\s+\|\s+)|(?:[\u2800-\u28ff◐◑◒◓◴◵◶◷●•✓✔✗✖✳✴✦✧⚡⚠⏳]+|\[\s*[!✓✔✗×?•*.]\s*\])\s+)+/
+
 export function sessionName(...options: (string | undefined)[]) {
   for (const option of options) {
     if (!option) continue
-    const text = option.replace(uuid, '').trim().replace(/^["']|["']$/g, '')
+    const raw = option.replace(uuid, '').trim().replace(/^["']|["']$/g, '')
+    const text = raw.replace(terminalStatusPrefix, '').trim() || raw
     if (!text) continue
     const file = displayIdentity(text).replace(/[\\/]+$/, '').split(/[\\/]/).at(-1)
     const label = file?.replace(/\.(?:exe|cmd|bat|com)$/i, '').trim()

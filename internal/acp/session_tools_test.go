@@ -411,6 +411,28 @@ Path.stat = lambda self, **kw: type("TTY", (), {"st_ctime": 1767225000}) if str(
 	if data := shellReader(t, req, wsl, "", 1); data.Provider != "codex" {
 		t.Fatal("missing Codex provider")
 	}
+	// Status and spinner prefixes prepended by Codex CLI still bind to the
+	// exact unique thread created for this terminal, even when an older
+	// non-archived thread in the same cwd had the same name.
+	const olderSameName = `import sqlite3
+db = sqlite3.connect(CODEX / "state_5.sqlite")
+db.execute("INSERT OR IGNORE INTO threads VALUES ('00000000-1111-2222-3333-444444444447',1767220000000,'/work/project','Release',0,'user')")
+db.commit()
+db.close()
+`
+	for _, prefixed := range []string{
+		"[ ! ] Action Required | Release | project",
+		"[ . ] Action Required | Release | project",
+		"⠇ Release | project",
+	} {
+		req.Title = prefixed
+		if data := shellReader(t, req, wsl+olderSameName, "", 1); data.Provider != "codex" {
+			t.Fatalf("failed to bind prefixed Codex title %q", prefixed)
+		}
+	}
+	req.Title = "[ ! ] Action Required | Release | other"
+	shellReader(t, req, wsl+olderSameName, "unidentified", 0)
+	req.Title = "Release | project"
 	shellReader(t, req, wsl+"Path.samefile = lambda *args: False\n", "unidentified", 0)
 	req.Title = "Release | other"
 	shellReader(t, req, wsl, "unidentified", 0)

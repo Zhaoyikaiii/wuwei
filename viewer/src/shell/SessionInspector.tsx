@@ -5,7 +5,7 @@ import {displayIdentity, isLiveTerminal, terminalName} from '../agentLabels'
 import {ChatImageGallery} from '../ChatImages'
 import {ConsoleMarkdown} from '../ConsoleMarkdown'
 import {ContextRing, describeContextUsage, type ContextMeterInfo} from '../ContextMeter'
-import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, toolsNotice} from '../HerdrActivity'
+import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, pendingApprovalPrompt, toolsNotice} from '../HerdrActivity'
 import {HerdrScreen} from '../HerdrScreen'
 import {Icon} from '../Icon'
 import {sessionOffline, useBotMachine} from '../machineBot'
@@ -258,12 +258,10 @@ export function SessionInspector({
     (sessionState(state).tone === 'blocked' || state === 'waiting' || state === 'attention')
   const permission = !!snapshot && !workflow?.approval && (row.kind === 'permission' || t.status === 'permission')
   const verified = permissionSnapshot(snapshot, data)
-  const pendingToolPrompt = useMemo(() => {
-    if (!permission) return ''
-    const started = [...(data?.tools ?? [])].reverse().find(call => call.state === 'started')
-    if (!started) return ''
-    return [started.name, started.summary || started.args || ''].filter(Boolean).join(' · ').slice(0, 240)
-  }, [permission, data?.tools])
+  const pendingToolPrompt = useMemo(
+    () => (permission ? pendingApprovalPrompt(data?.tools) : ''),
+    [permission, data?.tools],
+  )
   const prompt = permission ? (row.message || data?.detail || pendingToolPrompt || '') : ''
 
   const showActiveCalls = live && !ended && !offline && !exec.isError && (working || state === 'live')

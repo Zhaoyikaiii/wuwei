@@ -2195,3 +2195,63 @@ test('mobile session list supports long-press stop, delete and agent-summarized 
   await click('.mdeck-action-danger-btn', '确认结束')
   expect(kills).toEqual(['t1'])
 })
+
+test('mobile session approves empty-message Codex permissions via pending tool justification and offers Terminal on empty unidentified sessions', async () => {
+  items[1].kind = 'permission'
+  items[1].message = undefined
+  items[1].terminal.status = 'blocked'
+  items[1].terminal.program = 'codex'
+  items[1].terminal.title = '[ ! ] Action Required | 核对验证结果 | wuwei'
+  execution.agent.state = 'permission'
+  execution.agent.provider = 'codex'
+  execution.agent.title = '[ ! ] Action Required | 核对验证结果 | wuwei'
+  execution.detail = ''
+  execution.events = [{at: 4000, kind: 'status', state: 'permission', turn: 3}]
+  execution.messages = [{at: 3900, role: 'user', text: '继续执行检查'}]
+  execution.tools = [{
+    call_id: 'call-esc',
+    name: 'exec',
+    state: 'started',
+    started_ms: 4000,
+    summary: 'go test ./...',
+    args: "await eval(load('run'))(cmd,{sandbox_permissions:'require_escalated', justification:'允许执行 go test 验证吗？'})",
+  }]
+  items.push({
+    current_vault: false,
+    created_ms: 5000,
+    terminal: {address: 'ykmac-mini/t60', machine: 'ykmac-mini', pid: 60, title: 'idle-codex', program: 'codex', status: 'idle', turn: 37, cwd: '/data/workspace/idle-codex', state: 'live'},
+  })
+  const origFetch = globalThis.fetch
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/api/personal/execution') && url.includes('t60')) {
+      return Response.json({
+        pid: 60, created_ms: 5000, turn: 37, observed_ms: 6000, tools_issue: 'unidentified',
+        agent: {id: 'ykmac-mini/t60', machine: 'ykmac-mini', provider: 'codex', state: 'idle', herdr: true, title: 'idle-codex'},
+        events: [],
+      })
+    }
+    return origFetch(input, init)
+  })
+  await render()
+  await click('.mobile-row', '核对验证结果')
+  await tick()
+
+  // Title & portrait strip the Codex status bracket prefix instead of showing '['.
+  expect(el('.mobile-session .ap-initial').textContent).toBe('核')
+  expect(el('.mobile-session .mobile-title strong').textContent).toContain('核对验证结果')
+  // Empty-message Codex permission verifies cleanly and surfaces the tool justification with enabled buttons.
+  expect(el('.mobile-prompt').textContent).toBe('允许执行 go test 验证吗？')
+  expect(el('.mdeck-key-allow').disabled).toBe(false)
+  expect(el('.mdeck-key-deny').disabled).toBe(false)
+  await click('.mdeck-key-allow')
+  expect(inputRequest).toHaveBeenCalledWith(expect.objectContaining({terminal: 'ykmac-mini/t34', keys: ['y', 'enter']}))
+
+  // Empty unidentified Codex session shows a clear empty prompt + 打开终端 instead of raw 无法确认会话 ID.
+  await click('.mobile-back')
+  await click('.mobile-row', 'idle-codex')
+  await tick()
+  expect(el('.mdeck-empty-chat').textContent).toContain('暂无对话记录')
+  expect(el('.mdeck-empty-chat').textContent).not.toContain('无法确认会话 ID')
+  expect(el('.mdeck-empty-chat button').textContent).toBe('打开终端')
+})
