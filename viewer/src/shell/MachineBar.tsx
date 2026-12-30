@@ -133,7 +133,7 @@ const workspaceStyles = `
 .mw .mw-primary{color:var(--aui-on-primary);font-weight:500;font-size:var(--aui-text-sm);background:var(--aui-primary);box-shadow:var(--aui-shadow-specular);padding-inline:14px;}
 .mw .mw-primary:enabled:hover{opacity:.9}
 .mw-tools,.mw-switch,.bot-tools{display:flex;align-items:center;gap:6px;min-width:0}
-.mw-bar>strong{white-space:nowrap;font-size:var(--aui-text-base);font-weight:500;letter-spacing:-.02em}
+.mw-bar>strong{white-space:nowrap;font-size:var(--aui-text-section);font-weight:600;letter-spacing:-.02em}
 .mw-bar>strong::after{content:"/";margin-left:14px;color:var(--aui-placeholder)}
 .mw-switch:has(:focus-visible){box-shadow:var(--aui-shadow-focus)}
 .mw-switch{height:32px;position:relative;white-space:nowrap;border-radius:var(--aui-radius);padding:0 8px;cursor:pointer;color:var(--aui-muted)}

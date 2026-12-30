@@ -26,7 +26,7 @@ import {ActiveReader} from './NoteOutline'
 import {NoteAnnotations} from './NoteAnnotations'
 import {ReceiveExcerpts, useExcerpts} from './ExcerptPicker'
 import {pdfExcerpt} from './excerpt'
-import {MarkRequest, MarkToolbar} from './Annotations'
+import {InlineMarkTools, MarkRequest, MarkToolbar} from './Annotations'
 import {
   clearHighlightsInElement, findTextMatches, highlightMatchesInElement,
   initialMatchIndex, stepMatchIndex, type DomHighlightMatch, type FindDirection,
@@ -664,6 +664,7 @@ function NotePanels({groupId, note, cards, links, revision, open, active, visibl
           </button>)}
         </div>}
         <div className="card-meta">
+          <InlineMarkTools active={active}/>
           {doc && tab === 'document' && <ReceiveExcerpts path={note.path} session={session} cursor={cursor} panel={docPanelRef} />}
           {doc && tab === 'document' && !source && <NoteAnnotations active={active} path={note.path} panel={docPanelRef} />}
           {native && active && doc && tab === 'document' && source && toolbar &&

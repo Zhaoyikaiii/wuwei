@@ -82,7 +82,7 @@ export function SegmentedControl<T extends string>({items, selected, onSelect, d
 
 const css = `
 .ui-seg {
-  --ui-seg-mark: var(--aui-panel);
+  --ui-seg-mark: var(--aui-segment);
   display: inline-flex;
   width: fit-content;
   background: var(--ui-mc-sunken);

@@ -64,7 +64,8 @@ function GroupNotes({walk, cards, close}: GroupProps & {close: () => void}) {
   )
 }
 
-export function GroupBar({walk, live, background, cards, show, history, saveSnapshot, expanded, setExpanded, onDropTerminal}: GroupProps & {
+export function GroupBar({walk, inWorkspace, live, background, cards, show, history, saveSnapshot, expanded, setExpanded, onDropTerminal}: GroupProps & {
+  inWorkspace: boolean
   history: (tab: HistoryTab) => void
   saveSnapshot: (group: Group) => void
   live: HerdrInfo | null
@@ -112,13 +113,16 @@ export function GroupBar({walk, live, background, cards, show, history, saveSnap
     <nav className="group-bar" aria-label={tr('工作组')}
       onKeyDown={(e) => { if (expanded && e.key === 'Escape') { e.preventDefault(); closeNotes() } }}
       onBlur={(e) => { if (expanded && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setExpanded(false) }}>
+      {inWorkspace && <h2 className="group-heading">{tr('工作组')}</h2>}
       <div className="group-tabs" ref={list}
-        onWheel={(e) => { if (!e.deltaX && !e.ctrlKey && !e.metaKey) e.currentTarget.scrollLeft += e.deltaY }}
+        onWheel={(e) => { if (!e.deltaX && !e.ctrlKey && !e.metaKey && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY }}
         onKeyDown={(e) => {
-          if (e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+          const vertical = inWorkspace && getComputedStyle(e.currentTarget).flexDirection === 'column'
+          const key = vertical ? ({ArrowDown: 'ArrowRight', ArrowUp: 'ArrowLeft'}[e.key] ?? e.key) : e.key
+          if (e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return
           e.preventDefault()
           const i = groups.indexOf(group)
-          const next = e.key === 'Home' ? 0 : e.key === 'End' ? groups.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + groups.length) % groups.length
+          const next = key === 'Home' ? 0 : key === 'End' ? groups.length - 1 : (i + (key === 'ArrowRight' ? 1 : -1) + groups.length) % groups.length
           selectGroup(groups[next].id)
           list.current!.querySelectorAll<HTMLButtonElement>('.group-select')[next]?.focus()
         }}>
@@ -168,6 +172,7 @@ export function GroupBar({walk, live, background, cards, show, history, saveSnap
                 }}
                 onClick={() => (current ? setExpanded(!expanded) : selectGroup(item.id))} onDoubleClick={edit}>
                 <span>{groupLabel(item)}</span>
+                {inWorkspace && total > 0 && !state && !item.plan && <small className="group-count ui-meta">{total}</small>}
                 {item.plan?.archived ? <small>{tr('清单已锁定')}</small> : !!item.plan?.tasks.length &&
                   <small>{item.plan.tasks.filter(t => t.done).length}/{item.plan.tasks.length}</small>}
                 {state && <small data-activity={state}>{labels[state]}</small>}
@@ -202,8 +207,8 @@ export function GroupBar({walk, live, background, cards, show, history, saveSnap
         {label: tr('永久删除工作组'), icon: 'trash', danger: true, divider: true, disabled: groups.length < 2,
           run: () => show({type: 'delete', groupId: target.id})},
       ]} />}
-      {overflow && (
-        <label className="icon-button group-jump" title={tr('所有工作组')}>
+      {(overflow || (inWorkspace && groups.length > 1)) && (
+        <label className="icon-button group-jump" data-overflow={overflow} title={tr('所有工作组')}>
           <Icon name="down" />
           <select aria-label={tr('所有工作组')} value={group.id} onChange={(e) => selectGroup(e.target.value)}>
             {groups.map((g) => <option key={g.id} value={g.id}>{groupLabel(g)} · {g.walk.items.length}</option>)}

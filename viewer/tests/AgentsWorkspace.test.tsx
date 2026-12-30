@@ -282,3 +282,80 @@ test('offline sessions stay readable without polling or posting input', async ()
   expect(executionUrls).toEqual([])
   expect(sentInputs).toEqual([])
 })
+
+test('attention quick-tab shows pending count and filters sessions in sync with status select', async () => {
+  await renderWorkspace([
+    makeRow('workspace/t1', {status: 'working'}),
+    makeRow('workspace/t2', {status: 'blocked', filter: 'attention'}),
+    makeRow('workspace/t4', {status: 'done'}),
+  ])
+  const count = document.querySelector('.al-tab-count')
+  expect(count?.textContent).toBe('1')
+  const pendingTab = [...document.querySelectorAll<HTMLButtonElement>('.al-tab')].find(b => b.textContent?.includes('待处理'))!
+  await act(async () => { pendingTab.click() })
+  expect([...document.querySelectorAll('.al-open strong')].map(el => el.textContent)).toEqual(['t2'])
+  const allTab = [...document.querySelectorAll<HTMLButtonElement>('.al-tab')].find(b => b.textContent === 'Coordinators')!
+  await act(async () => { allTab.click() })
+  expect([...document.querySelectorAll('.al-open strong')].map(el => el.textContent)).toEqual(['t1', 't2', 't4'])
+})
+
+test('SessionHandoff drawer launches a clean_retry session on another model and switches selection', async () => {
+  const row = makeRow('workspace/t1', {status: 'done', current_vault: true})
+  await renderWorkspace([row], agentKey('/vault', row))
+
+  const toggle = [...document.querySelectorAll<HTMLButtonElement>('.si-composer-tools button')].find(b => b.textContent === '换模型')!
+  expect(toggle).toBeTruthy()
+  await act(async () => { toggle.click() })
+
+  const drawer = document.querySelector('.sh-drawer')
+  expect(drawer).toBeTruthy()
+
+  const retryRadio = [...drawer!.querySelectorAll<HTMLButtonElement>('[role=radio]')].find(b => b.textContent === '基线重跑')!
+  await act(async () => { retryRadio.click() })
+
+  const modelInput = drawer!.querySelector<HTMLInputElement>('input[placeholder="留空用默认模型"]')!
+  const deltaField = drawer!.querySelector<HTMLTextAreaElement>('textarea[placeholder="输入差距与要求"]')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(modelInput, 'claude-sonnet-4')
+    modelInput.dispatchEvent(new Event('input', {bubbles: true}))
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(deltaField, '保持左侧目录交互，补齐暗色对比度')
+    deltaField.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+
+  const submit = drawer!.querySelector<HTMLButtonElement>('button[type=submit]')!
+  await act(async () => { submit.click() })
+  await act(async () => { await new Promise(r => setTimeout(r, 20)) })
+
+  expect(spawnTerminal).toHaveBeenCalledWith(expect.objectContaining({
+    machine: 'workspace',
+    cwd: '/data/workspace',
+    args: ['--model', 'claude-sonnet-4'],
+    prompt: expect.stringContaining('交接模式：基线重跑 (clean_retry)'),
+  }))
+  expect(spawnTerminal).toHaveBeenCalledWith(expect.objectContaining({
+    prompt: expect.stringContaining('保持左侧目录交互，补齐暗色对比度'),
+  }))
+  expect(document.querySelector('.sh-drawer')).toBeNull()
+})
+
+test('SessionCompare drawer compares peer sessions and hands off directly from the peer', async () => {
+  const rowA = makeRow('workspace/t1', {status: 'done', message: '方案 A 结论'})
+  const rowB = makeRow('windows/t2', {status: 'working', message: '方案 B 更清晰'})
+  await renderWorkspace([rowA, rowB], agentKey('/vault', rowA))
+
+  const compareBtn = [...document.querySelectorAll<HTMLButtonElement>('.si-composer-tools button')].find(b => b.textContent === '对比')!
+  expect(compareBtn).toBeTruthy()
+  await act(async () => { compareBtn.click() })
+
+  const drawer = document.querySelector('.sc-drawer')
+  expect(drawer).toBeTruthy()
+  expect(drawer?.textContent).toContain('t2')
+  expect(drawer?.textContent).toContain('方案 B 更清晰')
+
+  const handoffFromPeer = [...drawer!.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === '基于此轮换模型')!
+  await act(async () => { handoffFromPeer.click() })
+
+  expect(document.querySelector('.sc-drawer')).toBeNull()
+  expect(document.querySelector('.sh-drawer')).toBeTruthy()
+  expect(document.querySelector('.si-name strong')?.textContent).toBe('t2')
+})

@@ -2,17 +2,51 @@ import {useLayoutEffect, useRef, useState} from 'react'
 import {isLiveTerminal, terminalName} from '../agentLabels'
 import {agentApi, errorText} from '../api'
 import {groupLabel} from '../groupState'
-import {tr} from '../i18n'
+import {getLocale, tr} from '../i18n'
 import type {useHerdrInbox} from '../Inbox'
 import {activeSession, inboxKey, sameCandidate, type InboxRow} from '../inboxModel'
 import {Icon} from '../Icon'
 import {sessionOffline, useBotMachine} from '../machineBot'
-import {DropdownMenu, IconButton} from '../ui'
+import {DropdownMenu, TextField} from '../ui'
 import type {AgentController} from '../useAgentCards'
 import type {Walk} from '../useWalk'
 import {agentKey, sessionBadge, type WorkflowFeed} from './agentFeed'
-import {AgentPortrait} from './AgentPortrait'
 import {useDismissedSessions} from './dismissedSessions'
+
+function bucketName(row: InboxRow, groups: Map<string, string>) {
+  const t = row.terminal
+  if (row.current_vault && t.group_id && groups.has(t.group_id)) return groups.get(t.group_id)!
+  const raw = t.cwd?.replace(/[\\/]+$/, '')
+  if (raw) {
+    const segs = raw.split(/[\\/]/).filter(Boolean)
+    const tail = segs.at(-1)
+    if (tail && !/\.[a-z0-9]{1,5}$/i.test(tail)) return tail
+    const parent = segs.at(-2)
+    if (parent) return parent
+  }
+  return t.machine && t.machine !== 'local' ? t.machine : tr('本机')
+}
+
+function shortRowTime(ms?: number) {
+  if (!ms || !Number.isFinite(ms)) return ''
+  const date = new Date(ms)
+  const now = new Date()
+  const sameDay = date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  if (sameDay) return date.toTimeString().slice(0, 5)
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const startTarget = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+  const days = Math.round((startToday - startTarget) / 86400000)
+  if (days === 1) return tr('昨天')
+  if (days > 1 && days < 7) {
+    if (getLocale().startsWith('zh')) return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][date.getDay()]
+    return date.toLocaleDateString(getLocale(), {weekday: 'short'})
+  }
+  const mm = String(date.getMonth() + 1).padStart(2, '0')
+  const dd = String(date.getDate()).padStart(2, '0')
+  return `${mm}/${dd}`
+}
 
 export function AgentList({walk, inbox, agents, selected, collapsed, pick, feed, onUsage, onLog}: {
   walk: Walk; inbox: ReturnType<typeof useHerdrInbox>; agents: AgentController
@@ -24,6 +58,7 @@ export function AgentList({walk, inbox, agents, selected, collapsed, pick, feed,
   const [query, setQuery] = useState('')
   const [machine, setMachine] = useState('')
   const [filter, setFilter] = useState('')
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [batch, setBatch] = useState<Set<string>>()
   const [busy, setBusy] = useState(false)
   const [issue, setIssue] = useState('')
@@ -41,9 +76,11 @@ export function AgentList({walk, inbox, agents, selected, collapsed, pick, feed,
     return run || sessionBadge(row).live ? 'working' : 'rest'
   }
   const needle = query.trim().toLowerCase()
-  const rows = inbox.rows.filter(row => {
+  const activeRows = inbox.rows.filter(row => activeSession(row) && !dismissed.has(inboxKey(row.terminal)))
+  const attentionCount = activeRows.filter(row =>
+    (!machine || (row.terminal.machine || 'local') === machine) && phase(row) === 'attention').length
+  const rows = activeRows.filter(row => {
     const t = row.terminal
-    if (!activeSession(row) || dismissed.has(inboxKey(t))) return false
     if (collapsed) return true
     if (machine && (t.machine || 'local') !== machine) return false
     if (filter && phase(row) !== filter) return false
@@ -51,6 +88,19 @@ export function AgentList({walk, inbox, agents, selected, collapsed, pick, feed,
     return !needle || [terminalName(t), t.agent,t.program,t.machine,t.address,t.cwd,row.message,
       row.current_vault && groups.get(t.group_id || ''),run && feed.title(run)].join(' ').toLowerCase().includes(needle)
   })
+  const buckets: {label: string; items: InboxRow[]}[] = []
+  const byBucket = new Map<string, InboxRow[]>()
+  for (const row of rows) {
+    const label = bucketName(row, groups)
+    let bucket = byBucket.get(label)
+    if (!bucket) {
+      bucket = []
+      byBucket.set(label, bucket)
+      buckets.push({label, items: bucket})
+    }
+    bucket.push(row)
+  }
+  const showFilters = !collapsed && (filtersOpen || !!query || !!machine || (!!filter && filter !== 'attention') || !!batch)
   const picked = rows.filter(r => batch?.has(key(r)) && !offline(r))
   useLayoutEffect(() => {
     list.current?.querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'})
@@ -86,22 +136,41 @@ export function AgentList({walk, inbox, agents, selected, collapsed, pick, feed,
   }
   return <section className="al-section" aria-label={tr('会话列表')}>
     <style>{styles}</style>
-    <div className="al-head">
-      {!collapsed && <h2 className="al-title">{tr('Agent 会话')}</h2>}
-      <IconButton icon={<Icon name="plus" />} label={tr('新建 Agent')} onClick={() => launch('agent')}/>
-      {!collapsed && <DropdownMenu label={tr('会话操作')} button={{className:'icon-button', children:<Icon name="more" />}}
-        actions={[
-          {label:tr('新建终端'), run:() => launch('terminal')},
-          {label:tr('刷新会话'), run:() => void inbox.query.refetch()},
-          {label:tr('事件日志'), run:onLog},
-          {label:tr('用量'), run:onUsage},
-          ...(dismissed.count ? [{label:tr('恢复全部'), run:dismissed.restoreAll}] : []),
-          {label:tr('批量删除'), disabled:busy || !!batch || !rows.length || stale, run:() => setBatch(new Set())},
-        ]}/>}
-    </div>
-    {!collapsed && <div className="al-filters">
-      <input type="search" placeholder={tr('搜索会话')} aria-label={tr('搜索会话')} value={query}
-        onChange={e => setQuery(e.target.value)} />
+    {!collapsed && <div className="al-tabs-row">
+      <div className="al-tabs" role="group" aria-label={tr('会话筛选')}>
+        <button type="button" className="al-tab" aria-pressed={filter === ''} onClick={() => setFilter('')}>
+          Coordinators
+        </button>
+        <button type="button" className="al-tab" aria-pressed={filter === 'attention'}
+          onClick={() => setFilter(filter === 'attention' ? '' : 'attention')}>
+          <span>{tr('待处理')}</span>
+          {attentionCount > 0 && <span className="al-tab-count">{attentionCount}</span>}
+        </button>
+      </div>
+      <div className="al-tools">
+        <button type="button" className="icon-button al-tool-btn" aria-label={tr('筛选会话')} title={tr('筛选会话')}
+          aria-expanded={showFilters} onClick={() => setFiltersOpen(v => !v)}>
+          <Icon name="sort"/>
+        </button>
+        <button type="button" className="icon-button al-tool-btn" aria-label={tr('事件日志')} title={tr('事件日志')}
+          onClick={onLog}>
+          <Icon name="clock"/>
+        </button>
+        <DropdownMenu label={tr('会话操作')} button={{className:'icon-button al-tool-btn', children:<Icon name="more"/>}}
+          actions={[
+            {label:tr('新建 Agent'), run:() => launch('agent')},
+            {label:tr('新建终端'), run:() => launch('terminal')},
+            {label:tr('刷新会话'), run:() => void inbox.query.refetch()},
+            {label:tr('事件日志'), run:onLog},
+            {label:tr('用量'), run:onUsage},
+            ...(dismissed.count ? [{label:tr('恢复全部'), run:dismissed.restoreAll}] : []),
+            {label:tr('批量删除'), disabled:busy || !!batch || !rows.length || stale, run:() => setBatch(new Set())},
+          ]}/>
+      </div>
+    </div>}
+    {showFilters && <div className="al-filters">
+      <TextField type="search" placeholder={tr('搜索会话')} value={query} onEdit={setQuery}
+        leading={<Icon name="search"/>} clearLabel={tr('清除筛选')}/>
       <select className="ui-meta" aria-label={tr('按机器筛选')} value={machine} onChange={e => setMachine(e.target.value)}>
         <option value="">{tr('全部机器')}</option>
         {Array.from(names, id => <option key={id} value={id}>{id === 'local' ? tr('本机') : id}</option>)}
@@ -126,90 +195,96 @@ export function AgentList({walk, inbox, agents, selected, collapsed, pick, feed,
       tr('正在读取终端…') : query || machine || filter ? tr('没有匹配的会话') : tr('暂无活跃会话')}</p>}
     <div ref={list} className="al-list" onKeyDown={event => {
       if (!(event.target instanceof HTMLButtonElement)) return
-      const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(event.target.matches('.al-open') ? '.al-open' : '.ap-face'))
+      const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.al-open'))
       const i = buttons.indexOf(event.target)
       const next = {ArrowUp:i-1,ArrowDown:i+1,Home:0,End:buttons.length-1}[event.key]
       if (next == null) return
       event.preventDefault()
       buttons[(next+buttons.length)%buttons.length].focus()
     }}>
-      {rows.map(row => {
-        const t = row.terminal, id = key(row)
-        const name = terminalName(t)
-        const host = t.machine && t.machine !== 'local' ? t.machine : tr('本机')
-        const run = feed.forSession(row)
-        const context = run ? feed.title(run) : row.current_vault && groups.get(t.group_id || '')
-        const badge = sessionBadge(row)
-        const state = offline(row) ? tr('离线') : run ? feed.status(run) : badge.label
-        const current = phase(row)
-        const running = badge.live && current === 'working'
-        const attention = current === 'attention'
-        const full = [name,host,context,state].filter(Boolean).join(' · ')
-        return <div key={id} className="al-row">
-          {batch && !collapsed && <input type="checkbox" aria-label={name} disabled={busy || offline(row)}
-            checked={batch.has(id)} onChange={() => {
-              const next = new Set(batch)
-              if (batch.has(id)) next.delete(id)
-              else next.add(id)
-              setBatch(next)
-            }}/>}
-          {!collapsed && <AgentPortrait terminal={t} size={42} label={tr('查看 {0} 的进度',name)} onActivate={from => pick(id,from)}/>}
-          <button type="button" className="al-open" aria-current={id === selected || undefined}
-            aria-label={full} title={full} data-alert={attention} onClick={e => pick(id,collapsed ? e.currentTarget.getBoundingClientRect() : undefined)}>
-            {collapsed && <AgentPortrait terminal={t}/>}
-            {!collapsed && <span className="al-text">
+      {buckets.map(group => <div key={group.label} className="al-group">
+        {!collapsed && <div className="al-group-name" title={group.label}>{group.label}</div>}
+        {group.items.map(row => {
+          const t = row.terminal, id = key(row)
+          const name = terminalName(t)
+          const host = t.machine && t.machine !== 'local' ? t.machine : tr('本机')
+          const run = feed.forSession(row)
+          const context = run ? feed.title(run) : row.current_vault && groups.get(t.group_id || '')
+          const badge = sessionBadge(row)
+          const state = offline(row) ? tr('离线') : run ? feed.status(run) : badge.label
+          const current = phase(row)
+          const running = badge.live && current === 'working'
+          const attention = current === 'attention'
+          const glyphPhase = current === 'attention' ? 'attention'
+            : current === 'working' ? 'working'
+            : current === 'offline' ? 'offline' : 'idle'
+          const timeLabel = shortRowTime(row.created_ms)
+          const full = [name,host,context,state].filter(Boolean).join(' · ')
+          return <div key={id} className="al-row">
+            {batch && !collapsed && <input type="checkbox" aria-label={name} disabled={busy || offline(row)}
+              checked={batch.has(id)} onChange={() => {
+                const next = new Set(batch)
+                if (batch.has(id)) next.delete(id)
+                else next.add(id)
+                setBatch(next)
+              }}/>}
+            <button type="button" className="al-open" aria-current={id === selected || undefined}
+              aria-label={full} title={full} data-alert={attention} onClick={e => pick(id,collapsed ? e.currentTarget.getBoundingClientRect() : undefined)}>
+              {running ? <i className="agent-running" aria-hidden="true"/>
+                : <i className="al-glyph" data-phase={glyphPhase} aria-hidden="true"/>}
               <strong>{name}</strong>
-              <span className="al-context"><code className="ui-meta">{host}</code>{context && <span> · {context}</span>}</span>
-            </span>}
-            {running ? <i className="agent-running" aria-hidden="true"/> :
-              (attention || (!collapsed && (offline(row) || run))) && <small>{collapsed ? '!' : state}</small>}
-          </button>
-        </div>
-      })}
+              {attention ? <small className="al-attn-count">{collapsed ? '!' : '1'}</small>
+                : !collapsed && offline(row) && <small className="al-offline-tag">{tr('离线')}</small>}
+              {!collapsed && timeLabel && <time className="al-time">{timeLabel}</time>}
+            </button>
+          </div>
+        })}
+      </div>)}
     </div>
   </section>
 }
 
 const styles = `
-.al-section { flex:1; display:flex; flex-direction:column; min-height:140px; min-width:0; margin-top:14px; container:agent-list / inline-size }
-.al-section p,.al-retry { padding:10px; color:var(--aui-muted); font-size:var(--aui-text-sm); overflow-wrap:anywhere }
-.al-section [role=alert],.al-open[data-alert=true] small { color:var(--aui-danger) }
-.al-section :is(.al-head,.al-row,.al-open,.al-context,.al-batch) { display:flex; align-items:center; min-width:0 }
-.al-head { gap:2px; padding-inline:4px; justify-content:center; flex:none }
-.al-title { text-align:left; padding:6px; flex:1; color:var(--aui-ink); font-size:var(--aui-text-base); font-weight:500; border-radius:var(--aui-radius-sm) }
-.al-filters { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; padding:6px 6px 8px }
-.al-filters :is(input,select) { min-width:0; max-width:100%; height:30px; font-size:var(--aui-text-xs); color:var(--aui-nav); border:none; padding-inline:2px; background:transparent; text-overflow:ellipsis }
-.al-filters select { cursor:pointer; border-radius:var(--aui-radius-sm) }
+.al-section { flex:1; display:flex; flex-direction:column; min-height:140px; min-width:0; container:agent-list / inline-size }
+.al-section p,.al-retry { padding:10px 12px; color:var(--aui-muted); font-size:var(--aui-text-sm); overflow-wrap:anywhere }
+.al-section [role=alert] { color:var(--aui-danger) }
+.al-section :is(.al-tabs-row,.al-tabs,.al-tab,.al-tools,.al-row,.al-open,.al-batch) { display:flex; align-items:center; min-width:0 }
+.al-tabs-row { justify-content:space-between; gap:4px; padding:4px 12px 6px; flex:none }
+.al-tabs { gap:14px }
+.al-tab { position:relative; gap:6px; height:30px; padding:0 1px; font-size:var(--aui-text-sm); font-weight:500; color:var(--aui-muted); border-radius:var(--aui-radius-sm) }
+.al-tab:hover { color:var(--aui-ink) }
+.al-tab[aria-pressed=true] { color:var(--aui-ink); font-weight:600 }
+.al-tab[aria-pressed=true]::after { content:""; position:absolute; left:0; right:0; bottom:0; height:2px; background:var(--aui-ink) }
+.al-tab-count { display:inline-grid; place-items:center; min-width:18px; height:18px; padding:0 5px; border-radius:var(--aui-radius-sm); background:var(--ui-al-amber-bg); color:var(--ui-al-amber-ink); font:500 11px/1 var(--font-mono); font-variant-numeric:tabular-nums }
+.al-tools { gap:2px; flex:none }
+.al-tool-btn { width:26px; height:26px; color:var(--aui-muted); border-radius:var(--aui-radius-sm) }
+.al-tool-btn:hover,.al-tool-btn[aria-expanded=true] { color:var(--aui-ink); background:var(--aui-row-hover) }
+.al-tool-btn .icon { width:14px; height:14px }
+.al-filters { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; padding:4px 12px 10px }
+.al-filters select { min-width:0; max-width:100%; height:28px; font-size:var(--aui-text-xs); color:var(--aui-nav); border:none; padding-inline:2px; background:transparent; text-overflow:ellipsis; cursor:pointer; border-radius:var(--aui-radius-sm) }
 .al-filters select:hover { color:var(--aui-ink) }
-.al-filters input { grid-column:1/-1; background:var(--aui-control); border-radius:var(--aui-radius); height:34px; padding-inline:10px; font-size:var(--aui-text-sm) }
-.al-filters input::placeholder { color:var(--aui-muted) }
-.al-batch { gap:6px; justify-content:space-between; flex-wrap:wrap; font-size:var(--aui-text-xs); padding:6px }
-.al-list { min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; padding:0 2px }
-.al-row + .al-row { margin-top:6px }
-.al-row { position:relative; padding-inline:4px; border-radius:var(--aui-radius) }
+.al-filters .ui-field { grid-column:1/-1 }
+.al-batch { gap:6px; justify-content:space-between; flex-wrap:wrap; font-size:var(--aui-text-xs); padding:4px 12px 6px }
+.al-list { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; padding:2px 8px 10px }
+.al-group + .al-group { margin-top:14px }
+.al-group-name { padding:4px 8px 5px; font-size:var(--aui-text-xs); font-weight:500; color:var(--aui-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.al-row + .al-row { margin-top:2px }
+.al-row { position:relative; border-radius:var(--aui-radius) }
 .al-row:hover { background:var(--aui-row-hover) }
-.al-row:has([aria-current=true]) { background:var(--aui-selected) }
+.al-row:has([aria-current=true]) { background:var(--ui-al-selected); box-shadow:var(--ui-al-shadow) }
 .al-row .al-open:hover { background:transparent }
-.al-open { position:relative; flex:1; text-align:left; padding:8px; gap:8px; border-radius:var(--aui-radius); color:var(--aui-ink); justify-content:center; min-height:54px }
 .al-row:has([aria-current=true])::before { content:""; position:absolute; left:0; top:calc(50% - 7px); width:2px; height:14px; background:var(--wuwei-accent) }
-.al-text { flex:1; min-width:0; display:grid; gap:4px; line-height:18px }
-.al-text strong,.al-context :is(span,code) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.al-text strong { color:var(--aui-ink); font-size:var(--aui-text-sm); font-weight:400 }
+.al-open { position:relative; flex:1; width:100%; height:34px; padding:0 8px; gap:8px; text-align:left; border-radius:var(--aui-radius); color:var(--aui-ink) }
+.al-open strong { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--aui-ink); font-size:var(--aui-text-sm); font-weight:400; line-height:20px }
 .al-open:is([aria-current=true],[data-alert=true]) strong { font-weight:500 }
-.al-open small,.al-context,.al-context code { font-size:var(--aui-text-xs); color:var(--aui-nav) }
-.al-context code { flex:0 1 auto; min-width:0 }
-.al-context span { flex:1; white-space:pre }
-.al-open small { flex:none; max-width:36%; overflow-wrap:anywhere; line-height:1.3 }
-.al-open .agent-running { flex:none; margin:0 3px 0 0 }
-@container agent-list (max-width:210px) {
- .al-open { padding:6px 2px; gap:3px }
- .al-filters { gap:4px; padding-inline:2px }
- .al-context span { display:none }
- .al-head { padding-inline:0 }
- .al-title { font-size:var(--aui-text-sm) }
-}
-@container agent-list (max-width:100px) {
- .al-open :is(small,.agent-running) { position:absolute; right:2px; top:6px }
-}
+.al-open .agent-running { flex:none; margin:0 4px }
+.al-glyph { flex:none; width:14px; height:14px; background-position:center; background-repeat:no-repeat; background-size:14px 14px }
+.al-glyph[data-phase=working] { background-image:var(--ui-al-glyph-working) }
+.al-glyph[data-phase=attention] { background-image:var(--ui-al-glyph-attention) }
+.al-glyph[data-phase=idle] { background-image:var(--ui-al-glyph-idle) }
+.al-glyph[data-phase=offline] { background-image:var(--ui-al-glyph-offline) }
+.al-attn-count { flex:none; display:inline-grid; place-items:center; min-width:18px; height:18px; padding:0 5px; border-radius:var(--aui-radius-sm); background:var(--ui-al-amber-bg); color:var(--ui-al-amber-ink); font:500 11px/1 var(--font-mono); font-variant-numeric:tabular-nums }
+.al-offline-tag { flex:none; font-size:11px; color:var(--aui-muted) }
+.al-time { flex:none; font:11px/1 var(--font-mono); font-variant-numeric:tabular-nums; color:var(--ui-al-time); white-space:nowrap }
 @media (hover:hover) and (prefers-reduced-motion:no-preference) { .al-open { transition:background-color 120ms var(--aui-ease) } }
 `

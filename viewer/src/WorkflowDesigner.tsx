@@ -8,9 +8,10 @@ import {EditorView, highlightActiveLine, keymap, lineNumbers} from '@codemirror/
 import {copyText, errorText, workflowApi} from './api'
 import {useDesk} from './desk'
 import {Icon} from './Icon'
+import {TextField} from './ui'
 import {tr} from './i18n.ts'
 import {WorkflowAIChat} from './WorkflowAIChat'
-import {WorkflowCanvas, blockIcon, blockLabel, type Selection} from './WorkflowCanvas'
+import {WorkflowCanvas, blockLabel, type Selection} from './WorkflowCanvas'
 import {WorkflowInspector, entities, Field, relations, values} from './WorkflowInspector'
 import {useWorkflowApprovalRecords, useWorkflowRoot, useWorkflowSnapshot} from './WorkflowControls'
 import {WorkflowRunsView} from './WorkflowRunsView'
@@ -559,7 +560,6 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
     return <button className="wf-block" key={kind} data-kind={kind} disabled={disabled} draggable={!disabled}
       onDragStart={e => { e.dataTransfer.setData('application/x-wuwei-workflow', kind); e.dataTransfer.effectAllowed = 'copy' }}
       onClick={() => add(kind)}>
-      <span className="wf-node-badge"><Icon name={blockIcon[kind]} /></span>
       <span>{blockLabel(kind)}</span>
     </button>
   }
@@ -683,16 +683,16 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
                 <span>{tr('工作流')}<em>{draft.workflows.length}</em></span>
                 <button className="icon-button" title={tr('新建工作流')} aria-label={tr('新建工作流')} onClick={create}><Icon name="plus" /></button>
               </h3>
-              <input type="search" value={filter} aria-label={tr('搜索工作流')} placeholder={tr('搜索工作流')}
-                onChange={e => setFilter(e.target.value)}/>
+              <TextField type="search" value={filter} onEdit={setFilter} placeholder={tr('搜索工作流')}
+                leading={<Icon name="search"/>} clearLabel={tr('清除筛选')}/>
               <div className="wf-list">
                 {!matches.length && !!filter && <p role="status">{tr('没有匹配的工作流')}</p>}
                 {matches.map(({workflow: r, i}) => (
                   <div className="wf-list-item" key={r.id + ':' + i} data-active={index === i}>
                     <button aria-pressed={index === i} onClick={() => choose(i)}>
-                      <i data-enabled={r.enabled !== false} />
                       <span>{r.name || r.id}</span>
-                      {r.trigger.type === 'schedule' ? <Icon name="clock" /> : <small>{r.actions.length}</small>}
+                      {r.enabled === false ? <small>{tr('已停用')}</small> :
+                        r.trigger.type === 'schedule' ? <Icon name="clock"/> : <small className="ui-meta">{r.actions.length}</small>}
                     </button>
                     <button className="icon-button wf-list-copy row-actions" title={tr('复制工作流')} aria-label={tr('复制工作流')}
                       onClick={e => { e.stopPropagation(); duplicate(i) }}><Icon name="copy" /></button>
@@ -707,7 +707,6 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
                 {setupBlocks.map(renderPaletteBlock)}
                 <button className="wf-block" data-kind="trigger" disabled={!flow || flow.trigger.type === 'schedule'}
                   onClick={addScheduleTrigger}>
-                  <span className="wf-node-badge"><Icon name="clock" /></span>
                   <span>{tr('定时触发')}</span>
                 </button>
               </div>
@@ -764,7 +763,6 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
             <div className="wf-details-body" hidden={panel === 'ai'}>
               {!flow ? <section className="wf-inspector">
                 <div className="wf-inspect-head">
-                  <span className="wf-node-badge neutral"><Icon name="settings" /></span>
                   <div><h3>{tr('工作流设置')}</h3></div>
                 </div>
                 <p className="wf-hint">{tr('选择工作流或节点以查看设置。')}</p>

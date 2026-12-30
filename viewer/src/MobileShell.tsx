@@ -11,7 +11,6 @@ import {Icon} from './Icon'
 import {tr, type Message} from './i18n'
 import type {useHerdrInbox} from './Inbox'
 import {inboxKey, inboxMachine, markInboxRead, type InboxRow, type InboxStatus} from './inboxModel'
-import {LiquidSelection} from './ui/LiquidSelection'
 import {MobileSession} from './MobileSession'
 import {SessionWorkspace} from './shell/SessionWorkspace'
 import {agentKey, type WorkflowFeed, type OpenRun} from './shell/agentFeed'
@@ -31,7 +30,7 @@ import {Reading} from './Reading'
 import {Modal} from './Search'
 import type {AgentController} from './useAgentCards'
 import type {MCPStatusController} from './useMCPStatus'
-import {readVisits, recordVisits, visitsKey} from './workspaceHistory'
+import {readVisits, saveVisits, visitsSnapshot} from './workspaceHistory'
 import {isShellSession} from './workspaceTerminal'
 import {
   Button, IconButton, SegmentedControl, Select, TextField,
@@ -107,17 +106,9 @@ const decodeMachine = (v: string) => v === LOCAL_MACHINE_VALUE ? '' : v
 function WorkflowDrop({feed, open}: {feed: WorkflowFeed; open: OpenRun}) {
   const run = feed.first
   const label = run ? feed.title(run) + ' · ' + feed.status(run) : ''
-  const [previous, setPrevious] = useState(label)
-  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  useEffect(() => {
-    if (label || reduced) { setPrevious(label); return }
-    const timer = window.setTimeout(() => setPrevious(''), 260)
-    return () => window.clearTimeout(timer)
-  }, [label, reduced])
-  if (!label && (!previous || reduced)) return null
-  return <button type="button" className="mdeck-run-link mdeck-drop" key={label}
-    disabled={!run} aria-hidden={!run} aria-live="polite" onClick={() => open(run)}>
-    <span>{label || previous}</span>
+  if (!run) return null
+  return <button type="button" className="mdeck-run-link mdeck-drop" aria-live="polite" onClick={() => open(run)}>
+    <span>{label}</span>
   </button>
 }
 
@@ -263,7 +254,11 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
       <div className="mdeck-brand">
         <AgentPortrait label={tr('和 Bloub 互动')} size={42} animate={motion && !botOrigin && !selected}
           state={workflow.attention ? 'listen' : 'idle'} onActivate={setBotOrigin}/>
-        {!searching && <strong className="mdeck-vault">{vault}</strong>}
+        {!searching && <button type="button" className="mdeck-fleet mobile-connection" aria-haspopup="dialog"
+          data-warning={!!warning || offline} onClick={() => setStatusOpen(true)}>
+          <strong className="mdeck-vault" title={vault}>{vault}</strong>
+          <span className="ui-meta">{connection}<Icon name="down"/></span>
+        </button>}
       </div>
       {searching ? <div className="mdeck-find">
         <input ref={focusSearch} type="search" aria-label={tr('搜索会话')}
@@ -271,10 +266,6 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
           onKeyDown={event => { if (event.key === 'Escape') {event.preventDefault(); setSessionSearch(undefined)} }}/>
         <button type="button" onClick={() => setSessionSearch(undefined)}>{tr('取消')}</button>
       </div> : <>
-        <button type="button" className="mdeck-fleet mobile-connection" aria-haspopup="dialog" data-warning={!!warning || offline}
-          onClick={() => setStatusOpen(true)}>
-          <i /><span>{connection}</span><Icon name="down" />
-        </button>
         <div className="mdeck-header-actions">
           {tab === '会话' && !history && <IconButton icon={<Icon name="search"/>} label={tr('搜索会话')} onClick={() => setSessionSearch('')}/>}
           {tab === '会话' && !history && <Button variant="accent" className="mdeck-new mobile-new"
@@ -288,7 +279,6 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
     </header>
 
     <nav className="mobile-tabs" aria-label={tr('手机视图')}>
-      <LiquidSelection active={tab}/>
       {tabs.map(id => <button type="button" key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => {
         if (id === '笔记') refreshLayout()
         if (id === '任务') setOpenedTasks(true)
@@ -349,12 +339,7 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
         <Button disabled={query.isFetching} onClick={refresh}>{tr('重试')}</Button>
       </div>}
 
-      <div className="mobile-scroll mdeck-scroll" key={JSON.stringify([history, filter, machine])}
-        onScroll={event => {
-          const head = event.currentTarget.parentElement?.querySelector('.mdeck-header')
-          const offset = event.currentTarget.scrollTop
-          if (offset > 48 || offset < 12) head?.toggleAttribute('data-compact',offset > 48)
-        }}>
+      <div className="mobile-scroll mdeck-scroll" key={JSON.stringify([history, filter, machine])}>
         {history ? <>
           <div className="mobile-actions mdeck-notif-bar">
             <button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(!unreadOnly)}>
@@ -479,6 +464,7 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
           {desk.issue && <Button onClick={refresh}>{tr('重试')}</Button>}</div>}
       </Activity>}
       {selected && session && <MobileSession origin={selected.origin} key={session} session={session} selected={selected.row} target={selected.target} startInTerminal={selected.terminal}
+        space={projectSpace} agents={agents} onSelectRow={nextRow => select({row: nextRow})}
         workspace={<><SessionWorkspace space={projectSpace} agents={agents} row={current ?? selected.row}
           disabled={!current || inbox.query.isError || !online(current.terminal.machine || '')} refresh={refresh}/>
           {selectedRun && <button type="button" className="mdeck-run-link" onClick={() => openRun(selectedRun)}>
@@ -545,7 +531,7 @@ function NoteList({walk, search, setSearch, open}: {walk: Walk; search: string; 
   const recent = new Map<string, number>()
   if (!search.trim()) {
     try {
-      for (const item of readVisits(localStorage.getItem(visitsKey(root))).opened) recent.set(item.path, item.time)
+      for (const item of readVisits(visitsSnapshot(root)).opened) recent.set(item.path, item.time)
     } catch { /* A fresh browser may have no history. */ }
   }
   const notes = new Map([...recent.keys()].map(path => [path, leaf(path).replace(/\.md$/i, '')]))
@@ -627,12 +613,7 @@ function NoteReader({initial, onRead, close, search}: {initial: string; onRead: 
     if (doc?.path) opened(doc.path)
   }, [doc?.path])
   useEffect(() => {
-    if (!doc) return
-    const key = visitsKey(desk.root)
-    try {
-      const history = readVisits(localStorage.getItem(key))
-      localStorage.setItem(key, JSON.stringify(recordVisits(history, {opened: doc.path, closed: []}, Date.now())))
-    } catch { /* Reading also works without local storage. */ }
+    if (doc) saveVisits(desk.root, {opened: doc.path, closed: []})
   }, [desk.root, doc])
   return <Detail key={path} title={doc?.title || leaf(path)} back={() => stack.length > 1 ? setStack(stack.slice(0, -1)) : close()}
     busy={query.isFetching} refresh={() => void query.refetch()}>

@@ -39,6 +39,29 @@ export function recordVisits(before: Visits, change: ReturnType<typeof visitChan
   }
 }
 
+// A storage event only reaches other windows. Notify the current reader on the same write.
+const changed = 'wuwei:visits-changed'
+export function subscribeVisits(notify: () => void) {
+  window.addEventListener(changed, notify)
+  window.addEventListener('storage', notify)
+  return () => {
+    window.removeEventListener(changed, notify)
+    window.removeEventListener('storage', notify)
+  }
+}
+
+export function visitsSnapshot(root: string) {
+  try { return localStorage.getItem(visitsKey(root)) } catch { return null }
+}
+
+export function saveVisits(root: string, change: ReturnType<typeof visitChanges>) {
+  try {
+    const visits = recordVisits(readVisits(visitsSnapshot(root)), change, Date.now())
+    localStorage.setItem(visitsKey(root), JSON.stringify(visits))
+    window.dispatchEvent(new Event(changed))
+  } catch { /* Reading still works without local storage. */ }
+}
+
 export type StoredTerminal = Pick<CanvasTerminalCard, 'terminal' | 'machine' | 'title' | 'program' | 'cwd' | 'x' | 'y' | 'w' | 'h' | 'tabGroup' | 'originalRect' | 'minimized' | 'lockedSize'>
 export function terminalLayout(items: StoredTerminal[]): StoredTerminal[] {
   return items.map(({terminal, machine, title, program, cwd, x, y, w, h, tabGroup, originalRect, minimized, lockedSize}) =>

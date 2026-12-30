@@ -7,8 +7,9 @@ import {ConsoleMarkdown} from './ConsoleMarkdown'
 import {useDesk} from './desk'
 import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, toolsNotice} from './HerdrActivity'
 import {Icon} from './Icon'
-import {LiquidSelection} from './ui/LiquidSelection'
 import {AgentPortrait, AgentSpotlight} from './shell/AgentPortrait'
+import type {ProjectSpace} from './shell/ProjectSessions'
+import {SessionHandoff} from './shell/SessionHandoff'
 import {tr} from './i18n'
 import {inboxQueryKey, type useHerdrInbox} from './Inbox'
 import type {InboxRow} from './inboxModel'
@@ -17,6 +18,7 @@ import {HerdrScreen} from './HerdrScreen'
 import {mobileExecutionKey, useExecution} from './PersonalExecution'
 import {matchesSession, sessionState} from './PersonalSessions'
 import {Modal} from './Search'
+import type {AgentController} from './useAgentCards'
 import {useSessionDraft} from './WorkspaceDrafts'
 import {isShellSession, terminalAgent} from './workspaceTerminal'
 import {Composer, TerminalKeys} from './ui'
@@ -25,6 +27,9 @@ type Props = {
   origin?: DOMRect
   startInTerminal?: boolean
   workspace?: ReactNode
+  space?: ProjectSpace
+  agents?: AgentController
+  onSelectRow?: (row: InboxRow) => void
   session: string; selected: InboxRow; current?: InboxRow; target?: PersonalChatAgent; connected: boolean
   title: string; machine: string; group?: string; inbox: ReturnType<typeof useHerdrInbox>
   refresh: () => void; close: () => void
@@ -60,9 +65,10 @@ export function useKeyboardViewport<T extends HTMLElement = HTMLTextAreaElement>
   return input
 }
 
-export function MobileSession({origin, session, workspace, selected, current, title, target, machine, group, inbox, connected, refresh, close, startInTerminal}: Props) {
+export function MobileSession({origin, session, workspace, space, agents, onSelectRow, selected, current, title, target, machine, group, inbox, connected, refresh, close, startInTerminal}: Props) {
   const {root} = useDesk()
   const [details, setDetails] = useState(false)
+  const [handoffOpen, setHandoffOpen] = useState(false)
   const [terminal, setTerminal] = useState(startInTerminal === true)
   const [launchingAgent, setLaunchingAgent] = useState(startInTerminal === false)
   const [ended, setEnded] = useState(false)
@@ -250,9 +256,10 @@ export function MobileSession({origin, session, workspace, selected, current, ti
       </div>}
     </div> : <div className="mobile-thread" ref={thread}>
       <div className="mobile-switch">
-        <LiquidSelection active={terminal}/>
         <button type="button" aria-pressed={!terminal} onClick={() => setTerminal(false)}>{tr('动态')}</button>
         <button type="button" aria-pressed={terminal} disabled={!available} onClick={showTerminal}>{tr('终端')}</button>
+        {space && agents && onSelectRow && <button type="button" className="mobile-handoff-btn" aria-expanded={handoffOpen}
+          onClick={() => setHandoffOpen(true)}>{tr('换模型')}</button>}
         {!terminal && waiting && <span>{statusText}</span>}
         {!terminal && preview && <time title={tr('上次刷新')}>{activityTime(preview.observed_ms)}</time>}
       </div>
@@ -306,5 +313,14 @@ export function MobileSession({origin, session, workspace, selected, current, ti
           onEdit={text => update({text, delivery: undefined})} onSend={submit} />}
       </footer>
     </div>}
+    {handoffOpen && space && agents && onSelectRow && <Modal title={tr('换模型接力')} close={() => setHandoffOpen(false)} className="mobile-detail mobile-handoff">
+      <header className="mdeck-sheet-header mobile-header">
+        <button type="button" className="mobile-back" onClick={() => setHandoffOpen(false)}>{tr('返回')}</button>
+        <strong>{tr('换模型接力')}</strong>
+      </header>
+      <SessionHandoff row={current ?? selected} space={space} agents={agents} inbox={inbox}
+        pick={() => {}} onSelectRow={nextRow => {setHandoffOpen(false); onSelectRow(nextRow)}}
+        variant="sheet" currentProvider={provider} turn={turn} onClose={() => setHandoffOpen(false)}/>
+    </Modal>}
   </Modal>
 }

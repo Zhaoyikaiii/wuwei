@@ -1,29 +1,31 @@
-import {useMemo, useState} from 'react'
+import {useId, useMemo, useRef, useState, type ReactNode} from 'react'
 import {NotePreview} from './NotePreview'
 import {Button, EmptyState, IconButton, PathLabel, TextField, TreeView, type TreeNode} from '../ui'
 import {Icon} from '../Icon'
-import {tr} from '../i18n.ts'
+import {getLocale, tr} from '../i18n.ts'
 import {SchemaOverview} from '../SchemaOverview'
 import {nodeTypeLabel, type GlobalData} from '../globalTypes'
 import type {SchemaView} from '../vault'
 
 type KnowledgeTab = 'explorer' | 'schema'
+const pageSize = 80
 
 export interface KnowledgeWorkspaceProps {
   data: GlobalData
   folders: string[]
-  views: SchemaView[]
+  vaultHeading: ReactNode
+  views: ReactNode
+  collapsed: boolean
   folder: string
   kind: string
   selectFolder: (folder: string) => void
   setKind: (kind: string) => void
   onOpenNote: (path: string) => void
   onFocusLocal: (path: string) => void
-  onBoard: (view: SchemaView) => void
   onEditView: (view: SchemaView) => void
   onNewNote: () => void
-  onWorkspace: () => void
-  initialTab?: KnowledgeTab
+  tab: KnowledgeTab
+  setTab: (tab: KnowledgeTab) => void
   explainPath?: string
 }
 
@@ -60,7 +62,7 @@ function buildFolderTree(data: GlobalData, folders: string[]): TreeNode[] {
       }))
   return [
     {
-      id: '',
+      id: '/',
       label: tr('全部笔记'),
       meta: data.nodes.length,
       children: root.children.size ? toNodes(root) : undefined,
@@ -71,26 +73,36 @@ function buildFolderTree(data: GlobalData, folders: string[]): TreeNode[] {
 export function KnowledgeWorkspace({
   data,
   folders,
+  vaultHeading,
   views,
+  collapsed,
   folder,
   kind,
   selectFolder,
   setKind,
   onOpenNote,
   onFocusLocal,
-  onBoard,
   onEditView,
   onNewNote,
-  onWorkspace,
-  initialTab = 'explorer',
+  tab,
+  setTab,
   explainPath,
 }: KnowledgeWorkspaceProps) {
-  const [tab, setTab] = useState<KnowledgeTab>(explainPath ? 'schema' : initialTab)
   const [preview, setPreview] = useState('')
   const [query, setQuery] = useState('')
+  const [order, setOrder] = useState('name')
+  const [limit, setLimit] = useState(pageSize)
+  const [browse, setBrowse] = useState(false)
+  const [reading, setReading] = useState(false)
+  const browserId = useId()
+  const browseButton = useRef<HTMLButtonElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const reader = useRef<HTMLDivElement>(null)
+  const locale = getLocale()
   const treeItems = useMemo(() => buildFolderTree(data, folders), [data, folders])
 
   const filteredNotes = useMemo(() => {
+    const names = new Intl.Collator(locale, {numeric: true})
     const q = query.trim().toLowerCase()
     return data.nodes
       .filter(n => {
@@ -99,31 +111,54 @@ export function KnowledgeWorkspace({
         if (q && !(n.title || '').toLowerCase().includes(q) && !n.path.toLowerCase().includes(q)) return false
         return true
       })
-      .sort((a, b) => (a.title || a.path).localeCompare(b.title || b.path))
-  }, [data.nodes, folder, kind, query])
+      .sort((a, b) => (order === 'name' && names.compare(a.title || a.path, b.title || b.path)) ||
+        names.compare(a.path, b.path))
+  }, [data.nodes, folder, kind, query, order, locale])
 
-  const [limit,setLimit] = useState(80)
-  const [browse,setBrowse] = useState(false)
-  const [reading,setReading] = useState(false)
+  const index = preview ? Math.max(0, filteredNotes.findIndex(note => note.path === preview)) : 0
+  const current = filteredNotes[index]?.path
+  const filtered = !!(folder || kind || query.trim())
+  function currentRow() {
+    return list.current?.querySelector<HTMLButtonElement>('.know-doc-open[aria-current=true]')
+  }
+  function focusList() {
+    const target = currentRow() ?? list.current?.querySelector<HTMLButtonElement>('.know-doc-open')
+    target?.focus()
+  }
   function back() {
     setReading(false)
-    requestAnimationFrame(() => document.querySelector<HTMLElement>('.know-doc-open[aria-current=true]')?.focus())
+    requestAnimationFrame(focusList)
   }
-  const current = preview || filteredNotes[0]?.path
   function reset() {
     setReading(false)
-    setLimit(80)
+    setLimit(pageSize)
     setPreview('')
   }
-  function read(path:string) {
+  function read(path: string, keyboard = false) {
     setReading(true)
     setPreview(path)
+    requestAnimationFrame(() => {
+      if (keyboard || !list.current?.offsetWidth) reader.current?.focus({preventScroll: true})
+    })
+  }
+  function step(next: number) {
+    const item = filteredNotes[next]
+    if (!item) return
+    if (next >= limit) setLimit(next + pageSize)
+    setPreview(item.path)
+    requestAnimationFrame(() => currentRow()?.scrollIntoView({block: 'nearest'}))
+  }
+  function closeBrowser() {
+    setBrowse(false)
+    browseButton.current?.focus()
   }
   function clear() {
     reset()
+    setBrowse(false)
     selectFolder('')
     setKind('')
     setQuery('')
+    requestAnimationFrame(() => list.current?.closest('.know-sidebar')?.querySelector('input')?.focus())
   }
   return <section className="stage" aria-label={tr('知识库与结构')}>
     {tab === 'schema' ? <SchemaOverview
@@ -132,34 +167,58 @@ export function KnowledgeWorkspace({
       filterEntity={nextKind => {clear(); setKind(nextKind); setTab('explorer')}}
       filterFolder={nextFolder => {clear(); selectFolder(nextFolder); setTab('explorer')}}
       runView={onEditView}
-    /> : <div className="knowledge-workspace" data-reading={reading}>
-      <aside className="know-sidebar" aria-label={tr('目录树')}>
+    /> : <div className="knowledge-workspace" data-collapsed={collapsed} data-reading={reading && !!current} data-empty={!current}>
+      <aside className="know-sidebar" aria-label={tr('笔记列表')} onKeyDown={event => {
+        if (event.key === 'Escape' && browse && !event.defaultPrevented && !event.nativeEvent.isComposing) {
+          event.stopPropagation()
+          closeBrowser()
+        }
+      }}>
         <header className="editorial-header">
           <h1>{tr('知识库')}</h1>
-          <IconButton label={tr('新建笔记')} onClick={onNewNote} icon={<Icon name="plus"/>}/>
+          <Button onClick={onNewNote}>{tr('新建笔记')}</Button>
         </header>
-        <TextField placeholder={tr('过滤笔记')} value={query} onEdit={text => {reset(); setQuery(text)}}
+        <TextField type="search" aria-label={tr('过滤笔记')} placeholder={tr('名称或路径')} value={query}
+          onEdit={text => {reset(); setQuery(text)}} onKeyDown={event => {
+            if (!filteredNotes.length || event.nativeEvent.isComposing) return
+            if (event.key === 'ArrowDown') {
+              event.preventDefault()
+              focusList()
+            } else if (event.key === 'Enter') {
+              event.preventDefault()
+              read(filteredNotes[0].path, true)
+            }
+          }}
           leading={<Icon name="search"/>} clearLabel={tr('清除筛选')}/>
         <div className="know-modes">
-          <Button aria-expanded={browse} onClick={() => setBrowse(!browse)}>{tr('目录与视图')}</Button>
+          <Button ref={browseButton} aria-expanded={browse} aria-controls={browserId}
+            onClick={() => setBrowse(!browse)}>{tr('目录与视图')}<Icon name={browse ? 'up' : 'down'}/></Button>
           <Button onClick={() => setTab('schema')}>{tr('Schema 结构')}</Button>
         </div>
-        {browse && <div className="know-tree">
-          <TreeView items={treeItems} defaultExpanded={['']} selected={folder}
-            onSelect={id => {reset(); selectFolder(id); setBrowse(false)}} aria-label={tr('知识库文件夹')}/>
-          {!!views.length && <h2>{tr('快捷视图')}</h2>}
-          {views.map(v => <div key={v.name} className="know-view">
-            <button type="button" onClick={() => onEditView(v)}>{v.name}</button>
-            {v.layout === 'kanban' && <IconButton className="row-actions" size="sm" label={tr('打开看板')}
-              onClick={() => onBoard(v)} icon={<Icon name="kanban"/>}/>}
-          </div>)}
-        </div>}
-        <div className="know-filter">
-          {folder ? <PathLabel path={folder}/> : kind ? nodeTypeLabel(kind) : tr('全部笔记')}
-          <code className="ui-meta">{filteredNotes.length}</code>
-          {(folder || kind) && <IconButton label={tr('清除筛选')} onClick={clear} icon={<Icon name="close"/>}/>}
+        <div id={browserId} className="know-tree" data-expanded={browse}>
+          {vaultHeading}
+          <div className="know-folders">
+            <h2>{tr('文件夹')}</h2>
+            <TreeView items={treeItems} guides={false} defaultExpanded={['/']} selected={folder || '/'}
+              onSelect={id => {
+                reset()
+                selectFolder(id === '/' ? '' : id)
+                if (browseButton.current?.offsetWidth) closeBrowser()
+              }} aria-label={tr('知识库文件夹')}/>
+          </div>
+          {views}
+          <Button className="know-schema" onClick={() => setTab('schema')}>{tr('Schema 结构')}</Button>
         </div>
-        <div className="know-doc-list" key={JSON.stringify([folder,kind,query])} onKeyDown={e => {
+        <div className="know-filter">
+          {folder ? <PathLabel path={folder}/> : <span>{kind ? nodeTypeLabel(kind) : tr('全部笔记')}</span>}
+          <code className="ui-meta" role="status" aria-label={tr('{0} 篇笔记', filteredNotes.length)}>{filteredNotes.length}</code>
+          {(folder || kind) && <IconButton label={tr('清除筛选')} onClick={clear} icon={<Icon name="close"/>}/>}
+          <select value={order} aria-label={tr('笔记排序')} onChange={e => {reset(); setOrder(e.target.value)}}>
+            <option value="name">{tr('按名称')}</option>
+            <option value="path">{tr('按路径')}</option>
+          </select>
+        </div>
+        <div className="know-doc-list" ref={list} key={JSON.stringify([folder,kind,query,order])} onKeyDown={e => {
           if (!(e.target instanceof HTMLElement) || !e.target.matches('.know-doc-open')) return
           const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.know-doc-open'))
           const at = items.indexOf(e.target as HTMLButtonElement)
@@ -171,7 +230,10 @@ export function KnowledgeWorkspace({
         }}>
           {filteredNotes.slice(0,limit).map(node => <div key={node.path} className="know-doc-row" data-current={node.path === current}>
             <button type="button" className="know-doc-open" aria-current={node.path === current || undefined}
-              onClick={() => read(node.path)} onDoubleClick={() => onOpenNote(node.path)}>
+              aria-keyshortcuts="Control+Enter Meta+Enter" onKeyDown={e => {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); onOpenNote(node.path) }
+              }}
+              onClick={e => read(node.path, !e.detail)} onDoubleClick={() => onOpenNote(node.path)}>
               <span className="know-doc-title" title={node.title || node.path}>{node.title || node.path.split('/').at(-1)}</span>
               <PathLabel className="know-doc-path" path={node.path}/>
             </button>
@@ -179,23 +241,28 @@ export function KnowledgeWorkspace({
               <IconButton label={tr('查看局部关系')} size="sm" onClick={() => onFocusLocal(node.path)} icon={<Icon name="focus"/>}/>
             </div>
           </div>)}
-          {filteredNotes.length > limit && <Button onClick={() => setLimit(limit + 80)}>
+          {filteredNotes.length > limit && <Button onClick={() => setLimit(limit + pageSize)}>
             {tr('显示更多（还剩 {0} 篇）',filteredNotes.length-limit)}
           </Button>}
-          {!filteredNotes.length && <EmptyState bare icon={null} role="status" title={tr('没有匹配的笔记')}
-            action={folder || kind || query ? <Button onClick={clear}>{tr('清除筛选')}</Button> : <Button onClick={onNewNote}>{tr('新建笔记')}</Button>}/>}
         </div>
       </aside>
-      <div className="know-reader" tabIndex={-1} onKeyDown={e => {
-        if (e.key === 'Escape') {e.stopPropagation();back()}
+      {!current ? <EmptyState bare className="know-empty" icon={null} role="status"
+        title={filtered ? tr('没有匹配的笔记') : tr('还没有已索引的笔记')}
+        action={filtered ? <Button onClick={clear}>{tr('清除筛选')}</Button> : <Button onClick={onNewNote}>{tr('新建第一篇笔记')}</Button>}/>
+      : <section className="know-reader" ref={reader} aria-label={tr('笔记内容')} tabIndex={-1} onKeyDown={e => {
+        if (e.key === 'Escape' && !e.defaultPrevented && !e.nativeEvent.isComposing) {e.stopPropagation();back()}
       }}>
         <div className="know-toolbar">
-          <Button className="know-back" onClick={back}>{tr('返回')}</Button>
-          <Button onClick={onWorkspace}>{tr('工作区')}</Button>
-          {current && <Button variant="accent" onClick={() => onOpenNote(current)}>{tr('打开笔记')}</Button>}
+          <Button className="know-back" onClick={back}>{tr('返回列表')}</Button>
+          <PathLabel path={current}/>
+          {index >= 0 && filteredNotes.length > 1 && <div className="know-step">
+            <IconButton label={tr('上一篇笔记')} aria-disabled={index === 0} onClick={() => step(index-1)} icon={<Icon name="left"/>}/>
+            <IconButton label={tr('下一篇笔记')} aria-disabled={index === filteredNotes.length-1} onClick={() => step(index+1)} icon={<Icon name="right"/>}/>
+          </div>}
+          <Button variant="accent" onClick={() => onOpenNote(current)}>{tr('打开笔记')}</Button>
         </div>
-        {current && <NotePreview key={current} path={current} open={read}/>}
-      </div>
+        <NotePreview key={current} path={current} open={read} showPath={false}/>
+      </section>}
     </div>}
   </section>
 }

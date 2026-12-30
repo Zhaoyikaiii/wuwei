@@ -6,7 +6,7 @@ import {SessionInspector} from './shell/SessionInspector'
 import {agentKey} from './shell/agentFeed'
 import {Inspector} from './shell/Inspector'
 import {NotePreview} from './shell/NotePreview'
-import {Button, PathLabel, SegmentedControl} from './ui'
+import {Button, PathLabel, SegmentedControl, TextField} from './ui'
 import {errorText, projectFeed, type BoardTracking} from './api'
 import {displayIdentity, terminalName} from './agentLabels'
 import {completion} from './briefing'
@@ -280,8 +280,9 @@ function Overview({space,inbox,linked,closable,defaultBoard,tab,show,rows,byPath
           {move.data && <button type="button" className="text-button" disabled={busy} onClick={undo}>{tr('撤销移列')}</button>}</p>}
         {saving && <p role="status">{tr('正在提交，关闭后会继续。')}</p>}
         {tab==='任务清单' && (defaultBoard || (!loading && !error)) && <>
-          <div className="project-inline">
-            <input type="search" aria-label={tr('查找任务或会话')} placeholder={tr('查找任务或会话')} value={search} onChange={e=>setSearch(e.target.value)} />
+          <div className="project-inline project-filter">
+            <TextField type="search" aria-label={tr('查找任务或会话')} placeholder={tr('查找任务或会话')}
+              value={search} onEdit={setSearch} leading={<Icon name="search"/>} clearLabel={tr('清除筛选')}/>
             <code className="ui-meta">{matches.length}</code>
           </div>
           {space && showAgents && <ProjectSessions rows={inbox.rows} tasks={sessionTasks}
@@ -355,15 +356,21 @@ function Overview({space,inbox,linked,closable,defaultBoard,tab,show,rows,byPath
     <section className="project-hub" aria-label={tr('项目总览')} data-board={board}>
       <div className="project-layout">
         {defaultBoard && <aside className="context-pane context-index project-index" aria-label={tr('筛选项目')}>
-          <h2>{tr('筛选项目')}</h2>
-          <select aria-label={tr('筛选项目')} value={project} disabled={move.isPending || !!handoff} onChange={e=>filterProject(e.target.value)}>
-            {!common && <option value="">{tr('全部项目')} · {rows.length}</option>}
-            {Object.entries(projects).map(([path,name]) => <option value={path} key={path}>{name || path} · {counts.get(path) ?? 0}</option>)}
-          </select>
-          <h2>{tr('任务')}</h2>
+          <h2>{tr('项目与任务')}</h2>
+          <h3>{tr('任务视图')}</h3>
           {tabs.map(t => <button type="button" key={t} disabled={move.isPending}
             aria-current={tab === t ? 'page' : undefined} onClick={() => switchTab(t)}>
             {tr(t)}{t === '任务提醒' && count > 0 && <span className="ui-meta">{count}</span>}
+          </button>)}
+          <h3>{tr('筛选项目')}</h3>
+          {!common && <button type="button" disabled={move.isPending || !!handoff}
+            aria-pressed={!project} onClick={() => filterProject('')}>
+            {tr('全部项目')}<span className="ui-meta">{rows.length}</span>
+          </button>}
+          {Object.entries(projects).map(([path,name]) => <button type="button" key={path}
+            title={path} aria-pressed={project === path} disabled={move.isPending || !!handoff}
+            onClick={() => filterProject(path)}>
+            {name || <PathLabel path={path}/>}<span className="ui-meta">{counts.get(path) ?? 0}</span>
           </button>)}
         </aside>}
         <div className="inspector-layout">
@@ -392,7 +399,7 @@ function TaskSection({title,items,renderRow}: {
   const [expanded,setExpanded] = useState(true)
   return <section className="project-group" aria-label={title}>
     <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      {title}<code className="ui-meta">{items.length}</code>
+      {title}<code className="ui-meta">{items.length}</code><Icon name={expanded ? 'down' : 'right'}/>
     </button>
     {expanded && items.slice(0,limit).map(renderRow)}
     {expanded && items.length > limit && <Button onClick={() => setLimit(limit+40)}>{tr('显示更多')}</Button>}

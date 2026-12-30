@@ -633,7 +633,7 @@ export function CommandPalette({
                           {highlight(cmd.title)}
                           <em>{cmd.context || categoryLabel(cmd.category)}</em>
                         </strong>
-                        {cmd.description && <small>{highlight(cmd.description)}</small>}
+                        {cmd.description && (commandOnly || term) && <small>{highlight(cmd.description)}</small>}
                       </span>
                       {keyLabel && <kbd className="cmd-shortcut">{keyLabel}</kbd>}
                       {i === active && <kbd className="search-return" aria-hidden="true">↩</kbd>}

@@ -123,7 +123,7 @@ function ApprovalRow({decision: d, outcome, disabled, failed, decide}: {
 
 const styles = `
 .decision-inbox{min-width:0;container-type:inline-size;display:grid;gap:var(--aui-row-gap);font:var(--aui-text-base)/1.6 var(--aui-font);font-variant-numeric:tabular-nums;color:var(--aui-ink);max-height:40dvh;overflow-y:auto}
-.decision-row{display:flex;align-items:center;gap:12px;padding:var(--aui-inset);background:var(--aui-row-hover);border-radius:var(--aui-radius-lg);transition:background-color 200ms var(--aui-ease)}
+.decision-row{display:flex;align-items:center;gap:12px;padding:var(--aui-inset);background:var(--ui-al-amber-soft);border-radius:var(--aui-radius-lg);transition:background-color 200ms var(--aui-ease)}
 .decision-copy{min-width:0;flex:1;display:flex;align-items:baseline;gap:8px}
 .decision-copy>span{font-weight:500;overflow-wrap:anywhere}
 .decision-copy:has(details[open]){display:block}
@@ -137,9 +137,10 @@ const styles = `
 .decision-copy [data-delta="+"]{color:var(--aui-success)}
 .decision-copy [data-delta="-"]{color:var(--aui-danger)}
 .decision-buttons{display:flex;align-items:center;gap:8px;white-space:nowrap}
-.decision-buttons button{height:36px;padding:0 10px;border-radius:var(--aui-radius);background:transparent;color:var(--aui-ink);font:inherit;cursor:pointer}
-.decision-buttons button:first-child{font-weight:500}
-.decision-buttons button:enabled:hover{background:var(--aui-panel)}
+.decision-buttons button{height:32px;padding:0 12px;border-radius:var(--aui-radius);background:transparent;color:var(--aui-ink);font:inherit;font-size:var(--aui-text-sm);cursor:pointer}
+.decision-buttons button:first-child{font-weight:500;background:var(--aui-primary);color:var(--aui-on-primary);box-shadow:var(--aui-shadow-specular)}
+.decision-buttons button:enabled:hover{background:var(--aui-row-hover)}
+.decision-buttons button:first-child:enabled:hover{opacity:0.9;background:var(--aui-primary)}
 .decision-row[data-state=resolved]{color:var(--aui-muted);background:transparent;padding-block:6px}
 .decision-row[data-state=resolved] .decision-fold{grid-template-rows:0fr}
 .decision-row[data-state=resolved] .decision-copy>span{font-weight:400}

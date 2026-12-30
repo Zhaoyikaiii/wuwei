@@ -12,7 +12,6 @@ import type {AgentController} from '../useAgentCards'
 import {useWorkflowApprovalRecords, WorkflowDecisions} from '../WorkflowControls'
 import {useSessionDrafts} from '../WorkspaceDrafts'
 import {agentKey, groupSession, type OpenRun, type WorkflowFeed} from './agentFeed'
-import {AgentPortrait} from './AgentPortrait'
 import {useDismissedSessions} from './dismissedSessions'
 import {hostLabel, MachineBar, MachineWorkspace, useMachineConfig} from './MachineBar'
 import type {ProjectSpace} from './ProjectSessions'
@@ -28,14 +27,17 @@ interface Props {
   inbox: ReturnType<typeof useHerdrInbox>
   selected: string
   pick: (key: string) => void
+  sidebarCollapsed?: boolean
+  onToggleSidebar?: () => void
   spotlight?: DOMRect
   setSpotlight?: (from?: DOMRect) => void
   motion: boolean
 }
 
-export function AgentsWorkspace({space, agents, inbox, workflows, feed, openRun, refreshWorkflows, selected, pick, motion, spotlight, setSpotlight}: Props) {
+export function AgentsWorkspace({space, agents, inbox, workflows, feed, openRun, refreshWorkflows, selected, pick, sidebarCollapsed, onToggleSidebar, motion, spotlight, setSpotlight}: Props) {
   useWorkflowApprovalRecords('menu', workflows)
   const dismissed = useDismissedSessions()
+  const [queuedDrawer, setQueuedDrawer] = useState<{key: string; drawer: 'handoff' | 'compare'}>()
   const {walk,board} = space
   const row = inbox.rows.find(r => agentKey(walk.root,r) === selected)
   const refresh = () => {
@@ -62,16 +64,20 @@ export function AgentsWorkspace({space, agents, inbox, workflows, feed, openRun,
   return <MachineWorkspace label={tr('Agent 会话')}>
     <style>{styles}</style>
     {row && board ? <SessionInspector key={selected} row={row} stale={inbox.query.isError} board={board}
-      agents={agents} space={space} motion={motion} spotlight={spotlight} setSpotlight={setSpotlight} onRefresh={refresh} onDismiss={() => dismiss(row)} onRemove={() => remove(row)}
+      agents={agents} space={space} inbox={inbox} pick={pick}
+      sidebarCollapsed={sidebarCollapsed} onToggleSidebar={onToggleSidebar}
+      initialDrawer={queuedDrawer?.key === selected ? queuedDrawer.drawer : undefined}
+      onHandoffTarget={nextKey => { setQueuedDrawer({key: nextKey, drawer: 'handoff'}); pick(nextKey) }}
+      motion={motion} spotlight={spotlight} setSpotlight={setSpotlight} onRefresh={refresh} onDismiss={() => dismiss(row)} onRemove={() => remove(row)}
       workflow={run && {running:run.status === 'running',label:feed.title(run), status:feed.status(run), open:() => openRun(run),
         approval:pending && <WorkflowDecisions records={[run]} onSent={() => {refresh(); void refreshWorkflows()}}/>}}/>
       : !creating && inbox.query.isPending ? <p role="status" className="aw-pending">{tr('正在读取终端…')}</p>
-      : <Launcher kind={selected === 'terminal' ? 'terminal' : 'agent'} agents={agents} space={space} motion={motion}
-          inbox={inbox} pick={pick}/>}
+      : <Launcher kind={selected === 'terminal' ? 'terminal' : 'agent'} agents={agents} space={space}
+          inbox={inbox} pick={pick} sidebarCollapsed={sidebarCollapsed} onToggleSidebar={onToggleSidebar}/>}
   </MachineWorkspace>
 }
 
-function Launcher({kind, agents, space, motion, inbox, pick}: Pick<Props,'agents'|'space'|'motion'|'inbox'|'pick'> & {
+function Launcher({kind, agents, space, inbox, pick, sidebarCollapsed, onToggleSidebar}: Pick<Props,'agents'|'space'|'inbox'|'pick'|'sidebarCollapsed'|'onToggleSidebar'> & {
   kind:'agent'|'terminal'
 }) {
   const {host} = useBotMachine()
@@ -109,8 +115,12 @@ function Launcher({kind, agents, space, motion, inbox, pick}: Pick<Props,'agents
     finally {setBusy(false)}
   }
   return <div className="aw-start">
+    {onToggleSidebar && sidebarCollapsed && <div className="aw-topbar">
+      <button type="button" className="icon-button" aria-label={tr('展开导航栏')} title={tr('展开导航栏')} onClick={onToggleSidebar}>
+        <span>☰</span>
+      </button>
+    </div>}
     <form ref={form} className="aw-launch" onSubmit={e => {e.preventDefault(); void start()}}>
-      <AgentPortrait size={132} label={tr('新建会话')} onActivate={() => form.current?.querySelector<HTMLElement>('textarea,input')?.focus()} animate={motion} state={busy ? 'think' : 'idle'}/>
       <h1>{tr('新建会话')}</h1>
       <MachineBar title={tr('目标机器')}>
         <SegmentedControl aria-label={tr('新建会话')} selected={kind} disabled={busy || !!created} onSelect={pick}
@@ -137,14 +147,14 @@ function Launcher({kind, agents, space, motion, inbox, pick}: Pick<Props,'agents
 }
 
 const styles = `
-.aw-start { flex:1; min-height:0; display:flex; overflow:auto; padding:var(--aui-inset) }
-.aw-launch,.aw-pending { width:min(100%,620px); margin:auto }
+.aw-start { flex:1; min-height:0; display:flex; flex-direction:column; overflow:auto; padding:0 var(--aui-inset) var(--aui-inset) }
+.aw-topbar { display:flex; align-items:center; height:48px; flex:none }
+.aw-launch,.aw-pending { width:min(100%,var(--aui-chat)); margin:var(--aui-masthead) auto 0 }
 .aw-pending { text-align:center; color:var(--aui-muted) }
-.aw-launch>.ap-face { display:block; margin:auto }
-.aw-launch h1 { font-size:26px; line-height:1.35; font-weight:600; letter-spacing:-.025em; margin:6px 0 28px; text-align:center }
+.aw-launch h1 { font-size:26px; line-height:1.35; font-weight:600; letter-spacing:-.025em; margin:0 0 var(--aui-gutter); text-align:start }
 .aw-launch .mw-bar { padding-inline:0; flex-wrap:wrap; height:auto; gap:6px; background:none }
 .aw-launch .mw-bar>strong { display:none }
-.aw-compose { background:var(--aui-panel); padding:16px 20px; margin:10px 0; border-radius:var(--aui-radius-lg); border:1px solid var(--aui-border); box-shadow:var(--aui-shadow-specular) }
+.aw-compose { background:var(--aui-compose); padding:16px 20px; margin:16px 0; border-radius:var(--aui-radius-lg); border:1px solid var(--aui-border); box-shadow:var(--aui-shadow-specular) }
 .aw-compose:focus-within { border-color:var(--aui-border-strong) }
 .aw-compose textarea,.aw-compose input { font:inherit; color:inherit; width:100%; padding:0; border:0; background:none; min-width:0; resize:none }
 .aw-compose input { height:32px; font:var(--aui-text-xs) var(--font-mono) }

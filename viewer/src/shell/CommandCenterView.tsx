@@ -1,5 +1,7 @@
 import {useLayoutEffect, useRef, useState, type ReactNode} from 'react'
 import {tr} from '../i18n'
+import {Icon} from '../Icon'
+import {TextField} from '../ui'
 import {isLiveTerminal, terminalName} from '../agentLabels'
 import {OpenSession} from '../PersonalCards'
 import type {useHerdrInbox} from '../Inbox'
@@ -64,8 +66,8 @@ export function CommandCenterView({assistant, close, opsOpen, onToggleOps, inbox
           <code title={hostLabel(h)}>{hostLabel(h)}</code>{!h.online && <small>{tr('离线')}</small>}
         </button>)}
         <header><h2>{tr('会话')}</h2><span className="ui-meta">{rows.length}</span><button type="button" onClick={onOpenAgents}>{tr('全部会话')}</button></header>
-        {rows.length > 0 && <input type="search" value={search} onChange={e => setSearch(e.target.value)}
-          placeholder={tr('搜索会话')} aria-label={tr('搜索会话')}/>}
+        {rows.length > 0 && <TextField type="search" value={search} onEdit={setSearch} placeholder={tr('搜索会话')}
+          leading={<Icon name="search"/>} clearLabel={tr('清除筛选')}/>}
         {!matches.length && <p role="status">{inbox.query.isError ? tr('无法读取 Herdr 终端') :
           inbox.query.isPending ? tr('正在读取终端…') : rows.length ? tr('没有匹配的会话') : tr('Herdr 暂无终端')}</p>}
         {matches.map(row => {

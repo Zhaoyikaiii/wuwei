@@ -5,52 +5,51 @@
 
 /* Command Palette (Cmd+K) — affectUI Clean floating command menu */
 .search-modal {
+  container: palette / inline-size;
   box-shadow: var(--aui-shadow-popover);
-  width: min(620px, calc(100% - 24px));
+  width: min(680px, calc(100% - 24px));
   padding: 0;
   margin-top: min(11dvh, 92px);
-  max-height: min(540px, 78dvh);
+  max-height: min(600px, 82dvh);
   border-radius: var(--aui-radius-lg);
-  background: var(--aui-panel);
-  outline: 1px solid var(--aui-border-strong);
+  background: var(--aui-surface);
+  outline: 1px solid var(--aui-border);
   overflow: hidden;
 }
 .search-modal[open] { display: flex; flex-direction: column; }
 
+.search-field, .search-modes, .search-footer { display: flex; align-items: center; }
 .search-field {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--aui-panel);
   flex: none;
   gap: 10px;
-  min-height: 48px;
-  padding: 0 12px 0 16px;
+  min-height: 56px;
+  padding: 0 12px 0 20px;
 }
 .search-field > .icon { width: 16px; height: 16px; color: var(--aui-muted); }
-.search-field input { font-size: var(--aui-text-base); line-height: 1.4; }
+.search-field input { font-size: var(--aui-text-section); line-height: 1.4; min-height: 36px; }
 
 .search-modes {
   flex: none;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 6px 12px;
+  padding: 0 12px 8px;
   min-height: 40px;
-
-  background: var(--aui-panel);
 }
 .query-kind-tabs {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 2px;
-  height: 28px;
+  padding: 3px;
+  max-width: 100%;
+  overflow: auto;
+  scrollbar-width: thin;
   border-radius: var(--aui-radius);
-  background: var(--aui-panel);
+  background: var(--aui-control);
 }
 .query-kind-tabs button {
-  position: relative;
-  height: 24px;
+  flex: none;
+  white-space: nowrap;
+  height: 28px;
   padding: 0 9px;
   font-size: var(--aui-text-xs);
   font-weight: 500;
@@ -59,8 +58,8 @@
 }
 .query-kind-tabs button:hover { background: var(--aui-row-hover); color: var(--aui-ink); }
 .query-kind-tabs button[aria-selected=true] {
-  background: var(--aui-selected);
-
+  background: var(--aui-segment);
+  box-shadow: var(--aui-shadow-specular);
   color: var(--aui-ink);
   font-weight: 500;
 }
@@ -70,7 +69,9 @@
   display: inline-flex;
   align-items: center;
   margin-left: auto;
-  background: var(--aui-row-hover);
+  max-width: 100%;
+  overflow-x: auto;
+  background: var(--aui-control);
 
   border-radius: var(--aui-radius);
   padding: 2px;
@@ -78,25 +79,22 @@
 }
 .mode-pills button,
 .mode-pill-btn {
+  flex: none;
   border-radius: var(--aui-radius);
   padding: 0 7px;
   font-size: var(--aui-text-xs);
   color: var(--aui-muted);
-  height: 22px;
-}
-.mode-pill-btn {
-
-  border-radius: var(--aui-radius);
-  background: var(--aui-panel);
+  height: 28px;
 }
 .mode-pills button[aria-pressed=true],
 .mode-pill-btn[aria-pressed=true] {
-  background: var(--aui-panel);
+  background: var(--aui-segment);
+  box-shadow: var(--aui-shadow-specular);
   color: var(--aui-ink);
   font-weight: 500;
 
 }
-.mode-pill-btn[aria-pressed=true] { border-color: var(--aui-border-strong); }
+.mode-pill-btn[aria-pressed=true] { background: var(--aui-selected); }
 .mode-pills .search-regex { font: 500 var(--aui-text-xs) var(--font-mono); }
 
 .quick-views-bar {
@@ -108,12 +106,7 @@
   scrollbar-width: none;
 }
 .quick-views-bar::-webkit-scrollbar { display: none; }
-.search-quick-views {
-  flex: none;
-  padding: 5px 12px;
-
-  background: var(--aui-panel);
-}
+.search-quick-views { flex: none; padding: 2px 12px 6px; }
 .quick-view-chip {
   display: inline-flex;
   align-items: center;
@@ -162,9 +155,10 @@
 .view-save { flex-wrap: wrap; gap: 8px; }
 .flex-row.view-save input { flex: 1 1 128px; height: 28px; font-size: var(--aui-text-sm); }
 
-.search-body { flex: 1 1 auto; min-height: 96px; display: flex; flex-direction: column; overflow: hidden; background: var(--aui-panel); }
+.search-body { flex: 1 1 auto; min-height: 80px; display: flex; flex-direction: column; overflow: hidden; }
 .search-message { padding: 32px 16px; text-align: center; margin: auto; }
-.search-results { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 6px; }
+.search-results { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 6px 10px; }
+.search-result + .search-result { margin-top: var(--aui-row-gap); }
 .search-result {
   display: flex;
   gap: 10px;
@@ -174,11 +168,11 @@
   padding: 8px 10px;
   border-radius: var(--aui-radius);
 }
-.search-result[aria-selected=true] { background: var(--aui-row-hover); }
+.search-result[aria-selected=true] { background: var(--aui-selected); }
 .search-result > .icon { color: var(--aui-muted); margin-top: 2px; width: 14px; height: 14px; }
 .search-result[aria-selected=true] > .icon { color: var(--aui-ink); }
 .search-result > span { display: grid; min-width: 0; gap: 2px; flex: 1; }
-.search-result strong { font-size: var(--aui-text-sm); font-weight: 500; color: var(--aui-ink); overflow-wrap: anywhere; }
+.search-result strong { font-size: var(--aui-text-base); font-weight: 500; color: var(--aui-ink); overflow-wrap: anywhere; }
 .search-result strong em { color: var(--aui-muted); font-size: var(--aui-text-xs); font-weight: 400; font-style: normal; margin-left: 8px; }
 .search-result small { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--aui-muted); white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: var(--aui-text-xs); }
 .search-result mark { background: var(--aui-selected); color: var(--aui-ink); border-radius: var(--aui-radius); }
@@ -231,7 +225,17 @@
 
   color: var(--aui-muted);
 }
-.search-footer > span:first-child { margin-right: auto; color: var(--aui-muted); }
+.search-footer [role=status] { margin-right: auto; font-variant-numeric: tabular-nums; }
+@container palette (width < 540px) {
+  .search-modes .mode-pills { margin-left: 0; }
+  .search-result .cmd-shortcut, .search-return, .search-footer > :not([role=status], button) { display: none; }
+  .search-modes { gap: 6px; }
+  .search-field { padding-inline: 14px 8px; }
+}
+@media (pointer: coarse) {
+  .search-result { min-height: 42px; }
+  .search-modal :is(.quick-view-chip,.query-kind-tabs button,.mode-pills button,.mode-pill-btn) { height: 36px; }
+}
 .search-footer kbd {
   padding: 0 4px;
   border: 1px solid var(--aui-border);

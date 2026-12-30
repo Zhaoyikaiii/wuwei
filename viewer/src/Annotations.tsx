@@ -16,6 +16,13 @@ const none: Annotation[] = []
 export type Capture = 'highlight' | 'note' | 'terminal' | 'append' | 'choose' | 'translate'
 export type MarkTarget = {group: string; path: string; id: string}
 export const MarkToolbar = createContext<HTMLSpanElement | null>(null)
+// Tabbed readers place the controls by the document. Canvas readers share one toolbar.
+export const InlineToolbar = createContext<((node: HTMLSpanElement | null) => void) | null>(null)
+export function InlineMarkTools({active}: {active: boolean}) {
+  const host = useContext(InlineToolbar)
+  return active && host ? <span className="tw-tools" ref={host}/> : null
+}
+
 export const MarkRequest = createContext<{
   target?: MarkTarget; open?: (path: string) => void; select?: (target: MarkTarget) => void; done: () => void
   ask?: AgentController['askAboutMarks']; shareNote?: AgentController['shareNote']

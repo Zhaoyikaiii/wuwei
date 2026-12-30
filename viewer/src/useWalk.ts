@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {native, syncWorkspaceState, type HerdrMachine, type WorkspaceTerminalSnapshot} from './api.ts'
 import {place, placeInView, type Rect} from './boardGeometry.ts'
-import {readVisits, recordVisits, snapshotsKey, visitChanges, visitsKey} from './workspaceHistory.ts'
+import {saveVisits, snapshotsKey, visitChanges} from './workspaceHistory.ts'
 import {readingKey} from './portableWorkspace.ts'
 import type {Camera, Point} from './graphDrawing'
 import * as groups from './groupState.ts'
@@ -60,11 +60,7 @@ export function useWalk(root: string) {
       importedViews.delete(id)
     }
     if (!root || (!change.opened && !change.closed.length)) return
-    const key = visitsKey(root)
-    try {
-      const history = readVisits(localStorage.getItem(key))
-      localStorage.setItem(key, JSON.stringify(recordVisits(history, change, Date.now())))
-    } catch { /* 浏览器禁用本地记录时仍可正常浏览。 */ }
+    saveVisits(root, change)
   }, [state, root, group, active, importedViews])
   const camera = useRef<{id: string; cam: Camera} | undefined>(undefined)
   const restoreCamera = useRef<{id: string; cam: Camera} | undefined>(undefined)

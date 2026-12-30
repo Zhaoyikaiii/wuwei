@@ -268,7 +268,7 @@ export function PersonalAgentPanel({tools, onNew, close, followTask, openNote, v
               <button type="button" onClick={() => {setSpotlight(undefined); voice.finish(); setSettings('model')}}>{tr('选择模型')}</button>
             </div>
           </AgentSpotlight>}
-          <MachineBar title="Personal Bot" portrait={<AgentPortrait label={tr('和 Bloub 互动')} size={44}
+          <MachineBar title="Personal Bot" portrait={<AgentPortrait label={tr('会话详情')} size={32}
             state={working ? 'work' : 'idle'} animate={motion && !spotlight} onActivate={setSpotlight}/>} tools={tools} actions={[
             {label: tr('聚焦输入框'), run: () => composer.current?.focus()},
             {label: tr('选择模型'), run: () => {voice.finish(); setSettings('model')}},

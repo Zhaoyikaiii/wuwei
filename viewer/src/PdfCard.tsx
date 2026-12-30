@@ -12,7 +12,7 @@ import {registerPdf} from './workspaceSearch'
 import {pdfRequest} from './pdfChapters'
 import {PdfTranslation} from './PdfTranslation'
 import {PdfExcerpts, PdfNavigation, type PdfMode, type PdfNavigator} from './PdfNavigation'
-import {MarkButtons, MarkPanel, useAnnotations} from './Annotations'
+import {InlineMarkTools, MarkButtons, MarkPanel, useAnnotations} from './Annotations'
 import {PdfRecognition, usePdfLayers, type Scan} from './PdfRecognition'
 import {pngCrop} from './pdfImage'
 import {loadPdfRuntime, pdfAssets} from './pdfRuntime'
@@ -469,6 +469,7 @@ function PdfReader({positionKey, groupId, path, viewKey = path, duplicate, page:
           title={tr('摘录 {0}', backlinks.data.excerpts.length) + ' · ' + tr('查看引用此 PDF 的笔记')}
           onClick={() => showExcerpts(choices ? undefined : 'all')}>
           <Icon name="quote" /></button>}
+        <InlineMarkTools active={active}/>
         <MarkButtons state={state} active={active} selected={view.selected && !areaMode && !scan} pdf frame={frame} capture={action => {
           if (action === 'translate') {
             navigate()

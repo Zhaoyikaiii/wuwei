@@ -51,11 +51,11 @@
 /* The input, attachments and actions share one surface. */
 .personal-composer{
   position:relative;display:flex;flex-direction:column;gap:8px;padding:16px var(--aui-inset);
-  border:0;background:var(--aui-panel);border-radius:var(--aui-radius-lg);
+  border:1px solid var(--aui-border);background:var(--aui-compose);border-radius:var(--aui-radius-lg);
   box-shadow:var(--aui-shadow-specular), var(--aui-shadow-paper);
-  transition:box-shadow 150ms var(--ui-mc-ease-std);
+  transition:border-color 150ms var(--aui-ease);
 }
-.personal-composer:has(textarea:focus-visible){box-shadow:var(--aui-shadow-specular), var(--aui-shadow-focus)}
+.personal-composer:has(textarea:focus-visible){border-color:var(--aui-muted)}
 .personal-composer:has(textarea:focus-visible) .personal-add{color:var(--aui-ink)}
 .personal-composer textarea{
   display:block;width:100%;min-height:28px;max-height:min(176px,24dvh);field-sizing:content;resize:none;

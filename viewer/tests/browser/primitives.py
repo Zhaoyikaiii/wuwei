@@ -14,10 +14,10 @@ def check_controls(page):
     expect(root).to_have_css("background-color", "rgb(255, 255, 255)")
     for attr, value in [("class", "dark"), ("data-theme", "dark")]:
         root.evaluate("(el, pair) => el.setAttribute(...pair)", [attr, value])
-        expect(root).to_have_css("background-color", "rgb(34, 35, 37)")
-        expect(button("Details")).to_have_css("color", "rgb(197, 200, 207)")
+        expect(root).to_have_css("background-color", "rgb(25, 25, 24)")
+        expect(button("Details")).to_have_css("color", "rgb(199, 199, 192)")
         root.evaluate("(el, name) => el.removeAttribute(name)", attr)
-    expect(button("Details")).to_have_css("border-radius", "9px")
+    expect(button("Details")).to_have_css("border-radius", "8px")
     expect(page.get_by_text("Blocked")).to_be_visible()
     button("Details").click()
     expect(page.get_by_text("Blocked")).not_to_be_attached()

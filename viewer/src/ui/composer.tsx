@@ -84,15 +84,14 @@ const css = `
   --ui-compose-edge: var(--aui-border);
   container: ui-compose / inline-size;
   min-width: 0;
-  background: var(--aui-control);
+  background: var(--aui-compose);
   border: 1px solid var(--ui-compose-edge);
-  box-shadow: var(--aui-shadow-specular);
-
+  box-shadow: var(--aui-shadow-specular), var(--aui-shadow-paper);
   border-radius: var(--aui-radius-lg);
   color: var(--aui-ink);
   transition: border-color 120ms var(--aui-ease);
 }
-.ui-compose:focus-within { border-color: var(--aui-border-strong); }
+.ui-compose:focus-within { border-color: var(--aui-muted); }
 .ui-compose-body, .ui-compose-body footer { display: flex; gap: var(--aui-row-gap); }
 .ui-compose-body { flex-direction: column; padding: 16px var(--aui-inset); }
 .ui-compose-body textarea {

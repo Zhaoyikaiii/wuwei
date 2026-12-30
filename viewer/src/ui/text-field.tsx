@@ -51,10 +51,10 @@ const css = `
   display: flex;
   align-items: center;
   gap: 7px;
-  min-height: 32px;
+  min-height: 34px;
   padding-inline: 10px 4px;
   color: var(--aui-muted);
-  background: var(--aui-panel);
+  background: var(--aui-surface);
   border: 1px solid var(--ui-field-edge);
   border-radius: var(--aui-radius-sm);
   transition: border-color 150ms var(--ui-mc-ease-std), box-shadow 150ms var(--ui-mc-ease-std);
@@ -63,6 +63,7 @@ const css = `
 .ui-field-row:focus-within { border-color: var(--ui-mc-active-blue); box-shadow: var(--ui-mc-input-focus); }
 .ui-field-row:has([aria-invalid=true]) { border-color: var(--aui-danger); }
 .ui-field-row:has(input:disabled) { opacity: 0.55; }
+.ui-field-row > span { display: inline-flex; align-items: center; }
 .ui-field-row input {
   flex: 1; width: 0; min-width: 0; padding: 0; border: 0; background: transparent;
   font: inherit; color: var(--aui-ink); font-variant-numeric: tabular-nums;

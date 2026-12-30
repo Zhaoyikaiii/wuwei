@@ -12,54 +12,73 @@
   font-display: swap;
 }
 
-/* Shared chrome. Saved syntax themes only affect documents and graph data. */
+/* The same chrome surrounds every view. Syntax themes only affect document and graph data. */
 :root, [data-theme="light"] {
   color-scheme: light;
-  --aui-shell: #e9edf4;
+  --aui-shell: #f2f2f0;
   --aui-surface: #ffffff;
-  --aui-panel: #f7f9fc;
-  --aui-ink: #202733;
-  --aui-muted: #606979;
-  --aui-placeholder: rgba(26, 43, 73, 0.44);
-  --aui-subtle: rgba(39, 71, 130, 0.035);
-  --aui-primary: #305bbe;
+  --aui-panel: #f7f7f5;
+  --aui-ink: #161615;
+  --aui-muted: #5e5e5a;
+  --aui-placeholder: rgb(22 22 21 / 32%);
+  --aui-subtle: rgb(22 22 21 / 3%);
+  --aui-primary: #181817;
   --aui-on-primary: #ffffff;
   --wuwei-accent: #3464d2;
-  --aui-shadow-canvas: 0 1px 4px rgba(31, 55, 98, 0.05);
-  --aui-pdf-mat: #e6ebf2;
-  --aui-success: #277453;
-  --aui-warning: #915812;
-  --aui-danger: #ac3a51;
-  --aui-scrim: rgba(22, 34, 56, 0.24);
+  --aui-shadow-canvas: 0 1px 3px rgb(22 22 21 / 4%);
+  --aui-pdf-mat: #eaeae7;
+  --aui-success: #24744e;
+  --aui-warning: #8e5b12;
+  --aui-danger: #b02c40;
+  --aui-scrim: rgb(17 17 16 / 22%);
+  --ui-al-glyph-working: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath d='M7 2a5 5 0 1 1-4.33 2.5' fill='none' stroke='%23161615' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  --ui-al-glyph-attention: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Ccircle cx='7' cy='7' r='5.1' fill='none' stroke='%238e5b12' stroke-width='1.4'/%3E%3Cpath d='M7 2.2a4.8 4.8 0 0 1 0 9.6Z' fill='%238e5b12'/%3E%3C/svg%3E");
+  --ui-al-glyph-idle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Ccircle cx='7' cy='7' r='5' fill='none' stroke='%239b9b95' stroke-width='1.35' stroke-dasharray='2.5 2.4'/%3E%3C/svg%3E");
+  --ui-al-glyph-offline: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Ccircle cx='7' cy='7' r='5' fill='none' stroke='%23c4c4be' stroke-width='1.2'/%3E%3C/svg%3E");
 }
 
 .dark, [data-theme="dark"] {
   color-scheme: dark;
-  --aui-shell: #1d1e20;
-  --aui-surface: #222325;
-  --aui-panel: #2c2e32;
-  --aui-ink: #efeff2;
-  --aui-muted: #abaeb7;
-  --aui-placeholder: rgba(226, 230, 240, 0.42);
-  --aui-subtle: rgba(199, 211, 238, 0.035);
-  --aui-primary: #aac6ff;
-  --aui-on-primary: #14274b;
+  --aui-shell: #111110;
+  --aui-surface: #191918;
+  --aui-panel: #1f1f1d;
+  --aui-ink: #ededea;
+  --aui-muted: #a3a39d;
+  --aui-placeholder: rgb(237 237 234 / 30%);
+  --aui-subtle: rgb(237 237 234 / 4%);
+  --aui-primary: #ededea;
+  --aui-on-primary: #181817;
   --wuwei-accent: #87acff;
-  --aui-shadow-canvas: inset 0 1px 0 rgba(255, 255, 255, 0.025);
-  --aui-pdf-mat: #1b1c1f;
+  --aui-shadow-canvas: inset 0 1px 0 rgb(255 255 255 / 2%);
+  --aui-pdf-mat: #141413;
   --aui-success: #8bd3b3;
-  --aui-warning: #f1c786;
+  --aui-warning: #e9be74;
   --aui-danger: #f6a2af;
-  --aui-scrim: rgba(11, 14, 20, 0.49);
+  --aui-scrim: rgb(6 6 5 / 48%);
+  --ui-al-glyph-working: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath d='M7 2a5 5 0 1 1-4.33 2.5' fill='none' stroke='%23ededea' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  --ui-al-glyph-attention: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Ccircle cx='7' cy='7' r='5.1' fill='none' stroke='%23e9be74' stroke-width='1.4'/%3E%3Cpath d='M7 2.2a4.8 4.8 0 0 1 0 9.6Z' fill='%23e9be74'/%3E%3C/svg%3E");
+  --ui-al-glyph-idle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Ccircle cx='7' cy='7' r='5' fill='none' stroke='%236d6d67' stroke-width='1.35' stroke-dasharray='2.5 2.4'/%3E%3C/svg%3E");
+  --ui-al-glyph-offline: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Ccircle cx='7' cy='7' r='5' fill='none' stroke='%234d4d48' stroke-width='1.2'/%3E%3C/svg%3E");
 }
 
 :root, .dark, [data-theme] {
-  --aui-sidebar: light-dark(#f3f6fb, #27282b);
-  --aui-rail: light-dark(#e9edf4, #1d1e20);
-  --aui-highlight: light-dark(#2b54ac, #b2cbff);
-  --aui-highlight-bg: light-dark(#dbe7fc, #414e64);
-  --aui-compose: light-dark(#f7f9fc, #343538);
-  --aui-dot-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1' fill='%238099be' opacity='.20'/%3E%3C/svg%3E");
+  --aui-sidebar: light-dark(#f2f2f0, #141413);
+  --aui-rail: var(--aui-shell);
+  --aui-rail-active: light-dark(#e4e4e0, #282825);
+  --aui-highlight: var(--aui-ink);
+  --aui-highlight-bg: var(--aui-selected);
+  --aui-compose: light-dark(#fafaf9, #1d1d1b);
+  --aui-segment: light-dark(#ffffff, #383834);
+  --aui-dot-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1' fill='%2377777c' opacity='.20'/%3E%3C/svg%3E");
+  --ui-al-selected: light-dark(#ffffff, #252522);
+  --ui-al-shadow: 0 1px 2px light-dark(rgb(22 22 21 / 6%), rgb(0 0 0 / 24%));
+  --ui-al-amber-bg: light-dark(#f4e7ce, #332814);
+  --ui-al-amber-soft: light-dark(#fbf6ec, #262014);
+  --ui-al-amber-ink: light-dark(#8e5b12, #e9be74);
+  --ui-si-rail: light-dark(#e5e5e2, #2e2e2a);
+  --ui-si-bubble: light-dark(#f0f0ee, #242421);
+  --ui-sh-surface: light-dark(#ffffff, #191918);
+  --ui-al-time: light-dark(#8a8a84, #7a7a74);
   --ui-mc-active-bg: var(--aui-highlight-bg);
   --ui-mc-active-blue: var(--aui-highlight);
   --ui-mc-attention: var(--aui-warning);
@@ -100,7 +119,7 @@
   --ui-mc-nav-workflows-ink: var(--aui-highlight);
   --ui-mc-nav-workspace-bg: var(--aui-highlight-bg);
   --ui-mc-nav-workspace-ink: var(--aui-highlight);
-  --ui-mc-primary-hover: light-dark(#234998, #c5d8ff);
+  --ui-mc-primary-hover: light-dark(#2e2e2b, #f7f7f5);
   --ui-mc-progress: var(--aui-highlight);
   --ui-mc-rule: var(--aui-border);
   --ui-mc-selected-shadow: var(--aui-shadow-focus);
@@ -109,29 +128,29 @@
   --ui-mc-wire: var(--aui-highlight);
   --ui-dx-rail-bg: var(--aui-sidebar);
   --ui-dx-progress-track: var(--aui-control);
-  --aui-node-0: light-dark(#2563eb, #60a5fa);
-  --aui-node-1: light-dark(#e11d48, #fb7185);
-  --aui-node-2: light-dark(#d97706, #fbbf24);
-  --aui-node-3: light-dark(#7c3aed, #a78bfa);
-  --aui-node-4: light-dark(#059669, #34d399);
-  --aui-node-5: light-dark(#0891b2, #22d3ee);
-  --aui-node-6: light-dark(#ea580c, #fb923c);
-  --aui-node-7: light-dark(#4f46e5, #818cf8);
-  --aui-node-8: light-dark(#c026d3, #e879f9);
-  --aui-node-9: light-dark(#0d9488, #2dd4bf);
-  --aui-shell-edge: light-dark(#d5dcea, #393b40);
-  --aui-nav: light-dark(#475264, #c5c8cf);
-  --aui-row-hover: light-dark(#e8edf6, #32353a);
-  --aui-control: light-dark(#e9eef6, #333539);
-  --aui-selected: light-dark(#dbe7fc, #414e64);
-  --aui-border: light-dark(#dce2eb, #3b3d42);
-  --aui-border-strong: light-dark(#c2ccdc, #51545c);
+  --aui-node-0: light-dark(#536e9c, #91b2e4);
+  --aui-node-1: light-dark(#ab4a60, #e694aa);
+  --aui-node-2: light-dark(#a47134, #dbaf77);
+  --aui-node-3: light-dark(#795c97, #b396de);
+  --aui-node-4: light-dark(#418167, #87bea4);
+  --aui-node-5: light-dark(#367e92, #7abfd1);
+  --aui-node-6: light-dark(#b46945, #e7a682);
+  --aui-node-7: light-dark(#686fab, #a8afe5);
+  --aui-node-8: light-dark(#995c95, #d89cd2);
+  --aui-node-9: light-dark(#488480, #86c2bf);
+  --aui-shell-edge: light-dark(#e5e5e2, #2c2c29);
+  --aui-nav: light-dark(#4e4e4a, #c7c7c0);
+  --aui-row-hover: light-dark(#eaeae7, #242421);
+  --aui-control: light-dark(#f0f0ee, #252522);
+  --aui-selected: light-dark(#e8e8e4, #2e2e2a);
+  --aui-border: light-dark(#e8e8e5, #2b2b28);
+  --aui-border-strong: light-dark(#d4d4cf, #464642);
   --aui-scroll-thumb: light-dark(rgb(0 0 0 / 14%), rgb(255 255 255 / 12%));
-  --aui-inspector: color-mix(in srgb, var(--aui-surface) 62%, var(--aui-shell));
+  --aui-inspector: var(--aui-sidebar);
   --aui-shadow-specular: inset 0 1px 0 rgba(255, 255, 255, 0.22);
   --aui-shadow-paper: 0 1px 3px light-dark(rgb(0 0 0 / 6%), rgb(0 0 0 / 14%));
-  --aui-shadow-focus: inset 0 0 0 2px var(--aui-highlight);
-  --aui-shadow-popover: 0 2px 6px -2px light-dark(rgb(15 23 42 / 9%), rgb(0 0 0 / 36%)), 0 8px 14px -4px light-dark(rgb(37 99 235 / 14%), rgb(0 0 0 / 48%));
+  --aui-shadow-focus: inset 0 0 0 2px var(--aui-nav);
+  --aui-shadow-popover: 0 2px 5px -2px light-dark(rgb(18 18 21 / 10%), rgb(0 0 0 / 26%)), 0 8px 14px -4px light-dark(rgb(18 18 21 / 12%), rgb(0 0 0 / 38%));
   --ui-mc-ease-move: cubic-bezier(0.32, 0.72, 0, 1);
   --ui-mc-ease-fly: cubic-bezier(0.23, 1, 0.32, 1);
   --ui-mc-ease-std: cubic-bezier(0.4, 0, 0.2, 1);
@@ -139,14 +158,14 @@
 
 :root {
   --aui-font: Inter, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
-  --aui-font-editorial: "Newsreader", "Songti SC", "Noto Serif SC", Georgia, serif;
   --font-mono: "Geist Mono", "SFMono-Regular", ui-monospace, monospace;
   --aui-text-xs: 12px;
   --aui-text-sm: 13px;
   --aui-text-base: 14px;
+  --aui-text-section: 16px;
   --aui-text-title: 20px;
   --aui-radius-sm: 8px;
-  --aui-radius: 9px;
+  --aui-radius: 8px;
   --aui-radius-lg: 12px;
   --aui-radius-round: 50%;
   --aui-ease: cubic-bezier(0.16, 1, 0.3, 1);
@@ -154,15 +173,16 @@
   --aui-dur-fast: 120ms;
   --aui-dur-normal: 220ms;
 
-  --aui-nav-width: 192px;
-  --aui-context: clamp(212px, 18cqi, 264px);
+  --aui-nav-width: clamp(220px, 18cqi, 266px);
+  --aui-context: var(--aui-nav-width);
   --aui-drawer-width: 300px;
   --aui-ops-width: 300px;
   --aui-header: 52px;
   --aui-canvas-toolbar-height: 32px;
   --aui-rail-width: 68px;
   --aui-h-sm: 32px;
-  --aui-row-gap: 8px;
+  --aui-row-gap: 6px;
+  --aui-pane-gap: 24px;
   --aui-inset: 20px;
   --aui-gutter: 28px;
   --aui-space: 40px;
@@ -228,8 +248,8 @@
 
 
 :root, [data-palette=affect] {
-  --aui-graph: light-dark(#ffffff, #222325);
-  --aui-text: light-dark(#252527, #e7e7eb);
+  --aui-graph: light-dark(#ffffff, #191918);
+  --aui-text: light-dark(#161615, #ededea);
   --aui-accent: light-dark(#2a53ae, #a6c6ff);
   --aui-keyword: light-dark(#6d28d9, #c4b5fd);
   --aui-string: light-dark(#0369a1, #7dd3fc);
@@ -237,7 +257,7 @@
 }
 
 [data-palette=wuwei] {
-  --aui-graph: light-dark(#ffffff, #222325);
+  --aui-graph: light-dark(#ffffff, #191918);
   --aui-text: light-dark(#393631, #d8d5d0);
   --aui-accent: light-dark(#2a53ae, #a6c6ff);
   --aui-keyword: light-dark(#76389e, #c8a3ee);
@@ -246,7 +266,7 @@
 }
 
 [data-palette=silver35] {
-  --aui-graph: light-dark(#ffffff, #222325);
+  --aui-graph: light-dark(#ffffff, #191918);
   --aui-text: light-dark(#383934, #d6d5ce);
   --aui-accent: light-dark(#2a53ae, #a6c6ff);
   --aui-keyword: light-dark(#6e421e, #eab886);
@@ -265,7 +285,7 @@
 }
 
 [data-palette=github] {
-  --aui-graph: light-dark(#ffffff, #222325);
+  --aui-graph: light-dark(#ffffff, #191918);
   --aui-text: light-dark(#39414b, #c9d1d9);
   --aui-accent: light-dark(#2a53ae, #a6c6ff);
   --aui-keyword: light-dark(#cf222e, #ff7b72);
@@ -274,7 +294,7 @@
 }
 
 [data-palette=one] {
-  --aui-graph: light-dark(#ffffff, #222325);
+  --aui-graph: light-dark(#ffffff, #191918);
   --aui-text: light-dark(#383a42, #c1c8d5);
   --aui-accent: light-dark(#2a53ae, #a6c6ff);
   --aui-keyword: light-dark(#a626a4, #ce83e3);
@@ -283,7 +303,7 @@
 }
 
 [data-palette=nord] {
-  --aui-graph: light-dark(#ffffff, #222325);
+  --aui-graph: light-dark(#ffffff, #191918);
   --aui-text: light-dark(#3b4252, #d8dee9);
   --aui-accent: light-dark(#2a53ae, #a6c6ff);
   --aui-keyword: light-dark(#79597d, #d2a8ca);
@@ -292,7 +312,7 @@
 }
 
 [data-palette=solarized] {
-  --aui-graph: light-dark(#ffffff, #222325);
+  --aui-graph: light-dark(#ffffff, #191918);
   --aui-text: light-dark(#405a61, #c2d2cf);
   --aui-accent: light-dark(#2a53ae, #a6c6ff);
   --aui-keyword: light-dark(#a62e67, #ef8dbc);

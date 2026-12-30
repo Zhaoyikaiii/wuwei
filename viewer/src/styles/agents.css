@@ -62,7 +62,7 @@
   width: fit-content;
   margin-inline-start: auto;
   padding: 10px 16px;
-  background: var(--aui-selected);
+  background: var(--aui-control);
   border-radius: var(--aui-radius-lg);
   font-size: var(--aui-text-base);
   line-height: var(--aui-leading);

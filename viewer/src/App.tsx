@@ -85,6 +85,7 @@ import {AgentList} from './shell/AgentList'
 import {agentKey, groupSession, workflowFeed, type OpenRun} from './shell/agentFeed'
 import {restoreSession, useDismissedSessions} from './shell/dismissedSessions'
 import {groupLabel} from './groupState'
+import {VaultHeading, VaultViews} from './shell/VaultContext'
 import {KnowledgeWorkspace} from './shell/KnowledgeWorkspace'
 import {WelcomeView} from './shell/WelcomeView'
 
@@ -963,6 +964,9 @@ function Workspace() {
     const stroke = eventToStroke(e)
     if (!stroke) return
     if (inInput && !isModifiedStroke(stroke)) return
+    // Preserve native activation when the leader key is also Space.
+    if (!pendingStrokes.length && e.key === ' ' && !isModifiedStroke(stroke) &&
+      targetEl?.closest('summary,button,[role=button],[role=treeitem]')) return
 
     const res = stepSequence(pendingStrokes, stroke, boundSequencesRef.current)
     if (res.status === 'match') { e.preventDefault(); clearPendingSeq(); runByIdRef.current.get(res.id)?.(); return }
@@ -1404,7 +1408,16 @@ function Workspace() {
     />
   )
 
+  const vaultHeading = <VaultHeading name={vaultLabel} onManage={() => openSettings('vault')}/>
+  const editView = (view: SchemaView) => {openView(view); setSearchExpand(true)}
+  const vaultViews = <VaultViews views={desk.info.views} onBoard={openBoard} onEdit={editView}/>
+  const browseLibrary = () => {
+    setSchemaExplainPath(undefined)
+    setKnowledgeTab('explorer')
+    setMode('knowledge')
+  }
   const groupBar = <GroupBar
+    inWorkspace={mode === 'workspace'}
     live={agents.herdr}
     background={inbox.background}
     walk={walk}
@@ -1465,12 +1478,9 @@ function Workspace() {
       {mode !== 'canvas' && inboxView}
       {closing && <div className="vault-transition" role="status"><span>{tr('正在保存并结束当前工作区…')}</span></div>}
 
-      <div className="app" data-mode={mode} data-welcome={welcome} inert={closing}>
+      <div className="app" data-mode={mode} data-welcome={welcome} data-collapsed={!!desk.root && compactNav} inert={closing}>
         <NavSidebar
-          sessions={<AgentList key={walk.root} walk={walk} inbox={inbox} agents={agents}
-            selected={mode === 'agents' ? selectedAgentKey : ''} collapsed={compactNav} pick={pickAgent}
-            feed={feed} onUsage={() => setDialog('usage')} onLog={() => setDialog('inbox')}/>}
-          workspace={groupLabel(group)} feed={feed} openRun={openRun} workflowError={!!workflowSnapshot.loadError}
+          workspace={groupLabel(group)} feed={feed} workflowError={!!workflowSnapshot.loadError}
           mode={mode}
           onSelectMode={(next: WorkspaceMode) => {
             if (mode === 'workflows' && next !== mode && !workflowGuard.canDiscard()) return
@@ -1481,6 +1491,7 @@ function Workspace() {
               openRun(feed.first)
               return
             }
+            if (next === 'knowledge') return browseLibrary()
             if (next === 'workflows') setWorkflowFocusReq(undefined)
             setMode(next)
           }}
@@ -1501,6 +1512,15 @@ function Workspace() {
             terminals.summary, mcpStatus.summary.tooltip,
           ].filter(Boolean).join(' · ')}
           onOpenMcp={() => openSettings('mcp')}
+          coordinator={desk.root ? {
+            list: <AgentList key={walk.root} walk={walk} inbox={inbox} agents={agents}
+              selected={mode === 'agents' ? selectedAgentKey : ''} collapsed={compactNav} pick={pickAgent}
+              feed={feed} onUsage={() => setDialog('usage')} onLog={() => setDialog('inbox')}/>,
+            onNewAgent: () => pickAgent('agent'),
+            onNewTerminal: () => pickAgent('terminal'),
+            onUsage: () => setDialog('usage'),
+            onOpenRun: openRun,
+          } : undefined}
         />
 
         <div className="app-shell">
@@ -1549,6 +1569,8 @@ function Workspace() {
                 spotlight={spotlight} setSpotlight={setSpotlight}
                 selected={selectedAgentKey}
                 pick={pickAgent}
+                sidebarCollapsed={!!desk.root && compactNav}
+                onToggleSidebar={fullView ? () => setPhoneNavOpen(value => !value) : toggleNavCollapsed}
               />
             ) : mode === 'projects' ? (
               <section className="stage" aria-label={tr('项目与任务')}>
@@ -1572,27 +1594,30 @@ function Workspace() {
               <KnowledgeWorkspace
                 data={data}
                 folders={desk.info.folders}
-                views={desk.info.views}
+                vaultHeading={vaultHeading} views={vaultViews}
+                onEditView={editView} collapsed={compactNav}
                 folder={folder}
                 kind={kind}
                 selectFolder={chooseFolder}
                 setKind={setKind}
                 onOpenNote={addCard}
                 onFocusLocal={local}
-                onBoard={openBoard}
-                onEditView={v => { openView(v); setSearchExpand(true) }}
                 onNewNote={() => desk.file('create', folder)}
-                onWorkspace={() => setMode('workspace')}
-                initialTab={knowledgeTab}
+                tab={knowledgeTab}
+                setTab={next => {
+                  setKnowledgeTab(next)
+                  setSchemaExplainPath(undefined)
+                }}
                 explainPath={schemaExplainPath}
               />
             ) : mode === 'workspace' ? (
-              <TabWorkspace key={JSON.stringify([walk.root,group.id])} board={board} groups={groupBar}
+              <TabWorkspace key={walk.root} board={board} groups={groupBar}
                 rows={inbox.rows} stale={inbox.query.isError} session={workspaceSession} setSession={setWorkspaceSession}
                 refresh={() => { void agents.refreshHerdr(); void inbox.query.refetch() }}
                 markTarget={markTarget} setMarkTarget={setMarkTarget}
                 onCanvas={() => { setWorkspaceSession(undefined); setMode('canvas') }}
-                onLibrary={() => setMode('knowledge')} onProjects={() => setMode('projects')} />
+                vaultHeading={vaultHeading} views={vaultViews} collapsed={compactNav}
+                onLibrary={browseLibrary} onProjects={() => setMode('projects')} />
             ) : (
               /* Canvas Mode */
               <main
@@ -1630,7 +1655,7 @@ function Workspace() {
 
                     <div className="canvas-stage">
                       <header className="workspace-heading">
-                        <span className="stage-path ui-meta" title={breadcrumbPath}>{breadcrumbPath || group.name}</span>
+                        {breadcrumbPath && <span className="stage-path ui-meta" title={breadcrumbPath}>{breadcrumbPath}</span>}
                         <IconButton
                           size="sm"
                           label={canvasExplorer ? tr('收起目录栏') : tr('展开目录栏')}

@@ -506,7 +506,6 @@ export function WorkflowInspector({flow, change, selected, remove, duplicate, ma
   return <section className="wf-inspector">
     <div className="wf-inspect-head" data-kind={!selected || edge ? undefined : kind}>
       {!selected ? <>
-        <span className="wf-node-badge neutral"><Icon name="settings" /></span>
         <div><h3>{tr('工作流设置')}</h3><small>{flow.id}</small></div>
       </> : edge ? <>
         <span className="wf-node-badge neutral"><Icon name="link" /></span>

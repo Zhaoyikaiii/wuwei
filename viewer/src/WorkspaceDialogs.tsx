@@ -16,7 +16,7 @@ import {
   resolveShortcut, type CommandCategory, type CommandId,
 } from './commands'
 import {shortcutKeys} from './shortcuts'
-import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
+import {Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
 import {Modal} from './Search'
 import {Icon} from './Icon'
 import {readNote, useDesk, type Job} from './desk'
@@ -382,11 +382,15 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpStatus, inbox, open
               e.currentTarget.querySelectorAll('button')[next].focus()
             }}>
             {tabs.map(item => (
-              <button key={item.id} type="button" role="tab" aria-selected={active === item.id}
-                className="settings-tab" data-tab={item.id} title={item.label} aria-label={item.label}
-                aria-controls="settings-content" tabIndex={active === item.id ? 0 : -1} onClick={() => setTab(item.id)}>
-                <span>{item.label}</span>
-              </button>
+              <Fragment key={item.id}>
+                {item.id === 'vault' && <span className="settings-category" aria-hidden="true">{tr('常规')}</span>}
+                {item.id === 'machines' && <span className="settings-category" aria-hidden="true">{tr('连接与服务')}</span>}
+                <button type="button" role="tab" aria-selected={active === item.id}
+                  className="settings-tab" data-tab={item.id} aria-label={item.label}
+                  aria-controls="settings-content" tabIndex={active === item.id ? 0 : -1} onClick={() => setTab(item.id)}>
+                  {item.label}
+                </button>
+              </Fragment>
             ))}
           </div>
         </header>

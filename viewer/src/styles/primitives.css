@@ -294,14 +294,6 @@
   @keyframes appear { from { opacity: 0; transform: translateY(-3px); } }
 }
 
-:is(.mobile-tabs,.mobile-session .mobile-switch,.si-head .ai-toggle) {
-  position:relative; isolation:isolate;
-}
-.liquid-selection {
-  position:absolute; inset:0; width:100%; height:100%; z-index:-1; pointer-events:none;
-  fill:var(--aui-highlight-bg); overflow:visible;
-}
 @media (forced-colors: active) {
-  .liquid-selection { display:none }
   :is(.mobile-tabs,.mobile-session .mobile-switch,.ai-toggle) button:is([aria-pressed=true],[aria-current=page]) { text-decoration:underline }
 }
