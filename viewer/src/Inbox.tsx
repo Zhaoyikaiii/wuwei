@@ -9,7 +9,7 @@ import {PathLabel} from './ui/path-label'
 import {displayIdentity, terminalName, herdrSummary, isLiveTerminal, terminalLabels} from './agentLabels'
 import {groupLabel} from './groupState'
 import {tr} from './i18n.ts'
-import {activeSession, canVisit, inboxRows, matchTerminal, emptyInbox, inboxKey, markInboxRead, observeInbox, type InboxEvent, type InboxLog, type InboxFilter, type InboxRow} from './inboxModel'
+import {activeSession, canVisit, clearInboxEvents, dedupeInboxLog, findInboxRow, inboxRows, matchTerminal, emptyInbox, inboxKey, markInboxRead, observeInbox, type InboxEvent, type InboxLog, type InboxFilter, type InboxRow} from './inboxModel'
 import {useProjects} from './ProjectControls'
 import {Icon} from './Icon'
 import {resolveShortcut, toAriaKeyShortcuts, withShortcutHint} from './commands'
@@ -24,7 +24,7 @@ export const inboxQueryKey = (root: string) => ['herdr-inbox', root]
 
 export function useHerdrInbox(root: string, groupId: string, agents: AgentController, open: boolean, classify?: Parameters<typeof inboxRows>[3], viewing = open) {
   const storageKey = 'wuwei.inbox.v1.' + root
-  const load = () => readStorage<InboxLog>(storageKey, emptyInbox())
+  const load = () => dedupeInboxLog(readStorage<InboxLog>(storageKey, emptyInbox()))
   const [state, setState] = useState(() => ({root, log: load()}))
   if (state.root !== root) setState({root, log: load()})
   const log = state.log
@@ -189,7 +189,8 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
   }, [selected, selectedIndex])
   const history = log.events.filter(e => (!onlyUnread || !e.read) && (!scopeId || scopeId === e.group) &&
     (machine === '*' || e.machine === machine) && [e.title, info(e.machine).detail, names.get(e.group), labels[e.status]].join(' ').toLowerCase().includes(needle))
-  const liveByKey = new Map(rows.filter(r => reachable(r) && canVisit(r, groups)).map(r => [inboxKey(r.terminal), r]))
+  const visitableRows = rows.filter(r => reachable(r) && canVisit(r, groups))
+  const liveByKey = new Map(visitableRows.map(r => [inboxKey(r.terminal), r]))
   const times = new Map(log.seen.map(s => [s.key, s.since]))
   const refresh = () => {
     void agents.refreshHerdr()
@@ -326,6 +327,11 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
         updateLog(markInboxRead(log, e => history.includes(e)))
         setOnlyUnread(false)
       }}>{tr('全部标为已读')}</button>
+      <button disabled={!history.length} onClick={() => {
+        updateLog(clearInboxEvents(log, e => history.includes(e)))
+        setOnlyUnread(false)
+        setNotice('')
+      }}>{tr('清空记录')}</button>
     </div> : <div className="inbox-filters">
       {filters.map(([id, name]) => <button key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>
         {name} <small>{id === 'all' ? matches.length : matches.filter(r => r.filter === id).length}</small>
@@ -348,16 +354,25 @@ function InboxContents({inbox, walk, terminals, agents, close, onUsage}: Props &
     }}>
       {showHistory && !history.length && <p>{log.events.length ? tr('没有匹配项') : tr('暂无通知')}</p>}
       {showHistory && history.map(event => {
-        const live = liveByKey.get(event.key)
+        const live = findInboxRow(event, visitableRows, liveByKey)
+        const activeOther = live ? undefined : findInboxRow(event, rows)
+        const groupText = event.group ? (names.get(event.group) || tr('工作组不存在')) : tr('未关联')
         return <button key={event.key + event.at} className="inbox-row" data-status={event.status} data-unread={!event.read}
           aria-description={event.read ? undefined : tr('未读')}
           disabled={busy || query.isPending || query.isError} onClick={() => {
             if (live) visit(live, event)
-            else { updateLog(markInboxRead(log, e => e === event)); setNotice(tr('本机没有对应的在线会话，已保留记录')) }
+            else if (activeOther) {
+              updateLog(markInboxRead(log, e => e === event))
+              setNotice('')
+              setScope('')
+              setFilter('all')
+              setHistory(false)
+              setSelected(inboxKey(activeOther.terminal))
+            } else { updateLog(markInboxRead(log, e => e === event)); setNotice(tr('本机没有对应的在线会话，已保留记录')) }
           }}>
           <strong>{event.title}</strong><span className="inbox-state">{labels[event.status]}</span>
-          <small><MachineTag info={info(event.machine)} /><span>{names.get(event.group) || tr('工作组不存在')} · <time>{new Date(event.at).toLocaleString()}</time></span></small>
-          <span className="inbox-action"><Icon name={live ? 'terminal' : 'check'} /></span>
+          <small><MachineTag info={info(event.machine)} /><span>{groupText} · <time>{new Date(event.at).toLocaleString()}</time></span></small>
+          <span className="inbox-action"><Icon name={live || activeOther ? 'terminal' : 'check'} /></span>
         </button>
       })}
       {!showHistory && !visible.length && (!query.isError || stale) && <p>{query.isPending ? tr('正在读取终端…') : rows.length ? tr('没有匹配的终端') : tr('Herdr 暂无终端')}</p>}

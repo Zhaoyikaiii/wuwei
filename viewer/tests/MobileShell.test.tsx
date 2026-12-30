@@ -2009,3 +2009,49 @@ test('mobile dialogue hides stale opening detail and older-turn file diffs below
   expect(threadMsgs.at(-1)?.textContent).toContain('已推送到 GitHub')
   expect(buttons('.mdeck-bottom-tabs button').map(b => b.textContent)).toContain('变更1')
 })
+
+test('mobile notifications open live unlinked sessions, explain ended ones, and clear stale history', async () => {
+  vi.stubGlobal('isSecureContext', true)
+  vi.stubGlobal('Notification', {permission: 'granted', requestPermission: vi.fn().mockResolvedValue('granted')})
+  localStorage.setItem('wuwei.inbox.v1./work', JSON.stringify({
+    seen: [],
+    muted: [],
+    events: [
+      {key: JSON.stringify(['kubernetes', 'win/t9', 99, 'windows']), turn: 0, status: 'blocked', since: 100, title: 'Administrator: pwsh', machine: 'windows', group: 'kubernetes', at: 200, read: true},
+      {key: JSON.stringify(['kubernetes', 'win/t9', 99, 'windows']), turn: 0, status: 'blocked', since: 100, title: 'Administrator: pwsh', machine: 'windows', group: 'kubernetes', at: 199, read: true},
+      {key: JSON.stringify(['kubernetes', 'win/t8', 88, 'windows']), turn: 1, status: 'done', since: 100, title: 'codex', machine: 'windows', group: 'kubernetes', at: 198, read: false},
+    ],
+  }))
+  items.push({current_vault: false, created_ms: 5000, terminal: {address: 'workspace/t5z', machine: 'workspace', pid: 55, title: 'Antigravity', status: 'working', turn: 1, cwd: '/data/workspace/wuwei', state: 'live'}})
+  await render('/?view=inbox')
+
+  // Duplicate notification toggle is hidden in footer while viewing 通知, and duplicate stored events are collapsed.
+  expect(el('.mdeck-footer .mdeck-notif-pill')).toBeNull()
+  const endedCards = buttons('.mdeck-notif-card[data-ended=true]')
+  expect(endedCards).toHaveLength(2)
+  expect(endedCards[0].textContent).toContain('已结束')
+
+  // Tapping an ended notification marks it read and shows a clear removable notice instead of doing nothing.
+  await click('.mdeck-notif-card', 'codex')
+  expect(el('.mdeck-notif-notice').textContent).toContain('已结束，无法打开')
+  await click('.mdeck-notif-notice button', '移除')
+  expect(buttons('.mdeck-notif-card[data-ended=true]')).toHaveLength(1)
+
+  // Unlinked live session generates a notification when finishing a turn and opens MobileSession on tap.
+  items[items.length - 1].terminal.status = 'done'
+  await tick(4100)
+  await tick()
+  const liveCard = buttons('.mdeck-notif-card').find(b => b.textContent?.includes('Antigravity'))!
+  expect(liveCard).toBeTruthy()
+  expect(liveCard.dataset.ended).toBeUndefined()
+  expect(liveCard.textContent).toContain('已完成')
+  expect(liveCard.textContent).toContain('wuwei')
+
+  // One-tap clearing of remaining ended notifications preserves live ones.
+  await click('.mobile-switch button', '清空已结束')
+  expect(buttons('.mdeck-notif-card[data-ended=true]')).toHaveLength(0)
+
+  // Tapping the live notification opens MobileSession directly.
+  await click('.mdeck-notif-card', 'Antigravity')
+  expect(el('.mobile-session')).not.toBeNull()
+})

@@ -118,6 +118,8 @@
 @container (width < 560px){
   .projects-embedded .project-tabs{width:calc(100% - 2 * var(--aui-inset))}
   .projects-embedded .project-content{padding-inline:var(--aui-inset)}
+  .project-main > .editorial-header{margin-top:16px;gap:8px}
+  .project-tabs .ui-seg-track > button{padding:5px 8px;font-size:var(--aui-text-xs)}
 }
 
 .project-layout, .project-main {
@@ -233,8 +235,8 @@
 @container (max-width:660px) {
   .project-agents { margin-left:0; }
 }
-.project-filter .ui-field { max-width: var(--aui-control-width); }
-.project-filter > .ui-meta { color: var(--aui-muted); }
+.project-filter .ui-field { flex: 1 1 auto; min-width: 0; max-width: var(--aui-control-width); }
+.project-filter > .ui-meta { flex: none; white-space: nowrap; color: var(--aui-muted); }
 .project-group { margin-top: var(--aui-inset); }
 .project-group > button[aria-expanded] {
   display: flex;
@@ -258,6 +260,18 @@
 .project-group .project-row .project-name { min-height: 28px; font-weight: 400; font-size: var(--aui-text-base); }
 .project-group .project-enter { width: fit-content; gap: 10px; }
 @container (max-width: 580px) {
-  .project-group .project-row .project-inline { flex-wrap: wrap; }
-  .project-group .project-row .project-phase { max-width: 100%; flex-basis: 100%; }
+  .project-group .project-row { padding: 10px 12px; }
+  :is(.project-group, .project-content) > .project-row > .project-inline { flex-wrap: wrap; row-gap: 6px; }
+  :is(.project-group, .project-content) > .project-row > .project-inline > .project-name { flex: 1 0 100%; }
+  :is(.project-group, .project-content) > .project-row > .project-inline > .project-phase {
+    order: 2;
+    flex: 1 1 120px;
+    width: auto;
+    max-width: 100%;
+    text-align: left;
+  }
+  :is(.project-group, .project-content) > .project-row > .project-inline > .row-actions {
+    order: 3;
+    margin-left: auto;
+  }
 }

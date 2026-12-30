@@ -547,7 +547,8 @@
   min-width: 0;
 }
 
-.mdeck-run-title { flex: 1; }
+.mdeck-run-title,
+.mdeck-notif-card .mdeck-run-top strong { flex: 1; }
 .mdeck-run-title,
 .mdeck-notif-card strong,
 .mdeck-note-head strong {
@@ -559,6 +560,22 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+
+.mobile-state {
+  flex: none;
+  white-space: nowrap;
+  font-size: var(--aui-text-xs);
+  font-weight: 500;
+  color: var(--aui-muted);
+}
+
+.mobile-state[data-status=blocked] {
+  color: var(--ui-al-amber-ink);
+}
+
+.mobile-state[data-status=error] {
+  color: var(--aui-danger);
 }
 
 .mobile-meta {
@@ -598,6 +615,15 @@
 }
 
 /* Notification Cards & Toolbar */
+.mdeck-notif-quick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  flex: 1 0 100%;
+}
+
 .mdeck-notif-bar {
   display: flex;
   align-items: center;
@@ -606,6 +632,34 @@
   margin-bottom: 10px;
   font-size: var(--aui-text-sm);
   color: var(--aui-muted);
+}
+
+.mdeck-notif-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border-radius: var(--aui-radius);
+  background: var(--aui-panel);
+  color: var(--aui-muted);
+  font-size: var(--aui-text-xs);
+}
+
+.mdeck-notif-notice span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mdeck-notif-notice button {
+  flex: none;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--aui-radius-sm);
+  color: var(--aui-ink);
+  font-size: var(--aui-text-xs);
+  font-weight: 500;
 }
 
 .mdeck-notif-bar button {
@@ -627,6 +681,10 @@
   padding: 11px 12px;
   gap: 6px;
   margin-bottom: 8px;
+}
+
+.mdeck-notif-card[data-ended=true] {
+  opacity: 0.72;
 }
 
 .mdeck-notif-card[data-unread=false] strong {

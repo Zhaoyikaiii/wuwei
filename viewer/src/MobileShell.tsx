@@ -10,7 +10,7 @@ import {machineLabel} from './HerdrHub'
 import {Icon} from './Icon'
 import {getLocale, tr, type Message} from './i18n'
 import type {useHerdrInbox} from './Inbox'
-import {inboxKey, inboxMachine, markInboxRead, type InboxRow, type InboxStatus} from './inboxModel'
+import {clearInboxEvents, findInboxRow, inboxKey, inboxMachine, markInboxRead, type InboxEvent, type InboxRow, type InboxStatus} from './inboxModel'
 import {MobileSession} from './MobileSession'
 import {SessionWorkspace} from './shell/SessionWorkspace'
 import {agentKey, type WorkflowFeed, type OpenRun} from './shell/agentFeed'
@@ -183,6 +183,17 @@ function State({status}: {status: InboxStatus}) {
   return <span className="mobile-state" data-status={status}>{tr(labels[status])}</span>
 }
 
+function NotificationState({status, live}: {status: InboxStatus; live: boolean}) {
+  if (!live) return <span className="mobile-state" data-status="ended">{tr('已结束')}</span>
+  const text = status === 'blocked' ? tr('待处理')
+    : status === 'error' ? tr('异常')
+    : status === 'done' ? tr('已完成')
+    : status === 'finished' ? tr('已退出')
+    : ''
+  if (!text) return null
+  return <span className="mobile-state" data-status={status}>{text}</span>
+}
+
 function attentionLabel(status?: string) {
   const state = sessionState(status || '')
   return tr(state.tone === 'blocked' && status !== 'blocked' ? state.label : '等待确认')
@@ -207,6 +218,7 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
   const [filter, setFilter] = useState<Filter>('all')
   const [machine, setMachine] = useState('*')
   const [unreadOnly, setUnreadOnly] = useState(false)
+  const [notifNotice, setNotifNotice] = useState<{event: InboxEvent; text: string}>()
   const [spotlightExpanded, setSpotlightExpanded] = useState(false)
   const [selected, select] = useState<{row: InboxRow; origin?: DOMRect; target?: PersonalChatAgent; terminal?: boolean}>()
   const [launch, setLaunch] = useState<string>()
@@ -244,6 +256,7 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
   const attentionRows = matches.filter(r => r.filter === 'attention' && online(r.terminal.machine || ''))
   const events = log.events.filter(e => machine === '*' || e.machine === machine)
   const unreadHere = events.filter(e => !e.read)
+  const endedHere = events.filter(e => !findInboxRow(e, rows, byKey))
   const feed = unreadOnly ? unreadHere : events
   if (history) for (const event of log.events) machines.add(event.machine)
   if (machine !== '*') machines.add(machine)
@@ -370,22 +383,32 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
             size="sm"
             aria-label={tr('按机器筛选')}
             value={encodeMachine(machine)}
-            onChange={v => setMachine(decodeMachine(v))}
+            onChange={v => { setMachine(decodeMachine(v)); setNotifNotice(undefined) }}
             options={machineOptions}
           />
           <SegmentedControl<'sessions' | 'notifications'>
             aria-label={tr('通知')}
             className="mdeck-mode"
             selected={history ? 'notifications' : 'sessions'}
-            onSelect={v => setHistory(v === 'notifications')}
+            onSelect={v => { setHistory(v === 'notifications'); setNotifNotice(undefined) }}
             items={[
               {id: 'sessions', label: tr('会话')},
               {id: 'notifications', label: tr('通知'), count: unread || undefined},
             ]}
           />
-          {history && <Button variant="ghost" disabled={!unreadHere.length} onClick={() => {
-            updateLog(markInboxRead(log, e => unreadHere.includes(e))); setUnreadOnly(false)
-          }}>{tr('全部标为已读')}</Button>}
+          {history && <div className="mdeck-notif-quick">
+            <Button variant="ghost" disabled={!unreadHere.length} onClick={() => {
+              updateLog(markInboxRead(log, e => unreadHere.includes(e))); setUnreadOnly(false); setNotifNotice(undefined)
+            }}>{tr('全部标为已读')}</Button>
+            {endedHere.length > 0 ? <Button variant="ghost" onClick={() => {
+              updateLog(clearInboxEvents(log, e => endedHere.includes(e)))
+              setNotifNotice(undefined)
+            }}>{tr('清空已结束')}</Button> : <Button variant="ghost" disabled={!events.length} onClick={() => {
+              updateLog(clearInboxEvents(log, e => events.includes(e)))
+              setUnreadOnly(false)
+              setNotifNotice(undefined)
+            }}>{tr('清空记录')}</Button>}
+          </div>}
         </div>
       </section>
 
@@ -405,23 +428,44 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
             </button>}
           </div>
           {notifications.failed && <p role="status">{tr('浏览器通知不可用，请检查网站权限')}</p>}
+          {notifNotice && <div className="mdeck-notif-notice" role="status">
+            <span>{notifNotice.text}</span>
+            <button type="button" onClick={() => {
+              const target = notifNotice.event
+              updateLog(clearInboxEvents(log, item =>
+                item.key === target.key && item.at === target.at && item.turn === target.turn && item.status === target.status))
+              setNotifNotice(undefined)
+            }}>{tr('移除')}</button>
+          </div>}
           {!feed.length && <p role="status">{tr('暂无通知')}</p>}
-          {feed.map(e => <button type="button" className="mdeck-notif-card mobile-row" data-unread={!e.read}
-            aria-description={e.read ? undefined : tr('未读')} key={e.key + e.at} onClick={() => {
-            updateLog(markInboxRead(log, item => item === e))
-            const row = byKey.get(e.key)
-            if (row) select({row})
-          }}>
-            <div className="mdeck-run-top">
-              <strong>{displayIdentity(e.title)}</strong>
-              <State status={e.status} />
-            </div>
-            <span className="mobile-meta">
-              <code>{e.machine || local}</code>
-              <span>{names.get(e.group) || e.group}</span>
-              <time>{localTime(e.at)}</time>
-            </span>
-          </button>)}
+          {feed.map(e => {
+            const row = findInboxRow(e, rows, byKey)
+            const scopeText = e.group ? (names.get(e.group) || e.group) : (row?.terminal.cwd ? leaf(row.terminal.cwd) : tr('未关联'))
+            return <button type="button" className="mdeck-notif-card mobile-row" data-unread={!e.read}
+              data-ended={!row || undefined}
+              aria-description={e.read ? undefined : tr('未读')} key={e.key + e.at} onClick={() => {
+              updateLog(markInboxRead(log, item => item === e))
+              if (row) {
+                setNotifNotice(undefined)
+                select({row})
+              } else {
+                setNotifNotice({
+                  event: e,
+                  text: tr('「{0}」会话已结束，无法打开', displayIdentity(e.title)),
+                })
+              }
+            }}>
+              <div className="mdeck-run-top">
+                <strong>{displayIdentity(e.title)}</strong>
+                <NotificationState status={e.status} live={!!row} />
+              </div>
+              <span className="mobile-meta">
+                <code>{e.machine || local}</code>
+                <span>{scopeText}</span>
+                <time>{localTime(e.at)}</time>
+              </span>
+            </button>
+          })}
           <p className="mdeck-footnote">{tr('仅本机保存当前库最近 100 条通知')}</p>
         </> : <>
           {leadAttention && <section className="mdeck-spotlight" aria-label={tr('需要你处理')}>
@@ -519,7 +563,7 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
     </>}
 
     <footer className="mdeck-footer">
-      {notifications.supported ? <button type="button" className="mdeck-notif-pill" onClick={notifications.toggle}>
+      {notifications.supported && !(tab === '会话' && history) ? <button type="button" className="mdeck-notif-pill" onClick={notifications.toggle}>
         {notifications.enabled ? tr('关闭通知') : tr('开启通知')}
       </button> : <span />}
       <button type="button" className="mdeck-fleet mobile-connection ui-meta" aria-haspopup="dialog"

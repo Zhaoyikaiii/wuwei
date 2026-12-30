@@ -221,6 +221,10 @@
 @container workspace (width < 960px) {
   .nav-sidebar[data-notes=true] .nav-toggle { display: none; }
 }
+@container workspace (max-width: 560px) {
+  .nav-rail { width: 52px; padding: 12px 4px 8px; gap: 8px; }
+  .nav-rail .nav-item[aria-current=page]::before { left: -4px; }
+}
 @media (pointer: coarse) {
   .nav-brand-row { min-height: 86px; }
   .nav-brand-row button, .nav-rail .ui-icbc, .nav-rail .nav-item { min-width: 40px; min-height: 40px; }

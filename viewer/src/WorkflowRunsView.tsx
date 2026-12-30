@@ -214,6 +214,7 @@ export function WorkflowRunsView({
   const [chats, setChats] = useState(new Map<string, FollowUpThread>())
   const [slots, setSlots] = useState(new Map<string, HTMLDivElement>())
   const followRef = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<HTMLElement>(null)
   const [suggestions, setSuggestions] = useState(new Map<string, RunSuggestions>())
   const [openChat, setOpenChat] = useState('')
   const backupKey = 'wuwei.workflow.followUp.backup:' + root
@@ -525,7 +526,14 @@ export function WorkflowRunsView({
                     onChange={() => toggleChecked(trace.causation_id)} />
                 </label>}
                 <button type="button" className="wf-run-item" data-verdict={outcome.verdict} data-active={isSelected} aria-current={isSelected}
-                  onClick={() => { setSelectedId(trace.causation_id); if (!isSelected) setOpenChat('') }}>
+                  onClick={() => {
+                    setSelectedId(trace.causation_id)
+                    if (!isSelected) setOpenChat('')
+                    const stage = stageRef.current
+                    if (stage?.parentElement && getComputedStyle(stage.parentElement).display === 'flex') {
+                      requestAnimationFrame(() => stage.scrollIntoView({block: 'start'}))
+                    }
+                  }}>
                   <div className="wf-run-item-top">
                     <b>{wfName}</b>
                     <time>{time.toLocaleString([], {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false})}</time>
@@ -547,7 +555,7 @@ export function WorkflowRunsView({
       </section>
     </aside>
 
-    <main className="wf-runs-stage">
+    <main className="wf-runs-stage" ref={stageRef}>
       {activeTrace && primaryRecord ? <>
         <header className="wf-runs-stage-head">
           <div className="wf-runs-stage-title">
