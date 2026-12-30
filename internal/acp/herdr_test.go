@@ -2127,3 +2127,23 @@ func TestHerdrInboxRequiresIdentityAndFullPrompt(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteBracketedImagesAndText(t *testing.T) {
+	var chunks []string
+	err := writeBracketedImagesAndText(t.Context(), func(b []byte) error {
+		chunks = append(chunks, string(b))
+		return nil
+	}, []string{"/tmp/a.png", "/tmp/b.jpeg"}, "检查排布")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"\x1b[200~/tmp/a.png\x1b[201~",
+		"\x1b[200~/tmp/b.jpeg\x1b[201~",
+		"\x1b[200~检查排布\x1b[201~",
+		"\r",
+	}
+	if !slices.Equal(chunks, want) {
+		t.Fatalf("got %q, want %q", chunks, want)
+	}
+}

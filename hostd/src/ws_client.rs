@@ -354,6 +354,7 @@ fn valid_keys(keys: &[String]) -> bool {
                     | "ctrl+c"
                     | "ctrl+d"
                     | "ctrl+z"
+                    | "alt+m"
             )
         })
 }
@@ -1585,6 +1586,7 @@ mod tests {
             assert!(!valid_terminal(bad))
         }
         assert!(valid_keys(&["y".into(), "enter".into()]));
+        assert!(valid_keys(&["alt+m".into()]));
         for bad in ["", "-x", "enter;id", "ctrl+c\n", "arbitrary"] {
             assert!(!valid_keys(&[bad.into()]))
         }

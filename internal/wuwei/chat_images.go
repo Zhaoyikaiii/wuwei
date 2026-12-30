@@ -114,7 +114,7 @@ func (h *libraryHost) sessionImages(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 105*time.Second)
 	defer cancel()
-	err = h.ensureAgent().SendInboxImages(ctx, req.Terminal, req.Instance, req.Text, func(call acp.InboxFileCall) (string, error) {
+	err = h.ensureAgent().SendInboxImages(ctx, req.Terminal, req.Instance, req.Text, func(call acp.InboxFileCall) ([]string, error) {
 		var write remoteFiles
 		if call != nil {
 			write = func(op fileOp) (fileReply, error) {
@@ -126,12 +126,7 @@ func (h *libraryHost) sessionImages(w http.ResponseWriter, r *http.Request) {
 				return reply, err
 			}
 		}
-		paths, err := storeChatImages(images, write)
-		if err != nil {
-			return "", err
-		}
-		data, err := json.Marshal(paths)
-		return string(data), err
+		return storeChatImages(images, write)
 	})
 	if err != nil {
 		apiError(w, http.StatusBadRequest, err)
@@ -146,6 +141,6 @@ func (h *libraryHost) sessionImages(w http.ResponseWriter, r *http.Request) {
 			note = label
 		}
 	}
-	h.recordedInputs.record(req.Terminal, req.Instance.PID, req.Instance.CreatedMS, note)
+	h.recordedInputs.record(req.Terminal, req.Instance.PID, req.Instance.CreatedMS, note, req.Instance.Turn, req.Instance.Status)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

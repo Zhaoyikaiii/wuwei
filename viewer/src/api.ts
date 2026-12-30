@@ -567,6 +567,7 @@ export interface PersonalExecutionMessage {
   at: number
   role: 'user' | 'assistant'
   text: string
+  delivery?: 'queued' | 'steered'
 }
 export interface PersonalExecution {
   agent: PersonalChatAgent

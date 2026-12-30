@@ -1241,7 +1241,9 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 				return nil, err
 			}
 			if len(req.Keys) == 0 && strings.TrimSpace(req.Text) != "" {
-				h.recordedInputs.record(req.Terminal, req.Instance.PID, req.Instance.CreatedMS, req.Text)
+				h.recordedInputs.record(req.Terminal, req.Instance.PID, req.Instance.CreatedMS, req.Text, req.Instance.Turn, req.Instance.Status)
+			} else if len(req.Keys) == 1 && strings.EqualFold(strings.TrimSpace(req.Keys[0]), "alt+m") {
+				h.recordedInputs.markSteered(req.Terminal, req.Instance.PID, req.Instance.CreatedMS)
 			}
 			return okMap, nil
 		}

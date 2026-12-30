@@ -53,7 +53,9 @@ export function NavSidebar({
   const connectionLabel = [branch, connection].filter(Boolean).join(' · ')
 
   if (hasVault && current === 'agents' && coordinator) {
-    return <aside className="nav-sidebar nav-coordinator" hidden={collapsed} data-collapsed={collapsed} aria-label={tr('主导航')}>
+    return <>
+      {!collapsed && <div className="coord-backdrop" aria-hidden="true" onClick={onToggleCollapse}/>}
+      <aside className="nav-sidebar nav-coordinator" hidden={collapsed} data-collapsed={collapsed} aria-label={tr('主导航')}>
       <div className="coord-top">
         <button type="button" className="icon-button coord-nav-btn" data-nav="workspace"
           aria-label={tr('工作区')} title={workspace || tr('工作区')} onClick={() => onSelectMode('workspace')}>
@@ -79,8 +81,11 @@ export function NavSidebar({
               {label: vault, run: onOpenVaultSettings},
               {label: tr('设置'), run: () => onSelectMode('settings')},
               {label: isDark ? tr('切换浅色主题') : tr('切换深色主题'), run: onToggleTheme},
-              ...(onMobile ? [{label: tr('手机视图'), run: onMobile}] : []),
             ]}/>
+          <button type="button" className="icon-button coord-nav-btn coord-close-btn"
+            aria-label={tr('收起导航栏')} title={tr('收起导航栏')} onClick={onToggleCollapse}>
+            <Icon name="panelLeft"/>
+          </button>
         </div>
       </div>
       <div className="coord-body">
@@ -108,6 +113,7 @@ export function NavSidebar({
         </button>}
       </footer>
     </aside>
+    </>
   }
 
   const sections = [
@@ -137,11 +143,13 @@ export function NavSidebar({
         event.preventDefault()
         buttons[(next+buttons.length)%buttons.length].focus()
       }}>
-        {sections.map(([id,label,brief]) => <button type="button" key={id} className="nav-item" data-nav={id}
+        {sections.map(([id,label,brief]) => <button type="button" key={id}
+          className={id === 'agents' && onMobile ? 'nav-item mobile-return' : 'nav-item'} data-nav={id}
           aria-label={label} title={id === 'workspace' ? workspace : id === 'workflows' && summary ? summary : label}
           aria-description={id === 'workflows' ? summary : undefined}
           aria-current={current === id ? 'page' : undefined} onClick={() => {
-            if (id === 'agents' && collapsed && !onMobile) onToggleCollapse()
+            if (id === 'agents' && onMobile) { onMobile(); return }
+            if (id === 'agents' && collapsed) onToggleCollapse()
             onSelectMode(id)
           }}>
           {brief}
@@ -151,7 +159,6 @@ export function NavSidebar({
         </button>)}
       </nav>}
       <div className="nav-footer">
-        {hasVault && onMobile && <button type="button" className="nav-item mobile-return" onClick={onMobile} aria-label={tr('手机视图')}>{tr('手机视图')}</button>}
         <IconButton label={isDark ? tr('切换浅色主题') : tr('切换深色主题')}
           onClick={onToggleTheme} icon={<Icon name={isDark ? 'sun' : 'moon'} />} />
         <button type="button" className="nav-item settings-launch" data-nav="settings"

@@ -531,20 +531,26 @@ test('notes use a bounded search and return from Markdown to the same search', a
 })
 
 test('the full workspace opens in tabs and canvas is an optional view', async () => {
+  sessionStorage.setItem('wuwei.mobile.canvas', '1')
   await render()
+  expect(el('.mobile-shell')).toBeTruthy()
+  expect(sessionStorage.getItem('wuwei.mobile.canvas')).toBeNull()
   await click('.mobile-workspace')
   expect(el('.tab-workspace')).toBeTruthy()
   expect(el('.global-plot')).toBeNull()
+  expect(el('.nav-sidebar').textContent).not.toContain('手机视图')
   await click('.tw-heading button', '无限画布')
   expect(el('.global-plot')).toBeTruthy()
-  expect(sessionStorage.getItem('wuwei.mobile.canvas')).toBe('1')
   await click('.mobile-return')
+  expect(el('.mobile-shell')).toBeTruthy()
   expect(el('.global-plot')).toBeNull()
-  expect(sessionStorage.getItem('wuwei.mobile.canvas')).toBeNull()
   await act(async () => { media.matches = false; media.dispatchEvent(new Event('change')) })
   await tick()
   expect(el('.global-plot')).toBeTruthy()
   expect(el('.mobile-return')).toBeNull()
+  await act(async () => { media.matches = true; media.dispatchEvent(new Event('change')) })
+  await tick()
+  expect(el('.mobile-shell')).toBeTruthy()
 })
 
 test.each(['/personal', '/?view=kanban'])('%s takes precedence over the narrow default', async link => {

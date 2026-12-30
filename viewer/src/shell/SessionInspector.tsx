@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode} from 'react'
 import {useQuery} from '@tanstack/react-query'
-import {agentApi, errorText, inboxSnapshot, permissionSnapshot, readStorage, readVaultNote} from '../api'
+import {agentApi, errorText, inboxSnapshot, permissionSnapshot, readStorage, readVaultNote, type HerdrTerminal} from '../api'
 import {displayIdentity, isLiveTerminal, terminalName} from '../agentLabels'
 import {ChatImageGallery} from '../ChatImages'
 import {ConsoleMarkdown} from '../ConsoleMarkdown'
@@ -40,7 +40,31 @@ import type {ProjectSpace} from './ProjectSessions'
 import {useSessionDraft} from '../WorkspaceDrafts'
 import {Composer, TerminalKeys, DecisionInbox, DropdownMenu, IconButton, PathLabel} from '../ui'
 import {useFollowOutput} from '../useFollowOutput'
+import {isShellSession} from '../workspaceTerminal'
 import {buildZedHref, useZedTarget, type ZedHostConfig, type ZedTarget} from '../zedLinks'
+
+const companionShells = new Map<string, HerdrTerminal>()
+const normDir = (path?: string) => (path || '').replace(/[\\/]+$/, '')
+const normHost = (machine?: string) => (!machine || machine === 'local') ? '' : machine
+
+function findMatchingShell(
+  current: {address: string; machine?: string; cwd?: string},
+  rows?: InboxRow[],
+  terminals?: HerdrTerminal[],
+): HerdrTerminal | undefined {
+  const targetHost = normHost(current.machine)
+  const targetDir = normDir(current.cwd)
+  const matches = (term: HerdrTerminal) =>
+    term.address !== current.address &&
+    isLiveTerminal(term) &&
+    isShellSession(term) &&
+    normHost(term.machine) === targetHost &&
+    (!targetDir || normDir(term.cwd) === targetDir)
+  for (const row of rows ?? []) {
+    if (row.exit_code == null && matches(row.terminal)) return row.terminal
+  }
+  return terminals?.find(matches)
+}
 
 type SplitTab = 'none' | 'terminal' | 'changes' | 'context' | 'compare' | 'handoff'
 
@@ -110,6 +134,10 @@ export function SessionInspector({
   )
   const [comparePeerKey, setComparePeerKey] = useState<string>()
   const [tracesCollapsed, setTracesCollapsed] = useState(false)
+  const [termMode, setTermMode] = useState<'agent' | 'shell'>(() => companionShells.has(sessionKey) ? 'shell' : 'agent')
+  const [companionShell, setCompanionShell] = useState<HerdrTerminal | undefined>(() => companionShells.get(sessionKey))
+  const [spawningShell, setSpawningShell] = useState(false)
+  const [shellError, setShellError] = useState('')
   const [cmdPicker, setCmdPicker] = useState<'slash' | 'skill' | null>(null)
   const [cmdDismissed, setCmdDismissed] = useState(false)
   const [cmdIndex, setCmdIndex] = useState(0)
@@ -179,6 +207,45 @@ export function SessionInspector({
   const machineLabel = t.machine && t.machine !== 'local' ? t.machine : tr('本机')
   const canAttach = live && !mismatch && !offline && !ended && row.current_vault && !!t.group_id
   const canShowTerminal = !mismatch && live && !ended && !offline
+  const canOpenTerminal = canShowTerminal || (!offline && !!t.cwd)
+  const cwdShort = t.cwd ? (normDir(t.cwd).split(/[\\/]/).pop() || t.cwd) : ''
+
+  async function openDirectoryShell(forceNew = false) {
+    setTermMode('shell')
+    setShellError('')
+    if (!forceNew) {
+      const liveKnown = companionShell && (
+        inbox?.rows.find(r => r.terminal.address === companionShell.address && isLiveTerminal(r.terminal) && r.exit_code == null)?.terminal ||
+        agents.herdr?.terminals?.find(x => x.address === companionShell.address && isLiveTerminal(x))
+      )
+      if (liveKnown) {
+        setCompanionShell(liveKnown)
+        companionShells.set(sessionKey, liveKnown)
+        return
+      }
+      const existing = findMatchingShell(t, inbox?.rows, agents.herdr?.terminals)
+      if (existing) {
+        setCompanionShell(existing)
+        companionShells.set(sessionKey, existing)
+        return
+      }
+    }
+    if (spawningShell || offline) return
+    setSpawningShell(true)
+    try {
+      const created = await agents.spawnTerminal({
+        machine: t.machine && t.machine !== 'local' ? t.machine : undefined,
+        cwd: t.cwd || undefined,
+      })
+      setCompanionShell(created)
+      companionShells.set(sessionKey, created)
+      onRefresh()
+    } catch (e) {
+      setShellError(errorText(e))
+    } finally {
+      setSpawningShell(false)
+    }
+  }
 
   const state = data?.agent.state || row.kind || t.status || row.status
   const running = badge.live && !mismatch && !offline && !ended && (!workflow || workflow.running) &&
@@ -282,6 +349,7 @@ export function SessionInspector({
           text: action.images?.length ? action.text + '\n' + tr('附图 {0} 张', action.images.length) : action.text,
           images: action.images?.length ? [...action.images] : undefined,
           pending: true,
+          sentWhileWorking: working,
         }
       : undefined
     if (sentItem) {
@@ -402,7 +470,21 @@ export function SessionInspector({
     })
   }
 
+  const activeDeliveryUsers = working && isAgentSession && !ended && !offline
+    ? timeline.filter((item): item is Extract<(typeof timeline)[number], {kind: 'user'}> =>
+        item.kind === 'user' && !item.pending && (item.delivery === 'queued' || item.delivery === 'steered'))
+    : []
+  const queuedUsers = activeDeliveryUsers.filter(item => item.delivery === 'queued')
+  const steeredUsers = activeDeliveryUsers.filter(item => item.delivery === 'steered')
+  const canImmediateSteer = cliProvider === 'agy' && queuedUsers.length > 0 && live && !ended && !offline && !permission && !workflow?.approval
+  const deliveryPreview = (queuedUsers.at(-1) ?? steeredUsers.at(-1))?.text.replace(/\s+/g, ' ').trim() || ''
+
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (canImmediateSteer && event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'm') {
+      event.preventDefault()
+      if (!sending) void send({keys: ['alt+m']})
+      return
+    }
     if (!showCmdMenu) return
     if (event.key === 'Escape') {
       event.preventDefault()
@@ -521,7 +603,7 @@ export function SessionInspector({
         <button type="button" className="icon-button si-bar-btn"
           aria-label={tr('检视分栏')} title={tr('检视分栏')}
           aria-expanded={splitTab !== 'none'} data-active={splitTab !== 'none' || undefined}
-          onClick={() => setSplitTab(v => v === 'none' ? (canShowTerminal ? 'terminal' : 'context') : 'none')}>
+          onClick={() => setSplitTab(v => v === 'none' ? (canOpenTerminal ? 'terminal' : 'context') : 'none')}>
           <Icon name="panelRight"/>
         </button>
         {(onDismiss || onRemove) && <DropdownMenu label={tr('详情')}
@@ -549,7 +631,10 @@ export function SessionInspector({
           {contextCount > 0 && <span className="si-rail-count">{contextCount}</span>}
         </button>
         <button type="button" className="si-rail-btn" aria-label={tr('终端')} title={tr('终端')}
-          disabled={!canShowTerminal} data-active={splitTab === 'terminal' || undefined} onClick={() => toggleSplit('terminal')}>
+          disabled={!canOpenTerminal} data-active={splitTab === 'terminal' || undefined} onClick={() => {
+            if (!canShowTerminal && splitTab !== 'terminal') void openDirectoryShell(false)
+            toggleSplit('terminal')
+          }}>
           <Icon name="terminal"/>
         </button>
         {space && inbox && pick && <button type="button" className="si-rail-btn" aria-label={tr('多轮对照')} title={tr('多轮对照')}
@@ -565,7 +650,7 @@ export function SessionInspector({
 
       <div className="si-center">
         {shellOnlyCenter ? <div className="si-pty">
-          {canAttach ? <AttachedTerminal row={row} root={board.walk.root} autoFocus/> : <WatchTerminal row={row} end={end}/>}
+          {canAttach ? <AttachedTerminal terminal={row.terminal} root={board.walk.root} fallbackGroupId={board.walk.group.id} autoFocus/> : <WatchTerminal row={row} end={end}/>}
         </div> : <div key={sessionKey} className="si-scroll" ref={setViewport} role="log" aria-label={tr('消息')}>
           <div className="si-log">
             {timeline.map(item => item.kind === 'activity'
@@ -579,7 +664,13 @@ export function SessionInspector({
                 <header className="si-msg-head">
                   <span className="si-msg-role">{item.kind === 'user' ? tr('你') : item.summary ? tr('Agent 摘要') : speakerLabel}</span>
                   <time className="ui-meta" title={new Date(item.at).toLocaleString()}>{activityTime(item.at).slice(0, 5)}</time>
-                  {item.kind === 'user' && item.pending && <span className="si-pending-tag">{tr('发送中…')}</span>}
+                  {item.kind === 'user' && (item.pending
+                    ? <span className="si-pending-tag">{tr('发送中…')}</span>
+                    : working && item.delivery === 'queued'
+                      ? <span className="si-delivery-tag" data-delivery="queued">{tr('排队中')} · Queue</span>
+                      : working && item.delivery === 'steered'
+                        ? <span className="si-delivery-tag" data-delivery="steered">{tr('已切入')} · Steer</span>
+                        : null)}
                 </header>
                 {item.kind === 'user'
                   ? <div className="si-user">{item.text}<ChatImageGallery images={item.images}/></div>
@@ -613,6 +704,25 @@ export function SessionInspector({
             onDecide={(_, approve) => !!verified && send({keys: [approve ? 'y' : 'n', 'enter']})}/>
           {permission && !verified && <span role="status">{tr('授权请求尚未核实，请刷新后重试。')}</span>}
           {!offline && receipt?.error && <span role="alert">{receipt.text}</span>}
+          {live && !ended && isAgentSession && !shellOnlyCenter && working && !permission && !workflow?.approval && (
+            queuedUsers.length > 0 ? <div className="si-delivery-strip" data-delivery="queued" role="status">
+              <span className="si-delivery-label ui-meta">
+                {queuedUsers.length > 1 ? tr('排队中 ({0})', queuedUsers.length) : tr('排队中')} · Queue
+              </span>
+              <span className="si-delivery-text" title={deliveryPreview}>{deliveryPreview}</span>
+              {canImmediateSteer && <button type="button" className="si-delivery-action ui-meta" disabled={sending || !snapshot}
+                onClick={() => void send({keys: ['alt+m']})} title={tr('立即切入当前轮 (Alt+M)')}>
+                {tr('立即切入')} · Alt+M
+              </button>}
+            </div> : steeredUsers.length > 0 ? <div className="si-delivery-strip" data-delivery="steered" role="status">
+              <span className="si-delivery-label ui-meta">{tr('已切入')} · Steer</span>
+              <span className="si-delivery-text" title={deliveryPreview}>{deliveryPreview}</span>
+            </div> : input.trim().length > 0 ? <div className="si-delivery-strip" data-delivery="hint" role="status">
+              <span className="si-delivery-label ui-meta">
+                {cliProvider === 'codex' ? tr('运行中 · 发送后将切入当前轮 (Steer)') : tr('运行中 · 发送后将进入队列 (Queue)')}
+              </span>
+            </div> : null
+          )}
           {live && !ended && !(shellOnlyCenter && canAttach) && <>
             <div className="si-compose-wrap">
               {showCmdMenu && activeCmdMode && <SessionCommandMenu
@@ -645,8 +755,11 @@ export function SessionInspector({
                   onClick={() => { setCmdDismissed(false); setCmdIndex(0); setCmdPicker(cur => cur === 'skill' ? null : 'skill') }}>
                   {providerSkills.length > 0 ? `Skill · ${providerSkills.length}` : 'Skill'}
                 </button>}
-                <button type="button" data-active={splitTab === 'terminal' || undefined} disabled={!canShowTerminal}
-                  onClick={() => toggleSplit('terminal')}>{tr('终端')}</button>
+                <button type="button" data-active={splitTab === 'terminal' || undefined} disabled={!canOpenTerminal}
+                  onClick={() => {
+                    if (!canShowTerminal && splitTab !== 'terminal') void openDirectoryShell(false)
+                    toggleSplit('terminal')
+                  }}>{tr('终端')}</button>
                 {fileChanges.length > 0 && <button type="button" data-active={splitTab === 'changes' || undefined}
                   onClick={() => toggleSplit('changes')}>{tr('变更')} · {fileChanges.length}</button>}
                 <button type="button" data-active={splitTab === 'context' || undefined}
@@ -686,8 +799,11 @@ export function SessionInspector({
 
       {splitTab !== 'none' && <aside className="si-split-pane" aria-label={tr('检视分栏')}>
         <div className="si-split-tabs" role="tablist" aria-label={tr('检视分栏')}>
-          <button type="button" role="tab" aria-selected={splitTab === 'terminal'} disabled={!canShowTerminal}
-            onClick={() => setSplitTab('terminal')}>{tr('终端')}</button>
+          <button type="button" role="tab" aria-selected={splitTab === 'terminal'} disabled={!canOpenTerminal}
+            onClick={() => {
+              if (!canShowTerminal) void openDirectoryShell(false)
+              setSplitTab('terminal')
+            }}>{tr('终端')}</button>
           {fileChanges.length > 0 && <button type="button" role="tab" aria-selected={splitTab === 'changes'}
             onClick={() => setSplitTab('changes')}>{tr('变更')}</button>}
           <button type="button" role="tab" aria-selected={splitTab === 'context'}
@@ -702,7 +818,28 @@ export function SessionInspector({
         </div>
         <div className="si-split-body">
           {splitTab === 'terminal' && <div className="si-pty">
-            {canShowTerminal ? (canAttach ? <AttachedTerminal row={row} root={board.walk.root}/> : <WatchTerminal row={row} end={end}/>)
+            <div className="si-term-bar">
+              <div className="si-term-modes" role="group" aria-label={tr('终端')}>
+                <button type="button" data-active={termMode === 'shell' || undefined} disabled={offline}
+                  onClick={() => void openDirectoryShell(false)}>{tr('目录终端')}</button>
+                <button type="button" data-active={termMode === 'agent' || undefined} disabled={!canShowTerminal}
+                  onClick={() => setTermMode('agent')}>{tr('Agent 终端')}</button>
+              </div>
+              <div className="si-term-end">
+                {cwdShort && <code className="ui-meta" title={t.cwd}>{cwdShort}</code>}
+                <button type="button" disabled={spawningShell || offline}
+                  onClick={() => void openDirectoryShell(true)}>{tr('新建终端')}</button>
+              </div>
+            </div>
+            {termMode === 'shell' ? (
+              spawningShell ? <p className="si-split-empty" role="status">{tr('正在打开目录终端…')}</p>
+              : shellError ? <p className="si-split-empty" role="alert">{shellError}</p>
+              : companionShell ? <AttachedTerminal key={companionShell.address} terminal={companionShell}
+                  root={board.walk.root} fallbackGroupId={board.walk.group.id} autoFocus/>
+              : <p className="si-split-empty" role="status">{tr('正在打开目录终端…')}</p>
+            ) : canShowTerminal ? (canAttach
+              ? <AttachedTerminal terminal={row.terminal} root={board.walk.root} fallbackGroupId={board.walk.group.id}/>
+              : <WatchTerminal row={row} end={end}/>)
               : <p className="si-split-empty">{tr('终端已断开')}</p>}
           </div>}
           {splitTab === 'changes' && <SessionChanges mode="pane" changes={fileChanges}
@@ -787,8 +924,14 @@ function WatchTerminal({row, end}: {row: InboxRow; end: () => void}) {
 }
 
 // This view owns the attachment only. Switching tabs must leave the PTY alive.
-function AttachedTerminal({row, root, autoFocus}: {row: InboxRow; root: string; autoFocus?: boolean}) {
-  const {address, group_id} = row.terminal
+export function AttachedTerminal({terminal, root, fallbackGroupId, autoFocus}: {
+  terminal: HerdrTerminal
+  root: string
+  fallbackGroupId?: string
+  autoFocus?: boolean
+}) {
+  const {address, group_id} = terminal
+  const targetGroup = group_id || fallbackGroupId
   const [session, setSession] = useState<{id: string; generation: number}>()
   const [error, setError] = useState('')
   useEffect(() => {
@@ -796,7 +939,7 @@ function AttachedTerminal({row, root, autoFocus}: {row: InboxRow; root: string; 
     let disposed = false
     let attached = false
     const detach = () => {void agentApi.close(id).catch(() => {})}
-    void agentApi.start({card_id: id, provider: 'herdr:terminal', vault_root: root, group_id, terminal: address}).then(info => {
+    void agentApi.start({card_id: id, provider: 'herdr:terminal', vault_root: root, group_id: targetGroup, terminal: address}).then(info => {
       if (disposed) return detach()
       if (info.terminal !== address || !info.generation) {
         detach()
@@ -807,8 +950,8 @@ function AttachedTerminal({row, root, autoFocus}: {row: InboxRow; root: string; 
       setSession({id, generation: info.generation})
     }).catch(err => {if (!disposed) setError(errorText(err))})
     return () => {disposed = true; if (attached) detach()}
-  }, [root, group_id, address])
-  return session ? <HerdrScreen id={session.id} generation={session.generation} live={row.terminal} autoFocus={autoFocus}/>
+  }, [root, targetGroup, address])
+  return session ? <HerdrScreen id={session.id} generation={session.generation} live={terminal} autoFocus={autoFocus}/>
     : <p role={error ? 'alert' : 'status'}>{error || tr('正在连接终端…')}</p>
 }
 
@@ -861,6 +1004,19 @@ const styles = `
 .si-user { white-space:pre-wrap; background:var(--ui-si-bubble); border-radius:var(--aui-radius-lg); padding:11px 16px; font-size:var(--aui-text-base); line-height:1.65; color:var(--aui-ink) }
 .si-assistant { color:var(--aui-ink); min-width:0 }
 .si-pending-tag { font-size:var(--aui-text-xs); color:var(--aui-muted) }
+.si-delivery-tag { font:500 var(--aui-text-xs)/1.3 var(--font-mono); font-variant-numeric:tabular-nums; color:var(--aui-muted) }
+.si-delivery-tag[data-delivery=queued] { color:var(--ui-al-amber-ink) }
+.si-delivery-tag[data-delivery=steered] { color:var(--wuwei-accent) }
+.si-delivery-strip { display:flex; align-items:center; gap:8px; min-width:0; padding:4px 0 4px 10px; border-inline-start:2px solid var(--ui-si-rail); font-size:var(--aui-text-xs); color:var(--aui-muted) }
+.si-delivery-strip[data-delivery=queued] { border-inline-start-color:var(--ui-al-amber-ink) }
+.si-delivery-strip[data-delivery=steered] { border-inline-start-color:var(--wuwei-accent) }
+.si-delivery-label { flex:none; font-weight:500; white-space:nowrap }
+.si-delivery-strip[data-delivery=queued] .si-delivery-label { color:var(--ui-al-amber-ink) }
+.si-delivery-strip[data-delivery=steered] .si-delivery-label { color:var(--wuwei-accent) }
+.si-delivery-text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--aui-ink) }
+.si-delivery-action { flex:none; height:24px; padding:0 8px; border-radius:var(--aui-radius-sm); background:var(--aui-control); color:var(--aui-ink); white-space:nowrap }
+.si-delivery-action:enabled:hover { background:var(--aui-row-hover) }
+.si-delivery-action:disabled { opacity:.45; cursor:default }
 .si-topic-note { display:flex; flex-direction:column; gap:4px; padding-inline-start:12px; border-inline-start:2px solid var(--ui-si-rail); color:var(--aui-muted); font-size:var(--aui-text-sm) }
 .si-topic-label { font-size:var(--aui-text-xs); font-weight:500; color:var(--aui-muted) }
 .si-log :is(h1,h2,h3,h4,h5,h6,b,strong) { font-size:var(--aui-text-base); font-weight:600 }
@@ -926,6 +1082,13 @@ const styles = `
 .si-context-doc { padding-top:8px; font-size:var(--aui-text-sm); line-height:var(--aui-leading); user-select:text }
 
 /* Terminal Styling inside Split or Center */
+.si-term-bar { display:flex; align-items:center; justify-content:space-between; gap:8px; height:36px; padding:0 10px; flex:none; border-bottom:1px solid var(--aui-border); background:var(--aui-surface) }
+.si-term-modes,.si-term-end { display:flex; align-items:center; gap:4px; min-width:0 }
+.si-term-bar button { height:24px; padding:0 8px; border-radius:var(--aui-radius-sm); font-size:var(--aui-text-xs); color:var(--aui-muted); white-space:nowrap }
+.si-term-bar button:enabled:hover { background:var(--aui-row-hover); color:var(--aui-ink) }
+.si-term-bar button[data-active=true] { background:var(--aui-control); color:var(--aui-ink); font-weight:500 }
+.si-term-bar button:disabled { opacity:.4; cursor:default }
+.si-term-end code { color:var(--aui-muted); max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .si-pty .herdr-info { height:34px; font-variant-numeric:tabular-nums }
 .si-pty .herdr-info button { border-radius:var(--aui-radius) }
 .si-pty .herdr-info button[aria-pressed=true] { color:inherit; background:var(--aui-terminal-hover) }
@@ -936,7 +1099,12 @@ const styles = `
   .si-split-pane { position:absolute; inset:0 0 0 auto; width:min(420px,100%); z-index:6; box-shadow:var(--aui-shadow-popover) }
 }
 @container session (max-width:640px) {
+  .si-topbar { gap:6px; padding:0 8px }
   .si-rail-left,.si-rail-right,.si-cwd-hint,.si-workspace-inline { display:none }
   .si-log,.si-bottom { width:calc(100% - 28px) }
+  .si-composer-bar { flex-wrap:nowrap; gap:6px }
+  .si-composer-tools { flex:1; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; white-space:nowrap }
+  .si-composer-tools button { flex:none }
+  .si-composer-meta { flex:none; max-width:none }
 }
 `

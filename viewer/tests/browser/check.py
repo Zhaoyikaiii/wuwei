@@ -191,7 +191,7 @@ def check_mobile_companion(page):
 def check_kanban(page):
     page.emulate_media(reduced_motion="reduce")
     page.set_viewport_size({"width": 1280, "height": 800})
-    page.goto("http://reader.test/index.html?kanban#personal")
+    page.goto("http://reader.test/index.html?kanban&view=workspace#personal")
     page.locator(".nav-sidebar").get_by_role("button", name="工作区", exact=True).click()
     page.locator(".tw-heading").get_by_role("button", name="无限画布", exact=True).click()
     board = page.locator(".kanban-sheet")
@@ -747,6 +747,7 @@ def check_projects(page):
     expect(row("核对发布日程")).to_contain_text("推迟至")
     page.reload()
     expect(row("核对发布日程")).to_contain_text("推迟至")
+    page.get_by_role("button", name="和 Bloub 互动").click()
     page.get_by_role("button", name="Personal Bot", exact=True).click()
     page.locator(".personal-brief").click()
     brief = page.locator(".personal-briefing")
@@ -903,7 +904,7 @@ def check_projects(page):
 
 def check_personal_briefing(page):
     page.set_viewport_size({"width": 1280, "height": 800})
-    page.goto("http://reader.test/index.html?kanban&review&briefing#personal")
+    page.goto("http://reader.test/index.html?kanban&review&briefing&view=workspace#personal")
     page.locator(".nav-sidebar").get_by_role("button", name="工作区", exact=True).click()
     page.locator(".tw-heading").get_by_role("button", name="无限画布", exact=True).click()
     page.get_by_role("button", name="助手", exact=True).click()
@@ -1003,7 +1004,7 @@ def check_personal_briefing(page):
 
 def check_briefing_permissions(page):
     page.set_viewport_size({"width": 320, "height": 640})
-    page.goto("http://reader.test/index.html?kanban&review&briefing&permission#personal")
+    page.goto("http://reader.test/personal?kanban&review&briefing&permission#personal")
     field = page.locator(".personal-composer textarea")
     field.fill("别把我发出去")
     summary = page.locator(".personal-brief")
@@ -1433,7 +1434,6 @@ def check_task_workspace(page):
     expect(tabs.get_by_role("tab",selected=True)).to_contain_text("文档整理")
     expect(tabs).to_contain_text("更新安装文档")
     page.set_viewport_size({"width": 390, "height": 830})
-    page.evaluate("sessionStorage.removeItem('wuwei.mobile.canvas')")
     page.goto("http://reader.test/index.html?kanban&review&projects&briefing&firstApproval&workspaceTest&view=tasks#personal")
     page.locator(".mobile-shell .project-row").filter(has_text="验证签名构建").locator(".project-enter").click()
     expect(tabs.get_by_role("tab",selected=True)).to_contain_text("验证签名构建")
@@ -1932,7 +1932,7 @@ def check_shell(page):
 def check_personal(page):
     page.emulate_media(reduced_motion="reduce")
     page.set_viewport_size({"width": 1280, "height": 800})
-    page.goto("http://reader.test/index.html?canvas#personal")
+    page.goto("http://reader.test/personal?canvas#personal")
     expect(page.locator(".nav-connection")).to_have_count(1)
     expect(page.locator(".status-bar, .nav-section svg, .mw-avatar")).to_have_count(0)
     composer = page.locator(".personal-composer")

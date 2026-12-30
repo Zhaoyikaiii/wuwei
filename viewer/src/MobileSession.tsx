@@ -1,7 +1,7 @@
 import {useFollowOutput} from './useFollowOutput'
 import {type ReactNode, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {useQueryClient} from '@tanstack/react-query'
-import {errorText, agentApi, inboxSnapshot, permissionSnapshot, type PersonalChatAgent} from './api'
+import {errorText, agentApi, inboxSnapshot, permissionSnapshot, type HerdrTerminal, type PersonalChatAgent} from './api'
 import {displayIdentity, isLiveTerminal} from './agentLabels'
 import {ChatImageGallery} from './ChatImages'
 import {ConsoleMarkdown} from './ConsoleMarkdown'
@@ -12,6 +12,7 @@ import {AgentPortrait, AgentSpotlight} from './shell/AgentPortrait'
 import type {ProjectSpace} from './shell/ProjectSessions'
 import {SessionChanges} from './shell/SessionChanges'
 import {SessionHandoff} from './shell/SessionHandoff'
+import {AttachedTerminal} from './shell/SessionInspector'
 import {extractRunningTasks, extractSessionPlan, SessionBackgroundTasks, SessionSteps} from './shell/SessionSteps'
 import {tr} from './i18n'
 import {inboxQueryKey, type useHerdrInbox} from './Inbox'
@@ -39,11 +40,14 @@ type Props = {
   title: string; machine: string; group?: string; inbox: ReturnType<typeof useHerdrInbox>
   refresh: () => void; close: () => void
 }
-type Sent = {id: string; at: number; text: string; images?: string[]; pending: boolean}
-type Keys = ['enter' | 'esc' | 'ctrl+c'] | ['y' | 'n', 'enter']
+type Sent = {id: string; at: number; text: string; images?: string[]; pending: boolean; sentWhileWorking?: boolean}
+type Keys = ['enter' | 'esc' | 'ctrl+c' | 'alt+m'] | ['y' | 'n', 'enter']
 type Delivery = {state: 'sending'} | {state: 'sent'; at: number} | {state: 'error'; issue?: string; key?: {keys: Keys; context: string}}
 export type SessionDraft = {images?: string[]; text: string; shellCommand?: string; sent: Sent[]; delivery?: Delivery; refreshing?: boolean}
 const offlineStates = new Set(['finished', 'removed', 'exited', 'disconnected', 'lost', 'offline'])
+const mobileCompanionShells = new Map<string, HerdrTerminal>()
+const normMobileDir = (path?: string) => (path || '').replace(/[\\/]+$/, '')
+const normMobileHost = (machine?: string) => (!machine || machine === 'local') ? '' : machine
 
 export function useKeyboardViewport<T extends HTMLElement = HTMLTextAreaElement>() {
   const input = useRef<T>(null)
@@ -77,6 +81,10 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   const [activeTab, setActiveTab] = useState<'chat' | 'approvals' | 'changes' | 'terminal'>(startInTerminal === true ? 'terminal' : 'chat')
   const [changeIndex, setChangeIndex] = useState(0)
   const [termCmd, setTermCmd] = useState('')
+  const [termMode, setTermMode] = useState<'agent' | 'shell'>(() => mobileCompanionShells.has(session) ? 'shell' : 'agent')
+  const [companionShell, setCompanionShell] = useState<HerdrTerminal | undefined>(() => mobileCompanionShells.get(session))
+  const [spawningShell, setSpawningShell] = useState(false)
+  const [shellError, setShellError] = useState('')
   const [launchingAgent, setLaunchingAgent] = useState(startInTerminal === false)
   const [ended, setEnded] = useState(false)
   const end = useCallback(() => setEnded(true), [])
@@ -208,7 +216,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
     const item = 'text' in action ? {
       text: action.images?.length ? action.text + '\n' + tr('附图 {0} 张', action.images.length) : action.text,
       images: action.images?.length ? [...action.images] : undefined,
-      id: 'mobile-' + sent.length, at: Date.now(), pending: true,
+      id: 'mobile-' + sent.length, at: Date.now(), pending: true, sentWhileWorking: working,
     } : undefined
     update({delivery: {state: 'sending'}, sent: item ? [...sent, item] : sent, text: 'text' in action ? '' : text})
     try {
@@ -245,6 +253,63 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   const pose = working ? 'work' : waiting ? 'listen' : 'idle'
   const address = displayIdentity(t.address).split('/').at(-1)
   const showTerminal = () => setActiveTab('terminal')
+  const canOpenMobileTerminal = available || (!!agents && connected && !!t.cwd)
+
+  async function openDirectoryShell(forceNew = false) {
+    if (!agents) return
+    setTermMode('shell')
+    setShellError('')
+    if (!forceNew) {
+      const liveKnown = companionShell && (
+        inbox.rows.find(r => r.terminal.address === companionShell.address && isLiveTerminal(r.terminal) && r.exit_code == null)?.terminal ||
+        agents.herdr?.terminals?.find(x => x.address === companionShell.address && isLiveTerminal(x))
+      )
+      if (liveKnown) {
+        setCompanionShell(liveKnown)
+        mobileCompanionShells.set(session, liveKnown)
+        return
+      }
+      const targetHost = normMobileHost(t.machine)
+      const targetDir = normMobileDir(t.cwd)
+      const existing = inbox.rows.find(r =>
+        r.exit_code == null &&
+        r.terminal.address !== t.address &&
+        isLiveTerminal(r.terminal) &&
+        isShellSession(r.terminal) &&
+        normMobileHost(r.terminal.machine) === targetHost &&
+        (!targetDir || normMobileDir(r.terminal.cwd) === targetDir),
+      )?.terminal
+      if (existing) {
+        setCompanionShell(existing)
+        mobileCompanionShells.set(session, existing)
+        return
+      }
+    }
+    if (spawningShell || !connected) return
+    setSpawningShell(true)
+    try {
+      const created = await agents.spawnTerminal({
+        machine: t.machine && t.machine !== 'local' ? t.machine : undefined,
+        cwd: t.cwd || undefined,
+      })
+      setCompanionShell(created)
+      mobileCompanionShells.set(session, created)
+      refresh()
+    } catch (e) {
+      setShellError(errorText(e))
+    } finally {
+      setSpawningShell(false)
+    }
+  }
+  const activeDeliveryUsers = working && available && !ended
+    ? messages.filter((item): item is Extract<(typeof messages)[number], {kind: 'user'}> =>
+        item.kind === 'user' && !item.pending && (item.delivery === 'queued' || item.delivery === 'steered'))
+    : []
+  const queuedUsers = activeDeliveryUsers.filter(item => item.delivery === 'queued')
+  const steeredUsers = activeDeliveryUsers.filter(item => item.delivery === 'steered')
+  const providerName = (provider || t.agent || t.program || '').toLowerCase()
+  const canImmediateSteer = providerName.includes('agy') && queuedUsers.length > 0 && available && !ended && !permission
+  const deliveryPreview = (queuedUsers.at(-1) ?? steeredUsers.at(-1))?.text.replace(/\s+/g, ' ').trim() || ''
   const retry = delivery?.state === 'error' && !delivery.key
   const retryKeys = delivery?.state === 'error' && delivery.key?.context === keyContext && delivery.key.keys
   return <Modal title={tr('会话详情')} close={close} className="mobile-detail mobile-session">
@@ -315,25 +380,42 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
         {tr('未确认送达，请先核对终端再重试。')}
       </div>}
     </div> : <div className="mobile-thread" ref={thread} data-tab={activeTab}>
-      {activeTab === 'terminal' ? (available && !ended ? <div className="mdeck-term-stage">
+      {activeTab === 'terminal' ? ((available && !ended) || termMode === 'shell' ? <div className="mdeck-term-stage">
         <div className="mdeck-term-card">
           <div className="mdeck-term-head ui-meta">
-            <span className="mdeck-term-host">{cli?.name || provider || 'shell'} · {machine}</span>
+            <span className="mdeck-term-host">{termMode === 'shell' ? (t.cwd ? (normMobileDir(t.cwd).split(/[\\/]/).pop() || t.cwd) : 'shell') : (cli?.name || provider || 'shell')} · {machine}</span>
+            {agents && <div className="mdeck-term-actions">
+              <button type="button" data-active={termMode === 'agent' || undefined} disabled={!available || ended}
+                onClick={() => setTermMode('agent')}>{tr('Agent 终端')}</button>
+              <button type="button" data-active={termMode === 'shell' || undefined} disabled={!connected}
+                onClick={() => void openDirectoryShell(false)}>{tr('目录终端')}</button>
+              {termMode === 'shell' && <button type="button" disabled={spawningShell || !connected}
+                onClick={() => void openDirectoryShell(true)}>{tr('新建')}</button>}
+            </div>}
           </div>
-          <MobileTerminal session={selected} end={end} />
-          <form className="mdeck-term-cmd" onSubmit={e => {
-            e.preventDefault()
-            const cmd = termCmd.trim()
-            if (!cmd || inputLocked) return
-            setTermCmd('')
-            void send({text: cmd})
-          }}>
-            <input type="text" className="ui-meta" value={termCmd} disabled={inputLocked}
-              spellCheck={false} autoCapitalize="off" autoCorrect="off"
-              aria-label={tr('输入命令')} placeholder={tr('输入命令')}
-              onChange={e => setTermCmd(e.target.value)}/>
-            <button type="submit" disabled={inputLocked || !termCmd.trim()}>{tr('发送')}</button>
-          </form>
+          {termMode === 'shell' ? (
+            spawningShell ? <div className="mobile-scroll"><p role="status">{tr('正在打开目录终端…')}</p></div>
+            : shellError ? <div className="mobile-scroll"><p role="alert">{shellError}</p></div>
+            : companionShell ? <div className="mdeck-shell-pty">
+              <AttachedTerminal key={companionShell.address} terminal={companionShell} root={root} fallbackGroupId={space?.walk.group.id} autoFocus={false} />
+            </div>
+            : <div className="mobile-scroll"><p role="status">{tr('正在打开目录终端…')}</p></div>
+          ) : <>
+            <MobileTerminal session={selected} end={end} />
+            <form className="mdeck-term-cmd" onSubmit={e => {
+              e.preventDefault()
+              const cmd = termCmd.trim()
+              if (!cmd || inputLocked) return
+              setTermCmd('')
+              void send({text: cmd})
+            }}>
+              <input type="text" className="ui-meta" value={termCmd} disabled={inputLocked}
+                spellCheck={false} autoCapitalize="off" autoCorrect="off"
+                aria-label={tr('输入命令')} placeholder={tr('输入命令')}
+                onChange={e => setTermCmd(e.target.value)}/>
+              <button type="submit" disabled={inputLocked || !termCmd.trim()}>{tr('发送')}</button>
+            </form>
+          </>}
         </div>
       </div> : <div className="mobile-scroll"><p role="status">{notice}</p></div>)
       : activeTab === 'approvals' ? <div className="mobile-scroll mdeck-approvals-view">
@@ -396,7 +478,13 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
                 <div className="console-meta">
                   <span>{message.kind === 'user' ? 'you' : 'agent'}</span>
                   <time>{activityTime(message.at)}</time>
-                  {message.kind === 'user' && message.pending && <span>{tr('发送中…')}</span>}
+                  {message.kind === 'user' && (message.pending
+                    ? <span>{tr('发送中…')}</span>
+                    : working && message.delivery === 'queued'
+                      ? <span className="mdeck-delivery-tag" data-delivery="queued">{tr('排队中')} · Queue</span>
+                      : working && message.delivery === 'steered'
+                        ? <span className="mdeck-delivery-tag" data-delivery="steered">{tr('已切入')} · Steer</span>
+                        : null)}
                 </div>
                 <ConsoleMarkdown text={message.text} vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote} />
                 {message.kind === 'user' && <ChatImageGallery images={message.images} />}
@@ -434,6 +522,25 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
             </button>}
           </div>
         </div>
+        {activeTab === 'chat' && working && available && !ended && !permission && (
+          queuedUsers.length > 0 ? <div className="mdeck-delivery-strip" data-delivery="queued" role="status">
+            <span className="mdeck-delivery-label ui-meta">
+              {queuedUsers.length > 1 ? tr('排队中 ({0})', queuedUsers.length) : tr('排队中')} · Queue
+            </span>
+            <span className="mdeck-delivery-text">{deliveryPreview}</span>
+            {canImmediateSteer && <button type="button" className="mdeck-delivery-action ui-meta" disabled={locked}
+              onClick={() => void send({keys: ['alt+m']})}>
+              {tr('立即切入')}
+            </button>}
+          </div> : steeredUsers.length > 0 ? <div className="mdeck-delivery-strip" data-delivery="steered" role="status">
+            <span className="mdeck-delivery-label ui-meta">{tr('已切入')} · Steer</span>
+            <span className="mdeck-delivery-text">{deliveryPreview}</span>
+          </div> : text.trim().length > 0 ? <div className="mdeck-delivery-strip" data-delivery="hint" role="status">
+            <span className="mdeck-delivery-label ui-meta">
+              {providerName.includes('codex') ? tr('运行中 · 发送后将切入当前轮 (Steer)') : tr('运行中 · 发送后将进入队列 (Queue)')}
+            </span>
+          </div> : null
+        )}
         {activeTab === 'chat' && <Composer className="mobile-compose" ref={input} value={text} sendOnEnter={false}
           images={images} onImages={attach ? images => update({images, delivery:undefined}) : undefined}
           pending={delivery?.state === 'sending'} blocked={inputLocked || imageBlocked} disabled={!available || ended}
@@ -453,7 +560,10 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
           <span>{tr('变更')}</span>
           {fileChanges.length > 0 && <b className="mdeck-tab-count">{fileChanges.length}</b>}
         </button>
-        <button type="button" aria-pressed={activeTab === 'terminal'} disabled={!available} onClick={showTerminal}>{tr('终端')}</button>
+        <button type="button" aria-pressed={activeTab === 'terminal'} disabled={!canOpenMobileTerminal} onClick={() => {
+          if ((!available || ended) && agents) void openDirectoryShell(false)
+          showTerminal()
+        }}>{tr('终端')}</button>
       </nav>
     </div>}
     {handoffOpen && space && agents && onSelectRow && <Modal title={tr('换模型接力')} close={() => setHandoffOpen(false)} className="mobile-detail mobile-handoff">

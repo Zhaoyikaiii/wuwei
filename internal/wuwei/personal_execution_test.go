@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -400,7 +401,7 @@ func TestPersonalExecutionMessagesAndRecordedInputs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "rollout-now-"+executionSID+".jsonl"), []byte(log), 0600); err != nil {
 		t.Fatal(err)
 	}
-	h.recordedInputs.record(a.AgentId, int(a.Pid), a.CreatedMs, "继续推送远端")
+	h.recordedInputs.record(a.AgentId, int(a.Pid), a.CreatedMs, "继续推送远端", 1, "idle")
 
 	call := personalTestAPI(t, h)
 	var out executionSnapshot
@@ -416,6 +417,45 @@ func TestPersonalExecutionMessagesAndRecordedInputs(t *testing.T) {
 	}
 	if rawNoReplies := call("execution?id=ykmac-mini%2Ft32", nil, 200, nil); strings.Contains(rawNoReplies, "请检查构建状态") || strings.Contains(rawNoReplies, "继续推送远端") {
 		t.Fatalf("messages leaked without replies=1: %s", rawNoReplies)
+	}
+}
+
+func TestReconcileRecordedInputsQueueAndSteer(t *testing.T) {
+	created := uint64(1000)
+	base := []executionMessage{
+		{At: 2000, Role: "user", Text: "先跑测试"},
+		{At: 3000, Role: "assistant", Text: "正在运行测试"},
+	}
+	rec := []recordedInput{
+		{At: 4000, Text: "顺便检查布局", SentTurn: 1, SentBusy: true},
+	}
+	// While working and absent from CLI transcript, the busy input is queued.
+	queued := reconcileRecordedInputs(base, rec, created, true)
+	if got := queued[len(queued)-1]; got.Text != "顺便检查布局" || got.Delivery != "queued" {
+		t.Fatalf("expected queued delivery, got %+v", got)
+	}
+	// Once consumed into the CLI transcript while still working, it becomes steered.
+	withTranscript := append(slices.Clone(base), executionMessage{At: 4200, Role: "user", Text: "顺便检查布局"})
+	steered := reconcileRecordedInputs(withTranscript, rec, created, true)
+	if got := steered[len(steered)-1]; got.Text != "顺便检查布局" || got.Delivery != "steered" {
+		t.Fatalf("expected steered delivery, got %+v", got)
+	}
+	// After an assistant reply follows, the transient delivery badge clears.
+	withReply := append(slices.Clone(withTranscript), executionMessage{At: 5000, Role: "assistant", Text: "已处理"})
+	done := reconcileRecordedInputs(withReply, rec, created, true)
+	if got := done[2]; got.Delivery != "" {
+		t.Fatalf("expected delivery cleared after reply, got %+v", got)
+	}
+	// Explicitly triggering Alt+M steer marks the busy input steered even before transcript flush.
+	recSteered := []recordedInput{{At: 4000, Text: "顺便检查布局", SentTurn: 1, SentBusy: true, Steered: true}}
+	marked := reconcileRecordedInputs(base, recSteered, created, true)
+	if got := marked[len(marked)-1]; got.Delivery != "steered" {
+		t.Fatalf("expected explicit steer delivery, got %+v", got)
+	}
+	// When the agent is idle, no stale queued tag remains.
+	idle := reconcileRecordedInputs(base, rec, created, false)
+	if got := idle[len(idle)-1]; got.Delivery != "" {
+		t.Fatalf("expected no delivery tag when idle, got %+v", got)
 	}
 }
 

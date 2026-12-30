@@ -4159,6 +4159,15 @@ export const english = {
   "向 Agent 发送消息或指令… (Enter 发送，Shift+Enter 换行)": "Message the agent… (Enter to send, Shift+Enter for newline)",
   "回到最新": "Jump to latest",
   "最新状态": "Latest status",
+  "排队中 ({0})": "{0} queued",
+  "已切入": "Steered",
+  "立即切入": "Send now",
+  "立即切入当前轮 (Alt+M)": "Send immediately into active turn (Alt+M)",
+  "运行中 · 发送后将进入队列 (Queue)": "Running · next message will queue",
+  "运行中 · 发送后将切入当前轮 (Steer)": "Running · next message will steer active turn",
+  "目录终端": "Dir shell",
+  "Agent 终端": "Agent PTY",
+  "正在打开目录终端…": "Opening directory shell…",
 } as const
 
 export type Message = keyof typeof english

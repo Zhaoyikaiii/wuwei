@@ -37,9 +37,10 @@ type executionReply struct {
 }
 
 type executionMessage struct {
-	At   uint64 `json:"at"`
-	Role string `json:"role"`
-	Text string `json:"text"`
+	At       uint64 `json:"at"`
+	Role     string `json:"role"`
+	Text     string `json:"text"`
+	Delivery string `json:"delivery,omitempty"`
 }
 
 type executionActivity struct {
@@ -95,11 +96,12 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 	out.EventsUnavailable = eventErr != nil
 	out.Events = executionEvents(recent.GetEvents(), id, info.Created)
 	replies := info.Herdr && r.URL.Query().Get("replies") == "1"
+	var recorded []recordedInput
 	if replies {
 		out.PID = agent.GetPid()
 		out.Replies = assistantReplies(recent.GetEvents(), info)
 		out.Messages = conversationMessages(recent.GetEvents(), info)
-		out.Messages = mergeExecutionMessages(out.Messages, h.recordedInputs.list(info.ID, int(agent.GetPid()), info.Created), info.Created)
+		recorded = h.recordedInputs.list(info.ID, int(agent.GetPid()), info.Created)
 	}
 	out.Controls = availableControls(ctx, agent)
 	shell := toolShell(info.Kind) && agent.State == "live" && agent.GetPid() != 0
@@ -134,6 +136,9 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 			replyMsgs = append(replyMsgs, executionMessage{At: r.At, Role: "assistant", Text: r.Text})
 		}
 		out.Messages = mergeExecutionMessages(out.Messages, replyMsgs, info.Created)
+	}
+	if replies && len(recorded) > 0 {
+		out.Messages = reconcileRecordedInputs(out.Messages, recorded, info.Created, isWorkingInputStatus(out.Agent.State))
 	}
 	out.ObservedMS = time.Now().UnixMilli()
 	writeJSON(w, http.StatusOK, out)
@@ -287,6 +292,14 @@ func mergeAssistantMessages(replies []executionReply, messages []executionMessag
 	return replies
 }
 
+type recordedInput struct {
+	At       uint64
+	Text     string
+	SentTurn uint64
+	SentBusy bool
+	Steered  bool
+}
+
 type sessionInputKey struct {
 	address string
 	pid     int
@@ -295,7 +308,7 @@ type sessionInputKey struct {
 
 type sessionInputEntry struct {
 	updated  time.Time
-	messages []executionMessage
+	messages []recordedInput
 }
 
 type sessionInputStore struct {
@@ -303,7 +316,16 @@ type sessionInputStore struct {
 	entries map[sessionInputKey]*sessionInputEntry
 }
 
-func (s *sessionInputStore) record(address string, pid int, created uint64, text string) {
+func isWorkingInputStatus(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "working", "running", "pending":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *sessionInputStore) record(address string, pid int, created uint64, text string, turn int, status string) {
 	if address == "" || pid <= 0 || created == 0 {
 		return
 	}
@@ -338,13 +360,37 @@ func (s *sessionInputStore) record(address string, pid int, created uint64, text
 		s.entries[key] = entry
 	}
 	entry.updated = now
-	entry.messages = append(entry.messages, executionMessage{At: at, Role: "user", Text: clean})
+	entry.messages = append(entry.messages, recordedInput{
+		At:       at,
+		Text:     clean,
+		SentTurn: uint64(max(0, turn)),
+		SentBusy: isWorkingInputStatus(status),
+	})
 	if len(entry.messages) > 24 {
 		entry.messages = entry.messages[len(entry.messages)-24:]
 	}
 }
 
-func (s *sessionInputStore) list(address string, pid int, created uint64) []executionMessage {
+func (s *sessionInputStore) markSteered(address string, pid int, created uint64) {
+	if address == "" || pid <= 0 || created == 0 {
+		return
+	}
+	key := sessionInputKey{address: address, pid: pid, created: created}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry := s.entries[key]
+	if entry == nil {
+		return
+	}
+	for i := range entry.messages {
+		if entry.messages[i].SentBusy {
+			entry.messages[i].Steered = true
+		}
+	}
+	entry.updated = time.Now()
+}
+
+func (s *sessionInputStore) list(address string, pid int, created uint64) []recordedInput {
 	if address == "" || pid <= 0 || created == 0 {
 		return nil
 	}
@@ -355,9 +401,61 @@ func (s *sessionInputStore) list(address string, pid int, created uint64) []exec
 	if entry == nil || len(entry.messages) == 0 {
 		return nil
 	}
-	out := make([]executionMessage, len(entry.messages))
+	out := make([]recordedInput, len(entry.messages))
 	copy(out, entry.messages)
 	return out
+}
+
+// Reconcile Wuwei-submitted inputs against confirmed CLI transcript messages.
+// Inputs sent while the session was busy stay "queued" until the CLI consumes
+// them into its transcript (at which point they transition to "steered" while
+// the turn is still active, then clear once an assistant reply follows).
+func reconcileRecordedInputs(confirmed []executionMessage, recorded []recordedInput, created uint64, working bool) []executionMessage {
+	merged := make([]executionMessage, len(confirmed), len(confirmed)+len(recorded))
+	copy(merged, confirmed)
+	var lastAssistantAt uint64
+	for _, m := range merged {
+		if m.Role == "assistant" && m.At > lastAssistantAt {
+			lastAssistantAt = m.At
+		}
+	}
+	for _, rec := range recorded {
+		if rec.At < created {
+			continue
+		}
+		text := clipPersonal(redactDialogueSecrets(strings.TrimSpace(rec.Text)), 4096)
+		if text == "" || text == "•••" {
+			continue
+		}
+		idx := -1
+		for i := range merged {
+			if merged[i].Role == "user" && strings.TrimSpace(merged[i].Text) == text &&
+				max(merged[i].At, rec.At)-min(merged[i].At, rec.At) < 180_000 {
+				idx = i
+				break
+			}
+		}
+		if idx >= 0 {
+			if working && (rec.SentBusy || rec.Steered) && merged[idx].At >= lastAssistantAt {
+				merged[idx].Delivery = "steered"
+			}
+			continue
+		}
+		delivery := ""
+		if working && (rec.SentBusy || rec.Steered) && rec.At >= lastAssistantAt {
+			if rec.Steered {
+				delivery = "steered"
+			} else {
+				delivery = "queued"
+			}
+		}
+		merged = append(merged, executionMessage{At: rec.At, Role: "user", Text: text, Delivery: delivery})
+	}
+	slices.SortStableFunc(merged, func(a, b executionMessage) int { return cmp.Compare(a.At, b.At) })
+	if len(merged) > 24 {
+		merged = merged[len(merged)-24:]
+	}
+	return merged
 }
 
 func (a agentSummary) executionActivity() executionActivity {

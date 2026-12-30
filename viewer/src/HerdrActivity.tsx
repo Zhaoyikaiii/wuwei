@@ -228,14 +228,14 @@ export function consoleParts(events: PersonalExecutionEvent[], tools: PersonalTo
 }
 
 type TimelineItem =
-  | {kind: 'user'; id: string; at: number; text: string; images?: string[]; pending: boolean}
+  | {kind: 'user'; id: string; at: number; text: string; images?: string[]; pending: boolean; delivery?: 'queued' | 'steered'}
   | {kind: 'assistant'; id: string; at: number; text: string; summary?: boolean}
   | {kind: 'activity'; id: string; parts: ActivityPart[]}
 
 export type AssistantFallback = {at: number; text: string; summary?: boolean}
 
 export function buildTimeline(
-  sent: {id: string; at: number; text: string; images?: string[]; pending: boolean}[],
+  sent: {id: string; at: number; text: string; images?: string[]; pending: boolean; sentWhileWorking?: boolean}[],
   parts: ActivityPart[],
   replies?: PersonalExecution['replies'],
   serverMessages?: PersonalExecution['messages'],
@@ -248,7 +248,7 @@ export function buildTimeline(
     const prev = messages.at(-1)
     if (prev && prev.kind === item.role && prev.at === item.at && prev.text.trim() === text) continue
     if (item.role === 'user') {
-      messages.push({kind: 'user', id: `msg-user-${item.at}-${i}`, at: item.at, text: item.text, pending: false})
+      messages.push({kind: 'user', id: `msg-user-${item.at}-${i}`, at: item.at, text: item.text, pending: false, delivery: item.delivery})
     } else if (item.role === 'assistant') {
       messages.push({kind: 'assistant', id: `msg-asst-${item.at}-${i}`, at: item.at, text: item.text})
     }
@@ -301,6 +301,7 @@ export function buildTimeline(
       text: item.text,
       images: item.images,
       pending: item.pending,
+      delivery: !item.pending && item.sentWhileWorking ? 'queued' : undefined,
     })
   }
   messages.sort((a, b) => a.at - b.at || (a.kind === b.kind ? 0 : a.kind === 'user' ? -1 : 1))

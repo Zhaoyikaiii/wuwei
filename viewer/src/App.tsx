@@ -133,7 +133,7 @@ function Workspace() {
   useEffect(() => setMarkTarget(undefined), [status?.root])
   const walk = useWalk(status?.root || ''), {group, groups, setScope, selectGroup} = walk
   const inboxRequest = useInboxNavigation()
-  const {mobile, fullView, switchView, view} = useMobileView(walk.root, inboxRequest)
+  const {mobile, mobilePending, fullView, switchView, view} = useMobileView(walk.root, inboxRequest)
   const {folder, query, kind, relation, connected, trail} = group.scope, center = trail.at(-1)?.path ?? null
   const [menu, setMenu] = useState<'filter' | 'notes' | null>(null), [groupAction, setGroupAction] = useState<GroupAction | null>(null)
   const hasFilter = !!(query || kind || relation || connected)
@@ -1404,7 +1404,7 @@ function Workspace() {
       close={drawer ? closeAssistant : undefined}
       inbox={inbox}
       onOpenSession={openInboxSession}
-      onOpenAgents={() => {setSelectedAgentKey(''); setMode('agents')}}
+      onOpenAgents={() => {setSelectedAgentKey(''); if (fullView) switchView(); setMode('agents')}}
     />
   )
 
@@ -1446,8 +1446,15 @@ function Workspace() {
       setMenu(null)
       setMode('workspace')
     },
-    manage: () => { setSelectedAgentKey(''); setMode('agents') },
+    manage: () => { setSelectedAgentKey(''); if (fullView) switchView(); setMode('agents') },
     launch: () => launchSession('agent'),
+  }
+  if (mobilePending && !welcome && !loadError) {
+    return (
+      <main className="mobile-shell mdeck-shell" aria-busy="true">
+        <div className="plot-message"><Spinner /></div>
+      </main>
+    )
   }
   if (mobile) {
     return (
@@ -1484,6 +1491,14 @@ function Workspace() {
           mode={mode}
           onSelectMode={(next: WorkspaceMode) => {
             if (mode === 'workflows' && next !== mode && !workflowGuard.canDiscard()) return
+            if (fullView && next === 'agents') {
+              setPhoneNavOpen(false)
+              setMenu(null)
+              setWorkspaceSession(undefined)
+              switchView()
+              setMode('agents')
+              return
+            }
             setPhoneNavOpen(fullView && next === 'agents')
             setMenu(null)
             setWorkspaceSession(undefined)
@@ -1586,7 +1601,7 @@ function Workspace() {
                     focusRequest={workflowFocusReq}
                     onOpenNote={addCard}
                     onDirtyChange={workflowGuard.onDirtyChange}
-                    close={() => setMode('agents')}
+                    close={() => { if (fullView) switchView(); setMode('agents') }}
                   />
                 </div>
               </section>

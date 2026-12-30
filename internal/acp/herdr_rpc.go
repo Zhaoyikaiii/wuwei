@@ -799,6 +799,20 @@ func (c *herdrRPC) sendKeys(ctx context.Context, terminal string, keys []string)
 	return c.call(ctx, "terminal.keys", map[string]any{"terminal": terminal, "keys": keys}, nil)
 }
 
+func (c *herdrRPC) pasteAndSend(ctx context.Context, terminal string, expected HerdrInstance, paths []string, text string) error {
+	pasteCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	st, err := c.attachTerminal(pasteCtx, terminal, 0, 0, 0, false)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	if !expected.matches(terminal, st.Terminal()) {
+		return errInboxChanged
+	}
+	return writeBracketedImagesAndText(pasteCtx, st.WriteData, paths, text)
+}
+
 func (c *herdrRPC) interruptTerminal(ctx context.Context, terminal string) error {
 	return c.call(ctx, "terminal.interrupt", map[string]any{"terminal": terminal}, nil)
 }

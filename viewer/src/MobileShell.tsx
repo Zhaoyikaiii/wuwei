@@ -38,31 +38,48 @@ import {
 } from './ui'
 
 const canvasKey = 'wuwei.mobile.canvas'
+const phoneLandscapeQuery = '(pointer: coarse) and (max-height: 500px) and (max-width: 960px)'
 export function useMobileView(root: string, inboxRequest: number) {
   const media = useMemo(() => matchMedia('(max-width: 640px)'), [])
-  const [narrow, setNarrow] = useState(media.matches)
-  useEffect(() => {
-    const resize = () => setNarrow(media.matches)
-    media.addEventListener('change', resize)
-    return () => media.removeEventListener('change', resize)
-  }, [media])
+  const landscape = useMemo(() => matchMedia(phoneLandscapeQuery), [])
+  const [narrowWidth, setNarrowWidth] = useState(media.matches)
+  const [phoneLandscape, setPhoneLandscape] = useState(landscape.matches)
   const view = inboxRequest ? 'inbox' : new URLSearchParams(location.search).get('view')
   const linked = view === 'mobile' || view === 'herdr' || view === 'inbox' || view === 'notes'
-  const [desktop, setDesktop] = useState(() => {
-    if (linked) return false
-    if (view === 'workspace' || view === 'canvas') return true
-    try { return sessionStorage.getItem(canvasKey) === '1' } catch { return false }
-  })
+  const explicitDesktop = !linked && (view === 'workspace' || view === 'canvas')
+  const [desktop, setDesktop] = useState(explicitDesktop)
+  useEffect(() => {
+    try { sessionStorage.removeItem(canvasKey) } catch { /* Ignore storage failures. */ }
+  }, [])
+  useEffect(() => {
+    const resize = () => {
+      const nextNarrow = media.matches
+      const nextLandscape = landscape.matches
+      setNarrowWidth(nextNarrow)
+      setPhoneLandscape(nextLandscape)
+      if ((nextNarrow || nextLandscape) && !explicitDesktop) setDesktop(false)
+    }
+    media.addEventListener('change', resize)
+    landscape.addEventListener('change', resize)
+    return () => {
+      media.removeEventListener('change', resize)
+      landscape.removeEventListener('change', resize)
+    }
+  }, [media, landscape, explicitDesktop])
   useEffect(() => { if (inboxRequest) setDesktop(false) }, [inboxRequest])
-  const available = !!root && (linked || (narrow && location.pathname !== '/personal' && view !== 'kanban'))
+  const narrow = narrowWidth || phoneLandscape
+  const mobileMode = linked || (narrow && location.pathname !== '/personal' && view !== 'kanban')
+  const available = !!root && mobileMode
   function switchView() {
-    setDesktop(!desktop)
-    try {
-      if (desktop) sessionStorage.removeItem(canvasKey)
-      else sessionStorage.setItem(canvasKey, '1')
-    } catch { /* Keep the choice until reload. */ }
+    setDesktop(value => !value)
   }
-  return {mobile: available && !desktop, fullView: available && desktop, switchView, view}
+  return {
+    mobile: available && !desktop,
+    mobilePending: !root && mobileMode && !desktop,
+    fullView: available && desktop,
+    switchView,
+    view,
+  }
 }
 
 // Feed explicit host permission states into the same transition log as blocked turns.
@@ -311,7 +328,7 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
           {tab === '会话' && !history && <IconButton className="mdeck-new mobile-new" icon={<Icon name="squarePen"/>}
             aria-haspopup="dialog" label={tr('新建会话')} onClick={() => startSession(machine)}/>}
           {tab !== '任务' && <IconButton icon={<Icon name="refresh" />} label={tr('刷新')} disabled={query.isFetching} onClick={refresh} />}
-          <IconButton className="mobile-workspace" icon={<Icon name="menu" />} label={tr('工作区')} onClick={() => projectSpace.enter(walk.group.id)} />
+          <IconButton className="mobile-workspace" icon={<Icon name="home" />} label={tr('工作区')} onClick={() => projectSpace.enter(walk.group.id)} />
         </div>
       </>}
     </header>

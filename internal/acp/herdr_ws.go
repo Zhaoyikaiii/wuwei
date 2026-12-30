@@ -22,6 +22,7 @@ type terminalClient interface {
 	killTerminal(context.Context, string) error
 	labelTerminal(context.Context, string, map[string]string) (herdrTermSnap, error)
 	sendTerminal(context.Context, string, string, bool) error
+	pasteAndSend(context.Context, string, HerdrInstance, []string, string) error
 	sendKeys(context.Context, string, []string) error
 	interruptTerminal(context.Context, string) error
 }
@@ -173,6 +174,33 @@ func (c *wsTerminal) send(ctx context.Context, address, text string, allowBlocke
 func (c *wsTerminal) sendTerminal(ctx context.Context, address, text string, allowBlocked bool) error {
 	_, err := c.send(ctx, address, text, allowBlocked)
 	return err
+}
+func (c *wsTerminal) pasteAndSend(ctx context.Context, address string, _ HerdrInstance, paths []string, text string) error {
+	pasteCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	params, err := c.params(address, map[string]any{"control": true, "cols": 0, "rows": 0, "history": 0})
+	if err != nil {
+		return err
+	}
+	id, chunks, stop, err := c.peer.openStream(pasteCtx, "herdr.attach", params)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	var initial HerdrFrame
+	select {
+	case <-pasteCtx.Done():
+		return pasteCtx.Err()
+	case raw, ok := <-chunks:
+		if !ok || json.Unmarshal(raw, &initial) != nil || !wsSize(initial) {
+			return errInboxChanged
+		}
+		if !initial.CanControl {
+			return errors.New("terminal not controllable")
+		}
+	}
+	writer := &wsInput{peer: c.peer, id: id}
+	return writeBracketedImagesAndText(pasteCtx, writer.WriteData, paths, text)
 }
 func (c *wsTerminal) sendKeys(ctx context.Context, address string, keys []string) error {
 	return c.do(ctx, "keys", address, map[string]any{"keys": keys}, nil)

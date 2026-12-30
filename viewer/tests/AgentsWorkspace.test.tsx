@@ -843,3 +843,93 @@ test('switching to 终端 immediately opens a shell without bottom composer, ign
   expect(document.querySelector('.si-compose textarea')?.getAttribute('placeholder')).toBe('给 Agent 发消息')
   expect(document.querySelector('.si-provider-icon')?.getAttribute('data-provider')).toBe('codex')
 })
+
+test('SessionInspector shows Queue vs Steer delivery state below dialogue and sends alt+m to steer agy immediately', async () => {
+  const now = Date.now()
+  let delivery: 'queued' | 'steered' = 'queued'
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.startsWith('/api/personal/execution')) {
+      return Response.json({
+        agent: {id: 'workspace/t1', machine: 'workspace', provider: 'agy', state: 'working'},
+        created_ms: 1000,
+        pid: 1234,
+        turn: 16,
+        observed_ms: now,
+        events: [],
+        tools: [],
+        messages: [
+          {at: now - 4000, role: 'user', text: '先跑测试'},
+          {at: now - 3000, role: 'assistant', text: '正在运行测试'},
+          {at: now - 1000, role: 'user', text: '顺便看下排布', delivery},
+        ],
+      })
+    }
+    if (url === '/api/agent/herdr/keys') {
+      const payload = JSON.parse(String(init?.body))
+      sentInputs.push(payload)
+      if (Array.isArray(payload.keys) && payload.keys[0] === 'alt+m') delivery = 'steered'
+      return Response.json({ok: true})
+    }
+    if (url.startsWith('/api/agent/capabilities')) return Response.json({agy: {servers: [], skills: []}})
+    return Response.json({ok: true})
+  })
+  const row = makeRow('workspace/t1', {status: 'working', terminal: {address: 'workspace/t1', machine: 'workspace', state: 'live', agent: 'agy', program: 'agy', pid: 1234, turn: 16}})
+  await renderWorkspace([row], agentKey('/vault', row))
+  await act(async () => { await new Promise(r => setTimeout(r, 30)) })
+
+  const strip = document.querySelector('.si-delivery-strip')
+  expect(strip?.getAttribute('data-delivery')).toBe('queued')
+  expect(strip?.textContent).toContain('排队中 · Queue')
+  expect(strip?.textContent).toContain('顺便看下排布')
+  const steerBtn = document.querySelector<HTMLButtonElement>('.si-delivery-action')!
+  expect(steerBtn.textContent).toContain('立即切入')
+
+  await act(async () => { steerBtn.click() })
+  await act(async () => { await new Promise(r => setTimeout(r, 40)) })
+
+  expect(sentInputs.some(entry => {
+    const keys = (entry as {keys?: unknown})?.keys
+    return Array.isArray(keys) && keys[0] === 'alt+m'
+  })).toBe(true)
+  const steeredStrip = document.querySelector('.si-delivery-strip')
+  expect(steeredStrip?.getAttribute('data-delivery')).toBe('steered')
+  expect(steeredStrip?.textContent).toContain('已切入 · Steer')
+  expect(document.querySelector('.si-delivery-action')).toBeNull()
+})
+
+test('SessionInspector terminal tab can open a separate shell terminal in the Agent project directory', async () => {
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.startsWith('/api/personal/execution')) {
+      return Response.json({
+        agent: {id: 'workspace/t1', machine: 'workspace', provider: 'agy', state: 'working'},
+        created_ms: 1000,
+        pid: 1234,
+        turn: 2,
+        observed_ms: Date.now(),
+        events: [],
+        tools: [],
+      })
+    }
+    if (url === '/api/agent/start') return Response.json({terminal: 't3', generation: 1})
+    if (url.startsWith('/api/agent/capabilities')) return Response.json({agy: {servers: [], skills: []}})
+    return Response.json({ok: true})
+  })
+  const row = makeRow('workspace/t1', {
+    status: 'working',
+    terminal: {address: 'workspace/t1', machine: 'workspace', state: 'live', agent: 'agy', program: 'agy', cwd: '/data/workspace/wuwei', pid: 1234, turn: 2},
+  })
+  await renderWorkspace([row], agentKey('/vault', row))
+  await act(async () => { await new Promise(r => setTimeout(r, 30)) })
+
+  // Open the right split terminal pane, then click 目录终端 to launch a shell in the same machine & directory.
+  const termBtn = [...document.querySelectorAll<HTMLButtonElement>('.si-composer-tools button')].find(b => b.textContent === '终端')!
+  await act(async () => { termBtn.click() })
+  const dirBtn = [...document.querySelectorAll<HTMLButtonElement>('.si-term-modes button')].find(b => b.textContent === '目录终端')!
+  await act(async () => { dirBtn.click() })
+  await act(async () => { await new Promise(r => setTimeout(r, 30)) })
+
+  expect(spawnTerminal).toHaveBeenCalledWith({machine: 'workspace', cwd: '/data/workspace/wuwei'})
+  expect(dirBtn.getAttribute('data-active')).toBe('true')
+})

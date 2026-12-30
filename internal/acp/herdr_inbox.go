@@ -70,7 +70,45 @@ type HerdrInboxInput struct {
 // A nil call means the terminal belongs to this host.
 type InboxFileCall func(any) (json.RawMessage, error)
 
-func (m *Manager) SendInboxImages(ctx context.Context, address string, expected HerdrInboxInput, text string, attach func(InboxFileCall) (string, error)) error {
+func bracketedPasteBytes(s string) []byte {
+	clean := strings.ReplaceAll(s, "\x1b[201~", "")
+	return []byte("\x1b[200~" + clean + "\x1b[201~")
+}
+
+func writeBracketedImagesAndText(ctx context.Context, write func([]byte) error, paths []string, text string) error {
+	pause := func(d time.Duration) error {
+		t := time.NewTimer(d)
+		defer t.Stop()
+		select {
+		case <-t.C:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	for _, p := range paths {
+		if err := write(bracketedPasteBytes(p)); err != nil {
+			return err
+		}
+		if err := pause(220 * time.Millisecond); err != nil {
+			return err
+		}
+	}
+	if strings.TrimSpace(text) != "" {
+		if err := write(bracketedPasteBytes(text)); err != nil {
+			return err
+		}
+		if err := pause(200 * time.Millisecond); err != nil {
+			return err
+		}
+	}
+	if err := write([]byte("\r")); err != nil {
+		return err
+	}
+	return pause(80 * time.Millisecond)
+}
+
+func (m *Manager) SendInboxImages(ctx context.Context, address string, expected HerdrInboxInput, text string, attach func(InboxFileCall) ([]string, error)) error {
 	if attach == nil || strings.ContainsRune(text, 0) {
 		return errInboxChanged
 	}
@@ -86,8 +124,11 @@ func (m *Manager) SendInboxImages(ctx context.Context, address string, expected 
 		call = func(op any) (json.RawMessage, error) { return remote.peer.call(ctx, "host.files", op) }
 	}
 	paths, err := attach(call)
-	if err != nil {
-		return err
+	if err != nil || len(paths) == 0 {
+		if err != nil {
+			return err
+		}
+		return errors.New("缺少图片路径")
 	}
 	// Uploading may take several seconds. Check the connection, process,
 	// prompt and turn again before sending any input.
@@ -103,7 +144,16 @@ func (m *Manager) SendInboxImages(ctx context.Context, address string, expected 
 	if !expected.canAttach(snapshot) {
 		return errInboxChanged
 	}
-	return next.sendTerminal(ctx, address, text+"\n\n请用图片查看工具读取本条消息的附件，若无法读取请明确告知。图片路径 "+paths, false)
+	if err := next.pasteAndSend(ctx, address, expected.HerdrInstance, paths, text); err == nil {
+		return nil
+	} else if errors.Is(err, errInboxChanged) {
+		return err
+	}
+	joined := strings.Join(paths, " ")
+	if strings.TrimSpace(text) == "" {
+		return next.sendTerminal(ctx, address, joined, false)
+	}
+	return next.sendTerminal(ctx, address, text+"\n"+joined, false)
 }
 
 func (expected HerdrInboxInput) canAttach(t herdrTermSnap) bool {
@@ -150,7 +200,7 @@ func (m *Manager) SendInboxInput(ctx context.Context, address string, expected H
 	if text != "" || state != expected.Status {
 		return errInboxChanged
 	}
-	if len(keys) == 1 && (keys[0] == "enter" || keys[0] == "esc" || keys[0] == "ctrl+c") {
+	if len(keys) == 1 && (keys[0] == "enter" || keys[0] == "esc" || keys[0] == "ctrl+c" || keys[0] == "alt+m") {
 		return c.sendKeys(ctx, address, keys)
 	}
 	if len(keys) == 2 && (keys[0] == "y" || keys[0] == "n") && keys[1] == "enter" && samePrompt &&
