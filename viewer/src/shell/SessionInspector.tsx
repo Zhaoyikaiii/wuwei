@@ -134,6 +134,7 @@ export function SessionInspector({
   )
   const [comparePeerKey, setComparePeerKey] = useState<string>()
   const [tracesCollapsed, setTracesCollapsed] = useState(false)
+  const [deliveryOpen, setDeliveryOpen] = useState(false)
   const [termMode, setTermMode] = useState<'agent' | 'shell'>(() => companionShells.has(sessionKey) ? 'shell' : 'agent')
   const [companionShell, setCompanionShell] = useState<HerdrTerminal | undefined>(() => companionShells.get(sessionKey))
   const [spawningShell, setSpawningShell] = useState(false)
@@ -299,6 +300,15 @@ export function SessionInspector({
     [sent, parts, data?.replies, data?.messages, statusSummaries],
   )
   const fileChanges = useMemo(() => extractSessionChanges(data?.tools, t.cwd), [data?.tools, t.cwd])
+  const lastUserAt = useMemo(() => {
+    let latestAt = 0
+    for (const item of timeline) if (item.kind === 'user' && item.at > latestAt) latestAt = item.at
+    return latestAt
+  }, [timeline])
+  const inlineChanges = useMemo(
+    () => (lastUserAt ? fileChanges.filter(f => !f.at || f.at >= lastUserAt) : fileChanges),
+    [fileChanges, lastUserAt],
+  )
   const sessionPlan = useMemo(() => extractSessionPlan(data?.tools), [data?.tools])
   const activeTurnStartMs = useMemo(() => {
     const activeTurn = data?.turn ?? t.turn
@@ -346,7 +356,7 @@ export function SessionInspector({
       ? {
           id: `desktop-${Date.now()}-${sent.length}`,
           at: Date.now(),
-          text: action.images?.length ? action.text + '\n' + tr('附图 {0} 张', action.images.length) : action.text,
+          text: action.text.trim() ? action.text : (action.images?.length ? tr('附图 {0} 张', action.images.length) : ''),
           images: action.images?.length ? [...action.images] : undefined,
           pending: true,
           sentWhileWorking: working,
@@ -476,8 +486,10 @@ export function SessionInspector({
     : []
   const queuedUsers = activeDeliveryUsers.filter(item => item.delivery === 'queued')
   const steeredUsers = activeDeliveryUsers.filter(item => item.delivery === 'steered')
+  const deliveryList = queuedUsers.length > 0 ? queuedUsers : steeredUsers
+  const showDeliveryList = deliveryOpen && deliveryList.length > 0
   const canImmediateSteer = cliProvider === 'agy' && queuedUsers.length > 0 && live && !ended && !offline && !permission && !workflow?.approval
-  const deliveryPreview = (queuedUsers.at(-1) ?? steeredUsers.at(-1))?.text.replace(/\s+/g, ' ').trim() || ''
+  const deliveryPreview = deliveryList.at(-1)?.text.replace(/\s+/g, ' ').trim() || ''
 
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (canImmediateSteer && event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'm') {
@@ -676,7 +688,7 @@ export function SessionInspector({
                   ? <div className="si-user">{item.text}<ChatImageGallery images={item.images}/></div>
                   : <div className="si-assistant"><ConsoleMarkdown text={item.text} vaultRoot={board.walk.root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote}/></div>}
               </article>)}
-            {fileChanges.length > 0 && <SessionChanges mode="inline" changes={fileChanges}
+            {inlineChanges.length > 0 && <SessionChanges mode="inline" changes={inlineChanges}
               vaultRoot={board.walk.root} cwd={t.cwd} zedTarget={zed.target} projectHref={projectZedHref}
               onOpenNote={openVaultNote} onOpenSplit={() => setSplitTab('changes')}/>}
             {fallbackMessage && !hasDialogue && <div className="si-topic-note">
@@ -706,17 +718,43 @@ export function SessionInspector({
           {!offline && receipt?.error && <span role="alert">{receipt.text}</span>}
           {live && !ended && isAgentSession && !shellOnlyCenter && working && !permission && !workflow?.approval && (
             queuedUsers.length > 0 ? <div className="si-delivery-strip" data-delivery="queued" role="status">
-              <span className="si-delivery-label ui-meta">
-                {queuedUsers.length > 1 ? tr('排队中 ({0})', queuedUsers.length) : tr('排队中')} · Queue
-              </span>
-              <span className="si-delivery-text" title={deliveryPreview}>{deliveryPreview}</span>
-              {canImmediateSteer && <button type="button" className="si-delivery-action ui-meta" disabled={sending || !snapshot}
-                onClick={() => void send({keys: ['alt+m']})} title={tr('立即切入当前轮 (Alt+M)')}>
-                {tr('立即切入')} · Alt+M
-              </button>}
+              <div className="si-delivery-head">
+                <button type="button" className="si-delivery-toggle" aria-expanded={showDeliveryList}
+                  onClick={() => setDeliveryOpen(v => !v)}>
+                  <span className="si-delivery-label ui-meta">
+                    {queuedUsers.length > 1 ? tr('排队中 ({0})', queuedUsers.length) : tr('排队中')} · Queue
+                  </span>
+                  {!showDeliveryList && <span className="si-delivery-text" title={deliveryPreview}>{deliveryPreview}</span>}
+                  <span className="si-delivery-caret ui-meta" aria-hidden="true">{showDeliveryList ? '▾' : '▸'}</span>
+                </button>
+                {canImmediateSteer && <button type="button" className="si-delivery-action ui-meta" disabled={sending || !snapshot}
+                  onClick={() => void send({keys: ['alt+m']})} title={tr('立即切入当前轮 (Alt+M)')}>
+                  {tr('立即切入')} · Alt+M
+                </button>}
+              </div>
+              {showDeliveryList && <ol className="si-delivery-list">
+                {queuedUsers.map((item, idx) => <li key={item.id} className="si-delivery-item">
+                  <span className="si-delivery-item-meta ui-meta">#{idx + 1} · {activityTime(item.at).slice(0, 5)}</span>
+                  <div className="si-delivery-item-text">{item.text}</div>
+                  {item.images?.length ? <ChatImageGallery images={item.images}/> : null}
+                </li>)}
+              </ol>}
             </div> : steeredUsers.length > 0 ? <div className="si-delivery-strip" data-delivery="steered" role="status">
-              <span className="si-delivery-label ui-meta">{tr('已切入')} · Steer</span>
-              <span className="si-delivery-text" title={deliveryPreview}>{deliveryPreview}</span>
+              <div className="si-delivery-head">
+                <button type="button" className="si-delivery-toggle" aria-expanded={showDeliveryList}
+                  onClick={() => setDeliveryOpen(v => !v)}>
+                  <span className="si-delivery-label ui-meta">{tr('已切入')} · Steer</span>
+                  {!showDeliveryList && <span className="si-delivery-text" title={deliveryPreview}>{deliveryPreview}</span>}
+                  <span className="si-delivery-caret ui-meta" aria-hidden="true">{showDeliveryList ? '▾' : '▸'}</span>
+                </button>
+              </div>
+              {showDeliveryList && <ol className="si-delivery-list">
+                {steeredUsers.map((item, idx) => <li key={item.id} className="si-delivery-item">
+                  <span className="si-delivery-item-meta ui-meta">#{idx + 1} · {activityTime(item.at).slice(0, 5)}</span>
+                  <div className="si-delivery-item-text">{item.text}</div>
+                  {item.images?.length ? <ChatImageGallery images={item.images}/> : null}
+                </li>)}
+              </ol>}
             </div> : input.trim().length > 0 ? <div className="si-delivery-strip" data-delivery="hint" role="status">
               <span className="si-delivery-label ui-meta">
                 {cliProvider === 'codex' ? tr('运行中 · 发送后将切入当前轮 (Steer)') : tr('运行中 · 发送后将进入队列 (Queue)')}
@@ -1007,16 +1045,24 @@ const styles = `
 .si-delivery-tag { font:500 var(--aui-text-xs)/1.3 var(--font-mono); font-variant-numeric:tabular-nums; color:var(--aui-muted) }
 .si-delivery-tag[data-delivery=queued] { color:var(--ui-al-amber-ink) }
 .si-delivery-tag[data-delivery=steered] { color:var(--wuwei-accent) }
-.si-delivery-strip { display:flex; align-items:center; gap:8px; min-width:0; padding:4px 0 4px 10px; border-inline-start:2px solid var(--ui-si-rail); font-size:var(--aui-text-xs); color:var(--aui-muted) }
+.si-delivery-strip { display:flex; flex-direction:column; gap:6px; min-width:0; padding:4px 0 4px 10px; border-inline-start:2px solid var(--ui-si-rail); font-size:var(--aui-text-xs); color:var(--aui-muted) }
 .si-delivery-strip[data-delivery=queued] { border-inline-start-color:var(--ui-al-amber-ink) }
 .si-delivery-strip[data-delivery=steered] { border-inline-start-color:var(--wuwei-accent) }
+.si-delivery-head { display:flex; align-items:center; gap:8px; min-width:0 }
+.si-delivery-toggle { display:flex; align-items:center; gap:8px; flex:1; min-width:0; padding:2px 4px 2px 0; border-radius:var(--aui-radius-sm); text-align:left; color:inherit }
+.si-delivery-toggle:hover { background:var(--aui-row-hover) }
 .si-delivery-label { flex:none; font-weight:500; white-space:nowrap }
 .si-delivery-strip[data-delivery=queued] .si-delivery-label { color:var(--ui-al-amber-ink) }
 .si-delivery-strip[data-delivery=steered] .si-delivery-label { color:var(--wuwei-accent) }
 .si-delivery-text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--aui-ink) }
+.si-delivery-caret { flex:none; margin-inline-start:auto; color:var(--aui-muted) }
 .si-delivery-action { flex:none; height:24px; padding:0 8px; border-radius:var(--aui-radius-sm); background:var(--aui-control); color:var(--aui-ink); white-space:nowrap }
 .si-delivery-action:enabled:hover { background:var(--aui-row-hover) }
 .si-delivery-action:disabled { opacity:.45; cursor:default }
+.si-delivery-list { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:6px; max-height:140px; overflow:auto; overscroll-behavior:contain }
+.si-delivery-item { display:flex; flex-direction:column; gap:2px; min-width:0 }
+.si-delivery-item-meta { color:var(--aui-muted) }
+.si-delivery-item-text { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5; color:var(--aui-ink); user-select:text }
 .si-topic-note { display:flex; flex-direction:column; gap:4px; padding-inline-start:12px; border-inline-start:2px solid var(--ui-si-rail); color:var(--aui-muted); font-size:var(--aui-text-sm) }
 .si-topic-label { font-size:var(--aui-text-xs); font-weight:500; color:var(--aui-muted) }
 .si-log :is(h1,h2,h3,h4,h5,h6,b,strong) { font-size:var(--aui-text-base); font-weight:600 }

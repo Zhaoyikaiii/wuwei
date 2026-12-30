@@ -457,6 +457,12 @@ func TestReconcileRecordedInputsQueueAndSteer(t *testing.T) {
 	if got := idle[len(idle)-1]; got.Delivery != "" {
 		t.Fatalf("expected no delivery tag when idle, got %+v", got)
 	}
+	// Legacy recorded image suffix deduplicates against native transcript text.
+	photoRec := []recordedInput{{At: 4100, Text: "顺便检查布局\n附图 1 张", SentTurn: 1, SentBusy: true}}
+	deduped := reconcileRecordedInputs(withTranscript, photoRec, created, true)
+	if len(deduped) != len(withTranscript) {
+		t.Fatalf("expected image suffix input to deduplicate, got %+v", deduped)
+	}
 }
 
 func TestToolCacheHoldsLastVerifiedAcrossTransientUnidentified(t *testing.T) {

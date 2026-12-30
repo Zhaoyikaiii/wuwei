@@ -882,6 +882,11 @@ test('SessionInspector shows Queue vs Steer delivery state below dialogue and se
   expect(strip?.getAttribute('data-delivery')).toBe('queued')
   expect(strip?.textContent).toContain('排队中 · Queue')
   expect(strip?.textContent).toContain('顺便看下排布')
+  const toggleBtn = document.querySelector<HTMLButtonElement>('.si-delivery-toggle')!
+  expect(toggleBtn.getAttribute('aria-expanded')).toBe('false')
+  await act(async () => { toggleBtn.click() })
+  expect(toggleBtn.getAttribute('aria-expanded')).toBe('true')
+  expect(document.querySelector('.si-delivery-list')?.textContent).toContain('顺便看下排布')
   const steerBtn = document.querySelector<HTMLButtonElement>('.si-delivery-action')!
   expect(steerBtn.textContent).toContain('立即切入')
 

@@ -133,13 +133,8 @@ func (h *libraryHost) sessionImages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	note := strings.TrimSpace(req.Text)
-	if len(images) > 0 {
-		label := fmt.Sprintf("附图 %d 张", len(images))
-		if note != "" {
-			note += "\n" + label
-		} else {
-			note = label
-		}
+	if note == "" && len(images) > 0 {
+		note = fmt.Sprintf("附图 %d 张", len(images))
 	}
 	h.recordedInputs.record(req.Terminal, req.Instance.PID, req.Instance.CreatedMS, note, req.Instance.Turn, req.Instance.Status)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

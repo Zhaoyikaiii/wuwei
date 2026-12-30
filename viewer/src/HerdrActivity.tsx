@@ -283,11 +283,13 @@ export function buildTimeline(
       summary: reply.summary ?? true,
     })
   }
+  const lastAssistantAt = messages.reduce((maxAt, m) => m.kind === 'assistant' && m.at > maxAt ? m.at : maxAt, 0)
+  const normUser = (text: string) => text.trim().replace(/\n(?:附图 \d+ 张|\d+ images? attached)$/, '').trim()
   for (const item of sent) {
-    const trimmed = item.text.trim()
+    const trimmed = normUser(item.text)
     if (!trimmed) continue
     const matched = messages.find(
-      (m): m is Extract<TimelineItem, {kind: 'user'}> => m.kind === 'user' && m.text.trim() === trimmed &&
+      (m): m is Extract<TimelineItem, {kind: 'user'}> => m.kind === 'user' && normUser(m.text) === trimmed &&
         (Math.abs(m.at - item.at) <= 180_000 || m.at >= item.at - 15_000),
     )
     if (matched) {
@@ -301,7 +303,7 @@ export function buildTimeline(
       text: item.text,
       images: item.images,
       pending: item.pending,
-      delivery: !item.pending && item.sentWhileWorking ? 'queued' : undefined,
+      delivery: !item.pending && item.sentWhileWorking && item.at >= lastAssistantAt ? 'queued' : undefined,
     })
   }
   messages.sort((a, b) => a.at - b.at || (a.kind === b.kind ? 0 : a.kind === 'user' ? -1 : 1))

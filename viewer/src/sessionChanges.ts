@@ -11,6 +11,7 @@ export interface SessionFileChange {
   added: number
   removed: number
   edits: number
+  at: number
   lines: DiffLine[]
 }
 
@@ -102,7 +103,7 @@ export function extractSessionChanges(tools?: PersonalToolCall[], cwd?: string):
   if (!tools?.length) return []
   const byPath = new Map<string, SessionFileChange>()
 
-  function record(rawPath: string, diff: {lines: DiffLine[]; added: number; removed: number}) {
+  function record(rawPath: string, diff: {lines: DiffLine[]; added: number; removed: number}, at: number) {
     const path = unquote(rawPath).trim()
     if (!path) return
     const key = path.replaceAll('\\', '/')
@@ -112,6 +113,7 @@ export function extractSessionChanges(tools?: PersonalToolCall[], cwd?: string):
       existing.added += diff.added
       existing.removed += diff.removed
       existing.edits += 1
+      if (at > existing.at) existing.at = at
       if (existing.lines.length < 80 && clipped.length) {
         if (existing.lines.length) existing.lines.push({kind: 'hunk', text: '···'})
         existing.lines.push(...clipped.slice(0, 80 - existing.lines.length))
@@ -123,6 +125,7 @@ export function extractSessionChanges(tools?: PersonalToolCall[], cwd?: string):
         added: diff.added,
         removed: diff.removed,
         edits: 1,
+        at,
         lines: clipped,
       })
     }
@@ -130,18 +133,19 @@ export function extractSessionChanges(tools?: PersonalToolCall[], cwd?: string):
 
   for (const tool of tools) {
     if (!EDIT_TOOL.test(tool.name || '')) continue
+    const at = tool.completed_ms || tool.started_ms || 0
     const args = parseArgs(tool.args)
     if (!args) {
       if (tool.name === 'apply_patch' && tool.args) {
         for (const item of parsePatch(unquote(tool.args))) {
-          record(item.path, item)
+          record(item.path, item, at)
         }
       }
       continue
     }
     if (typeof args.patch === 'string') {
       for (const item of parsePatch(unquote(args.patch))) {
-        record(item.path, item)
+        record(item.path, item, at)
       }
       continue
     }
@@ -153,7 +157,7 @@ export function extractSessionChanges(tools?: PersonalToolCall[], cwd?: string):
         const pair = entry as Record<string, unknown>
         const before = typeof pair.Target === 'string' ? unquote(pair.Target) : ''
         const after = typeof pair.Replacement === 'string' ? unquote(pair.Replacement) : ''
-        record(rawPath, buildLineDiff(before, after))
+        record(rawPath, buildLineDiff(before, after), at)
       }
       continue
     }
@@ -163,7 +167,7 @@ export function extractSessionChanges(tools?: PersonalToolCall[], cwd?: string):
         const pair = entry as Record<string, unknown>
         const before = typeof pair.old_string === 'string' ? unquote(pair.old_string) : ''
         const after = typeof pair.new_string === 'string' ? unquote(pair.new_string) : ''
-        record(rawPath, buildLineDiff(before, after))
+        record(rawPath, buildLineDiff(before, after), at)
       }
       continue
     }
@@ -176,9 +180,9 @@ export function extractSessionChanges(tools?: PersonalToolCall[], cwd?: string):
       : typeof args.Content === 'string' ? unquote(args.Content)
       : typeof args.content === 'string' ? unquote(args.content) : ''
     if (before || after) {
-      record(rawPath, buildLineDiff(before, after))
+      record(rawPath, buildLineDiff(before, after), at)
     } else {
-      record(rawPath, {lines: [], added: 0, removed: 0})
+      record(rawPath, {lines: [], added: 0, removed: 0}, at)
     }
   }
   return [...byPath.values()]

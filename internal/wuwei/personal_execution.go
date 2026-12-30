@@ -406,6 +406,12 @@ func (s *sessionInputStore) list(address string, pid int, created uint64) []reco
 	return out
 }
 
+var trailingImageSuffix = regexp.MustCompile(`\n(?:附图 \d+ 张|\d+ images? attached)$`)
+
+func normalizeUserInput(text string) string {
+	return strings.TrimSpace(trailingImageSuffix.ReplaceAllString(strings.TrimSpace(text), ""))
+}
+
 // Reconcile Wuwei-submitted inputs against confirmed CLI transcript messages.
 // Inputs sent while the session was busy stay "queued" until the CLI consumes
 // them into its transcript (at which point they transition to "steered" while
@@ -424,12 +430,13 @@ func reconcileRecordedInputs(confirmed []executionMessage, recorded []recordedIn
 			continue
 		}
 		text := clipPersonal(redactDialogueSecrets(strings.TrimSpace(rec.Text)), 4096)
-		if text == "" || text == "•••" {
+		normRec := normalizeUserInput(text)
+		if normRec == "" || normRec == "•••" {
 			continue
 		}
 		idx := -1
 		for i := range merged {
-			if merged[i].Role == "user" && strings.TrimSpace(merged[i].Text) == text &&
+			if merged[i].Role == "user" && normalizeUserInput(merged[i].Text) == normRec &&
 				max(merged[i].At, rec.At)-min(merged[i].At, rec.At) < 180_000 {
 				idx = i
 				break

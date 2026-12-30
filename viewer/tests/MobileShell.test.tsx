@@ -1978,3 +1978,34 @@ test('mobile shell and session render grouped directory and 4-tab OpenPencil vie
   await click('.mdeck-term-cmd button[type=submit]')
   expect(sent).toContainEqual(expect.objectContaining({text: 'git status'}))
 })
+
+test('mobile dialogue hides stale opening detail and older-turn file diffs below the latest messages', async () => {
+  items[1].terminal.status = 'working'
+  execution.agent.state = 'working'
+  execution.detail = '重构 pencil ade-project 设计方案'
+  execution.messages = [
+    {at: 2000, role: 'user', text: '先改后端'},
+    {at: 2500, role: 'assistant', text: '后端已改完'},
+    {at: 4000, role: 'user', text: '你可以推送github'},
+    {at: 4500, role: 'assistant', text: '已推送到 GitHub'},
+  ]
+  execution.tools = [{
+    call_id: 'old-edit',
+    name: 'edit_file',
+    state: 'completed',
+    started_ms: 2100,
+    completed_ms: 2200,
+    args: JSON.stringify({Path: '/work/old.ts', Target: 'a\n', Replacement: 'b\n'}),
+  }]
+  await render()
+  await click('.mobile-row', 'Review release')
+  await tick()
+
+  // Stale session title must not appear as the last message below real dialogue.
+  expect(el('.mobile-step')).toBeNull()
+  // Older-turn edits stay in the 变更 tab instead of sitting below a newer conversation turn.
+  expect(el('.si-changes')).toBeNull()
+  const threadMsgs = [...document.querySelectorAll('.mobile-message')]
+  expect(threadMsgs.at(-1)?.textContent).toContain('已推送到 GitHub')
+  expect(buttons('.mdeck-bottom-tabs button').map(b => b.textContent)).toContain('变更1')
+})

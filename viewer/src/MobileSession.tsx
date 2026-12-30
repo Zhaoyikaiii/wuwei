@@ -55,20 +55,35 @@ export function useKeyboardViewport<T extends HTMLElement = HTMLTextAreaElement>
     const viewport = window.visualViewport
     const dialog = input.current?.closest('dialog')
     if (!viewport || !dialog) return
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false
     function fit() {
       if (!viewport || !dialog) return
       const fitViewport = viewport.scale === 1 && viewport.height > 0
-      dialog.style.setProperty('--vv-height', fitViewport ? viewport.height + 'px' : '')
+      const height = fitViewport ? Math.min(viewport.height, window.innerHeight || viewport.height) : 0
+      dialog.style.setProperty('--vv-height', fitViewport ? height + 'px' : '')
       dialog.style.setProperty('--vv-top', fitViewport ? viewport.offsetTop + 'px' : '')
+      const active = document.activeElement
+      const typing = !!active && dialog.contains(active) &&
+        (active.tagName === 'TEXTAREA' || active.tagName === 'INPUT') &&
+        !!active.closest('.mobile-compose')
+      const shrunk = window.innerHeight - viewport.height > 110
+      const keyboard = fitViewport && typing && (shrunk || (coarse && height < 580))
+      if (keyboard) dialog.dataset.keyboard = 'true'
+      else delete dialog.dataset.keyboard
     }
     fit()
     viewport.addEventListener('resize', fit)
     viewport.addEventListener('scroll', fit)
+    dialog.addEventListener('focusin', fit)
+    dialog.addEventListener('focusout', fit)
     return () => {
       viewport.removeEventListener('resize', fit)
       viewport.removeEventListener('scroll', fit)
+      dialog.removeEventListener('focusin', fit)
+      dialog.removeEventListener('focusout', fit)
       dialog.style.removeProperty('--vv-height')
       dialog.style.removeProperty('--vv-top')
+      delete dialog.dataset.keyboard
     }
   }, [])
   return input
@@ -77,6 +92,7 @@ export function useKeyboardViewport<T extends HTMLElement = HTMLTextAreaElement>
 export function MobileSession({origin, session, workspace, space, agents, onSelectRow, selected, current, title, target, machine, group, inbox, connected, refresh, close, startInTerminal}: Props) {
   const {root} = useDesk()
   const [details, setDetails] = useState(false)
+  const [deliveryOpen, setDeliveryOpen] = useState(false)
   const [handoffOpen, setHandoffOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<'chat' | 'approvals' | 'changes' | 'terminal'>(startInTerminal === true ? 'terminal' : 'chat')
   const [changeIndex, setChangeIndex] = useState(0)
@@ -142,7 +158,10 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   }, [events, tools, replies, serverMessages, prompt, active, provider])
   // Inbox messages can be the session's opening prompt, even hours later.
   const step = preview?.detail || (waiting ? message : '')
-  const detail = !bareStatus(step) && step !== prompt && !replies?.some(r => r.text.trim() === step?.trim()) &&
+  const sameAsTitle = !!step && [title, t.title, t.name].some(v => v && v.trim() === step.trim())
+  const detail = !bareStatus(step) && step !== prompt && !sameAsTitle &&
+    !replies?.some(r => r.text.trim() === step?.trim()) &&
+    !(serverMessages ?? []).some(m => m.text.trim() === step?.trim()) &&
     !events?.some(e => e.title === step) ? step : ''
   const toolsIssue = toolsNotice(preview?.tools_issue)
   const notice = changed ? tr('终端已变化，请刷新后重试') : inbox.query.isError || query.isError ? tr('刷新失败，以下为上次结果')
@@ -156,7 +175,16 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   const locked = !available || ended || !!refreshing || delivery?.state === 'sending'
   const inputLocked = locked || unverified
   const messages = useMemo(() => buildTimeline(sent, parts, replies, serverMessages), [sent, parts, replies, serverMessages])
+  const lastUserAt = useMemo(() => {
+    let latestAt = 0
+    for (const item of messages) if (item.kind === 'user' && item.at > latestAt) latestAt = item.at
+    return latestAt
+  }, [messages])
   const fileChanges = useMemo(() => extractSessionChanges(tools, t.cwd), [tools, t.cwd])
+  const inlineChanges = useMemo(
+    () => (lastUserAt ? fileChanges.filter(f => !f.at || f.at >= lastUserAt) : fileChanges),
+    [fileChanges, lastUserAt],
+  )
   const totalAdded = useMemo(() => fileChanges.reduce((sum, f) => sum + f.added, 0), [fileChanges])
   const totalRemoved = useMemo(() => fileChanges.reduce((sum, f) => sum + f.removed, 0), [fileChanges])
   const sessionPlan = useMemo(() => extractSessionPlan(tools), [tools])
@@ -214,7 +242,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
     }
     sending.current = true
     const item = 'text' in action ? {
-      text: action.images?.length ? action.text + '\n' + tr('附图 {0} 张', action.images.length) : action.text,
+      text: action.text.trim() ? action.text : (action.images?.length ? tr('附图 {0} 张', action.images.length) : ''),
       images: action.images?.length ? [...action.images] : undefined,
       id: 'mobile-' + sent.length, at: Date.now(), pending: true, sentWhileWorking: working,
     } : undefined
@@ -307,9 +335,11 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
     : []
   const queuedUsers = activeDeliveryUsers.filter(item => item.delivery === 'queued')
   const steeredUsers = activeDeliveryUsers.filter(item => item.delivery === 'steered')
+  const deliveryList = queuedUsers.length > 0 ? queuedUsers : steeredUsers
+  const showDeliveryList = deliveryOpen && deliveryList.length > 0
   const providerName = (provider || t.agent || t.program || '').toLowerCase()
   const canImmediateSteer = providerName.includes('agy') && queuedUsers.length > 0 && available && !ended && !permission
-  const deliveryPreview = (queuedUsers.at(-1) ?? steeredUsers.at(-1))?.text.replace(/\s+/g, ' ').trim() || ''
+  const deliveryPreview = deliveryList.at(-1)?.text.replace(/\s+/g, ' ').trim() || ''
   const retry = delivery?.state === 'error' && !delivery.key
   const retryKeys = delivery?.state === 'error' && delivery.key?.context === keyContext && delivery.key.keys
   return <Modal title={tr('会话详情')} close={close} className="mobile-detail mobile-session">
@@ -489,12 +519,12 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
                 <ConsoleMarkdown text={message.text} vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote} />
                 {message.kind === 'user' && <ChatImageGallery images={message.images} />}
               </div>)}
-            {fileChanges.length > 0 && <SessionChanges mode="inline" changes={fileChanges}
+            {inlineChanges.length > 0 && <SessionChanges mode="inline" changes={inlineChanges}
               vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} projectHref={projectZedHref}
               onOpenNote={openVaultNote} onOpenSplit={() => setActiveTab('changes')}/>}
             {toolsIssue && <p>{toolsIssue}</p>}
             {!messages.length && !detail && !prompt && !notice && !toolsIssue && <p>{tr('暂无执行记录，切换到「终端」查看实时输出。')}</p>}
-            {detail && !changed && <div className="mobile-step"><ConsoleMarkdown text={detail} vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote} /></div>}
+            {detail && !changed && (!serverMessages?.length || waiting) && <div className="mobile-step"><ConsoleMarkdown text={detail} vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote} /></div>}
             {notice && <p role="status">{notice}</p>}
           </div>
         </div>}
@@ -524,17 +554,43 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
         </div>
         {activeTab === 'chat' && working && available && !ended && !permission && (
           queuedUsers.length > 0 ? <div className="mdeck-delivery-strip" data-delivery="queued" role="status">
-            <span className="mdeck-delivery-label ui-meta">
-              {queuedUsers.length > 1 ? tr('排队中 ({0})', queuedUsers.length) : tr('排队中')} · Queue
-            </span>
-            <span className="mdeck-delivery-text">{deliveryPreview}</span>
-            {canImmediateSteer && <button type="button" className="mdeck-delivery-action ui-meta" disabled={locked}
-              onClick={() => void send({keys: ['alt+m']})}>
-              {tr('立即切入')}
-            </button>}
+            <div className="mdeck-delivery-head">
+              <button type="button" className="mdeck-delivery-toggle" aria-expanded={showDeliveryList}
+                onClick={() => setDeliveryOpen(v => !v)}>
+                <span className="mdeck-delivery-label ui-meta">
+                  {queuedUsers.length > 1 ? tr('排队中 ({0})', queuedUsers.length) : tr('排队中')} · Queue
+                </span>
+                {!showDeliveryList && <span className="mdeck-delivery-text">{deliveryPreview}</span>}
+                <span className="mdeck-delivery-caret ui-meta" aria-hidden="true">{showDeliveryList ? '▾' : '▸'}</span>
+              </button>
+              {canImmediateSteer && <button type="button" className="mdeck-delivery-action ui-meta" disabled={locked}
+                onClick={() => void send({keys: ['alt+m']})}>
+                {tr('立即切入')}
+              </button>}
+            </div>
+            {showDeliveryList && <ol className="mdeck-delivery-list">
+              {queuedUsers.map((item, idx) => <li key={item.id} className="mdeck-delivery-item">
+                <span className="mdeck-delivery-item-meta ui-meta">#{idx + 1} · {activityTime(item.at).slice(0, 5)}</span>
+                <div className="mdeck-delivery-item-text">{item.text}</div>
+                {item.images?.length ? <ChatImageGallery images={item.images}/> : null}
+              </li>)}
+            </ol>}
           </div> : steeredUsers.length > 0 ? <div className="mdeck-delivery-strip" data-delivery="steered" role="status">
-            <span className="mdeck-delivery-label ui-meta">{tr('已切入')} · Steer</span>
-            <span className="mdeck-delivery-text">{deliveryPreview}</span>
+            <div className="mdeck-delivery-head">
+              <button type="button" className="mdeck-delivery-toggle" aria-expanded={showDeliveryList}
+                onClick={() => setDeliveryOpen(v => !v)}>
+                <span className="mdeck-delivery-label ui-meta">{tr('已切入')} · Steer</span>
+                {!showDeliveryList && <span className="mdeck-delivery-text">{deliveryPreview}</span>}
+                <span className="mdeck-delivery-caret ui-meta" aria-hidden="true">{showDeliveryList ? '▾' : '▸'}</span>
+              </button>
+            </div>
+            {showDeliveryList && <ol className="mdeck-delivery-list">
+              {steeredUsers.map((item, idx) => <li key={item.id} className="mdeck-delivery-item">
+                <span className="mdeck-delivery-item-meta ui-meta">#{idx + 1} · {activityTime(item.at).slice(0, 5)}</span>
+                <div className="mdeck-delivery-item-text">{item.text}</div>
+                {item.images?.length ? <ChatImageGallery images={item.images}/> : null}
+              </li>)}
+            </ol>}
           </div> : text.trim().length > 0 ? <div className="mdeck-delivery-strip" data-delivery="hint" role="status">
             <span className="mdeck-delivery-label ui-meta">
               {providerName.includes('codex') ? tr('运行中 · 发送后将切入当前轮 (Steer)') : tr('运行中 · 发送后将进入队列 (Queue)')}
