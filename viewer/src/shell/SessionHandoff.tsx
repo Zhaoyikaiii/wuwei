@@ -1,22 +1,39 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
-import {copyText, editDocument, errorText, readVaultNote, type Engine} from '../api'
-import {terminalName} from '../agentLabels'
+import {useQuery} from '@tanstack/react-query'
+import {agentApi, copyText, createDocument, editDocument, errorText, getPersonalExecution, inboxSnapshot, queryVault, readVaultNote, type Engine} from '../api'
+import {isLiveTerminal, terminalName} from '../agentLabels'
 import {groupLabel} from '../groupState'
 import {tr} from '../i18n'
 import type {useHerdrInbox} from '../Inbox'
 import {inboxRows, type InboxRow} from '../inboxModel'
 import {Icon} from '../Icon'
 import {agentLaunch, cliNames, detectedCLI, modelsFor, useBotMachine} from '../machineBot'
+import {sessionState} from '../PersonalSessions'
 import {useProjects} from '../ProjectControls'
 import {Button, IconButton, PathLabel, SegmentedControl} from '../ui'
 import type {AgentController} from '../useAgentCards'
 import {useSessionDrafts} from '../WorkspaceDrafts'
+import {isShellSession} from '../workspaceTerminal'
 import {agentKey, groupSession} from './agentFeed'
 import {hostLabel, useMachineConfig} from './MachineBar'
 import {sessionGroup, taskGroup, type ProjectSpace} from './ProjectSessions'
-import {buildHandoffPrompt, formatAttemptRow, insertAttemptLedgerRow, nextAttemptTag, type HandoffMode} from './sessionHandoffModel'
+import {
+  appendHandoffTimeline,
+  buildHandoffPrompt,
+  createHandoffNoteContent,
+  formatAttemptRow,
+  HANDOFF_SUMMARY_REQUEST,
+  handoffNotePath,
+  insertAttemptLedgerRow,
+  latestAssistantOutput,
+  nextAttemptTag,
+  parseHandoffTimeline,
+  type HandoffMode,
+} from './sessionHandoffModel'
 
 const providers = Object.keys(cliNames) as Engine['provider'][]
+// Carry the vault timeline note across consecutive handoff hops in this browser session.
+const handoffRecordPaths = new Map<string, string>()
 
 export interface SessionHandoffProps {
   row: InboxRow
@@ -78,47 +95,97 @@ export function SessionHandoff({
   const [workDir, setWorkDir] = useState('')
   const [mustKeep, setMustKeep] = useState('')
   const [failureDelta, setFailureDelta] = useState('')
+  const [progressSummary, setProgressSummary] = useState('')
   const [busy, setBusy] = useState(false)
+  const [summarizing, setSummarizing] = useState(false)
+  const [summaryElapsed, setSummaryElapsed] = useState(0)
   const [savingLedger, setSavingLedger] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [copied, setCopied] = useState(false)
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const mounted = useRef(true)
+  const cancelSummary = useRef(false)
+  const skipWait = useRef(false)
 
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
+      cancelSummary.current = true
       clearTimeout(copyTimer.current)
     }
   }, [])
 
   const targetHost = availableHosts.find(h => h.id === targetMachine) ?? {id: targetMachine, online: false}
+  const sourceHost = availableHosts.find(h => h.id === initialMachine)
+  const sourceSnapshot = useMemo(() => inboxSnapshot(row), [row])
+  const canAskSource = isLiveTerminal(t) && row.exit_code == null && !isShellSession(t) &&
+    !!sourceSnapshot && (sourceHost ? sourceHost.online : row.machine_state !== 'disconnected')
   const installed = detectedCLI(targetHost, config.data, provider)
   const sourceName = terminalName(t)
   const sourceMachine = t.machine && t.machine !== 'local' ? t.machine : tr('本机')
   const sourceEngine = [currentProvider || t.agent || 'Agent', currentModel].filter(Boolean).join(' / ')
   const group = sessionGroup(row, walk)
+  const sourceKey = agentKey(walk.root, row)
   const taskPath = projects?.taskPaths?.get(row)
-  const taskTarget = group ?? (taskPath ? taskGroup(walk, taskPath) ?? walk.group : undefined)
+  const [recordPath, setRecordPath] = useState(() => taskPath || handoffRecordPaths.get(sourceKey) || '')
+  const [recordSearch, setRecordSearch] = useState('')
+  const [recordPickerOpen, setRecordPickerOpen] = useState(false)
+  const [autoRecord, setAutoRecord] = useState(true)
+  useEffect(() => {
+    if (taskPath && !recordPath) setRecordPath(taskPath)
+  }, [taskPath, recordPath])
+  const effectiveNotePath = recordPath.trim()
+  const taskTarget = group ?? (effectiveNotePath ? taskGroup(walk, effectiveNotePath) ?? walk.group : walk.group)
   const effectiveCwd = (mode === 'clean_retry' && workDir.trim()) || t.cwd || ''
   const attempt = nextAttemptTag(turn)
 
-  const prompt = useMemo(() => buildHandoffPrompt({
+  const timelineQuery = useQuery({
+    queryKey: ['handoff-timeline', walk.root, effectiveNotePath],
+    enabled: !!walk.root && !!effectiveNotePath,
+    retry: false,
+    staleTime: 10_000,
+    queryFn: ({signal}) => readVaultNote(walk.root, effectiveNotePath, signal),
+  })
+  const timelineEntries = useMemo(
+    () => parseHandoffTimeline(timelineQuery.data?.content ?? ''),
+    [timelineQuery.data?.content],
+  )
+  const vaultMatches = useQuery({
+    queryKey: ['handoff-vault-notes', walk.root, recordSearch.trim()],
+    enabled: !!walk.root && recordPickerOpen,
+    retry: false,
+    queryFn: ({signal}) => queryVault(walk.root, {q: recordSearch.trim() || undefined, limit: 8}, signal),
+  })
+  const noteChoices = useMemo(() => {
+    const out: {path: string; title: string}[] = []
+    const seen = new Set<string>()
+    const add = (path?: string, title?: string) => {
+      if (!path || seen.has(path)) return
+      seen.add(path)
+      out.push({path, title: title || path.split('/').at(-1) || path})
+    }
+    if (taskPath) add(taskPath, projects?.taskTitle?.(taskPath))
+    for (const item of vaultMatches.data?.items ?? []) add(item.path, item.title)
+    return out
+  }, [taskPath, projects, vaultMatches.data?.items])
+
+  const buildPrompt = (summaryText = progressSummary, notePath = effectiveNotePath) => buildHandoffPrompt({
     mode,
     sourceName,
     sourceProvider: currentProvider || t.agent || 'Agent',
     sourceModel: currentModel,
     targetProvider: provider,
     targetModel: model.trim() || undefined,
-    taskPath,
+    taskPath: notePath || undefined,
     groupName: group ? groupLabel(group) : undefined,
     cwd: effectiveCwd || undefined,
     baseRef: mode === 'clean_retry' ? baseRef.trim() || 'HEAD' : undefined,
     mustKeep: mustKeep.trim() || undefined,
     failureDelta: failureDelta.trim() || undefined,
-  }), [mode, sourceName, currentProvider, t.agent, currentModel, provider, model, taskPath, group, effectiveCwd, baseRef, mustKeep, failureDelta])
+    progressSummary: summaryText.trim() || undefined,
+  })
 
   const attemptInput = useMemo(() => ({
     attempt,
@@ -132,12 +199,65 @@ export function SessionHandoff({
 
   const ledgerRow = useMemo(() => formatAttemptRow(attemptInput), [attemptInput])
 
-  async function launchHandoff() {
+  async function recordTimelineInVault(notePath: string, summaryText: string, targetAddress?: string) {
+    if (!walk.root || !notePath) return
+    const targetEngine = [provider, model.trim()].filter(Boolean).join(' / ')
+    const timelineInput = {
+      at: Date.now(),
+      attempt,
+      fromEngine: sourceEngine,
+      toEngine: targetEngine || provider,
+      mode,
+      sourceAddress: t.address,
+      targetAddress,
+      cwd: effectiveCwd || undefined,
+      mustKeep: mustKeep.trim() || undefined,
+      failureDelta: failureDelta.trim() || undefined,
+      summary: summaryText.trim() || undefined,
+    }
+    try {
+      const doc = await readVaultNote(walk.root, notePath)
+      const withLedger = insertAttemptLedgerRow(doc.content, attemptInput)
+      const nextContent = appendHandoffTimeline(withLedger, timelineInput)
+      await editDocument(walk.root, {path: notePath, content: nextContent, expected_hash: doc.content_hash})
+    } catch {
+      const base = createHandoffNoteContent(sourceName, effectiveCwd || undefined)
+      const withLedger = insertAttemptLedgerRow(base, attemptInput)
+      const nextContent = appendHandoffTimeline(withLedger, timelineInput)
+      await createDocument(walk.root, {path: notePath, content: nextContent})
+    }
+  }
+
+  async function handleCreateTimelineNote() {
+    if (!walk.root || savingLedger) return
+    setSavingLedger(true)
+    setError('')
+    try {
+      const path = handoffNotePath(sourceName)
+      const content = createHandoffNoteContent(sourceName, effectiveCwd || undefined)
+      const created = await createDocument(walk.root, {path, content})
+      const finalPath = created.path || path
+      handoffRecordPaths.set(sourceKey, finalPath)
+      if (mounted.current) {
+        setRecordPath(finalPath)
+        setRecordPickerOpen(false)
+        setNotice(tr('交接记录已写入时间线'))
+      }
+    } catch (err) {
+      if (mounted.current) setError(errorText(err))
+    } finally {
+      if (mounted.current) setSavingLedger(false)
+    }
+  }
+
+  async function launchHandoff(summaryOverride?: string) {
     if (busy || !targetHost.online) return
     setBusy(true)
     setError('')
     setNotice('')
     try {
+      const finalSummary = summaryOverride ?? progressSummary
+      const prompt = buildPrompt(finalSummary, effectiveNotePath)
       const at = Date.now()
       const created = await agents.spawnTerminal({
         machine: targetMachine === 'local' ? undefined : targetMachine,
@@ -148,10 +268,15 @@ export function SessionHandoff({
         try { await agents.bindTerminal(created.address, group.id) }
         catch { /* Keep the launched session reachable even if group binding lags. */ }
       }
+      if (effectiveNotePath && autoRecord) {
+        try { await recordTimelineInVault(effectiveNotePath, finalSummary, created.address) }
+        catch { /* Keep the newly launched session reachable even if vault note write fails. */ }
+      }
       const fresh = await inbox.query.refetch({throwOnError: true})
       const item = groupSession(fresh.data ?? [], created)
       if (!item) throw new Error(tr('已创建会话，正在等待机器回报。'))
       const nextKey = agentKey(walk.root, item)
+      if (effectiveNotePath) handoffRecordPaths.set(nextKey, effectiveNotePath)
       drafts(nextKey).update({sent: [{id: 'handoff', at, text: prompt, pending: false}]})
       if (mounted.current) {
         if (onSelectRow) onSelectRow(inboxRows([item], walk.group.id, [])[0])
@@ -162,6 +287,81 @@ export function SessionHandoff({
       if (mounted.current) setError(errorText(err))
     } finally {
       if (mounted.current) setBusy(false)
+    }
+  }
+
+  async function requestAgentSummary(autoLaunch: boolean) {
+    if (!sourceSnapshot || busy || summarizing) return
+    if (autoLaunch && !targetHost.online) return
+    cancelSummary.current = false
+    skipWait.current = false
+    setSummarizing(true)
+    setSummaryElapsed(0)
+    setError('')
+    setNotice('')
+    const started = Date.now()
+    const ticker = window.setInterval(() => {
+      if (mounted.current) setSummaryElapsed(Math.max(1, Math.round((Date.now() - started) / 1000)))
+    }, 1000)
+    try {
+      let prevAt = 0
+      let prevText = ''
+      let prevTurn = turn ?? t.turn ?? 0
+      try {
+        const baseline = await getPersonalExecution(t.address, undefined, true)
+        const prev = latestAssistantOutput(baseline)
+        prevAt = prev?.at ?? 0
+        prevText = prev?.text ?? ''
+        prevTurn = baseline.turn ?? prevTurn
+      } catch { /* Proceed even if baseline read is temporarily unavailable. */ }
+
+      const res = await agentApi.sendInboxInput(sourceSnapshot, {text: HANDOFF_SUMMARY_REQUEST})
+      if (!res?.ok) throw new Error(tr('发送失败，请重试。'))
+
+      let captured = ''
+      const deadline = started + 90_000
+      while (Date.now() < deadline) {
+        await new Promise(resolve => window.setTimeout(resolve, 1800))
+        if (!mounted.current || cancelSummary.current) return
+        if (skipWait.current) break
+        try {
+          const exec = await getPersonalExecution(t.address, undefined, true)
+          if (!mounted.current || cancelSummary.current) return
+          const latest = latestAssistantOutput(exec)
+          const isNew = !!latest && (latest.at > prevAt || (latest.text !== prevText && latest.at >= prevAt))
+          const isWorking = sessionState(exec.agent.state).tone === 'active'
+          const advancedTurn = (exec.turn ?? 0) > prevTurn
+          if (isNew) {
+            captured = latest.text
+            setProgressSummary(captured)
+            if (!isWorking || (advancedTurn && latest.text.length >= 24)) break
+          } else if (!isWorking && advancedTurn) {
+            break
+          }
+        } catch { /* Keep polling until timeout or cancellation. */ }
+      }
+      if (!mounted.current || cancelSummary.current) return
+      if (skipWait.current) {
+        setSummarizing(false)
+        await launchHandoff(captured || progressSummary)
+        return
+      }
+      if (captured) {
+        setProgressSummary(captured)
+        if (autoLaunch) {
+          setSummarizing(false)
+          await launchHandoff(captured)
+          return
+        }
+        setNotice(tr('已获取当前进度摘要，确认后可启动新会话'))
+      } else {
+        setNotice(tr('等待摘要超时，可直接启动新会话或手动补充进度'))
+      }
+    } catch (err) {
+      if (mounted.current) setError(errorText(err))
+    } finally {
+      window.clearInterval(ticker)
+      if (mounted.current) setSummarizing(false)
     }
   }
 
@@ -181,14 +381,13 @@ export function SessionHandoff({
   }
 
   async function handleWriteLedger() {
-    if (!taskPath || savingLedger) return
+    if (!effectiveNotePath || savingLedger) return
     setSavingLedger(true)
     setError('')
     setNotice('')
     try {
-      const doc = await readVaultNote(walk.root, taskPath)
-      const nextContent = insertAttemptLedgerRow(doc.content, attemptInput)
-      await editDocument(walk.root, {path: taskPath, content: nextContent, expected_hash: doc.content_hash})
+      await recordTimelineInVault(effectiveNotePath, progressSummary)
+      void timelineQuery.refetch()
       if (mounted.current) setNotice(tr('已写入任务账本'))
     } catch (err) {
       if (mounted.current) setError(errorText(err))
@@ -216,15 +415,68 @@ export function SessionHandoff({
         <dt>{tr('目录')}</dt>
         <dd><PathLabel path={t.cwd}/></dd>
       </div>}
-      {taskPath && taskTarget && <div>
+      {effectiveNotePath && taskTarget && <div>
         <dt>{tr('任务')}</dt>
         <dd>
-          <button type="button" className="sh-link" onClick={() => space.enter(taskTarget.id, taskPath)}>
-            <PathLabel path={taskPath}/>
+          <button type="button" className="sh-link" onClick={() => space.enter(taskTarget.id, effectiveNotePath)}>
+            <PathLabel path={effectiveNotePath}/>
           </button>
         </dd>
       </div>}
     </dl>
+    {walk.root && <section className="sh-vault-track" aria-label={tr('交接时间线')}>
+      <div className="sh-field-head">
+        <span className="sh-label">{tr('交接记录笔记')}</span>
+        <div className="sh-track-btns">
+          <button type="button" className="sh-inline-btn" disabled={busy || summarizing}
+            onClick={() => setRecordPickerOpen(v => !v)}>
+            {effectiveNotePath ? tr('更换') : tr('搜索知识库笔记')}
+          </button>
+          {!effectiveNotePath && <button type="button" className="sh-inline-btn" disabled={busy || summarizing || savingLedger}
+            onClick={() => void handleCreateTimelineNote()}>
+            {tr('新建交接笔记')}
+          </button>}
+          {effectiveNotePath && <button type="button" className="sh-inline-btn" disabled={busy || summarizing}
+            onClick={() => { setRecordPath(''); handoffRecordPaths.delete(sourceKey) }}>
+            {tr('不写入笔记')}
+          </button>}
+        </div>
+      </div>
+      {recordPickerOpen && <div className="sh-note-picker">
+        <input type="search" value={recordSearch} placeholder={tr('搜索知识库笔记')} aria-label={tr('搜索知识库笔记')}
+          onChange={e => setRecordSearch(e.target.value)}/>
+        {noteChoices.length > 0 && <ul className="sh-note-list">
+          {noteChoices.map(choice => <li key={choice.path}>
+            <button type="button" onClick={() => {
+              setRecordPath(choice.path)
+              handoffRecordPaths.set(sourceKey, choice.path)
+              setRecordPickerOpen(false)
+            }}>
+              <span>{choice.title}</span>
+              <PathLabel path={choice.path}/>
+            </button>
+          </li>)}
+        </ul>}
+      </div>}
+      {effectiveNotePath && <label className="sh-check">
+        <input type="checkbox" checked={autoRecord} disabled={busy || summarizing}
+          onChange={e => setAutoRecord(e.target.checked)}/>
+        <span>{tr('启动时自动记录到时间线')}</span>
+      </label>}
+      {effectiveNotePath && timelineEntries.length > 0 && <ol className="sh-timeline">
+        {timelineEntries.slice(-5).map((entry, idx) => <li key={`${entry.time}-${entry.attempt || idx}`} className="sh-timeline-item">
+          <div className="sh-timeline-head ui-meta">
+            {entry.attempt && <strong>{entry.attempt}</strong>}
+            <span>{entry.from ? `${entry.from} → ${entry.to}` : entry.to}</span>
+            <time>{entry.time}</time>
+          </div>
+          {(entry.sourceAddress || entry.targetAddress) && <div className="sh-timeline-meta ui-meta">
+            {entry.sourceAddress || '—'} → {entry.targetAddress || '—'}
+          </div>}
+          {(entry.summary || entry.note) && <p className="sh-timeline-note">{entry.summary || entry.note}</p>}
+        </li>)}
+      </ol>}
+    </section>}
     <form className="sh-form" onSubmit={e => {e.preventDefault(); void launchHandoff()}}>
       <div className="sh-mode">
         <span className="sh-label">{tr('交接方式')}</span>
@@ -270,25 +522,48 @@ export function SessionHandoff({
         </label>
       </div>}
       <label className="sh-field">
+        <span className="sh-field-head">
+          <span>{tr('交接进度摘要')}</span>
+          {canAskSource && <button type="button" className="sh-inline-btn" disabled={busy || summarizing}
+            onClick={() => void requestAgentSummary(false)}>{tr('让当前 Agent 总结')}</button>}
+        </span>
+        <textarea rows={3} value={progressSummary} disabled={busy || summarizing} placeholder={tr('留空或让 Agent 总结')}
+          onChange={e => setProgressSummary(e.target.value)}/>
+      </label>
+      {summarizing && <div className="sh-wait" role="status">
+        <span>{tr('正在让当前 Agent 输出进度… {0}s', summaryElapsed)}</span>
+        <div className="sh-wait-actions">
+          {targetHost.online && <button type="button" className="sh-inline-btn"
+            onClick={() => { skipWait.current = true }}>{tr('跳过并直接交接')}</button>}
+          <button type="button" className="sh-inline-btn"
+            onClick={() => { cancelSummary.current = true }}>{tr('取消')}</button>
+        </div>
+      </div>}
+      <label className="sh-field">
         <span>{tr('必须保留')}</span>
-        <textarea rows={2} value={mustKeep} disabled={busy} placeholder={tr('输入需保留项')}
+        <textarea rows={2} value={mustKeep} disabled={busy || summarizing} placeholder={tr('输入需保留项')}
           onChange={e => setMustKeep(e.target.value)}/>
       </label>
       <label className="sh-field">
         <span>{tr('差距与要求')}</span>
-        <textarea rows={3} value={failureDelta} disabled={busy} placeholder={tr('输入差距与要求')}
+        <textarea rows={3} value={failureDelta} disabled={busy || summarizing} placeholder={tr('输入差距与要求')}
           onChange={e => setFailureDelta(e.target.value)}/>
       </label>
       {error && <p className="sh-error" role="alert">{error}</p>}
       {notice && <p className="sh-notice" role="status">{notice}</p>}
       <div className="sh-actions">
-        <Button type="submit" variant="accent" disabled={busy || !targetHost.online}>
+        {canAskSource && <Button type="button" variant={!progressSummary.trim() ? 'accent' : undefined}
+          disabled={busy || summarizing || !targetHost.online} onClick={() => void requestAgentSummary(true)}>
+          {summarizing ? tr('总结进度中…') : tr('总结进度并交接')}
+        </Button>}
+        <Button type="submit" variant={!canAskSource || !!progressSummary.trim() ? 'accent' : undefined}
+          disabled={busy || summarizing || !targetHost.online}>
           {busy ? tr('启动中…') : tr('启动新模型会话')}
         </Button>
-        {taskPath && <Button type="button" disabled={savingLedger} onClick={() => void handleWriteLedger()}>
+        {effectiveNotePath && <Button type="button" disabled={savingLedger || summarizing} onClick={() => void handleWriteLedger()}>
           {savingLedger ? tr('写入中…') : tr('写入任务账本')}
         </Button>}
-        <Button type="button" onClick={() => void handleCopyLedger()}>
+        <Button type="button" disabled={summarizing} onClick={() => void handleCopyLedger()}>
           {copied ? tr('已复制轮次行') : tr('复制轮次行')}
         </Button>
       </div>
@@ -379,6 +654,162 @@ const styles = `
   font-size: var(--aui-text-xs);
   font-weight: 500;
   color: var(--aui-muted);
+}
+.sh-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sh-inline-btn {
+  padding: 2px 6px;
+  border-radius: var(--aui-radius-sm);
+  font-size: var(--aui-text-xs);
+  font-weight: 500;
+  color: var(--aui-ink);
+  white-space: nowrap;
+}
+.sh-inline-btn:enabled:hover {
+  background: var(--aui-row-hover);
+}
+.sh-inline-btn:disabled {
+  opacity: 0.45;
+}
+.sh-wait {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: var(--aui-radius);
+  background: var(--aui-panel);
+  font-size: var(--aui-text-xs);
+  color: var(--aui-ink);
+}
+.sh-wait-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sh-vault-track {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.sh-track-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.sh-note-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sh-note-picker input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--aui-border);
+  border-radius: var(--aui-radius-sm);
+  background: var(--aui-surface);
+  color: var(--aui-ink);
+  font-size: var(--aui-text-xs);
+}
+.sh-note-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 160px;
+  overflow: auto;
+}
+.sh-note-list button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: var(--aui-radius-sm);
+  text-align: left;
+  font-size: var(--aui-text-xs);
+  color: var(--aui-ink);
+}
+.sh-note-list button:hover {
+  background: var(--aui-row-hover);
+}
+.sh-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--aui-text-xs);
+  color: var(--aui-muted);
+  cursor: pointer;
+}
+.sh-check input {
+  margin: 0;
+  accent-color: var(--aui-ink);
+}
+.sh-timeline {
+  margin: 0;
+  padding: 2px 0 2px 12px;
+  list-style: none;
+  border-inline-start: 1px solid var(--aui-border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sh-timeline-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.sh-timeline-item::before {
+  content: "";
+  position: absolute;
+  left: -15.5px;
+  top: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--aui-radius-round);
+  background: var(--aui-muted);
+}
+.sh-timeline-item:last-child::before {
+  background: var(--aui-ink);
+}
+.sh-timeline-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--aui-ink);
+}
+.sh-timeline-head time {
+  margin-inline-start: auto;
+  color: var(--aui-muted);
+}
+.sh-timeline-meta {
+  color: var(--aui-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-timeline-note {
+  margin: 0;
+  font-size: var(--aui-text-xs);
+  color: var(--aui-muted);
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-line;
 }
 .sh-pair {
   display: grid;

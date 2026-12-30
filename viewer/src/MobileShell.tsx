@@ -1,6 +1,6 @@
-import {Activity, useCallback, useEffect, useEffectEvent, useMemo, useState, type ReactNode} from 'react'
+import {Activity, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type PointerEvent, type ReactNode} from 'react'
 import {useQuery} from '@tanstack/react-query'
-import {queryVault, readVaultNote, type PersonalChatAgent} from './api'
+import {agentApi, errorText, inboxSnapshot, queryVault, readVaultNote, type PersonalChatAgent} from './api'
 import {displayIdentity, isLiveTerminal, terminalName} from './agentLabels'
 import {Desk, useDesk} from './desk'
 import {groupLabel} from './groupState'
@@ -10,8 +10,10 @@ import {machineLabel} from './HerdrHub'
 import {Icon} from './Icon'
 import {getLocale, tr, type Message} from './i18n'
 import type {useHerdrInbox} from './Inbox'
-import {clearInboxEvents, findInboxRow, inboxKey, inboxMachine, markInboxRead, type InboxEvent, type InboxRow, type InboxStatus} from './inboxModel'
+import {clearInboxEvents, findInboxRow, inboxKey, inboxMachine, markInboxRead, sameCandidate, type InboxEvent, type InboxRow, type InboxStatus} from './inboxModel'
 import {MobileSession} from './MobileSession'
+import {useDismissedSessions} from './shell/dismissedSessions'
+import {SessionHandoff} from './shell/SessionHandoff'
 import {SessionWorkspace} from './shell/SessionWorkspace'
 import {agentKey, type WorkflowFeed, type OpenRun} from './shell/agentFeed'
 import {MobileNewSession} from './MobileNewSession'
@@ -208,7 +210,9 @@ function rowSnippet(row: InboxRow, name: string): string {
 
 export function MobileShell({view, vault, walk, projectSpace, feed:workflow, openRun, openBot, refreshLayout, agents, inbox, mcp, issue, retryPull}: Props) {
   const desk = useDesk()
-  const {rows, query, log, unread, count, updateLog} = inbox
+  const dismissed = useDismissedSessions()
+  const {rows: allRows, query, log, unread, count, updateLog} = inbox
+  const rows = useMemo(() => allRows.filter(r => !dismissed.has(inboxKey(r.terminal))), [allRows, dismissed])
   const [tab, setTab] = useState<Tab>(view === 'tasks' ? '任务' : view === 'notes' ? '笔记' : '会话')
   const focusSearch = useCallback((el: HTMLInputElement | null) => el?.focus(), [])
   const [botOrigin, setBotOrigin] = useState<DOMRect>()
@@ -221,6 +225,21 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
   const [notifNotice, setNotifNotice] = useState<{event: InboxEvent; text: string}>()
   const [spotlightExpanded, setSpotlightExpanded] = useState(false)
   const [selected, select] = useState<{row: InboxRow; origin?: DOMRect; target?: PersonalChatAgent; terminal?: boolean}>()
+  const [actionRow, setActionRow] = useState<InboxRow>()
+  const [handoffRow, setHandoffRow] = useState<InboxRow>()
+  const [confirmKill, setConfirmKill] = useState(false)
+  const [actionBusy, setActionBusy] = useState<'stop' | 'kill'>()
+  const [actionError, setActionError] = useState('')
+  const [listNotice, setListNotice] = useState('')
+  const pressTimer = useRef<number | undefined>(undefined)
+  const pressOrigin = useRef<{x: number; y: number} | undefined>(undefined)
+  const longPressed = useRef(false)
+  useEffect(() => () => window.clearTimeout(pressTimer.current), [])
+  useEffect(() => {
+    if (!listNotice) return
+    const timer = window.setTimeout(() => setListNotice(''), 3500)
+    return () => window.clearTimeout(timer)
+  }, [listNotice])
   const [launch, setLaunch] = useState<string>()
   const [statusOpen, setStatusOpen] = useState(false)
   useEffect(() => {
@@ -289,6 +308,81 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
     setStatusOpen(false)
     setLaunch(id)
     void mcp.refresh()
+  }
+  function clearLongPress() {
+    window.clearTimeout(pressTimer.current)
+    pressTimer.current = undefined
+    pressOrigin.current = undefined
+  }
+  function openRowActions(row: InboxRow) {
+    setActionError('')
+    setConfirmKill(false)
+    setActionBusy(undefined)
+    setActionRow(row)
+  }
+  function startLongPress(row: InboxRow, event: PointerEvent<HTMLButtonElement>) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    clearLongPress()
+    longPressed.current = false
+    pressOrigin.current = {x: event.clientX, y: event.clientY}
+    pressTimer.current = window.setTimeout(() => {
+      pressTimer.current = undefined
+      longPressed.current = true
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(12)
+      openRowActions(row)
+    }, 460)
+  }
+  function moveLongPress(event: PointerEvent<HTMLButtonElement>) {
+    const start = pressOrigin.current
+    if (!start) return
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) clearLongPress()
+  }
+  function closeRowActions() {
+    if (actionBusy) return
+    setActionRow(undefined)
+    setConfirmKill(false)
+    setActionError('')
+  }
+  async function stopRowSession(target: InboxRow) {
+    const snap = inboxSnapshot(target)
+    if (!snap || actionBusy) return
+    setActionBusy('stop')
+    setActionError('')
+    try {
+      const res = await agentApi.sendInboxInput(snap, {keys: ['ctrl+c']})
+      if (!res?.ok) throw new Error(tr('发送失败，请重试。'))
+      setActionRow(undefined)
+      setListNotice(tr('已发送停止信号'))
+      refresh()
+    } catch (err) {
+      setActionError(errorText(err))
+    } finally {
+      setActionBusy(undefined)
+    }
+  }
+  async function killRowSession(target: InboxRow) {
+    if (actionBusy) return
+    setActionBusy('kill')
+    setActionError('')
+    try {
+      const t = target.terminal
+      if (isLiveTerminal(t) && target.exit_code == null) {
+        const fresh = await agentApi.inbox()
+        if (!fresh.some(r => sameCandidate(target, r) && target.created_ms === r.created_ms && isLiveTerminal(r.terminal))) {
+          throw new Error(tr('终端已变化，请刷新后重试'))
+        }
+        await agents.killTerminal(t.address)
+      }
+      dismissed.dismiss(inboxKey(t))
+      setActionRow(undefined)
+      setConfirmKill(false)
+      setListNotice(tr('已结束会话'))
+      refresh()
+    } catch (err) {
+      setActionError(errorText(err))
+    } finally {
+      setActionBusy(undefined)
+    }
   }
   const match = selected && (byKey.get(inboxKey(selected.row.terminal)) ??
     rows.find(row => !!row.created_ms && agentKey(desk.root,row) === agentKey(desk.root,selected.row)))
@@ -482,7 +576,14 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
               const host = machineLabel(t, local)
               const snippet = rowSnippet(leadAttention, name)
               return <div className="mdeck-spotlight-body">
-                <button type="button" className="mobile-row mdeck-spotlight-row" onClick={() => inspect(leadAttention)}>
+                <button type="button" className="mobile-row mdeck-spotlight-row"
+                  onPointerDown={e => startLongPress(leadAttention, e)} onPointerMove={moveLongPress}
+                  onPointerUp={clearLongPress} onPointerCancel={clearLongPress} onPointerLeave={clearLongPress}
+                  onContextMenu={e => { e.preventDefault(); clearLongPress(); openRowActions(leadAttention) }}
+                  onClick={() => {
+                    if (longPressed.current) { longPressed.current = false; return }
+                    inspect(leadAttention)
+                  }}>
                   <span className="mdeck-spotlight-copy">
                     <strong>{name}</strong>
                     <code>{displayIdentity(t.address.includes('/') ? t.address : host + '/' + t.address)}</code>
@@ -516,8 +617,15 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
             </div>}
           </section>}
 
+          {listNotice && <div className="mdeck-notif-notice" role="status">
+            <span>{listNotice}</span>
+          </div>}
+
           {!visible.length && !offline && <p role="status">
             {query.isPending ? tr('正在读取终端…') : rows.length ? tr('没有匹配的终端') : tr('暂无 Herdr 会话')}
+            {!rows.length && dismissed.count > 0 && <button type="button" className="text-button" onClick={dismissed.restoreAll}>
+              {tr('恢复已隐藏 ({0})', dismissed.count)}
+            </button>}
           </p>}
 
           <div className="mdeck-card-list">
@@ -536,7 +644,14 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
                 return <div className="mdeck-agent" key={key} data-offline={!isOnline} data-selected={activeRow || undefined}>
                   <i className={phase === 'working' ? 'mdeck-phase-dot' : 'mdeck-phase-glyph'} data-phase={phase} aria-hidden="true"/>
                   {!isShellSession(t) && <AgentPortrait terminal={t} size={24} label={tr('查看 {0} 的进度', name)} onActivate={origin => inspect(row, origin)}/>}
-                  <button type="button" className="mdeck-run-card mobile-row" data-offline={!isOnline} data-status={isOnline ? row.status : undefined} onClick={() => inspect(row)}>
+                  <button type="button" className="mdeck-run-card mobile-row" data-offline={!isOnline} data-status={isOnline ? row.status : undefined}
+                    onPointerDown={e => startLongPress(row, e)} onPointerMove={moveLongPress}
+                    onPointerUp={clearLongPress} onPointerCancel={clearLongPress} onPointerLeave={clearLongPress}
+                    onContextMenu={e => { e.preventDefault(); clearLongPress(); openRowActions(row) }}
+                    onClick={() => {
+                      if (longPressed.current) { longPressed.current = false; return }
+                      inspect(row)
+                    }}>
                     <span className="mdeck-run-top">
                       <strong className="mdeck-run-title">{name}</strong>
                       {!isOnline ? <span className="mdeck-row-flag">{tr('离线')}</span>
@@ -572,7 +687,7 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
       </button>
     </footer>
 
-    {(openedTasks || selected) && <ProjectHub active inbox={inbox} openNote={openNote}
+    {(openedTasks || selected || handoffRow) && <ProjectHub active inbox={inbox} openNote={openNote}
       space={{...projectSpace, inspect, manage: () => { setHistory(false); setTab('会话') }, launch: () => startSession(machine)}}
       follow={(_, target) => {
         const row = rows.find(r => r.terminal.address === target.id && (!r.terminal.machine || r.terminal.machine === target.machine))
@@ -593,7 +708,75 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
         current={current} title={terminalName((current ?? selected.row).terminal)}
         connected={!!current && online(current.terminal.machine || '') && inboxMachine(current.terminal.machine, known, current.machine_state).online} refresh={refresh} inbox={inbox}
         machine={machineLabel(selected.row.terminal, local)} group={names.get((current ?? selected.row).terminal.group_id || '')} close={() => select(undefined)} />}
+      {handoffRow && <Modal title={tr('换模型接力')} close={() => setHandoffRow(undefined)} className="mobile-detail mobile-handoff">
+        <header className="mdeck-sheet-header mobile-header">
+          <button type="button" className="mobile-back" onClick={() => setHandoffRow(undefined)}>{tr('返回')}</button>
+          <strong>{tr('换模型接力')}</strong>
+          <span />
+        </header>
+        <SessionHandoff row={handoffRow} space={projectSpace} agents={agents} inbox={inbox}
+          pick={() => {}} onSelectRow={nextRow => { setHandoffRow(undefined); select({row: nextRow}) }}
+          variant="sheet" currentProvider={handoffRow.terminal.agent || handoffRow.terminal.program}
+          turn={handoffRow.terminal.turn} onClose={() => setHandoffRow(undefined)}/>
+      </Modal>}
     </ProjectHub>}
+
+    {actionRow && (() => {
+      const t = actionRow.terminal
+      const name = terminalName(t)
+      const host = machineLabel(t, local)
+      const isLive = isLiveTerminal(t) && actionRow.exit_code == null
+      const isOnline = online(t.machine || '')
+      const canStop = isLive && isOnline && !!inboxSnapshot(actionRow) &&
+        (actionRow.status === 'working' || actionRow.status === 'blocked')
+      return <Modal title={name} close={closeRowActions} className="mobile-detail mdeck-action-sheet">
+        <header className="mdeck-sheet-header mobile-header">
+          <div className="mdeck-action-title">
+            <strong>{name}</strong>
+            <code className="ui-meta">{displayIdentity(t.address.includes('/') ? t.address : host + '/' + t.address)}
+              {t.turn != null && ' · ' + tr('第 {0} 轮', t.turn)}</code>
+          </div>
+          <IconButton icon={<Icon name="close"/>} label={tr('关闭')} onClick={closeRowActions}/>
+        </header>
+        <div className="mdeck-action-list">
+          {actionError && <p className="mdeck-action-error" role="alert">{actionError}</p>}
+          {confirmKill ? <div className="mdeck-action-confirm">
+            <p>{tr('确定结束「{0}」终端进程并移除？', name)}</p>
+            <div className="mdeck-action-confirm-btns">
+              <Button variant="ghost" disabled={!!actionBusy} onClick={() => setConfirmKill(false)}>{tr('取消')}</Button>
+              <button type="button" className="mdeck-action-danger-btn" disabled={!!actionBusy}
+                onClick={() => void killRowSession(actionRow)}>
+                {actionBusy === 'kill' ? tr('正在处理…') : tr('确认结束')}
+              </button>
+            </div>
+          </div> : <>
+            {!isShellSession(t) && <button type="button" className="mdeck-action-item" disabled={!!actionBusy}
+              onClick={() => { const row = actionRow; setActionRow(undefined); setHandoffRow(row) }}>
+              {tr('交接 / 换模型')}
+            </button>}
+            {canStop && <button type="button" className="mdeck-action-item" disabled={!!actionBusy}
+              onClick={() => void stopRowSession(actionRow)}>
+              {actionBusy === 'stop' ? tr('正在处理…') : tr('停止当前轮')}
+            </button>}
+            <button type="button" className="mdeck-action-item" disabled={!!actionBusy}
+              onClick={() => { const row = actionRow; setActionRow(undefined); select({row, terminal: true}) }}>
+              {tr('打开终端')}
+            </button>
+            <button type="button" className="mdeck-action-item" disabled={!!actionBusy}
+              onClick={() => { dismissed.dismiss(inboxKey(t)); setActionRow(undefined) }}>
+              {tr('从列表隐藏')}
+            </button>
+            <button type="button" className="mdeck-action-item" data-danger="true" disabled={!!actionBusy || (isLive && !isOnline)}
+              onClick={() => {
+                if (isLive) setConfirmKill(true)
+                else void killRowSession(actionRow)
+              }}>
+              {tr('结束并删除')}
+            </button>
+          </>}
+        </div>
+      </Modal>
+    })()}
 
     {note && <NoteReader initial={note} onRead={walk.open} close={() => openNote('')} search={q => { openNote(''); setSearch(q); setTab('笔记') }} />}
     {tab === '笔记' && <NoteList walk={walk} search={search} setSearch={setSearch} open={path => {

@@ -537,6 +537,8 @@
   padding: 12px;
   gap: 5px;
   min-width: 0;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .mdeck-run-top {
@@ -1285,6 +1287,108 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 100%;
+}
+
+/* Mobile Long-Press Session Action Sheet */
+.modal.mobile-detail.mdeck-action-sheet[open] {
+  top: auto;
+  height: auto;
+  max-height: 70dvh;
+  border-radius: var(--aui-radius-lg) var(--aui-radius-lg) 0 0;
+  box-shadow: var(--aui-shadow-popover);
+}
+
+.modal.mobile-detail.mdeck-action-sheet::backdrop {
+  background: var(--aui-scrim);
+}
+
+.mdeck-action-title {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  padding-inline: 8px;
+}
+
+.mdeck-action-title strong {
+  font-size: var(--aui-text-base);
+  font-weight: 500;
+  color: var(--aui-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mdeck-action-title code {
+  color: var(--aui-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mdeck-action-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px max(18px, env(safe-area-inset-bottom));
+}
+
+.mdeck-action-item {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--aui-radius);
+  text-align: left;
+  font-size: var(--aui-text-base);
+  font-weight: 500;
+  color: var(--aui-ink);
+}
+
+.mdeck-action-item:active {
+  background: var(--aui-row-hover);
+}
+
+.mdeck-action-item[data-danger=true] {
+  color: var(--aui-danger);
+}
+
+.mdeck-action-item:disabled {
+  opacity: 0.4;
+}
+
+.mdeck-action-error {
+  margin: 0 4px 6px;
+  font-size: var(--aui-text-xs);
+  color: var(--aui-danger);
+}
+
+.mdeck-action-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 6px;
+}
+
+.mdeck-action-confirm p {
+  margin: 0;
+  font-size: var(--aui-text-sm);
+  color: var(--aui-ink);
+}
+
+.mdeck-action-confirm-btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.mdeck-action-danger-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--aui-radius);
+  background: var(--aui-danger);
+  color: var(--aui-on-primary);
+  font-size: var(--aui-text-sm);
+  font-weight: 500;
 }
 
 .mobile-session .mobile-back {

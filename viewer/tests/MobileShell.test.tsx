@@ -7,6 +7,7 @@ import App from '../src/App'
 import {activityTime, executionStep, HerdrActivity, herdrParts} from '../src/HerdrActivity'
 import {setLanguage} from '../src/i18n'
 import {agentApi, type PersonalExecution} from '../src/api'
+import {restoreDismissedSessions} from '../src/shell/dismissedSessions'
 import type {HerdrInboxItem, MCPStatusSnapshot} from '../src/mygo'
 
 vi.mock('../src/GlobalCanvas', () => ({default: () => <div className="global-plot" />}))
@@ -125,6 +126,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   vi.restoreAllMocks()
   client.clear()
+  restoreDismissedSessions()
   localStorage.clear()
   sessionStorage.clear()
   history.replaceState(null, '', '/')
@@ -2095,4 +2097,107 @@ test('mobile session renders inline diffs before the final assistant reply and s
   expect(ctxBar.textContent).toContain('227k / 1M (23%)')
   expect(ctxBar.textContent).toContain('剩余 773k')
   expect(ctxBar.textContent).toContain('gemini-4-neon-xhigh')
+})
+
+test('mobile session list supports long-press stop, delete and agent-summarized handoff', async () => {
+  items[0].created_ms = 2000
+  items[0].terminal.pid = 11
+  const kills: string[] = []
+  const spawns: Record<string, unknown>[] = []
+  const createdNotes: Record<string, unknown>[] = []
+  const editedNotes: Record<string, unknown>[] = []
+  let summarized = false
+  let handoffDoc = ''
+  const origFetch = globalThis.fetch
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    const path = url.split('?')[0]
+    if (path === '/api/canvas/create') {
+      const body = JSON.parse(String(init?.body)) as {note: {path: string; content: string}}
+      createdNotes.push(body.note)
+      handoffDoc = body.note.content
+      return Response.json({path: body.note.path, content_hash: 'h1'})
+    }
+    if (path === '/api/canvas/edit') {
+      const body = JSON.parse(String(init?.body)) as {note: {path: string; content: string}}
+      editedNotes.push(body.note)
+      handoffDoc = body.note.content
+      return Response.json({path: body.note.path, content_hash: 'h2'})
+    }
+    if (path === '/api/note' && url.includes('handoffs')) {
+      return Response.json({path: createdNotes[0]?.path, title: 'Review release', content: handoffDoc, content_hash: 'h1'})
+    }
+    if (path === '/api/agent/herdr/kill') {
+      const body = JSON.parse(String(init?.body)) as {terminal: string}
+      kills.push(body.terminal)
+      items = items.filter(i => i.terminal.address !== body.terminal)
+      return Response.json({ok: true})
+    }
+    if (path === '/api/agent/herdr/spawn') {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+      spawns.push(body)
+      const created = {address: 'ykmac-mini/t99', machine: 'ykmac-mini', group_id: 'default', agent: 'claude', status: 'working', state: 'live', cwd: '/work/project', vault: '/work'}
+      items.push({current_vault: true, created_ms: 9000, terminal: created})
+      return Response.json(created)
+    }
+    if (path === '/api/agent/herdr/bind') {
+      return Response.json(items.at(-1)!.terminal)
+    }
+    if (path === '/api/agent/herdr/keys') {
+      const body = JSON.parse(String(init?.body)) as {text?: string; keys?: string[]}
+      if (body.text?.includes('总结当前任务进度')) summarized = true
+      return inputRequest(body)
+    }
+    if (path === '/api/personal/execution') {
+      return Response.json(summarized
+        ? {...execution, turn: 4, agent: {...execution.agent, state: 'done'}, messages: [{at: 5000, role: 'assistant', text: '1. 已完成移动通知修复；2. 下一步补齐交接验证。'}]}
+        : {...execution, turn: 3, agent: {...execution.agent, state: 'idle'}, messages: [{at: 1000, role: 'assistant', text: '早先回复'}]})
+    }
+    return origFetch(input, init)
+  })
+
+  await render()
+  // Long-press (contextmenu) on running session t1 opens action sheet and stops current turn.
+  const t1Row = buttons('.mdeck-run-card').find(b => b.textContent?.includes('codex'))!
+  await act(async () => { t1Row.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true})) })
+  await tick()
+  expect(el('.mdeck-action-sheet')).not.toBeNull()
+  await click('.mdeck-action-item', '停止当前轮')
+  expect(inputRequest).toHaveBeenCalledWith(expect.objectContaining({terminal: 't1', keys: ['ctrl+c']}))
+
+  // Long-press on Review release -> 交接 / 换模型 -> 总结进度并交接 asks agent for summary then spawns new session with it.
+  const reviewRow = buttons('.mobile-row').find(b => b.textContent?.includes('Review release'))!
+  await act(async () => { reviewRow.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true})) })
+  await tick()
+  await click('.mdeck-action-item', '交接 / 换模型')
+  expect(el('.mobile-handoff')).not.toBeNull()
+  await click('.sh-vault-track button', '新建交接笔记')
+  expect(createdNotes).toHaveLength(1)
+  await click('.sh-actions button', '总结进度并交接')
+  await tick(2000)
+  await tick(200)
+  expect(inputRequest).toHaveBeenCalledWith(expect.objectContaining({
+    terminal: 'ykmac-mini/t34',
+    text: expect.stringContaining('总结当前任务进度'),
+  }))
+  expect(spawns).toHaveLength(1)
+  expect(String(spawns[0].prompt)).toContain('## 上一会话进度摘要')
+  expect(String(spawns[0].prompt)).toContain('已完成移动通知修复')
+  expect(String(spawns[0].prompt)).toContain('任务记录：handoffs/')
+  expect(editedNotes).toHaveLength(1)
+  expect(String(editedNotes[0].content)).toContain('## 交接时间线（Handoff Timeline）')
+  expect(String(editedNotes[0].content)).toContain('ykmac-mini/t34')
+  expect(String(editedNotes[0].content)).toContain('ykmac-mini/t99')
+  // Automatically opened the newly spawned handoff session.
+  expect(el('.mobile-session')).not.toBeNull()
+
+  // Close new session, then long-press t1 -> 结束并删除 -> 确认结束 kills terminal and removes it.
+  await click('.mobile-back')
+  const t1Again = buttons('.mdeck-run-card').find(b => b.textContent?.includes('codex'))!
+  await act(async () => { t1Again.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true})) })
+  await tick()
+  await click('.mdeck-action-item', '结束并删除')
+  expect(el('.mdeck-action-confirm')).not.toBeNull()
+  await click('.mdeck-action-danger-btn', '确认结束')
+  expect(kills).toEqual(['t1'])
 })

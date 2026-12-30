@@ -13,6 +13,34 @@ export interface HandoffInput {
   baseRef?: string
   mustKeep?: string
   failureDelta?: string
+  progressSummary?: string
+}
+
+export const HANDOFF_SUMMARY_REQUEST = [
+  '请用简洁要点总结当前任务进度，供下一个 Agent 接手：',
+  '1. 已完成的改动与涉及文件；',
+  '2. 已通过的验证与尚未验证的检查；',
+  '3. 未完成事项、已知风险与下一步建议。',
+  '仅输出交接摘要，不要修改文件。',
+].join('\n')
+
+export function latestAssistantOutput(exec?: {
+  messages?: readonly {at: number; role: string; text: string}[]
+  replies?: readonly {at: number; text: string}[]
+}): {at: number; text: string} | undefined {
+  let best: {at: number; text: string} | undefined
+  for (const m of exec?.messages ?? []) {
+    if (m.role !== 'assistant') continue
+    const text = m.text.trim()
+    if (!text) continue
+    if (!best || m.at >= best.at) best = {at: m.at, text}
+  }
+  for (const r of exec?.replies ?? []) {
+    const text = r.text.trim()
+    if (!text) continue
+    if (!best || r.at > best.at) best = {at: r.at, text}
+  }
+  return best
 }
 
 export interface AttemptLedgerInput {
@@ -71,6 +99,10 @@ export function buildHandoffPrompt(input: HandoffInput): string {
   const delta = input.failureDelta?.trim()
   if (delta) {
     lines.push(input.mode === 'clean_retry' ? `- 上轮问题与本轮要求：${delta}` : `- 本轮差距与要求：${delta}`)
+  }
+  const summary = input.progressSummary?.trim()
+  if (summary) {
+    lines.push('', '## 上一会话进度摘要', summary, '')
   }
   lines.push('完成后请执行全部验证检查，并汇报改动范围与检查结果。')
   return lines.join('\n')
@@ -189,4 +221,207 @@ export function rankPeerSessions<
     }
   }
   return [...sameCwd, ...sameGroup, ...other]
+}
+
+export interface HandoffTimelineInput {
+  at?: number
+  attempt: string
+  fromEngine: string
+  toEngine: string
+  mode: HandoffMode
+  sourceAddress?: string
+  targetAddress?: string
+  cwd?: string
+  mustKeep?: string
+  failureDelta?: string
+  summary?: string
+}
+
+export interface HandoffTimelineEntry {
+  time: string
+  attempt?: string
+  from: string
+  to: string
+  mode?: string
+  sourceAddress?: string
+  targetAddress?: string
+  summary?: string
+  note?: string
+}
+
+function formatStamp(ms: number): string {
+  const d = new Date(ms)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+export function handoffNotePath(title: string, now = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  const slug = cleanLine(title)
+    .replace(/[\\/:*?"<>|[\]#^]+/g, ' ')
+    .replace(/\s+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48) || 'session'
+  return `handoffs/${day}-${slug}.md`
+}
+
+export function createHandoffNoteContent(title: string, cwd?: string): string {
+  const cleanTitle = cleanLine(title) || 'Agent 交接追踪'
+  const lines = [
+    `# ${cleanTitle} — 交接时间线`,
+    '',
+    ...(cwd ? [`- 工作目录：\`${cwd}\``, ''] : []),
+    '## 模型迭代轮次账本（Attempts）',
+    '',
+    '| 轮次 | 模型 | 基线 / 目标 | 切换方式 | 判定 | 说明 |',
+    '| --- | --- | --- | --- | --- | --- |',
+    '',
+    '## 交接时间线（Handoff Timeline）',
+    '',
+  ]
+  return lines.join('\n')
+}
+
+export function appendHandoffTimeline(markdown: string, input: HandoffTimelineInput): string {
+  const eol = markdown.includes('\r\n') ? '\r\n' : '\n'
+  const hadTrailingNewline = markdown.endsWith('\n')
+  const lines = markdown.length ? markdown.split(/\r?\n/) : []
+  if (hadTrailingNewline && lines.at(-1) === '') lines.pop()
+
+  const stamp = formatStamp(input.at ?? Date.now())
+  const attempt = cleanLine(input.attempt) || 'R1'
+  const from = cleanLine(input.fromEngine) || 'Agent'
+  const to = cleanLine(input.toEngine) || 'Agent'
+  const block: string[] = [
+    `### ${stamp} · ${attempt} · ${from} → ${to}`,
+    '',
+    `- 模式：\`${input.mode}\`${input.sourceAddress || input.targetAddress ? ` · 会话：\`${input.sourceAddress || '—'}\` → \`${input.targetAddress || '—'}\`` : ''}`,
+  ]
+  if (input.cwd) block.push(`- 目录：\`${cleanLine(input.cwd)}\``)
+  if (input.mustKeep?.trim()) block.push(`- 必须保留：${cleanLine(input.mustKeep)}`)
+  if (input.failureDelta?.trim()) block.push(`- 差距与要求：${cleanLine(input.failureDelta)}`)
+  if (input.summary?.trim()) {
+    block.push('- 进度摘要：')
+    for (const rawLine of input.summary.trim().split(/\r?\n/).slice(0, 12)) {
+      const trimmed = rawLine.trim()
+      if (trimmed) block.push(`  > ${trimmed}`)
+    }
+  }
+
+  const headingIndex = lines.findIndex(line => /^##\s+.*(?:交接时间线|Handoff Timeline)/i.test(line))
+  if (headingIndex === -1) {
+    const appended = [
+      ...lines,
+      ...(lines.length && lines.at(-1) !== '' ? [''] : []),
+      '## 交接时间线（Handoff Timeline）',
+      '',
+      ...block,
+    ]
+    return appended.join(eol) + eol
+  }
+
+  let sectionEnd = lines.length
+  for (let i = headingIndex + 1; i < lines.length; i++) {
+    if (/^##\s+/.test(lines[i])) {
+      sectionEnd = i
+      break
+    }
+  }
+  while (sectionEnd > headingIndex + 1 && lines[sectionEnd - 1].trim() === '') sectionEnd--
+  const insert = sectionEnd > headingIndex + 1 ? ['', ...block] : ['', ...block]
+  lines.splice(sectionEnd, 0, ...insert)
+  return lines.join(eol) + eol
+}
+
+export function parseHandoffTimeline(markdown: string): HandoffTimelineEntry[] {
+  if (!markdown) return []
+  const lines = markdown.split(/\r?\n/)
+  const headingIndex = lines.findIndex(line => /^##\s+.*(?:交接时间线|Handoff Timeline)/i.test(line))
+  if (headingIndex !== -1) {
+    let sectionEnd = lines.length
+    for (let i = headingIndex + 1; i < lines.length; i++) {
+      if (/^##\s+/.test(lines[i])) {
+        sectionEnd = i
+        break
+      }
+    }
+    const entries: HandoffTimelineEntry[] = []
+    let current: HandoffTimelineEntry | null = null
+    const summaryLines: string[] = []
+    const flush = () => {
+      if (!current) return
+      if (summaryLines.length) current.summary = summaryLines.join('\n')
+      entries.push(current)
+      summaryLines.length = 0
+      current = null
+    }
+    for (let i = headingIndex + 1; i < sectionEnd; i++) {
+      const line = lines[i]
+      const head = line.match(/^###\s+([^·]+?)\s*·\s*([^·]+?)\s*·\s*(.+?)\s*(?:→|->)\s*(.+)$/)
+      if (head) {
+        flush()
+        current = {
+          time: head[1].trim(),
+          attempt: head[2].trim(),
+          from: head[3].trim(),
+          to: head[4].trim(),
+        }
+        continue
+      }
+      if (!current) continue
+      const modeMatch = line.match(/^-\s*模式：`([^`]+)`(?:\s*·\s*会话：`([^`]+)`\s*(?:→|->)\s*`([^`]+)`)?/)
+      if (modeMatch) {
+        current.mode = modeMatch[1]
+        if (modeMatch[2] && modeMatch[2] !== '—') current.sourceAddress = modeMatch[2]
+        if (modeMatch[3] && modeMatch[3] !== '—') current.targetAddress = modeMatch[3]
+        continue
+      }
+      const deltaMatch = line.match(/^-\s*差距与要求：(.+)$/)
+      if (deltaMatch) {
+        current.note = deltaMatch[1].trim()
+        continue
+      }
+      const quote = line.match(/^\s*>\s*(.+)$/)
+      if (quote) summaryLines.push(quote[1].trim())
+    }
+    flush()
+    if (entries.length) return entries
+  }
+
+  // Fallback: extract existing rows from the Attempts ledger table so legacy task notes show a timeline immediately.
+  const ledgerIdx = lines.findIndex(line => /^##\s+.*(?:轮次账本|Attempts)/i.test(line))
+  if (ledgerIdx === -1) return []
+  const fallback: HandoffTimelineEntry[] = []
+  let headerPassed = false
+  for (let i = ledgerIdx + 1; i < lines.length; i++) {
+    if (/^##\s+/.test(lines[i])) break
+    const trimmed = lines[i].trim()
+    if (!trimmed.startsWith('|')) continue
+    const cells = splitTableCells(trimmed)
+    if (cells.every(c => /^:?-{2,}:?$/.test(c))) {
+      headerPassed = true
+      continue
+    }
+    if (!headerPassed) continue
+    const clean = (v?: string) => (v ?? '').replace(/^`|`$/g, '').trim()
+    if (cells.length >= 6) {
+      const hasStage = cells.length >= 7
+      const attempt = clean(cells[0])
+      const model = clean(hasStage ? cells[2] : cells[1])
+      const mode = clean(hasStage ? cells[4] : cells[3])
+      const note = clean(hasStage ? cells[6] : cells[5])
+      if (attempt || model) {
+        fallback.push({
+          time: hasStage ? clean(cells[1]) : attempt,
+          attempt,
+          from: '',
+          to: model || 'Agent',
+          mode: mode || undefined,
+          note: note && note !== '—' ? note : undefined,
+        })
+      }
+    }
+  }
+  return fallback
 }

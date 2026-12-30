@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  appendHandoffTimeline,
   buildHandoffPrompt,
+  createHandoffNoteContent,
   formatAttemptRow,
+  HANDOFF_SUMMARY_REQUEST,
+  handoffNotePath,
   insertAttemptLedgerRow,
+  latestAssistantOutput,
   nextAttemptTag,
+  parseHandoffTimeline,
   rankPeerSessions,
 } from '../src/shell/sessionHandoffModel.ts'
 
@@ -154,5 +160,78 @@ test('rankPeerSessions excludes current and prioritizes same cwd then same group
   const sameCwd = {terminal: {address: 'd', cwd: '/repo', group_id: 'g2'}}
   const ranked = rankPeerSessions(current, [current, other, sameGroup, sameCwd], r => r.terminal.address)
   assert.deepEqual(ranked.map(r => r.terminal.address), ['d', 'c', 'b'])
+})
+
+test('buildHandoffPrompt embeds agent progress summary and latestAssistantOutput picks newest reply', () => {
+  assert.ok(HANDOFF_SUMMARY_REQUEST.includes('不要修改文件'))
+  const prompt = buildHandoffPrompt({
+    mode: 'continue',
+    sourceName: 't5z',
+    sourceProvider: 'agy',
+    targetProvider: 'codex',
+    progressSummary: '已完成通知修复，剩余移动端交接菜单待验证。',
+  })
+  assert.ok(prompt.includes('## 上一会话进度摘要'))
+  assert.ok(prompt.includes('已完成通知修复，剩余移动端交接菜单待验证。'))
+
+  const latest = latestAssistantOutput({
+    messages: [
+      {at: 100, role: 'user', text: '总结进度'},
+      {at: 200, role: 'assistant', text: '第一版摘要'},
+      {at: 300, role: 'assistant', text: '最新摘要'},
+    ],
+    replies: [{at: 250, text: '较早回复'}],
+  })
+  assert.deepEqual(latest, {at: 300, text: '最新摘要'})
+})
+
+test('appendHandoffTimeline and parseHandoffTimeline round-trip multi-hop handoffs and fallback to Attempts table', () => {
+  const path = handoffNotePath('Review release', new Date(2026, 11, 30, 19, 15))
+  assert.equal(path, 'handoffs/2026-12-30-Review-release.md')
+
+  let md = createHandoffNoteContent('Review release', '/data/workspace/wuwei')
+  md = appendHandoffTimeline(md, {
+    at: new Date(2026, 11, 30, 19, 15).getTime(),
+    attempt: 'R2',
+    fromEngine: 'agy / gemini-4-neon-xhigh',
+    toEngine: 'codex / gpt-6.3-astra',
+    mode: 'continue',
+    sourceAddress: 'workspace/t5z',
+    targetAddress: 'workspace/t99',
+    summary: '1. 已完成通知与排版修复\n2. 下一步验证交接时间线',
+    failureDelta: '继续补齐移动端验证',
+  })
+  md = appendHandoffTimeline(md, {
+    at: new Date(2026, 11, 30, 19, 45).getTime(),
+    attempt: 'R3',
+    fromEngine: 'codex / gpt-6.3-astra',
+    toEngine: 'claude / sonnet-4',
+    mode: 'clean_retry',
+    sourceAddress: 'workspace/t99',
+    targetAddress: 'workspace/t105',
+  })
+
+  const parsed = parseHandoffTimeline(md)
+  assert.equal(parsed.length, 2)
+  assert.equal(parsed[0].attempt, 'R2')
+  assert.equal(parsed[0].from, 'agy / gemini-4-neon-xhigh')
+  assert.equal(parsed[0].to, 'codex / gpt-6.3-astra')
+  assert.equal(parsed[0].sourceAddress, 'workspace/t5z')
+  assert.equal(parsed[0].targetAddress, 'workspace/t99')
+  assert.ok(parsed[0].summary?.includes('已完成通知与排版修复'))
+  assert.equal(parsed[1].attempt, 'R3')
+  assert.equal(parsed[1].mode, 'clean_retry')
+
+  const legacyOnly = [
+    '# Task',
+    '## 模型迭代轮次账本（Attempts）',
+    '| 轮次 | 模型 | 基线 / 目标 | 切换方式 | 判定 | 说明 |',
+    '| --- | --- | --- | --- | --- | --- |',
+    '| R1 | codex | HEAD | continue | pass | 首轮交付 |',
+  ].join('\n')
+  const fromLedger = parseHandoffTimeline(legacyOnly)
+  assert.equal(fromLedger.length, 1)
+  assert.equal(fromLedger[0].to, 'codex')
+  assert.equal(fromLedger[0].note, '首轮交付')
 })
 
