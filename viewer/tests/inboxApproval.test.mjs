@@ -15,6 +15,12 @@ test('the permission preview must match the prompt, turn and process', () => {
   assert.equal(permissionSnapshot(inboxSnapshot({...item,kind:'question'}),preview),undefined)
   assert.equal(inboxSnapshot({...item,created_ms:undefined}),undefined)
   assert.equal(inboxSnapshot({...item,terminal:{...terminal,pid:0}}),undefined)
+  // Codex blocked/permission prompts can omit message text while sharing exact PID/turn/created_ms.
+  const emptyMsgSnap = inboxSnapshot({...item, message: undefined})
+  const emptyMsgPreview = {agent:{state:'permission', title:'Action Required | wuwei'}, turn:3, pid:22, created_ms:777}
+  assert.equal(permissionSnapshot(emptyMsgSnap, emptyMsgPreview), emptyMsgSnap)
+  assert.equal(permissionSnapshot(emptyMsgSnap, {...emptyMsgPreview, detail: 'Different prompt'}), undefined)
+  assert.equal(permissionSnapshot(emptyMsgSnap, {...emptyMsgPreview, turn: 4}), undefined)
 })
 
 test('the web inbox posts permission keys with the full immutable snapshot', async t => {

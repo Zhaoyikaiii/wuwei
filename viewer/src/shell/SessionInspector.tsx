@@ -258,7 +258,13 @@ export function SessionInspector({
     (sessionState(state).tone === 'blocked' || state === 'waiting' || state === 'attention')
   const permission = !!snapshot && !workflow?.approval && (row.kind === 'permission' || t.status === 'permission')
   const verified = permissionSnapshot(snapshot, data)
-  const prompt = permission ? (row.message || data?.detail || '') : ''
+  const pendingToolPrompt = useMemo(() => {
+    if (!permission) return ''
+    const started = [...(data?.tools ?? [])].reverse().find(call => call.state === 'started')
+    if (!started) return ''
+    return [started.name, started.summary || started.args || ''].filter(Boolean).join(' · ').slice(0, 240)
+  }, [permission, data?.tools])
+  const prompt = permission ? (row.message || data?.detail || pendingToolPrompt || '') : ''
 
   const showActiveCalls = live && !ended && !offline && !exec.isError && (working || state === 'live')
   const assistantTexts = useMemo(() => {
@@ -710,8 +716,8 @@ export function SessionInspector({
               <span className="si-topic-label">{tr('当前状态')}</span>
               <ConsoleMarkdown text={displayIdentity(detail)} vaultRoot={board.walk.root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote}/>
             </div>}
-            {!offline && toolsIssue && <p>{toolsIssue}</p>}
-            {!hasTimelineContent && <p>{offline ? tr('离线') : exec.isPending ? tr('正在读取执行状态…') : tr('等待第一条消息')}</p>}
+            {!offline && toolsIssue && !(data?.tools_issue === 'unidentified' && !hasTimelineContent) && <p>{toolsIssue}</p>}
+            {!hasTimelineContent && <p>{offline ? tr('离线') : exec.isPending ? tr('正在读取执行状态…') : tr('暂无对话记录，可直接发消息开始，或切换到终端查看当前画面。')}</p>}
             {ended && <p role="status">{tr('终端已断开')}</p>}
             {!pinned && <button className="si-jump" type="button" onClick={jump}>{tr('回到最新消息')}</button>}
           </div>

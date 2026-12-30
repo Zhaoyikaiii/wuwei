@@ -72,6 +72,7 @@ export const english = {
   "先让当前 Agent 总结进度": "Auto-summarize progress first",
   "自动记录到知识库时间线": "Auto-log to vault timeline",
   "更多选项": "More options",
+  "暂无对话记录，可直接发消息开始，或切换到终端查看当前画面。": "No conversation yet. Send a message to start or open Terminal.",
   "对话流": "Conversation",
   "Agent 摘要": "Agent summary",
   "会话主题": "Session topic",

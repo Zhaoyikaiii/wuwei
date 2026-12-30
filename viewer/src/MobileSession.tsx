@@ -148,7 +148,14 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   const active = available && !ended && (working || state === 'live')
   const permission = state === 'permission' || kind === 'permission' || t.status === 'permission'
   const verified = available && !ended ? permissionSnapshot(snapshot, preview) : undefined
-  const prompt = verified?.instance.message
+  const pendingToolPrompt = useMemo(() => {
+    if (!permission) return ''
+    const started = [...(tools ?? [])].reverse().find(call => call.state === 'started')
+    if (!started) return ''
+    const text = started.summary || started.args || ''
+    return [started.name, text].filter(Boolean).join(' · ').slice(0, 240)
+  }, [permission, tools])
+  const prompt = verified?.instance.message || (verified ? pendingToolPrompt : '')
   const {parts, activeId, latest} = useMemo(() => {
     const titles = new Set([
       ...(replies ?? []).map(reply => reply.text.trim()),
@@ -490,7 +497,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
             <code className="ui-meta">{machine}</code>
           </div>
           {(() => {
-            const approvalText = prompt || (permission ? (preview?.detail || message) : '')
+            const approvalText = prompt || (permission ? (preview?.detail || message || pendingToolPrompt || title) : '')
             return approvalText ? <pre className="mdeck-approval-code"><code>{approvalText}</code></pre> : null
           })()}
           {unverified && available && !ended && <p className="mdeck-approval-note" role="status">{tr('授权请求尚未核实，请刷新后重试。')}</p>}
@@ -561,8 +568,11 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
             {changesInsertBefore === messages.length && inlineChanges.length > 0 && <SessionChanges mode="inline" changes={inlineChanges}
               vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} projectHref={projectZedHref}
               onOpenNote={openVaultNote} onOpenSplit={() => setActiveTab('changes')}/>}
-            {toolsIssue && <p>{toolsIssue}</p>}
-            {!messages.length && !detail && !prompt && !notice && !toolsIssue && <p>{tr('暂无执行记录，切换到「终端」查看实时输出。')}</p>}
+            {toolsIssue && !(preview?.tools_issue === 'unidentified' && !messages.length && !detail && !prompt) && <p>{toolsIssue}</p>}
+            {!messages.length && !detail && !prompt && !notice && (!toolsIssue || preview?.tools_issue === 'unidentified') && <div className="mdeck-empty-chat" role="status">
+              <p>{tr('暂无对话记录，可直接发消息开始，或切换到终端查看当前画面。')}</p>
+              {canOpenMobileTerminal && <button type="button" className="text-button" onClick={showTerminal}>{tr('打开终端')}</button>}
+            </div>}
             {detail && !changed && (!serverMessages?.length || waiting) && <div className="mobile-step"><ConsoleMarkdown text={detail} vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote} /></div>}
             {notice && <p role="status">{notice}</p>}
           </div>

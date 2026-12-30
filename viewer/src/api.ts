@@ -277,7 +277,11 @@ export function permissionSnapshot(snapshot: ReturnType<typeof inboxSnapshot>, d
   const {status, kind, message, turn, pid, created_ms} = snapshot.instance
   const permission = status === 'permission' && (!kind || kind === 'permission') ||
     status === 'blocked' && kind === 'permission'
-  return permission && message?.trim() && data.detail === message && data.turn === turn &&
+  const hasMessage = !!message?.trim()
+  const sameMessage = hasMessage
+    ? data.detail === message
+    : !data.detail?.trim() && !!(data.tools?.some(t => t.state === 'started') || data.agent.title?.trim())
+  return permission && sameMessage && data.turn === turn &&
     data.pid === pid && data.created_ms === created_ms ? snapshot : undefined
 }
 

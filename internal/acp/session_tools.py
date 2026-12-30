@@ -141,34 +141,59 @@ def tui_markers(files):
     return [timestamp(s.decode("ascii")) for s in stamps[-3:]]
 
 
+CODEX_TITLE_PREFIX = re.compile(r"^\[[^\]]{1,16}\]\s+[^|]{1,48}\s+\|\s+")
+
+
+def codex_title_candidates(title, cwd):
+    suffix = " | " + Path(cwd).name
+    if not title.endswith(suffix):
+        return []
+    raw = title[:-len(suffix)].strip()
+    if not raw:
+        return []
+    out = [raw]
+    stripped = CODEX_TITLE_PREFIX.sub("", raw).strip()
+    if stripped and stripped not in out:
+        out.append(stripped)
+    if " | " in raw:
+        tail = raw.rsplit(" | ", 1)[-1].strip()
+        if tail and tail not in out:
+            out.append(tail)
+    return out
+
+
 def codex_binding(req, cwd, child=None, files=()):
     import sqlite3
     if not os.path.isabs(cwd):
         return "", []
     title = req.get("title", "")
-    suffix = " | " + Path(cwd).name
-    name = title[:-len(suffix)] if title.endswith(suffix) else ""
+    names = codex_title_candidates(title, cwd)
     markers = []
-    if name.strip():
-        where, values = "name=?", (name,)
+    queries = []
+    if names:
+        queries = [("name=?", (candidate,)) for candidate in names]
     elif child and title in ("", Path(cwd).name) and cwd == req.get("cwd"):
         markers = tui_markers(files)
         if len(markers) != 3 or not 0 < markers[0] < markers[1] < markers[2]:
             return "", []
         # A unique launch window is only a candidate. collect() must also
         # verify the last three TUI events against this exact rollout.
-        where, values = "created_at_ms BETWEEN ? AND ?", (child.started, child.started + 5000)
+        queries = [("created_at_ms BETWEEN ? AND ?", (child.started, child.started + 5000))]
     else:
         return "", []
     path = CODEX / "state_5.sqlite"
     if not path.is_file() or path.is_symlink():
         return "", []
+    rows = []
     try:
         db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=.25)
         try:
-            rows = db.execute("""SELECT id, created_at_ms FROM threads
-                WHERE cwd=? AND archived=0 AND thread_source='user' AND """ + where + " LIMIT 2",
-                              (cwd, *values)).fetchall()
+            for where, values in queries:
+                rows = db.execute("""SELECT id, created_at_ms FROM threads
+                    WHERE cwd=? AND archived=0 AND thread_source='user' AND """ + where + " LIMIT 2",
+                                  (cwd, *values)).fetchall()
+                if rows:
+                    break
         finally:
             db.close()
     except sqlite3.Error:
