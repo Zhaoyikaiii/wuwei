@@ -2105,7 +2105,6 @@ test('mobile session list supports long-press stop, delete and agent-summarized 
   const kills: string[] = []
   const spawns: Record<string, unknown>[] = []
   const createdNotes: Record<string, unknown>[] = []
-  const editedNotes: Record<string, unknown>[] = []
   let summarized = false
   let handoffDoc = ''
   const origFetch = globalThis.fetch
@@ -2118,13 +2117,8 @@ test('mobile session list supports long-press stop, delete and agent-summarized 
       handoffDoc = body.note.content
       return Response.json({path: body.note.path, content_hash: 'h1'})
     }
-    if (path === '/api/canvas/edit') {
-      const body = JSON.parse(String(init?.body)) as {note: {path: string; content: string}}
-      editedNotes.push(body.note)
-      handoffDoc = body.note.content
-      return Response.json({path: body.note.path, content_hash: 'h2'})
-    }
     if (path === '/api/note' && url.includes('handoffs')) {
+      if (!handoffDoc) return new Response('not found', {status: 404})
       return Response.json({path: createdNotes[0]?.path, title: 'Review release', content: handoffDoc, content_hash: 'h1'})
     }
     if (path === '/api/agent/herdr/kill') {
@@ -2165,15 +2159,15 @@ test('mobile session list supports long-press stop, delete and agent-summarized 
   await click('.mdeck-action-item', '停止当前轮')
   expect(inputRequest).toHaveBeenCalledWith(expect.objectContaining({terminal: 't1', keys: ['ctrl+c']}))
 
-  // Long-press on Review release -> 交接 / 换模型 -> 总结进度并交接 asks agent for summary then spawns new session with it.
+  // Long-press on Review release -> 交接 / 换模型 -> 一键交接 automatically summarizes, creates vault timeline note, and launches new session.
   const reviewRow = buttons('.mobile-row').find(b => b.textContent?.includes('Review release'))!
   await act(async () => { reviewRow.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true})) })
   await tick()
   await click('.mdeck-action-item', '交接 / 换模型')
   expect(el('.mobile-handoff')).not.toBeNull()
-  await click('.sh-vault-track button', '新建交接笔记')
-  expect(createdNotes).toHaveLength(1)
-  await click('.sh-actions button', '总结进度并交接')
+  // Advanced form fields stay collapsed by default for 1-tap handoff.
+  expect(document.querySelector<HTMLDetailsElement>('.sh-more')?.open).toBe(false)
+  await click('.sh-actions button', '一键交接')
   await tick(2000)
   await tick(200)
   expect(inputRequest).toHaveBeenCalledWith(expect.objectContaining({
@@ -2184,10 +2178,10 @@ test('mobile session list supports long-press stop, delete and agent-summarized 
   expect(String(spawns[0].prompt)).toContain('## 上一会话进度摘要')
   expect(String(spawns[0].prompt)).toContain('已完成移动通知修复')
   expect(String(spawns[0].prompt)).toContain('任务记录：handoffs/')
-  expect(editedNotes).toHaveLength(1)
-  expect(String(editedNotes[0].content)).toContain('## 交接时间线（Handoff Timeline）')
-  expect(String(editedNotes[0].content)).toContain('ykmac-mini/t34')
-  expect(String(editedNotes[0].content)).toContain('ykmac-mini/t99')
+  expect(createdNotes).toHaveLength(1)
+  expect(String(createdNotes[0].content)).toContain('## 交接时间线（Handoff Timeline）')
+  expect(String(createdNotes[0].content)).toContain('ykmac-mini/t34')
+  expect(String(createdNotes[0].content)).toContain('ykmac-mini/t99')
   // Automatically opened the newly spawned handoff session.
   expect(el('.mobile-session')).not.toBeNull()
 

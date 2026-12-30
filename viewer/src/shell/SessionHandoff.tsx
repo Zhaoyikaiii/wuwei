@@ -133,13 +133,18 @@ export function SessionHandoff({
   const [recordSearch, setRecordSearch] = useState('')
   const [recordPickerOpen, setRecordPickerOpen] = useState(false)
   const [autoRecord, setAutoRecord] = useState(true)
+  const [autoSummarize, setAutoSummarize] = useState(true)
+  const [moreOpen, setMoreOpen] = useState(false)
   useEffect(() => {
     if (taskPath && !recordPath) setRecordPath(taskPath)
   }, [taskPath, recordPath])
+  const defaultNotePath = useMemo(() => handoffNotePath(sourceName), [sourceName])
   const effectiveNotePath = recordPath.trim()
+  const targetNotePath = walk.root && autoRecord ? (effectiveNotePath || defaultNotePath) : ''
   const taskTarget = group ?? (effectiveNotePath ? taskGroup(walk, effectiveNotePath) ?? walk.group : walk.group)
   const effectiveCwd = (mode === 'clean_retry' && workDir.trim()) || t.cwd || ''
   const attempt = nextAttemptTag(turn)
+  const cwdLeaf = t.cwd ? (t.cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || t.cwd) : ''
 
   const timelineQuery = useQuery({
     queryKey: ['handoff-timeline', walk.root, effectiveNotePath],
@@ -228,28 +233,6 @@ export function SessionHandoff({
     }
   }
 
-  async function handleCreateTimelineNote() {
-    if (!walk.root || savingLedger) return
-    setSavingLedger(true)
-    setError('')
-    try {
-      const path = handoffNotePath(sourceName)
-      const content = createHandoffNoteContent(sourceName, effectiveCwd || undefined)
-      const created = await createDocument(walk.root, {path, content})
-      const finalPath = created.path || path
-      handoffRecordPaths.set(sourceKey, finalPath)
-      if (mounted.current) {
-        setRecordPath(finalPath)
-        setRecordPickerOpen(false)
-        setNotice(tr('交接记录已写入时间线'))
-      }
-    } catch (err) {
-      if (mounted.current) setError(errorText(err))
-    } finally {
-      if (mounted.current) setSavingLedger(false)
-    }
-  }
-
   async function launchHandoff(summaryOverride?: string) {
     if (busy || !targetHost.online) return
     setBusy(true)
@@ -257,7 +240,8 @@ export function SessionHandoff({
     setNotice('')
     try {
       const finalSummary = summaryOverride ?? progressSummary
-      const prompt = buildPrompt(finalSummary, effectiveNotePath)
+      const notePath = targetNotePath
+      const prompt = buildPrompt(finalSummary, notePath)
       const at = Date.now()
       const created = await agents.spawnTerminal({
         machine: targetMachine === 'local' ? undefined : targetMachine,
@@ -268,15 +252,17 @@ export function SessionHandoff({
         try { await agents.bindTerminal(created.address, group.id) }
         catch { /* Keep the launched session reachable even if group binding lags. */ }
       }
-      if (effectiveNotePath && autoRecord) {
-        try { await recordTimelineInVault(effectiveNotePath, finalSummary, created.address) }
-        catch { /* Keep the newly launched session reachable even if vault note write fails. */ }
+      if (notePath) {
+        try {
+          await recordTimelineInVault(notePath, finalSummary, created.address)
+          handoffRecordPaths.set(sourceKey, notePath)
+        } catch { /* Keep the newly launched session reachable even if vault note write fails. */ }
       }
       const fresh = await inbox.query.refetch({throwOnError: true})
       const item = groupSession(fresh.data ?? [], created)
       if (!item) throw new Error(tr('已创建会话，正在等待机器回报。'))
       const nextKey = agentKey(walk.root, item)
-      if (effectiveNotePath) handoffRecordPaths.set(nextKey, effectiveNotePath)
+      if (notePath) handoffRecordPaths.set(nextKey, notePath)
       drafts(nextKey).update({sent: [{id: 'handoff', at, text: prompt, pending: false}]})
       if (mounted.current) {
         if (onSelectRow) onSelectRow(inboxRows([item], walk.group.id, [])[0])
@@ -381,12 +367,17 @@ export function SessionHandoff({
   }
 
   async function handleWriteLedger() {
-    if (!effectiveNotePath || savingLedger) return
+    const notePath = effectiveNotePath || defaultNotePath
+    if (!walk.root || !notePath || savingLedger) return
     setSavingLedger(true)
     setError('')
     setNotice('')
     try {
-      await recordTimelineInVault(effectiveNotePath, progressSummary)
+      await recordTimelineInVault(notePath, progressSummary)
+      if (!effectiveNotePath) {
+        setRecordPath(notePath)
+        handoffRecordPaths.set(sourceKey, notePath)
+      }
       void timelineQuery.refetch()
       if (mounted.current) setNotice(tr('已写入任务账本'))
     } catch (err) {
@@ -396,74 +387,175 @@ export function SessionHandoff({
     }
   }
 
+  function handleSubmit() {
+    if (canAskSource && autoSummarize && !progressSummary.trim()) {
+      void requestAgentSummary(true)
+    } else {
+      void launchHandoff()
+    }
+  }
+
   return <aside className="sh-drawer" data-variant={variant} aria-label={tr('换模型接力')}>
     <style href="session-handoff" precedence="default">{styles}</style>
     <div className="sh-head">
       <h2>{tr('换模型接力')}</h2>
       <IconButton icon={<Icon name="close"/>} label={tr('关闭')} onClick={onClose}/>
     </div>
-    <dl className="sh-context">
-      <div>
-        <dt>{tr('来源')}</dt>
-        <dd><code className="ui-meta" title={sourceEngine}>{sourceEngine}</code></dd>
+    <div className="sh-source-bar ui-meta" title={[sourceEngine, sourceMachine, t.cwd].filter(Boolean).join(' · ')}>
+      <span>{sourceEngine}</span>
+      <span>·</span>
+      <span>{sourceMachine}</span>
+      {cwdLeaf && <><span>·</span><span>{cwdLeaf}</span></>}
+    </div>
+    <form className="sh-form" onSubmit={e => { e.preventDefault(); handleSubmit() }}>
+      <div className="sh-mode">
+        <SegmentedControl aria-label={tr('交接方式')} selected={mode} disabled={busy || summarizing}
+          onSelect={value => {
+            const next = value as HandoffMode
+            setMode(next)
+            if (next === 'clean_retry') {
+              setAutoSummarize(false)
+              setMoreOpen(true)
+            } else {
+              setAutoSummarize(true)
+            }
+          }}
+          items={[
+            {id: 'continue', label: tr('接力跟进')},
+            {id: 'clean_retry', label: tr('基线重跑')},
+          ]}/>
       </div>
-      <div>
-        <dt>{tr('机器')}</dt>
-        <dd><code className="ui-meta">{sourceMachine}</code></dd>
+      <div className="sh-pair">
+        <label className="sh-field">
+          <span>{tr('目标机器')}</span>
+          <select className="ui-meta" value={targetMachine} disabled={busy || summarizing} onChange={e => setTargetMachine(e.target.value)}>
+            {availableHosts.map(item => <option key={item.id} value={item.id}>
+              {hostLabel(item)}{!item.online ? ` (${tr('离线')})` : ''}
+            </option>)}
+          </select>
+        </label>
+        <label className="sh-field">
+          <span>{tr('目标 CLI')}</span>
+          <select className="ui-meta" value={provider} disabled={busy || summarizing} onChange={e => setProvider(e.target.value as Engine['provider'])}>
+            {providers.map(item => <option key={item} value={item}>{cliNames[item]}</option>)}
+          </select>
+        </label>
       </div>
-      {t.cwd && <div>
-        <dt>{tr('目录')}</dt>
-        <dd><PathLabel path={t.cwd}/></dd>
-      </div>}
-      {effectiveNotePath && taskTarget && <div>
-        <dt>{tr('任务')}</dt>
-        <dd>
-          <button type="button" className="sh-link" onClick={() => space.enter(taskTarget.id, effectiveNotePath)}>
-            <PathLabel path={effectiveNotePath}/>
-          </button>
-        </dd>
-      </div>}
-    </dl>
-    {walk.root && <section className="sh-vault-track" aria-label={tr('交接时间线')}>
-      <div className="sh-field-head">
-        <span className="sh-label">{tr('交接记录笔记')}</span>
-        <div className="sh-track-btns">
-          <button type="button" className="sh-inline-btn" disabled={busy || summarizing}
-            onClick={() => setRecordPickerOpen(v => !v)}>
-            {effectiveNotePath ? tr('更换') : tr('搜索知识库笔记')}
-          </button>
-          {!effectiveNotePath && <button type="button" className="sh-inline-btn" disabled={busy || summarizing || savingLedger}
-            onClick={() => void handleCreateTimelineNote()}>
-            {tr('新建交接笔记')}
-          </button>}
-          {effectiveNotePath && <button type="button" className="sh-inline-btn" disabled={busy || summarizing}
-            onClick={() => { setRecordPath(''); handoffRecordPaths.delete(sourceKey) }}>
-            {tr('不写入笔记')}
-          </button>}
-        </div>
-      </div>
-      {recordPickerOpen && <div className="sh-note-picker">
-        <input type="search" value={recordSearch} placeholder={tr('搜索知识库笔记')} aria-label={tr('搜索知识库笔记')}
-          onChange={e => setRecordSearch(e.target.value)}/>
-        {noteChoices.length > 0 && <ul className="sh-note-list">
-          {noteChoices.map(choice => <li key={choice.path}>
-            <button type="button" onClick={() => {
-              setRecordPath(choice.path)
-              handoffRecordPaths.set(sourceKey, choice.path)
-              setRecordPickerOpen(false)
-            }}>
-              <span>{choice.title}</span>
-              <PathLabel path={choice.path}/>
+      {installed === false && <p className="sh-warn" role="status">{tr('未检测到 {0} CLI', cliNames[provider])}</p>}
+
+      <div className="sh-auto-box">
+        {canAskSource && <label className="sh-check">
+          <input type="checkbox" checked={autoSummarize} disabled={busy || summarizing}
+            onChange={e => setAutoSummarize(e.target.checked)}/>
+          <span>{tr('先让当前 Agent 总结进度')}</span>
+        </label>}
+        {walk.root && <div className="sh-auto-vault">
+          <label className="sh-check">
+            <input type="checkbox" checked={autoRecord} disabled={busy || summarizing}
+              onChange={e => setAutoRecord(e.target.checked)}/>
+            <span>{tr('自动记录到知识库时间线')}</span>
+          </label>
+          {autoRecord && <div className="sh-note-chip">
+            {effectiveNotePath && taskTarget ? <button type="button" className="sh-link ui-meta"
+              onClick={() => space.enter(taskTarget.id, effectiveNotePath)}>
+              <PathLabel path={effectiveNotePath}/>
+            </button> : <span className="sh-note-auto ui-meta"><PathLabel path={defaultNotePath}/></span>}
+            <button type="button" className="sh-inline-btn" disabled={busy || summarizing}
+              onClick={() => setRecordPickerOpen(v => !v)}>
+              {tr('更换')}
             </button>
-          </li>)}
-        </ul>}
+          </div>}
+          {autoRecord && recordPickerOpen && <div className="sh-note-picker">
+            <input type="search" value={recordSearch} placeholder={tr('搜索知识库笔记')} aria-label={tr('搜索知识库笔记')}
+              onChange={e => setRecordSearch(e.target.value)}/>
+            {noteChoices.length > 0 && <ul className="sh-note-list">
+              {noteChoices.map(choice => <li key={choice.path}>
+                <button type="button" onClick={() => {
+                  setRecordPath(choice.path)
+                  handoffRecordPaths.set(sourceKey, choice.path)
+                  setRecordPickerOpen(false)
+                }}>
+                  <span>{choice.title}</span>
+                  <PathLabel path={choice.path}/>
+                </button>
+              </li>)}
+            </ul>}
+          </div>}
+        </div>}
+      </div>
+
+      {summarizing && <div className="sh-wait" role="status">
+        <span>{tr('正在让当前 Agent 输出进度… {0}s', summaryElapsed)}</span>
+        <div className="sh-wait-actions">
+          {targetHost.online && <button type="button" className="sh-inline-btn"
+            onClick={() => { skipWait.current = true }}>{tr('跳过并直接交接')}</button>}
+          <button type="button" className="sh-inline-btn"
+            onClick={() => { cancelSummary.current = true }}>{tr('取消')}</button>
+        </div>
       </div>}
-      {effectiveNotePath && <label className="sh-check">
-        <input type="checkbox" checked={autoRecord} disabled={busy || summarizing}
-          onChange={e => setAutoRecord(e.target.checked)}/>
-        <span>{tr('启动时自动记录到时间线')}</span>
-      </label>}
-      {effectiveNotePath && timelineEntries.length > 0 && <ol className="sh-timeline">
+
+      {error && <p className="sh-error" role="alert">{error}</p>}
+      {notice && <p className="sh-notice" role="status">{notice}</p>}
+
+      <div className="sh-actions">
+        <Button type="submit" variant="accent" disabled={busy || summarizing || !targetHost.online}>
+          {summarizing ? tr('总结进度中…') : busy ? tr('启动中…') : tr('一键交接')}
+        </Button>
+      </div>
+
+      <details className="sh-more" open={moreOpen} onToggle={e => setMoreOpen(e.currentTarget.open)}>
+        <summary>{tr('更多选项')}</summary>
+        <div className="sh-more-body">
+          <label className="sh-field">
+            <span>{tr('目标模型')}</span>
+            <input className="ui-meta" value={model} disabled={busy || summarizing} spellCheck={false}
+              placeholder={tr('留空用默认模型')} onChange={e => setModel(e.target.value)}/>
+          </label>
+          {mode === 'clean_retry' && <div className="sh-pair">
+            <label className="sh-field">
+              <span>{tr('基准位置')}</span>
+              <input className="ui-meta" value={baseRef} disabled={busy || summarizing} spellCheck={false}
+                placeholder={tr('HEAD 或分支名')} onChange={e => setBaseRef(e.target.value)}/>
+            </label>
+            <label className="sh-field">
+              <span>{tr('工作目录')}</span>
+              <input className="ui-meta" value={workDir} disabled={busy || summarizing} spellCheck={false}
+                placeholder={tr('留空沿用当前目录')} onChange={e => setWorkDir(e.target.value)}/>
+            </label>
+          </div>}
+          <label className="sh-field">
+            <span className="sh-field-head">
+              <span>{tr('交接进度摘要')}</span>
+              {canAskSource && <button type="button" className="sh-inline-btn" disabled={busy || summarizing}
+                onClick={() => void requestAgentSummary(false)}>{tr('让当前 Agent 总结')}</button>}
+            </span>
+            <textarea rows={3} value={progressSummary} disabled={busy || summarizing} placeholder={tr('留空或让 Agent 总结')}
+              onChange={e => setProgressSummary(e.target.value)}/>
+          </label>
+          <label className="sh-field">
+            <span>{tr('必须保留')}</span>
+            <textarea rows={2} value={mustKeep} disabled={busy || summarizing} placeholder={tr('输入需保留项')}
+              onChange={e => setMustKeep(e.target.value)}/>
+          </label>
+          <label className="sh-field">
+            <span>{tr('差距与要求')}</span>
+            <textarea rows={2} value={failureDelta} disabled={busy || summarizing} placeholder={tr('输入差距与要求')}
+              onChange={e => setFailureDelta(e.target.value)}/>
+          </label>
+          <div className="sh-more-actions">
+            {walk.root && <Button type="button" disabled={savingLedger || summarizing} onClick={() => void handleWriteLedger()}>
+              {savingLedger ? tr('写入中…') : tr('写入任务账本')}
+            </Button>}
+            <Button type="button" disabled={summarizing} onClick={() => void handleCopyLedger()}>
+              {copied ? tr('已复制轮次行') : tr('复制轮次行')}
+            </Button>
+          </div>
+        </div>
+      </details>
+    </form>
+    {effectiveNotePath && timelineEntries.length > 0 && <section className="sh-vault-track" aria-label={tr('交接时间线')}>
+      <span className="sh-label">{tr('交接时间线')}</span>
+      <ol className="sh-timeline">
         {timelineEntries.slice(-5).map((entry, idx) => <li key={`${entry.time}-${entry.attempt || idx}`} className="sh-timeline-item">
           <div className="sh-timeline-head ui-meta">
             {entry.attempt && <strong>{entry.attempt}</strong>}
@@ -475,99 +567,8 @@ export function SessionHandoff({
           </div>}
           {(entry.summary || entry.note) && <p className="sh-timeline-note">{entry.summary || entry.note}</p>}
         </li>)}
-      </ol>}
+      </ol>
     </section>}
-    <form className="sh-form" onSubmit={e => {e.preventDefault(); void launchHandoff()}}>
-      <div className="sh-mode">
-        <span className="sh-label">{tr('交接方式')}</span>
-        <SegmentedControl aria-label={tr('交接方式')} selected={mode} disabled={busy}
-          onSelect={value => setMode(value as HandoffMode)}
-          items={[
-            {id: 'continue', label: tr('接力跟进')},
-            {id: 'clean_retry', label: tr('基线重跑')},
-          ]}/>
-      </div>
-      <div className="sh-pair">
-        <label className="sh-field">
-          <span>{tr('目标机器')}</span>
-          <select className="ui-meta" value={targetMachine} disabled={busy} onChange={e => setTargetMachine(e.target.value)}>
-            {availableHosts.map(item => <option key={item.id} value={item.id}>
-              {hostLabel(item)}{!item.online ? ` (${tr('离线')})` : ''}
-            </option>)}
-          </select>
-        </label>
-        <label className="sh-field">
-          <span>{tr('目标 CLI')}</span>
-          <select className="ui-meta" value={provider} disabled={busy} onChange={e => setProvider(e.target.value as Engine['provider'])}>
-            {providers.map(item => <option key={item} value={item}>{cliNames[item]}</option>)}
-          </select>
-        </label>
-      </div>
-      {installed === false && <p className="sh-warn" role="status">{tr('未检测到 {0} CLI', cliNames[provider])}</p>}
-      <label className="sh-field">
-        <span>{tr('目标模型')}</span>
-        <input className="ui-meta" value={model} disabled={busy} spellCheck={false}
-          placeholder={tr('留空用默认模型')} onChange={e => setModel(e.target.value)}/>
-      </label>
-      {mode === 'clean_retry' && <div className="sh-pair">
-        <label className="sh-field">
-          <span>{tr('基准位置')}</span>
-          <input className="ui-meta" value={baseRef} disabled={busy} spellCheck={false}
-            placeholder={tr('HEAD 或分支名')} onChange={e => setBaseRef(e.target.value)}/>
-        </label>
-        <label className="sh-field">
-          <span>{tr('工作目录')}</span>
-          <input className="ui-meta" value={workDir} disabled={busy} spellCheck={false}
-            placeholder={tr('留空沿用当前目录')} onChange={e => setWorkDir(e.target.value)}/>
-        </label>
-      </div>}
-      <label className="sh-field">
-        <span className="sh-field-head">
-          <span>{tr('交接进度摘要')}</span>
-          {canAskSource && <button type="button" className="sh-inline-btn" disabled={busy || summarizing}
-            onClick={() => void requestAgentSummary(false)}>{tr('让当前 Agent 总结')}</button>}
-        </span>
-        <textarea rows={3} value={progressSummary} disabled={busy || summarizing} placeholder={tr('留空或让 Agent 总结')}
-          onChange={e => setProgressSummary(e.target.value)}/>
-      </label>
-      {summarizing && <div className="sh-wait" role="status">
-        <span>{tr('正在让当前 Agent 输出进度… {0}s', summaryElapsed)}</span>
-        <div className="sh-wait-actions">
-          {targetHost.online && <button type="button" className="sh-inline-btn"
-            onClick={() => { skipWait.current = true }}>{tr('跳过并直接交接')}</button>}
-          <button type="button" className="sh-inline-btn"
-            onClick={() => { cancelSummary.current = true }}>{tr('取消')}</button>
-        </div>
-      </div>}
-      <label className="sh-field">
-        <span>{tr('必须保留')}</span>
-        <textarea rows={2} value={mustKeep} disabled={busy || summarizing} placeholder={tr('输入需保留项')}
-          onChange={e => setMustKeep(e.target.value)}/>
-      </label>
-      <label className="sh-field">
-        <span>{tr('差距与要求')}</span>
-        <textarea rows={3} value={failureDelta} disabled={busy || summarizing} placeholder={tr('输入差距与要求')}
-          onChange={e => setFailureDelta(e.target.value)}/>
-      </label>
-      {error && <p className="sh-error" role="alert">{error}</p>}
-      {notice && <p className="sh-notice" role="status">{notice}</p>}
-      <div className="sh-actions">
-        {canAskSource && <Button type="button" variant={!progressSummary.trim() ? 'accent' : undefined}
-          disabled={busy || summarizing || !targetHost.online} onClick={() => void requestAgentSummary(true)}>
-          {summarizing ? tr('总结进度中…') : tr('总结进度并交接')}
-        </Button>}
-        <Button type="submit" variant={!canAskSource || !!progressSummary.trim() ? 'accent' : undefined}
-          disabled={busy || summarizing || !targetHost.online}>
-          {busy ? tr('启动中…') : tr('启动新模型会话')}
-        </Button>
-        {effectiveNotePath && <Button type="button" disabled={savingLedger || summarizing} onClick={() => void handleWriteLedger()}>
-          {savingLedger ? tr('写入中…') : tr('写入任务账本')}
-        </Button>}
-        <Button type="button" disabled={summarizing} onClick={() => void handleCopyLedger()}>
-          {copied ? tr('已复制轮次行') : tr('复制轮次行')}
-        </Button>
-      </div>
-    </form>
   </aside>
 }
 
@@ -689,6 +690,62 @@ const styles = `
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.sh-source-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--aui-muted);
+}
+.sh-auto-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 0;
+}
+.sh-auto-vault {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sh-note-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline-start: 20px;
+  min-width: 0;
+}
+.sh-note-auto {
+  flex: 1;
+  min-width: 0;
+  color: var(--aui-muted);
+}
+.sh-more {
+  border-top: 1px solid var(--aui-border);
+  padding-top: 10px;
+}
+.sh-more > summary {
+  cursor: pointer;
+  font-size: var(--aui-text-xs);
+  font-weight: 500;
+  color: var(--aui-muted);
+  user-select: none;
+}
+.sh-more > summary:hover {
+  color: var(--aui-ink);
+}
+.sh-more-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+}
+.sh-more-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .sh-vault-track {
   display: flex;
