@@ -1680,7 +1680,14 @@
 .mdeck-approval-note {
   margin: 0;
   font-size: var(--aui-text-xs);
-  color: var(--aui-muted);
+  color: var(--aui-ink);
+}
+
+:is(.mobile-prompt, .mdeck-approval-note) > .text-button {
+  min-height: 36px;
+  padding-inline: 8px;
+  color: var(--aui-ink);
+  text-decoration: underline;
 }
 
 .mdeck-approval-actions {
@@ -2417,6 +2424,10 @@
   flex: 1;
   border-radius: var(--aui-radius);
   font-weight: 500;
+}
+.mobile-keys > .mdeck-key-details {
+  flex: none;
+  text-decoration: underline;
 }
 .mobile-keys > .mdeck-key-deny {
   order: 1;

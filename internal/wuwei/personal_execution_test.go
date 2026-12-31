@@ -74,6 +74,18 @@ func TestPersonalExecutionDetail(t *testing.T) {
 	}
 }
 
+func TestPersonalExecutionPermissionDetail(t *testing.T) {
+	message := "允许执行以下命令吗？\n  go test  " + strings.Repeat("./目录/测试 ", 40) + "\n  ./last"
+	if permissionDetail(message) != message || executionText(message) == message {
+		t.Fatal("only the permission view should preserve the entire command and its whitespace")
+	}
+	for _, value := range []string{"Authorization: Bearer PRIVATE", "GITHUB_TOKEN='PRIVATE'", "write_stdin({chars:'PRIVATE'})", strings.Repeat("a", 8193)} {
+		if permissionDetail(value) != "•••" {
+			t.Fatal("unsafe or incomplete approval content was returned")
+		}
+	}
+}
+
 func TestPersonalExecutionReplies(t *testing.T) {
 	info := agentSummary{Machine: "mac", ID: "mac/t34", Created: 10}
 	message := func(at uint64, machine, role, text string, final bool) *hostv2.HostEvent {

@@ -280,7 +280,8 @@ export function permissionSnapshot(snapshot: ReturnType<typeof inboxSnapshot>, d
   const hasMessage = !!message?.trim()
   const sameMessage = hasMessage
     ? data.detail === message
-    : !data.detail?.trim() && !!(data.tools?.some(t => t.state === 'started') || data.agent.title?.trim())
+    : !data.detail?.trim() && !!(data.tools?.some(t => t.state === 'started') || data.agent.title?.trim() ||
+      data.events?.at(-1)?.kind === 'permission')
   return permission && sameMessage && data.turn === turn &&
     data.pid === pid && data.created_ms === created_ms ? snapshot : undefined
 }

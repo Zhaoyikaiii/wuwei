@@ -34,6 +34,57 @@ def check_mobile_approvals(page):
     launch.get_by_role("button", name="返回").tap()
 
 
+def check_mobile_approval_details(page):
+    page.set_viewport_size({"width": 320, "height": 568})
+    page.emulate_media(reduced_motion="reduce", color_scheme="dark")
+    page.goto("http://reader.test/index.html?view=mobile&kanban&review&projects&briefing&firstApproval&workspaceTest&agentFlow#personal")
+    page.evaluate("""() => {
+        const id = 'devbox/t6c', machine = 'devbox', pid = 44, created_ms = 1200
+        const terminal = {title:'检查授权正文', address:id, machine, pid, turn:3,
+            state:'live', status:'blocked', program:'codex', group_id:'default'}
+        agentFlow.sessions.unshift({current_vault:true, created_ms, machine_state:'connected', kind:'permission', terminal})
+        kanban.executions[id] = {
+            agent:{id, machine, state:'permission', provider:'codex', herdr:true, title:terminal.title},
+            pid, created_ms, turn:3, events:[], observed_ms:Date.now(),
+            messages:[{role:'assistant',text:'此前进度',at:1300}]}
+    }""")
+    page.locator(".mobile-row").filter(has_text="检查授权正文").tap(timeout=10000)
+    panel = page.locator(".mobile-session")
+    expect(panel.locator(".mobile-prompt")).to_contain_text("没有收到这次审批的内容")
+    expect(panel.locator(".mdeck-key-allow")).to_be_disabled()
+    terminal = panel.get_by_role("button", name="查看终端", exact=True)
+    terminal.focus()
+    expect(terminal).to_be_focused()
+    expect(terminal).to_be_in_viewport()
+    tabs = panel.locator(".mdeck-bottom-tabs button")
+    tabs.filter(has_text="待处理").tap()
+    expect(panel.locator(".mdeck-approval-allow")).to_be_disabled()
+    expect(panel.locator(".mdeck-approval-note")).to_contain_text("没有收到这次审批的内容")
+    prompt = "允许检查发布记录吗？" + "release/" * 35 + "最后一项"
+    page.evaluate("""justification => {
+        kanban.executions['devbox/t6c'].tools = [{call_id:'call-1',name:'exec_command',state:'started',
+            started_ms:1400,args:JSON.stringify({justification})}]
+    }""", prompt)
+    panel.locator('.mobile-header [aria-label="刷新"]').tap()
+    expect(panel.locator(".mdeck-approval-code")).to_have_text(prompt)
+    expect(panel.locator(".mdeck-approval-allow")).to_be_enabled()
+    tabs.filter(has_text="对话").tap()
+    for width, theme in [(320, "dark"), (390, "light")]:
+        page.emulate_media(color_scheme=theme)
+        page.set_viewport_size({"width": width, "height": 568})
+        expect(panel.locator(".mobile-prompt")).to_have_text(prompt)
+        expect(panel.locator(".mdeck-key-allow")).to_be_in_viewport()
+        assert panel.evaluate("""root => [root, root.querySelector('.mobile-prompt')]
+            .every(el => el.scrollWidth <= el.clientWidth)""")
+        panel.get_by_role("button", name="查看全文", exact=True).tap()
+        expect(panel.locator(".mdeck-approval-code")).to_have_text(prompt)
+        panel.locator(".mdeck-approval-allow").scroll_into_view_if_needed()
+        expect(panel.locator(".mdeck-approval-allow")).to_be_in_viewport()
+        tabs.filter(has_text="对话").tap()
+    panel.locator(".mobile-back").tap()
+    expect(panel).not_to_be_attached()
+
+
 def check_session_pause(page, permission=False):
     page.set_viewport_size({"width": 320, "height": 640})
     page.emulate_media(reduced_motion="reduce", color_scheme="dark")
@@ -3205,6 +3256,7 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
     expect(touch.locator(".nav-coordinator .al-open")).to_have_count(20)
     touch.locator(".nav-coordinator .al-open").nth(1).tap()
     expect(touch.locator(".si-name strong")).to_contain_text("验证安装包")
+    check_mobile_approval_details(touch)
     check_session_pause(touch)
     # The same session is restored on reload, including its open dialog and draft.
     approval_page = open_page(touch=True)

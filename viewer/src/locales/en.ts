@@ -646,6 +646,8 @@ export const english = {
   "允许 (y)": "Allow (y)",
   "拒绝 (n)": "Deny (n)",
   "授权请求尚未核实，请刷新后重试。": "Permission request unverified. Refresh and try again.",
+  "没有收到这次审批的内容，请在终端核对。": "Approval details are missing. Check the request in the terminal.",
+  "查看全文": "View full text",
   "未确认送达": "Unconfirmed",
   "查看终端": "View terminal",
   "无详情记录 — 可切换到「终端」查看实时画面": "No details recorded. Open Terminal for live output.",

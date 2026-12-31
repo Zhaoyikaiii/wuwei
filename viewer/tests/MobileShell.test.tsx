@@ -1307,6 +1307,66 @@ test('failed delivery restores the draft and only retries on an explicit send', 
   expect(el('.console-receipt').textContent).toMatch(/^已发送 \d\d:\d\d$/)
 })
 
+test('a blank approval cannot be accepted from chat or pending, and offers the agent terminal', async () => {
+  items[1].kind = 'permission'
+  items[1].terminal.status = 'blocked'
+  items[1].message = undefined
+  execution.agent.title = 'Review release'
+  execution.detail = ''
+  execution.messages = [{at: 3800, role: 'assistant', text: 'Previous progress'}]
+  execution.tools = [{name:'exec', state:'completed', started_ms:3500, summary:'Previous command'}]
+  await render()
+  await click('.mobile-row','Review release')
+  expect(el('.mobile-prompt').textContent).toContain('没有收到这次审批的内容')
+  expect(el('.mdeck-key-allow').disabled).toBe(true)
+  expect(el('.mdeck-key-deny').disabled).toBe(true)
+  await click('.mdeck-key-allow')
+  await click('.mdeck-bottom-tabs button','待处理')
+  expect(el('.mdeck-approval-card').textContent).not.toContain('Review release')
+  expect(el('.mdeck-approval-note').textContent).toContain('没有收到这次审批的内容')
+  expect(el('.mdeck-approval-allow').disabled).toBe(true)
+  expect(el('.mdeck-approval-deny').disabled).toBe(true)
+  await click('.mdeck-approval-allow')
+  expect(inputRequest).not.toHaveBeenCalled()
+  const streams = terminalStreams()
+  await click('.mdeck-approval-note button','查看终端')
+  await act(async () => { await vi.dynamicImportSettled() })
+  expect(el('.mdeck-term-stage')).not.toBeNull()
+  expect(streams[0].url).toContain('terminal=ykmac-mini%2Ft34')
+})
+
+test('both approval views recover the exact pending tool, then drop it on a stale or incomplete refresh', async () => {
+  items[1].kind = 'permission'
+  items[1].message = '   '
+  items[1].terminal.status = 'blocked'
+  execution.detail = ''
+  execution.agent.title = 'Review release'
+  execution.events = [{at:3400,turn:3,kind:'status',state:'working'}]
+  execution.tools = [
+    {name:'exec',state:'started',started_ms:3000,summary:'Old turn'},
+    {name:'exec',state:'completed',started_ms:3500,output:'Script running with cell ID g25:21',
+      args:'await tools.exec_command({cmd:"go test", "justification": "允许执行测试吗？"})'},
+    {name:'wait',state:'started',started_ms:4000,args:'{"cell_id":"g25:21","yield_time_ms":1000}'},
+  ]
+  await render()
+  await click('.mobile-row','Review release')
+  expect(el('.mobile-prompt').textContent).toBe('允许执行测试吗？')
+  expect(el('.mdeck-key-allow').disabled).toBe(false)
+  await click('.mdeck-bottom-tabs button','待处理')
+  expect(el('.mdeck-approval-code').textContent).toBe('允许执行测试吗？')
+  execution.tools[2].args = '{"cell_id":"g25:22"}'
+  await click('.mobile-detail [aria-label="刷新"]')
+  expect(el('.mdeck-approval-code')).toBeNull()
+  expect(el('.mdeck-approval-allow').disabled).toBe(true)
+  execution.tools = [{name:'exec',state:'started',started_ms:4000,args:'{"justification":"Do not show"}'}]
+  execution.tools_issue = 'ambiguous'
+  await click('.mobile-detail [aria-label="刷新"]')
+  await click('.mdeck-bottom-tabs button','对话')
+  expect(el('.mobile-prompt').textContent).not.toContain('Do not show')
+  expect(el('.mdeck-key-allow').disabled).toBe(true)
+  expect(inputRequest).not.toHaveBeenCalled()
+})
+
 test('permission keys require an exact shared turn, process and prompt across staggered polls', async () => {
   items[1].terminal.status = 'blocked'
   items[1].kind = 'permission'

@@ -1,11 +1,12 @@
 import {Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode} from 'react'
 import {useQuery} from '@tanstack/react-query'
-import {agentApi, errorText, inboxSnapshot, permissionSnapshot, readStorage, readVaultNote, type HerdrTerminal} from '../api'
+import {agentApi, errorText, inboxSnapshot, readStorage, readVaultNote, type HerdrTerminal} from '../api'
+import {reviewPermission} from '../permissionPrompt'
 import {displayIdentity, isLiveTerminal, terminalName} from '../agentLabels'
 import {ChatImageGallery} from '../ChatImages'
 import {ConsoleMarkdown} from '../ConsoleMarkdown'
 import {ContextRing, describeContextUsage, type ContextMeterInfo} from '../ContextMeter'
-import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, pendingApprovalPrompt} from '../HerdrActivity'
+import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts} from '../HerdrActivity'
 import {toolsNotice} from '../executionTools'
 import {HerdrScreen} from '../HerdrScreen'
 import {Icon} from '../Icon'
@@ -231,12 +232,7 @@ export function SessionInspector({
   const waiting = live && !ended && state !== 'auth' && state !== 'needs_login' &&
     (sessionState(state).tone === 'blocked' || state === 'waiting' || state === 'attention')
   const permission = !!snapshot && !workflow?.approval && (row.kind === 'permission' || t.status === 'permission')
-  const verified = permissionSnapshot(snapshot, data)
-  const pendingToolPrompt = useMemo(
-    () => (permission && !data?.tools_issue ? pendingApprovalPrompt(data?.tools) : ''),
-    [permission, data?.tools_issue, data?.tools],
-  )
-  const prompt = permission ? (row.message || data?.detail || pendingToolPrompt || '') : ''
+  const {verified, prompt, missing, toolId} = reviewPermission(snapshot, permission && !exec.isError && !exec.isPaused ? data : undefined)
 
   const showActiveCalls = live && !ended && !offline && !exec.isError && (working || state === 'live')
   const assistantTexts = useMemo(() => {
@@ -406,9 +402,9 @@ export function SessionInspector({
     [data?.context, usage?.tokens, usage?.model, cost],
   )
   const decision = {
-    id: JSON.stringify([sessionKey, snapshot?.instance]),
-    title: prompt ? title : tr('需要授权'),
-    detail: prompt || title,
+    id: JSON.stringify([sessionKey, snapshot?.instance, toolId, prompt]),
+    title,
+    detail: prompt || (missing ? tr('没有收到这次审批的内容，请在终端核对。') : tr('授权请求尚未核实，请刷新后重试。')),
   }
   const status = offline ? tr('离线') : ended ? tr('已断开') : mismatch ? tr('状态未知') :
     workflow?.status || (waiting ? tr('待确认') : badge.live && !running ? tr('状态未知') : badge.label)
@@ -703,7 +699,8 @@ export function SessionInspector({
           {exec.isError && live && !offline && <button type="button" className="si-retry-btn" onClick={() => void exec.refetch()}>{tr('无法刷新会话状态')} · {tr('重试')}</button>}
           <DecisionInbox key={sessionKey} decisions={permission ? [decision] : []} disabled={sending || pausing || !verified}
             onDecide={(_, approve) => !!verified && send({keys: [approve ? 'y' : 'n', 'enter']})}/>
-          {permission && !verified && <span role="status">{tr('授权请求尚未核实，请刷新后重试。')}</span>}
+          {permission && missing && canShowTerminal && <button type="button" className="text-button"
+            onClick={() => {setTermMode('agent'); setSplitTab('terminal')}}>{tr('查看终端')}</button>}
           {!offline && receipt?.error && <span role="alert">{receipt.text}</span>}
           {live && !ended && isAgentSession && !shellOnlyCenter && working && !permission && !workflow?.approval && (
             queuedUsers.length > 0 ? <div className="si-delivery-strip" data-delivery="queued" role="status">

@@ -100,6 +100,11 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 	var recorded []recordedInput
 	if replies {
 		out.PID = agent.GetPid()
+		if info.State == "permission" {
+			// Chat compares the exact request with the inbox before sending keys.
+			// A one-line activity preview loses whitespace and the end of long commands.
+			out.Detail = permissionDetail(agent.GetStatus().GetMessage())
+		}
 		out.Replies = assistantReplies(recent.GetEvents(), info)
 		out.Messages = conversationMessages(recent.GetEvents(), info)
 		recorded = h.recordedInputs.list(info.ID, int(agent.GetPid()), info.Created)
@@ -585,4 +590,13 @@ func redactDialogueSecrets(s string) string {
 
 func executionText(s string) string {
 	return clipPersonal(redactExecutionSecrets(strings.Join(strings.Fields(s), " ")), 360)
+}
+
+func permissionDetail(s string) string {
+	// Do not let a redacted or partial command match a different request.
+	if len(s) > 8192 || dialoguePrivateKey.MatchString(s) || executionSecret.MatchString(s) ||
+		executionSecret.MatchString(strings.Join(strings.Fields(s), " ")) {
+		return "•••"
+	}
+	return s
 }

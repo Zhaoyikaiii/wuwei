@@ -19,24 +19,6 @@ function toolLabel(name: string, state: string) {
   return tr('{0} 调用完成', name)
 }
 
-export function pendingApprovalPrompt(tools?: PersonalToolCall[]) {
-  const started = [...(tools ?? [])].reverse().find(call => call.state === 'started')
-  if (!started) return ''
-  let justification = ''
-  if (started.args) {
-    try {
-      const parsed = JSON.parse(started.args) as {justification?: unknown}
-      if (typeof parsed?.justification === 'string') justification = parsed.justification.trim()
-    } catch {
-      const match = started.args.match(/\bjustification\s*:\s*(?:'([^'\n]{1,240})'|"([^"\n]{1,240})")/)
-      justification = (match?.[1] || match?.[2] || '').trim()
-    }
-  }
-  if (justification) return justification.slice(0, 240)
-  const text = started.summary || started.args || ''
-  return [started.name, text].filter(Boolean).join(' · ').slice(0, 240)
-}
-
 export function latestTool(data?: PersonalExecution, since = 0) {
   if (!data?.tools?.length) return ''
   const recent = data.tools.filter(t => (t.summary || t.args) && t.started_ms >= since)

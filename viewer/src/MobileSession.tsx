@@ -1,14 +1,15 @@
 import {useFollowOutput} from './useFollowOutput'
 import {Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {useQueryClient} from '@tanstack/react-query'
-import {errorText, agentApi, inboxSnapshot, permissionSnapshot, type HerdrTerminal, type PersonalChatAgent} from './api'
+import {errorText, agentApi, inboxSnapshot, type HerdrTerminal, type PersonalChatAgent} from './api'
+import {reviewPermission} from './permissionPrompt'
 import {displayIdentity, isLiveTerminal} from './agentLabels'
 import {ChatImageGallery} from './ChatImages'
 import {ConsoleMarkdown} from './ConsoleMarkdown'
 import {ContextRing, describeContextUsage} from './ContextMeter'
 import {useDesk} from './desk'
 import {SessionTurnControl, usePausingSession} from './SessionActions'
-import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts, pendingApprovalPrompt} from './HerdrActivity'
+import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts} from './HerdrActivity'
 import {toolsNotice} from './executionTools'
 import {Icon} from './Icon'
 import {AgentPortrait, AgentSpotlight} from './shell/AgentPortrait'
@@ -45,7 +46,7 @@ type Props = {
 }
 type Sent = {id: string; at: number; text: string; images?: string[]; pending: boolean; sentWhileWorking?: boolean}
 type Keys = ['enter' | 'esc' | 'ctrl+c' | 'alt+m'] | ['y' | 'n', 'enter']
-type Delivery = {state: 'sending'} | {state: 'sent'; at: number} | {state: 'error'; issue?: string; key?: {keys: Keys; context: string}}
+type Delivery = {state: 'sending'} | {state: 'sent'; at: number; context?: string} | {state: 'error'; issue?: string; key?: {keys: Keys; context: string}}
 export type SessionDraft = {images?: string[]; text: string; shellCommand?: string; sent: Sent[]; delivery?: Delivery; refreshing?: boolean}
 const offlineStates = new Set(['finished', 'removed', 'exited', 'disconnected', 'lost', 'offline'])
 const mobileCompanionShells = new Map<string, HerdrTerminal>()
@@ -149,12 +150,18 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   }, [available, foregroundShell, launchingAgent])
   const active = available && !ended && (working || state === 'live')
   const permission = state === 'permission' || kind === 'permission' || t.status === 'permission'
-  const verified = available && !ended ? permissionSnapshot(snapshot, preview) : undefined
-  const pendingToolPrompt = useMemo(
-    () => (permission && !preview?.tools_issue ? pendingApprovalPrompt(tools) : ''),
-    [permission, preview?.tools_issue, tools],
-  )
-  const prompt = verified?.instance.message || (verified ? pendingToolPrompt : '')
+  const {verified, prompt, missing, toolId} = reviewPermission(snapshot, available && !ended && permission ? preview : undefined)
+  const promptRef = useRef<HTMLDivElement>(null)
+  const [promptOverflows, setPromptOverflows] = useState(false)
+  useEffect(() => {
+    const element = promptRef.current
+    if (!element) return
+    const measure = () => setPromptOverflows(element.scrollHeight > element.clientHeight)
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    measure()
+    return () => observer.disconnect()
+  }, [prompt, activeTab])
   const {parts, activeId, latest} = useMemo(() => {
     const titles = new Set([
       ...(replies ?? []).map(reply => reply.text.trim()),
@@ -249,7 +256,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   )
   const safeChangeIndex = fileChanges.length ? changeIndex % fileChanges.length : 0
   const activeChange = fileChanges[safeChangeIndex]
-  const keyContext = JSON.stringify([snapshot, turn, state, preview?.detail, events?.at(-1)])
+  const keyContext = JSON.stringify([snapshot, turn, state, preview?.detail, events?.at(-1), toolId, prompt])
 
   async function send(action: {text: string; images?: string[]} | {keys: Keys}) {
     const decision = 'keys' in action && action.keys.length === 2
@@ -275,7 +282,8 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
     try {
       const result = await agentApi.sendInboxInput(expected, action)
       if (!result?.ok) throw Error(tr('发送失败，请重试。'))
-      update({...(item && {images: undefined}), sent: item ? [...sent, {...item, pending: false}] : sent, delivery: {state: 'sent', at: Date.now()}})
+      update({...(item && {images: undefined}), sent: item ? [...sent, {...item, pending: false}] : sent,
+        delivery: {state: 'sent', at: Date.now(), context: permission ? keyContext : undefined}})
     } catch (error) {
       update({sent, text, delivery: {state: 'error', issue: item && images?.length ? errorText(error) : undefined,
         key: 'keys' in action ? {keys: action.keys, context: keyContext} : undefined}})
@@ -306,6 +314,14 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   const pose = working ? 'work' : waiting ? 'listen' : 'idle'
   const address = displayIdentity(t.address).split('/').at(-1)
   const showTerminal = () => setActiveTab('terminal')
+  const approvalNotice = unverified && available && !ended && <div
+    className={activeTab === 'chat' ? 'mobile-prompt' : 'mdeck-approval-note'} role="status">
+    {missing ? tr('没有收到这次审批的内容，请在终端核对。') : tr('授权请求尚未核实，请刷新后重试。')}
+    {missing && <button type="button" className="text-button" onClick={() => {
+      setTermMode('agent')
+      showTerminal()
+    }}>{tr('查看终端')}</button>}
+  </div>
   const canOpenMobileTerminal = available || (!!agents && connected && !!t.cwd)
 
   async function openDirectoryShell(forceNew = false) {
@@ -500,11 +516,8 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
             <code className="ui-meta">{machine}</code>
             {permission && turnControl}
           </div>
-          {(() => {
-            const approvalText = prompt || (permission ? (preview?.detail || message || pendingToolPrompt || title) : '')
-            return approvalText ? <pre className="mdeck-approval-code"><code>{approvalText}</code></pre> : null
-          })()}
-          {unverified && available && !ended && <p className="mdeck-approval-note" role="status">{tr('授权请求尚未核实，请刷新后重试。')}</p>}
+          {prompt && <pre className="mdeck-approval-code"><code>{prompt}</code></pre>}
+          {approvalNotice}
           <div className="mdeck-approval-actions">
             <button type="button" className="mdeck-approval-deny" key={'na' + keyContext} disabled={locked || !verified}
               aria-label={tr('拒绝 (n)')} onClick={() => void send({keys: ['n', 'enter']})}>{tr('拒绝')}</button>
@@ -588,16 +601,19 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
         {activeTab === 'chat' && latest && <button className="console-latest" type="button" onClick={jump} disabled={pinned} title={tr('回到最新消息')}>
           <span>{displayIdentity(latest)}</span>{activeId && <small>{tr('运行中')}</small>}<Icon name="down" />
         </button>}
-        {activeTab === 'chat' && prompt && <div className="mobile-prompt" key={prompt}>{prompt}</div>}
-        {activeTab === 'chat' && unverified && available && !ended && <div className="mobile-prompt" role="status">{tr('授权请求尚未核实，请刷新后重试。')}</div>}
+        {activeTab === 'chat' && prompt && <div className="mobile-prompt" ref={promptRef} key={prompt}>{prompt}</div>}
+        {activeTab === 'chat' && approvalNotice}
         <div className="mobile-keys">
           {activeTab === 'chat' && permission && <>
+            {prompt && promptOverflows && <button type="button" className="mdeck-key-details text-button"
+              onClick={() => setActiveTab('approvals')}>{tr('查看全文')}</button>}
             <button type="button" key={'y' + keyContext} className="mdeck-key-allow" disabled={locked || !verified} aria-label={tr('允许 (y)')} onClick={() => void send({keys: ['y','enter']})}>{tr('批准')}</button>
             <button type="button" key={'n' + keyContext} className="mdeck-key-deny" disabled={locked || !verified} aria-label={tr('拒绝 (n)')} onClick={() => void send({keys: ['n','enter']})}>{tr('拒绝')}</button>
           </>}
           <div className="console-receipt" role={delivery?.state === 'error' ? 'alert' : 'status'}>
             {delivery?.state === 'sending' && tr('发送中…')}
-            {activeTab === 'chat' && delivery?.state === 'sent' && <>{tr('已发送')} <time>{activityTime(delivery.at).slice(0, 5)}</time></>}
+            {activeTab === 'chat' && delivery?.state === 'sent' && (!permission || (verified && !promptOverflows && delivery.context === keyContext)) &&
+              <>{tr('已发送')} <time>{activityTime(delivery.at).slice(0, 5)}</time></>}
             {delivery?.state === 'error' && <span>{delivery.issue || tr('未确认送达，请先核对终端再重试。')}</span>}
             {retry && <button type="button" disabled={inputLocked || (!text.trim() && !images?.length) || imageBlocked} onClick={submit}>{tr('重试')}</button>}
             {retryKeys && <button type="button" disabled={retryKeys[0] === 'ctrl+c' ? locked : inputLocked} onClick={() => void send({keys: retryKeys})}>
