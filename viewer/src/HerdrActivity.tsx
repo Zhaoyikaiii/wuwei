@@ -222,7 +222,7 @@ export function consoleParts(events: PersonalExecutionEvent[], tools: PersonalTo
 }
 
 type TimelineItem =
-  | {kind: 'user'; id: string; at: number; text: string; images?: string[]; pending: boolean; delivery?: 'queued' | 'steered'}
+  | {kind: 'user'; id: string; at: number; text: string; images?: string[]; files?: string[]; pending: boolean; delivery?: 'queued' | 'steered'}
   | {kind: 'assistant'; id: string; at: number; text: string; summary?: boolean}
   | {kind: 'activity'; id: string; parts: ActivityPart[]}
 
@@ -242,7 +242,7 @@ export function buildTimeline(
     const prev = messages.at(-1)
     if (prev && prev.kind === item.role && prev.at === item.at && prev.text.trim() === text) continue
     if (item.role === 'user') {
-      messages.push({kind: 'user', id: `msg-user-${item.at}-${i}`, at: item.at, text: item.text, pending: false, delivery: item.delivery})
+      messages.push({kind: 'user', id: `msg-user-${item.at}-${i}`, at: item.at, text: item.text, ...(item.image_files?.length && {files:item.image_files}), pending: false, delivery: item.delivery})
     } else if (item.role === 'assistant') {
       messages.push({kind: 'assistant', id: `msg-asst-${item.at}-${i}`, at: item.at, text: item.text})
     }

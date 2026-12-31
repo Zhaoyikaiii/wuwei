@@ -6,7 +6,7 @@ import {afterEach, beforeEach, expect, test, vi} from 'vitest'
 import {setLanguage} from '../src/i18n'
 import {ChatImageGallery} from '../src/ChatImages'
 import {clearRecentDirs, readRecentDirs, recordRecentDir} from '../src/recentDirs'
-import {clearZedHostConfigs} from '../src/zedLinks'
+import {clearZedHostConfigs, ZedEnabled} from '../src/zedLinks'
 import {Desk, type useDesk} from '../src/desk'
 import {createWorkflowApprovals} from '../src/workflowApprovals'
 import {AgentsWorkspace} from '../src/shell/AgentsWorkspace'
@@ -61,7 +61,7 @@ async function chooseOption(selector: string, value: string) {
   })
 }
 
-function renderWorkspace(rows: InboxRow[], initialKey = '', onEnter?: (group: string, path?: string) => void) {
+function renderWorkspace(rows: InboxRow[], initialKey = '', onEnter?: (group: string, path?: string) => void, enableZed = true) {
   const board = {
     walk: {
       root: '/vault',
@@ -117,7 +117,7 @@ function renderWorkspace(rows: InboxRow[], initialKey = '', onEnter?: (group: st
       <QueryClientProvider client={client}>
         <Desk.Provider value={{approvals:createWorkflowApprovals(vi.fn())} as ReturnType<typeof useDesk>}>
         <WorkspaceDrafts>
-          <Workbench/>
+          <ZedEnabled value={enableZed}><Workbench/></ZedEnabled>
         </WorkspaceDrafts>
         </Desk.Provider>
       </QueryClientProvider>,
@@ -214,6 +214,41 @@ test('single-row delete kills immediately without confirmation', async () => {
   await act(async () => { await new Promise(r => setTimeout(r, 10)) })
   expect(killed).toEqual(['workspace/t1'])
   expect(document.body.textContent).not.toContain('确认结束')
+})
+
+test('batch select all includes working sessions, respects filters and can be cleared without deleting', async () => {
+  await renderWorkspace([makeRow('workspace/t1'), makeRow('workspace/t2', {status:'working'}), makeRow('windows/t3')])
+  const button = (text: string) => [...document.querySelectorAll('button')].find(b => b.textContent === text)!
+  await act(async () => button('批量删除').click())
+  await chooseOption('select[aria-label="按机器筛选"]', 'workspace')
+  await act(async () => button('全选').click())
+  expect(document.querySelectorAll('.al-row input:checked')).toHaveLength(2)
+  expect(button('删除所选 (2)').disabled).toBe(false)
+  await chooseOption('select[aria-label="按机器筛选"]', '')
+  expect(document.querySelectorAll('.al-row input:checked')).toHaveLength(2)
+  await act(async () => button('全选').click())
+  expect(document.querySelectorAll('.al-row input:checked')).toHaveLength(3)
+  await act(async () => button('取消全选').click())
+  expect(button('删除所选 (0)').disabled).toBe(true)
+  expect(document.querySelectorAll('.al-row input:checked')).toHaveLength(0)
+  expect(killed).toEqual([])
+})
+
+test('idle cleanup excludes unknown states and skips a terminal that started a new turn after selection', async () => {
+  const one = makeRow('workspace/t1')
+  const two = makeRow('workspace/t2')
+  const three = makeRow('workspace/t3')
+  const four = makeRow('workspace/t4', {status:'unknown'})
+  await renderWorkspace([one,two,three,four])
+  const button = (name: string) => [...document.querySelectorAll('button')].find(b => b.textContent === name)!
+  await act(async () => button('批量删除').click())
+  await act(async () => button('选已完成/空闲').click())
+  expect(document.querySelectorAll('.al-row input:checked')).toHaveLength(3)
+  fresh = [{...one,terminal:{...one.terminal,status:'working'}}, {...two,terminal:{...two.terminal,turn:2}}, three, four]
+  await act(async () => {button('删除所选 (3)').click()})
+  await act(async () => {await new Promise(r => setTimeout(r, 20))})
+  expect(killed).toEqual(['workspace/t3'])
+  expect(document.querySelector('.al-section [role=alert]')?.textContent).toContain('终端已变化')
 })
 
 test('batch delete selects cleanable sessions and kills them in one click without confirmation', async () => {
@@ -694,6 +729,61 @@ test('SessionInspector links Zed per-machine via SSH alias and supports composer
   expect(document.querySelector('.si-provider-icon')?.getAttribute('data-provider')).toBe('gemini')
 })
 
+test('phone workspace keeps the directory and completed result without Zed controls or a resume prompt', async () => {
+  const row = makeRow('workspace/t1', {status:'done'})
+  row.terminal.cwd = '/data/workspace/wuwei'
+  row.terminal.status = 'done'
+  const original = globalThis.fetch
+  vi.stubGlobal('fetch', async (url:string, init: RequestInit) => url.startsWith('/api/personal/execution')
+    ? Response.json({
+        agent: {id: 'workspace/t1', machine:'workspace', provider:'codex', state:'done', herdr:true},
+        pid:1001, created_ms:1000, turn:1, observed_ms:Date.now(), events:[],
+        controls:{version:'old', resume:true, fork:'brief'},
+        messages:[{role:'assistant', at:Date.now(), text:'已检查 [配置](src/main.ts)'}],
+      }) : original(url, init))
+  await renderWorkspace([row], agentKey('/vault', row), undefined, false)
+  await act(async () => { await new Promise(r => setTimeout(r, 30)) })
+  expect(document.querySelector('.si-log')?.textContent).toContain('已检查 配置')
+  expect(document.querySelector('.si-compose .ui-compose-send')?.getAttribute('aria-label')).toBe('发送')
+  expect(document.querySelector('.si-compose .session-turn')).toBeNull()
+  const context = [...document.querySelectorAll<HTMLButtonElement>('.si-composer-tools button')].find(b => b.textContent === '上下文')!
+  await act(async () => context.click())
+  expect(document.querySelector('.si-context-pane [title="/data/workspace/wuwei"]')).toBeTruthy()
+  expect(document.querySelector('.si-zed-row, a[href^="zed:"]')).toBeNull()
+})
+
+test('desktop restores a session attachment on a second device with no local draft', async () => {
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(readonly callback: IntersectionObserverCallback) {}
+    observe(target:Element) { this.callback([{isIntersecting:true, target} as IntersectionObserverEntry], this as unknown as IntersectionObserver) }
+    disconnect() {}
+    unobserve() {}
+  })
+  const image = 'CQIUX6EM2KYHCDLPWIFWUV7KUL.jpeg'
+  const calls: string[] = []
+  vi.stubGlobal('fetch', async (input:RequestInfo | URL) => {
+    const url = new URL(String(input), 'http://test')
+    if (url.pathname !== '/api/personal/execution') return Response.json({})
+    if (url.searchParams.has('image')) {
+      calls.push(url.search)
+      return Response.json('AAAA')
+    }
+    return Response.json({
+      agent:{id:'workspace/t1', machine:'workspace', provider:'codex', state:'done'},
+      created_ms:1000, pid:1001, turn:1, observed_ms:Date.now(), events:[],
+      messages:[{at:2000, role:'user', text:'截图正文', image_files:[image]}],
+    })
+  })
+  const row = makeRow('workspace/t1')
+  await renderWorkspace([row],agentKey('/vault',row))
+  await act(async () => { await new Promise(r => setTimeout(r, 45)) })
+  await act(async () => { await new Promise(r => setTimeout(r, 20)) })
+  expect(document.querySelector('.si-user')?.textContent).toBe('截图正文')
+  expect(calls).toEqual(['?id=workspace%2Ft1&replies=1&created_ms=1000&image=' + image])
+  await act(async () => document.querySelector<HTMLButtonElement>('.si-user .photo-gallery-item')!.click())
+  expect(document.querySelector('.photo-lightbox img')?.getAttribute('src')).toBe('data:image/jpeg;base64,AAAA')
+})
+
 test('ChatImageGallery previews uploaded images in a lightbox modal with keyboard switching', async () => {
   await act(async () => {
     root.render(<ChatImageGallery images={['AAAA', 'BBBB']} />)
@@ -979,7 +1069,16 @@ test.each(['working', 'permission'])('desktop agy %s rejects a stale pause confi
   const control = (selector: string) => document.querySelector<HTMLButtonElement>('.si-compose ' + selector)!
   await act(async () => { await new Promise(r => setTimeout(r, 30)) })
   expect(document.querySelector('.si-log')?.textContent).not.toContain('无法确认会话 ID')
-  expect(control('.session-turn > button').textContent).toBe('暂停')
+  expect(control('.session-turn > button').querySelector('svg')).toBeTruthy()
+  expect(control('.session-turn > button').textContent).toBe('')
+  expect(control('.session-turn > button').getAttribute('aria-label')).toBe('暂停')
+  expect(document.querySelectorAll('.si-compose .ui-compose-send')).toHaveLength(1)
+  expect(control('[type="submit"]')).toBeNull()
+  const input = document.querySelector<HTMLTextAreaElement>('.si-compose textarea')!
+  await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true})) })
+  expect(control('.session-turn-dialog')).toBeNull()
+  expect(writes).not.toHaveBeenCalled()
+  expect(sentInputs).toHaveLength(0)
   await act(async () => control('.session-turn > button').click())
   if (permission) {
     expect(document.querySelector('.decision-inbox')).not.toBeNull()

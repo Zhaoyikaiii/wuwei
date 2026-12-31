@@ -3,6 +3,7 @@ package wuwei
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -17,11 +18,12 @@ import (
 // terminals before acting. Never accept a PID, path, native thread ID, CLI
 // argument or command from the browser.
 type sessionControls struct {
-	Version string `json:"version"`
-	Pause   bool   `json:"pause,omitempty"`
-	Resume  bool   `json:"resume,omitempty"`
-	Fork    string `json:"fork"`
-	thread  string
+	Version    string `json:"version"`
+	Pause      bool   `json:"pause,omitempty"`
+	Resume     bool   `json:"resume,omitempty"`
+	CanReceive bool   `json:"can_receive,omitempty"`
+	Fork       string `json:"fork"`
+	thread     string
 }
 
 func availableControls(ctx context.Context, agent *hostv2.AgentInstance) *sessionControls {
@@ -30,9 +32,9 @@ func availableControls(ctx context.Context, agent *hostv2.AgentInstance) *sessio
 		return nil
 	}
 	controls := &sessionControls{
-		Pause:  info.State == "working" || info.State == "permission",
-		Resume: info.State == "idle" || info.State == "done",
-		Fork:   "brief",
+		Pause:      info.State == "working" || info.State == "permission",
+		CanReceive: info.State == "idle" || info.State == "done",
+		Fork:       "brief",
 	}
 	if info.Kind == "codex" || info.Kind == "claude" || info.Kind == "agy" {
 		controls.thread = sessionThread(ctx, agent, info.Kind)
@@ -49,6 +51,66 @@ func availableControls(ctx context.Context, agent *hostv2.AgentInstance) *sessio
 	sum := sha256.Sum256(version)
 	controls.Version = fmt.Sprintf("%x", sum[:16])
 	return controls
+}
+
+// An idle terminal can accept a prompt even if its last turn finished normally.
+// Only an acknowledged interrupt of this exact process and turn permits resume.
+type pausedTurn struct {
+	turn                 uint64
+	machine, kind, token string
+	idle                 bool
+}
+
+func inputKey(agent *hostv2.AgentInstance) sessionInputKey {
+	return sessionInputKey{address: agent.AgentId, pid: int(agent.Pid), created: agent.CreatedMs}
+}
+
+func (s *sessionInputStore) markPaused(agent *hostv2.AgentInstance) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.entryLocked(inputKey(agent), time.Now()).pause = &pausedTurn{
+		turn: agent.Turn, machine: agent.Machine, kind: agent.Kind, token: rand.Text(),
+	}
+}
+
+func (h *libraryHost) sessionControls(ctx context.Context, agent *hostv2.AgentInstance) *sessionControls {
+	controls := availableControls(ctx, agent)
+	s := &h.recordedInputs
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry := s.entries[inputKey(agent)]
+	if entry == nil || entry.pause == nil {
+		return controls
+	}
+	pause := entry.pause
+	if agent.Turn < pause.turn {
+		return controls // A poll started before the interrupt.
+	}
+	if controls == nil || agent.Turn != pause.turn || agent.Machine != pause.machine || agent.Kind != pause.kind {
+		entry.pause = nil
+	} else if executionState(agent.Status) == "idle" {
+		pause.idle = true
+		controls.Resume = true
+		// An old confirmation must not resume a subsequent pause of the same turn.
+		sum := sha256.Sum256([]byte(controls.Version + pause.token))
+		controls.Version = fmt.Sprintf("%x", sum[:16])
+	} else if !controls.Pause || pause.idle {
+		// The interrupt may take a poll to settle. A final result, or renewed
+		// activity after reaching idle, supersedes the request.
+		entry.pause = nil
+	}
+	return controls
+}
+
+func (s *sessionInputStore) clearPause(agent *hostv2.AgentInstance) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry := s.entries[inputKey(agent)]
+	if entry == nil || entry.pause == nil || entry.pause.turn != agent.Turn {
+		return false
+	}
+	entry.pause = nil
+	return true
 }
 
 type sessionAction struct {
@@ -99,7 +161,7 @@ func (h *libraryHost) personalSessionAction(w http.ResponseWriter, r *http.Reque
 		if err != nil || agent.GetAgentId() != id {
 			return nil, nil
 		}
-		controls := availableControls(ctx, agent)
+		controls := h.sessionControls(ctx, agent)
 		if controls == nil || controls.Version != version {
 			return nil, nil
 		}
@@ -114,19 +176,28 @@ func (h *libraryHost) personalSessionAction(w http.ResponseWriter, r *http.Reque
 	switch {
 	case req.Action == "pause":
 		err = c.InterruptAgent(ctx, req.ID)
+		if err == nil {
+			h.recordedInputs.markPaused(agent)
+		}
 	case req.Action == "resume" || req.Target != "":
 		text := "请从上次中断的地方继续。"
 		if req.Target != "" {
-			_, other := get(req.Target, req.TargetVersion)
-			if other == nil || !other.Resume {
+			target, other := get(req.Target, req.TargetVersion)
+			if other == nil || !other.CanReceive {
 				apiError(w, http.StatusConflict, errChangedSession)
 				return
 			}
+			agent = target
 			destination, text = req.Target, req.Text
+		} else if !h.recordedInputs.clearPause(agent) {
+			apiError(w, http.StatusConflict, errChangedSession)
+			return
 		}
 		sent, sendErr := c.SendPrompt(ctx, &hostv2.SendPromptRequest{AgentId: destination, Text: text})
 		if sendErr != nil || !sent.GetAccepted() {
 			err = errSessionResult
+		} else if req.Target != "" {
+			h.recordedInputs.clearPause(agent)
 		}
 	default:
 		info, _ := personalAgent(agent)

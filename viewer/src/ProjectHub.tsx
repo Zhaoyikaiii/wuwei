@@ -11,7 +11,7 @@ import {errorText, projectFeed, type BoardTracking} from './api'
 import {displayIdentity, terminalName} from './agentLabels'
 import {completion} from './briefing'
 import {useDesk} from './desk'
-import {tr} from './i18n'
+import {getLocale, tr} from './i18n'
 import {Icon} from './Icon'
 import type {useHerdrInbox} from './Inbox'
 import {inboxKey, type InboxRow} from './inboxModel'
@@ -35,6 +35,9 @@ export type {Draft} from './WorkspaceDrafts'
 type Actions = {space?:ProjectSpace; openNote:(path:string)=>void; follow:FollowTask}
 type Inbox = ReturnType<typeof useHerdrInbox>
 const tabs: ProjectTab[] = ['任务清单','任务提醒','拆解目标','批量分派','项目复盘']
+const shortTabs: Record<ProjectTab,string> = {
+  任务清单:'清单', 任务提醒:'提醒', 拆解目标:'拆解', 批量分派:'分派', 项目复盘:'复盘',
+}
 const initial = (root:string) => ({root, log:readTaskLog(root),
   tab:new URLSearchParams(location.search).get('view') === 'tasks' ? tabs[0] : undefined as ProjectTab | undefined,
   alert:0, project:''})
@@ -269,7 +272,9 @@ function Overview({space,inbox,linked,closable,defaultBoard,tab,show,rows,byPath
           onSelect={switchTab}
           items={tabs.map(t => ({
             id: t,
-            label: tr(t),
+            label: <><span className="project-tab-title">{tr(t)}</span>
+              <span className="project-tab-short" aria-hidden="true"
+                data-short={getLocale() === 'zh-CN' ? shortTabs[t] : t === '任务提醒' ? tr('提醒') : tr(t)}/></>,
             count: t === '任务提醒' && count > 0 ? count : undefined,
           }))}
         />

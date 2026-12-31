@@ -1115,6 +1115,11 @@ fn spawn_params(p: Value) -> Reply {
         }
         out["labels"] = json!(labels)
     }
+    // Only the host chooses the desktop space. Keep the wire allowlist limited
+    // to wuwei_* and leave scheduled jobs out of interactive tabs.
+    if out["labels"].get("wuwei_dispatch").is_none() {
+        out["labels"]["herdr.space"] = json!("wuwei");
+    }
     if envs.get("WUWEI_CLI_RULES").is_some() || envs.get("WUWEI_MCP_URL").is_some() {
         let exe = env::current_exe().map_err(|_| "missing hostd executable")?;
         if let Some(args) = out["argv"].as_array_mut() {
@@ -1628,6 +1633,10 @@ mod tests {
         assert_eq!(args["argv"][6], "exact ; text");
         assert!(!args["argv"].to_string().contains("private"));
         assert_eq!(args["env"]["WUWEI_MCP_TOKEN"], "private");
+        assert_eq!(args["labels"]["herdr.space"], "wuwei");
+        assert!(spawn_params(json!({"labels":{"herdr.space":"other"}})).is_err());
+        let job = spawn_params(json!({"labels":{"wuwei_dispatch":"scheduled"}})).unwrap();
+        assert!(job["labels"].get("herdr.space").is_none());
         assert!(spawn_params(json!({"line":"echo hello"})).is_err());
         assert!(spawn_params(json!({"argv":["sh","-c","echo hello"]})).is_err());
         assert!(spawn_params(json!({"argv":["codex","--","exact ; text"]})).is_ok());

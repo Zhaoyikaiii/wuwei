@@ -769,6 +769,11 @@ fn run_params(
     } else if !args.is_empty() {
         return Err("terminal arguments require a command".into());
     }
+    if !req.labels.contains_key("wuwei_dispatch") && !req.labels.contains_key("wuwei_workflow") {
+        req.labels
+            .entry("herdr.space".into())
+            .or_insert_with(|| "wuwei".into());
+    }
     params["labels"] = json!(req.labels);
     params["env"] = json!(req.env);
     Ok(params)
@@ -1477,6 +1482,7 @@ mod tests {
         assert_eq!(v["env"]["WUWEI_MCP_TOKEN"], "secret");
         assert_eq!(v["env"]["WUWEI_HOSTD_HOOK_URL"], "hook");
         assert_eq!(v["labels"]["wuwei_group"], "g");
+        assert_eq!(v["labels"]["herdr.space"], "wuwei");
         let rules: Value =
             serde_json::from_str(v["env"]["WUWEI_CLI_RULES"].as_str().unwrap()).unwrap();
         assert_eq!(rules["codex"]["tools"]["docs"], json!(["read"]));

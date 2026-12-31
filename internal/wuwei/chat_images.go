@@ -10,9 +10,13 @@ import (
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -114,6 +118,7 @@ func (h *libraryHost) sessionImages(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 105*time.Second)
 	defer cancel()
+	var names []string
 	err = h.ensureAgent().SendInboxImages(ctx, req.Terminal, req.Instance, req.Text, func(call acp.InboxFileCall) ([]string, error) {
 		var write remoteFiles
 		if call != nil {
@@ -126,7 +131,11 @@ func (h *libraryHost) sessionImages(w http.ResponseWriter, r *http.Request) {
 				return reply, err
 			}
 		}
-		return storeChatImages(images, write)
+		paths, err := storeChatImages(images, write)
+		for _, path := range paths {
+			names = append(names, filepath.Base(strings.ReplaceAll(path, "\\", "/")))
+		}
+		return paths, err
 	})
 	if err != nil {
 		apiError(w, http.StatusBadRequest, err)
@@ -136,6 +145,97 @@ func (h *libraryHost) sessionImages(w http.ResponseWriter, r *http.Request) {
 	if note == "" && len(images) > 0 {
 		note = fmt.Sprintf("附图 %d 张", len(images))
 	}
-	h.recordedInputs.record(req.Terminal, req.Instance.PID, req.Instance.CreatedMS, note, req.Instance.Turn, req.Instance.Status)
+	h.recordedInputs.record(req.Terminal, req.Instance.PID, req.Instance.CreatedMS, note, req.Instance.Turn, req.Instance.Status, names...)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// Codex can echo an empty clipboard tag, an image marker and the original
+// Wuwei upload path. Only the opaque upload name can identify an attachment.
+// Never open a clipboard path or other filesystem path from conversation text.
+var (
+	clipboardTag = regexp.MustCompile(`^<image name=(?:"\[Image #[0-9]+\]"|\[Image #[0-9]+\]) path="[^"\r\n]*[/\\]codex-clipboard-[\w-]+\.(?:png|jpe?g)">\s*</image>\s*`)
+	imageMarker  = regexp.MustCompile(`^\[Image #[0-9]+\]\s*`)
+	uploadName   = regexp.MustCompile(`^[A-Z2-7]{26}\.(?:jpeg|png)$`)
+	uploadPath   = regexp.MustCompile(`^(?:[A-Za-z]:)?[/\\][^\r\n]*?[/\\]\.wuwei[/\\]chat-images[/\\]([A-Z2-7]{26}\.(?:jpeg|png))(?:\s+|$)`)
+)
+
+func sessionMessageImages(m *executionMessage) {
+	if m.Role != "user" || len(m.ImageFiles) > 0 {
+		return
+	}
+	body := strings.TrimSpace(m.Text)
+	tags := 0
+	for tags < 3 && clipboardTag.MatchString(body) {
+		body = clipboardTag.ReplaceAllString(body, "")
+		tags++
+	}
+	// Paths are pasted on their own line, including when several were sent.
+	lines := strings.Split(body, "\n")
+	for len(lines) > 0 && len(m.ImageFiles) < 3 {
+		line := strings.TrimSpace(lines[len(lines)-1])
+		var names []string
+		for len(names) < 3 {
+			match := uploadPath.FindStringSubmatch(line)
+			if match == nil {
+				break
+			}
+			names = append(names, match[1])
+			line = strings.TrimPrefix(line, match[0])
+		}
+		if len(names) == 0 || line != "" || len(names)+len(m.ImageFiles) > 3 {
+			break
+		}
+		m.ImageFiles = append(names, m.ImageFiles...)
+		lines = lines[:len(lines)-1]
+	}
+	count := max(tags, len(m.ImageFiles))
+	if count == 0 {
+		return
+	}
+	body = strings.TrimSpace(strings.Join(lines, "\n"))
+	for range count {
+		body = imageMarker.ReplaceAllString(body, "")
+	}
+	if body == "" || len(m.ImageFiles) == 0 {
+		body = strings.TrimSpace(body + fmt.Sprintf("\n附图 %d 张", count))
+	}
+	m.Text = body
+}
+
+func (h *libraryHost) sessionImage(ctx context.Context, w http.ResponseWriter, r *http.Request, agent agentSummary, messages []executionMessage) {
+	query := r.URL.Query()
+	name := query.Get("image")
+	created, err := strconv.ParseUint(query.Get("created_ms"), 10, 64)
+	if err != nil || !agent.Herdr || created == 0 || created != agent.Created || !uploadName.MatchString(name) ||
+		!slices.ContainsFunc(messages, func(m executionMessage) bool {
+			return m.Role == "user" && slices.Contains(m.ImageFiles, name)
+		}) {
+		http.NotFound(w, r)
+		return
+	}
+	var data []byte
+	if machine, _, remote := strings.Cut(agent.ID, "/"); remote {
+		if machine == agent.Machine && toolMachine.MatchString(machine) {
+			if read, _, err := h.wsAgentFiles(ctx, machine); err == nil {
+				if file, err := read(fileOp{Action: "read", Path: chatImagesDir + "/" + name}); err == nil {
+					data = file.Data
+				}
+			}
+		}
+	} else if home, err := os.UserHomeDir(); err == nil {
+		if root, err := os.OpenRoot(filepath.Join(home, chatImagesDir)); err == nil {
+			defer root.Close()
+			if f, err := root.Open(name); err == nil {
+				defer f.Close()
+				if stat, err := f.Stat(); err == nil && stat.Mode().IsRegular() {
+					data, _ = io.ReadAll(io.LimitReader(f, (1536<<10)+1))
+				}
+			}
+		}
+	}
+	if _, err := checkChatImages([][]byte{data}); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, data)
 }

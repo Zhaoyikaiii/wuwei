@@ -1,10 +1,10 @@
 import DOMPurify from 'dompurify'
 import highlight from 'highlight.js/lib/common'
 import {Marked} from 'marked'
-import {memo, useMemo, type MouseEvent} from 'react'
+import {memo, useContext, useMemo, type MouseEvent} from 'react'
 import {tr} from './i18n'
 import {lex} from './markdown'
-import {buildZedHref, zedTagLabel, type ZedTarget} from './zedLinks'
+import {buildZedHref, noZed, ZedEnabled, zedTagLabel, type ZedTarget} from './zedLinks'
 
 function escape(text: string) {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
@@ -49,6 +49,7 @@ export function classifyConsoleLink(href: string, opts: {
     return {kind: 'external' as const, href: raw, tag: '↗'}
   }
   if (/^zed:\/\/(?:file|ssh)\//i.test(raw)) {
+    if (opts.zedTarget?.mode === 'disabled') return null
     const clean = safeFilePath(raw)
     if (!clean) return null
     const sshMatch = clean.match(/^zed:\/\/ssh\/([^/]+)(\/.*)$/i)
@@ -187,9 +188,10 @@ export const ConsoleMarkdown = memo(function ConsoleMarkdown({
   zedTarget?: ZedTarget
   onOpenNote?: (path: string) => void
 }) {
+  const target = useContext(ZedEnabled) ? zedTarget : noZed
   const html = useMemo(
-    () => renderConsoleMarkdown(text, {vaultRoot, cwd, zedTarget, canOpenNote: !!onOpenNote}),
-    [text, vaultRoot, cwd, zedTarget, onOpenNote],
+    () => renderConsoleMarkdown(text, {vaultRoot, cwd, zedTarget: target, canOpenNote: !!onOpenNote}),
+    [text, vaultRoot, cwd, target, onOpenNote],
   )
   function handleClick(e: MouseEvent<HTMLDivElement>) {
     if (!onOpenNote) return

@@ -81,8 +81,91 @@ def check_mobile_approval_details(page):
         panel.locator(".mdeck-approval-allow").scroll_into_view_if_needed()
         expect(panel.locator(".mdeck-approval-allow")).to_be_in_viewport()
         tabs.filter(has_text="对话").tap()
+    page.evaluate("""() => {
+        const execution = kanban.executions['devbox/t6c']
+        execution.approval_requests = [{at:1250, kind:'permission', turn:2,
+            title:'允许查看上一轮的发布记录吗？' + 'app/'.repeat(50) + '结尾'}]
+        execution.tools = [
+          {name:'wait',call_id:'wait-1',state:'completed',started_ms:1250,completed_ms:1350,
+            args:JSON.stringify({cell_id:'cell-5'}),output:'构建完成'},
+          {name:'exec_command',call_id:'call-1',state:'started',started_ms:1400,
+            args:JSON.stringify({justification:'允许读取工作区改动吗？',cmd:'git diff --stat'})}
+        ]
+    }""")
+    panel.locator('.mobile-header [aria-label="刷新"]').tap()
+    tabs.filter(has_text="待处理").tap()
+    expect(panel.locator('.mdeck-approval-input')).to_contain_text("git diff --stat")
+    requests = panel.locator('.mah-row')
+    expect(requests).to_have_count(1)
+    requests.locator('button').tap()
+    expect(requests.locator('pre')).to_contain_text("结尾")
+    requests.locator('button').press("Escape")
+    expect(requests.locator('button')).to_have_attribute("aria-expanded","false")
+    tools = panel.locator('.mdeck-completed-rail')
+    tools.locator('.console-toggle').tap()
+    expect(tools.locator('.console-detail')).to_contain_text("构建完成")
+    assert panel.locator('.mdeck-approvals-view').evaluate("el => el.scrollWidth <= el.clientWidth")
     panel.locator(".mobile-back").tap()
     expect(panel).not_to_be_attached()
+
+
+def check_phone_workspace(page):
+    page.set_viewport_size({"width": 375, "height": 730})
+    page.emulate_media(reduced_motion="reduce", color_scheme="dark")
+    page.goto("http://reader.test/index.html?view=mobile&kanban&projects&briefing&shell#personal")
+    page.locator(".mobile-tabs").get_by_role("button", name="工作流").tap()
+    nav = page.locator(".nav-phone")
+    steps = page.locator(".wf-steps")
+    expect(steps).to_contain_text("核对发布日志")
+    expect(page.locator(".wf-canvas")).not_to_be_attached()
+    expect(page.locator(".wf-details")).not_to_be_visible()
+    for width,height,theme in [(375,730,"dark"), (780,390,"dark"), (320,568,"light")]:
+        page.set_viewport_size({"width":width,"height":height})
+        page.emulate_media(color_scheme=theme)
+        expect(steps).to_be_visible()
+        expect(nav).to_be_in_viewport()
+        assert nav.bounding_box()["y"] >= height-68
+        assert nav.evaluate("""e => e.scrollWidth <= e.clientWidth &&
+            [...e.querySelectorAll(':scope > button')].every(b => b.offsetHeight >= 44 && b.offsetWidth >= 44)""")
+        assert page.locator(".wf-head").evaluate("e => e.scrollWidth <= e.clientWidth")
+    steps.locator(".wf-steps-title").tap()
+    expect(page.locator(".wf-list")).to_be_visible()
+    expect(page.locator(".wf-main")).not_to_be_visible()
+    page.locator(".wf-list-item > button").first.tap()
+    steps.locator(".wf-step").first.tap()
+    expect(page.locator(".wf-inspector")).to_contain_text("执行频率")
+    assert page.locator(".wf-details").bounding_box()["width"] >= 300
+    page.locator(".wf-pane-nav button").first.tap()
+    steps.get_by_role("button", name="添加步骤").tap()
+    expect(page.locator(".wf-block").last).to_be_in_viewport()
+    page.locator(".wf-pane-nav button").first.tap()
+    steps.get_by_role("button", name="画布").tap()
+    expect(page.locator(".wf-canvas")).to_be_visible()
+    page.locator(".wf-pane-nav button").first.tap()
+    steps.get_by_role("button", name="工作流设置").tap()
+    name = page.locator(".wf-inspector input").first
+    name.fill("手机端编辑未保存的工作流")
+    page.locator(".wf-pane-nav button").first.tap()
+    expect(steps).to_contain_text("手机端编辑未保存的工作流")
+    page.once("dialog",lambda dialog:dialog.dismiss())
+    nav.locator("[data-nav=projects]").tap()
+    expect(steps).to_be_visible()
+    page.once("dialog",lambda dialog:dialog.accept())
+    nav.locator("[data-nav=projects]").tap()
+    segments = page.locator(".project-tabs [role=radio]")
+    expect(segments).to_have_count(5)
+    for item in segments.all():
+        expect(item).to_be_in_viewport()
+        assert item.bounding_box()["height"] >= 40
+    segments.last.tap()
+    expect(segments.last).to_have_attribute("aria-checked","true")
+    nav.locator("[data-nav=projects]").press("ArrowRight")
+    expect(nav.locator(":scope > button").last).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(nav.get_by_role("menuitem", name="知识库")).to_be_visible()
+    page.keyboard.press("Escape")
+    nav.locator(".mobile-return").tap()
+    expect(page.locator(".mobile-tabs")).to_be_visible()
 
 
 def check_session_pause(page, permission=False):
@@ -117,7 +200,7 @@ def check_session_pause(page, permission=False):
             terminal.status = execution.agent.state = paused ? 'idle' : 'working'
             delete execution.tools_issue
             delete execution.detail
-            execution.controls = paused ? {version:'v2', resume:true, fork:'brief'} : {version:'v3', pause:true, fork:'brief'}
+            execution.controls = paused ? {version:'v2', resume:true, can_receive:true, fork:'brief'} : {version:'v3', pause:true, fork:'brief'}
             return Response.json({id, action:req.action})
         }
     }""", permission)
@@ -126,9 +209,11 @@ def check_session_pause(page, permission=False):
     expect(panel.locator(".mobile-message")).to_contain_text("检查移动端和桌面端")
     expect(panel).not_to_contain_text("无法确认会话 ID")
     draft = panel.locator(".mobile-compose textarea")
-    draft.fill("保留草稿")
     pause = panel.get_by_role("button", name="暂停", exact=True)
     expect(pause).to_be_enabled()
+    primary = panel.locator(".mobile-compose .ui-compose-send")
+    expect(primary).to_have_count(1)
+    expect(panel.locator('.mobile-compose [type="submit"]')).to_have_count(0)
     assert pause.bounding_box()["height"] >= 40
     assert panel.locator(".mobile-compose").evaluate("el => el.scrollWidth <= el.clientWidth")
     pause.tap()
@@ -139,6 +224,9 @@ def check_session_pause(page, permission=False):
     expect(dialog).not_to_be_attached()
     expect(pause).to_be_focused()
     assert page.evaluate("turnRequests.length") == 0
+    draft.fill("保留草稿")
+    expect(primary).to_have_attribute("aria-label", "发送")
+    expect(pause).not_to_be_attached()
     if permission:
         expect(panel.locator(".mdeck-key-allow")).to_be_enabled()
         panel.locator(".mdeck-bottom-tabs button").filter(has_text="待处理").tap()
@@ -149,14 +237,42 @@ def check_session_pause(page, permission=False):
         dialog.get_by_role("button", name="取消", exact=True).tap()
         panel.locator(".mdeck-bottom-tabs button").filter(has_text="对话").tap()
         expect(draft).to_have_value("保留草稿")
-    pause.tap()
+    panel.locator('.mobile-compose [aria-haspopup="menu"]').tap()
+    panel.get_by_role("menuitem", name="暂停", exact=True).tap()
     dialog.get_by_role("button", name="确认暂停", exact=True).tap()
     page.emulate_media(color_scheme="light")
     page.set_viewport_size({"width": 390, "height": 700})
-    panel.get_by_role("button", name="继续", exact=True).tap()
+    expect(draft).to_have_value("保留草稿")
+    expect(primary).to_have_attribute("aria-label", "发送")
+    draft.fill("")
+    expect(primary).to_have_attribute("aria-label", "继续")
+    primary.tap()
     page.get_by_role("dialog", name="确认继续").get_by_role("button", name="确认继续").tap()
     expect(pause).to_be_enabled()
-    expect(draft).to_have_value("保留草稿")
+    expect(draft).to_have_value("")
+    page.evaluate("""() => {
+        agentFlow.sessions[0].terminal.status = 'done'
+        const execution = kanban.executions['devbox/t6b']
+        execution.agent.state = 'done'
+        execution.controls = {version:'v4', can_receive:true, fork:'brief'}
+        execution.messages.push({role:'assistant', text:'发布检查已完成', at:2000})
+    }""")
+    panel.locator('.mobile-header [aria-label="刷新"]').tap()
+    expect(panel).to_contain_text("发布检查已完成")
+    expect(primary).to_have_attribute("aria-label", "发送")
+    expect(primary).to_be_disabled()
+    expect(panel.get_by_role("button", name="继续", exact=True)).not_to_be_attached()
+    page.evaluate(r"""() => {
+        kanban.executions['devbox/t6b'].tools = [{
+          name:'exec', state:'completed', started_ms:1500, completed_ms:1800,
+          args:'await tools.apply_patch(`*** Begin Patch\n*** Update File: src/check.ts\n@@\n-old\n+new\n*** End Patch`)'
+        }]
+    }""")
+    panel.locator('.mobile-header [aria-label="刷新"]').tap()
+    panel.locator(".mdeck-bottom-tabs button").filter(has_text="变更").tap()
+    expect(panel.locator(".mdeck-diff-file")).to_contain_text("src/check.ts")
+    expect(panel.locator(".sc-diff-code")).to_contain_text("new")
+    expect(panel.locator('a[href^="zed:"]')).to_have_count(0)
     assert page.evaluate("turnRequests") == [
         {"action": "pause", "id": "devbox/t6b", "version": "v1"},
         {"action": "resume", "id": "devbox/t6b", "version": "v2"},
@@ -252,6 +368,7 @@ def check_touch_images(page):
     page.set_viewport_size({"width": 375, "height": 800})
     page.emulate_media(reduced_motion="reduce", color_scheme="light")
     page.goto("http://reader.test/index.html?view=mobile&kanban&review&projects&briefing&firstApproval&workspaceTest&agentFlow#personal")
+    page.evaluate("kanban.executions['devbox/t33'].controls = {version:'busy', pause:true, fork:'brief'}")
     page.locator(".mdeck-agent").filter(has_text="构建验证").locator("button.ap-face").tap()
     spotlight = page.locator(".ap-spotlight")
     expect(spotlight).to_contain_text("65%")
@@ -259,6 +376,7 @@ def check_touch_images(page):
     expect(spotlight).to_contain_text("跳起来了")
     spotlight.get_by_text("继续对话").tap()
     form = page.locator(".mobile-compose")
+    expect(form.locator(".ui-compose-send")).to_have_attribute("aria-label", "暂停")
     expect(page.locator(".mobile-title .ap-face")).to_be_visible()
     box = form.bounding_box()
     assert box["x"] >= 16 and box["x"] + box["width"] <= 359, box
@@ -280,6 +398,8 @@ def check_touch_images(page):
     image = {"name":"test.png","mimeType":"image/png","buffer":page.screenshot()}
     form.locator("input[type=file]").set_input_files([image,image])
     expect(form.locator(".photos-strip img")).to_have_count(2)
+    expect(form.locator(".ui-compose-send")).to_have_attribute("aria-label", "发送")
+    expect(form.locator(".ui-compose-send")).to_be_enabled()
     form.locator(".photos-strip button").first.tap()
     form.locator("textarea").fill("查看图片")
     form.locator("[type=submit]").tap()
@@ -300,6 +420,103 @@ def check_touch_images(page):
     panel.locator(".personal-send").tap()
     page.wait_for_function("imagesSent.length === 3")
     assert page.evaluate("imagesSent[2].message === '请查看图片' && imagesSent[2].images.length === 1")
+
+
+def check_touch_handoff(page):
+    """在隔离的会话和笔记接口上完成两次交接，中途整页刷新，验证新会话能续写原笔记。"""
+    page.set_viewport_size({"width": 320, "height": 568})
+    page.goto("http://reader.test/index.html?kanban&review&projects&briefing&workspaceTest&agentFlow#personal")
+    history = {"prompts": [], "writes": []}
+    for hop, theme in enumerate(["light", "dark", "dark"]):
+        if hop:
+            page.reload()
+        page.emulate_media(reduced_motion="reduce", color_scheme=theme)
+        page.evaluate(r"""state => {
+            window.relay = state
+            const {prompts, writes} = state
+            function addSession(n) {
+                const id = 'devbox/t' + (60 + n), machine = 'devbox', pid = 160 + n, created_ms = 10000 + n
+                const agent = ['agy','codex','claude'][n]
+                const terminal = {address:id, title:'接力回归' + n, machine, pid, agent, state:'live',
+                  status:'done', turn:n ? 1 : 23, group_id:'default', cwd:'/work/project'}
+                agentFlow.sessions.push({current_vault:true, created_ms, machine_state:'connected', terminal})
+                kanban.executions[id] = {agent:{id, machine, state:'done', provider:agent, herdr:true},
+                  pid, created_ms, turn:terminal.turn, events:[], observed_ms:Date.now(), messages:[]}
+                return terminal
+            }
+            addSession(prompts.length)
+            const fetch = window.fetch
+            window.fetch = async (url, init) => {
+                if (url === '/api/agent/herdr/keys') {
+                    const body = JSON.parse(init.body)
+                    const exec = kanban.executions[body.terminal]
+                    exec.turn++
+                    exec.messages.push({role:'assistant',at:Date.now(),text:'已完成\n'.repeat(13) +
+                        'x'.repeat(90) + '\n下一步核对 ' + body.terminal})
+                    return Response.json({ok:true})
+                }
+                if (url === '/api/agent/herdr/spawn') {
+                    prompts.push(JSON.parse(init.body).prompt)
+                    return Response.json(addSession(prompts.length))
+                }
+                if (url.startsWith('/api/note?') && url.includes('handoffs')) {
+                    const path = new URL(url, location.origin).searchParams.get('path')
+                    return writes.at(-1)?.path === path ? Response.json({...writes.at(-1), content_hash:'h' + writes.length})
+                      : new Response('', {status:404})
+                }
+                if (url === '/api/canvas/create' || url === '/api/canvas/edit') {
+                    const {note} = JSON.parse(init.body)
+                    writes.push({...note, url})
+                    return Response.json({path:note.path, content_hash:'h' + writes.length})
+                }
+                return fetch(url, init)
+            }
+        }""", history)
+        page.locator(".mobile-header").get_by_role("button", name="刷新").tap()
+        row = page.locator(".mobile-row").filter(has_text=f"接力回归{hop}")
+        if not hop:
+            row.scroll_into_view_if_needed()
+            box = row.bounding_box()
+            cdp = page.context.new_cdp_session(page)
+            cdp.send("Input.dispatchTouchEvent", {"type":"touchStart", "touchPoints":[
+                {"x":box["x"] + box["width"]/2, "y":box["y"] + box["height"]/2}]})
+            action = page.get_by_role("button", name="交接 / 换模型")
+            expect(action).to_be_visible()
+            cdp.send("Input.dispatchTouchEvent", {"type":"touchEnd", "touchPoints":[]})
+            cdp.detach()
+            action.tap()
+        else:
+            row.tap()
+            page.locator(".mobile-session .mobile-header").get_by_role("button", name="详情").tap()
+            page.locator(".mobile-handoff-btn").tap()
+        sheet = page.locator(".mobile-handoff")
+        expect(sheet.locator(".sh-timeline-item")).to_have_count(hop)
+        if hop:
+            expect(sheet.locator(".sh-link .ui-path")).to_have_attribute("title", history["writes"][0]["path"])
+            entry = sheet.locator(".sh-timeline-item").last
+            expect(entry.locator("strong")).to_have_text(f"R{hop}")
+            entry.locator("summary").press("Enter")
+            expect(entry.locator("p")).to_be_visible()
+            expect(entry.locator("p")).to_contain_text(f"下一步核对 devbox/t{59 + hop}")
+        assert sheet.locator(".sh-drawer").evaluate("el => el.scrollWidth <= el.clientWidth")
+        if hop == 2:
+            page.keyboard.press("Escape")
+            expect(sheet).not_to_be_attached()
+            break
+        sheet.get_by_role("button", name="一键交接").tap()
+        expect(sheet).not_to_be_attached(timeout=8000)
+        expect(page.locator(".mobile-session .mobile-title")).to_contain_text(f"接力回归{hop + 1}")
+        history = page.evaluate("relay")
+        note = history["writes"][-1]
+        assert len(history["writes"]) == len(history["prompts"]) == hop + 1
+        assert note["url"] == ("/api/canvas/edit" if hop else "/api/canvas/create")
+        if hop:
+            assert note["expected_hash"] == "h1"
+        assert note["path"] == history["writes"][0]["path"]
+        assert f'任务记录：{note["path"]}' in history["prompts"][-1]
+        assert f"下一步核对 devbox/t{60 + hop}" in history["prompts"][-1]
+        assert f"`devbox/t{60 + hop}` → `devbox/t{61 + hop}`" in note["content"]
+    page.close()
 
 
 def check_mobile_companion(page):
@@ -1485,6 +1702,7 @@ def check_agent_flow(page):
 
     page.set_viewport_size({"width": 390, "height": 810})
     page.goto("http://reader.test/index.html?view=mobile&kanban&review&projects&briefing&firstApproval&workspaceTest&agentFlow#personal")
+    page.evaluate("agentFlow.sessions.find(r => r.terminal.address === 'devbox/t33').terminal.cwd = '/work/project'")
     build = page.locator(".mobile-row").filter(has_text="构建验证")
     build.click()
     detail = page.locator(".mobile-detail")
@@ -1493,6 +1711,10 @@ def check_agent_flow(page):
     detail.locator(".sw-open").click()
     expect(nav).to_have_attribute("data-collapsed", "true")
     expect(page.locator(".tw-strip").get_by_role("tab", selected=True)).to_contain_text("检查安装包")
+    page.locator(".tw-strip").get_by_role("tab").filter(has_text="构建验证").click()
+    page.locator(".si-composer-tools").get_by_role("button", name="上下文", exact=True).click()
+    expect(page.locator(".si-context-pane")).to_contain_text("/work/project")
+    expect(page.locator('.si-zed-row, a[href^="zed:"]')).to_have_count(0)
     page.locator(".mobile-return").click()
     build.click()
     expect(detail.locator(".mobile-compose textarea")).to_have_value("继续核对")
@@ -2172,8 +2394,12 @@ def check_personal(page):
           swatch.remove()
           return ok
         }""", {"palette": palette, "theme": theme})
+    nav = page.locator(".nav-phone")
     for width, height in [(1280, 800), (375, 812)]:
         page.set_viewport_size({"width": width, "height": height})
+        if width == 375:
+            # The media-query listener swaps the rail for a bottom bar on resize.
+            expect(nav).to_be_visible()
         drawer = page.locator(".assistant-drawer")
         box = drawer.bounding_box()
         body = page.locator(".workspace-body").bounding_box()
@@ -2185,7 +2411,8 @@ def check_personal(page):
         assert panel.evaluate("p => p.scrollWidth <= p.clientWidth")
         assert panel.locator(".personal-user").bounding_box()["x"] > panel.locator(".personal-assistant .personal-markdown").bounding_box()["x"]
         assert field.bounding_box()["y"] > height / 2
-    page.get_by_role("button", name="Personal Bot", exact=True).click()
+    nav.get_by_role("button", name="更多", exact=True).click()
+    nav.get_by_role("menuitem", name="Personal Bot", exact=True).click()
     expect(canvas).not_to_be_visible()
     expect(field).to_have_value("Draft")
     assert not page.evaluate("window.requests.some(p => p.startsWith('/api/personal/execution'))")
@@ -3257,6 +3484,9 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
     touch.locator(".nav-coordinator .al-open").nth(1).tap()
     expect(touch.locator(".si-name strong")).to_contain_text("验证安装包")
     check_mobile_approval_details(touch)
+    phone_workspace = open_page(touch=True)
+    check_phone_workspace(phone_workspace)
+    phone_workspace.close()
     check_session_pause(touch)
     # The same session is restored on reload, including its open dialog and draft.
     approval_page = open_page(touch=True)
@@ -3265,5 +3495,6 @@ with TemporaryDirectory() as folder, sync_playwright() as playwright:
     check_mobile_approvals(touch)
     check_touch_terminal(touch)
     check_touch_images(open_page(touch=True))
+    check_touch_handoff(open_page(touch=True))
     browser.close()
     print("Browser checks passed")

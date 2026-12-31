@@ -99,6 +99,18 @@ function displayRel(path: string, cwd?: string) {
   return norm
 }
 
+// Codex can run apply_patch inside an exec call. Read only complete, literal
+// patch arguments from the redacted preview. Never evaluate transcript code.
+function wrappedPatches(input: string) {
+  const result: string[] = []
+  const call = /^(?:[ \t]*)(?:text\(\s*)?await\s+(?:tools\.apply_patch|eval\(load\(["']patch["']\)\))\(\s*`(\*\*\* Begin Patch\r?\n(?:\\[\s\S]|[^`\\])*?\r?\n\*\*\* End Patch)\s*`\s*\)/gm
+  for (const [, patch] of input.slice(0, 8192).matchAll(call)) {
+    if (/(?:^|[^\\])\$\{/.test(patch)) continue
+    result.push(patch.replace(/\\([`$\\])/g, '$1'))
+  }
+  return result
+}
+
 export function extractSessionChanges(tools?: PersonalToolCall[], cwd?: string): SessionFileChange[] {
   if (!tools?.length) return []
   const byPath = new Map<string, SessionFileChange>()
@@ -132,8 +144,15 @@ export function extractSessionChanges(tools?: PersonalToolCall[], cwd?: string):
   }
 
   for (const tool of tools) {
-    if (!EDIT_TOOL.test(tool.name || '')) continue
+    if (tool.state !== 'completed') continue
     const at = tool.completed_ms || tool.started_ms || 0
+    if (tool.name === 'exec' && tool.args) {
+      for (const patch of wrappedPatches(unquote(tool.args))) {
+        for (const item of parsePatch(patch)) record(item.path, item, at)
+      }
+      continue
+    }
+    if (!EDIT_TOOL.test(tool.name || '')) continue
     const args = parseArgs(tool.args)
     if (!args) {
       if (tool.name === 'apply_patch' && tool.args) {

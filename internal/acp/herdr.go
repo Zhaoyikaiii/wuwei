@@ -709,6 +709,10 @@ func (m *Manager) spawnHerdr(ctx context.Context, req SpawnHerdrRequest) (HerdrT
 	if workflow {
 		// Distinguish a delayed dispatch from a different run reusing its name.
 		labels["wuwei_dispatch"] = rand.Text()
+	} else if isLocal && req.WorkflowID == "" {
+		// Core keep alone does not put a terminal in the Herdr desktop app.
+		// Hostd sets this locally on remote machines, after validating WS labels.
+		labels["herdr.space"] = "wuwei"
 	}
 	if root := strings.TrimSpace(req.VaultRoot); root != "" {
 		labels["wuwei_vault"] = cleanEvalPath(root)
@@ -967,12 +971,26 @@ func (m *Manager) KillHerdr(ctx context.Context, terminal string) error {
 	return err
 }
 
+// Inbox sessions can be unbound. An empty root must only match another
+// unbound snapshot of the same live process, never act as a workspace wildcard.
+func unboundIdleSnapshot(req KillIdleHerdrRequest) bool {
+	t := req.Terminal
+	return req.VaultRoot == "" && t.Vault == "" && req.GroupID == t.GroupID && t.State == "live" && t.PID > 0
+}
+
 // Check the confirmed snapshot against Herdr again before sending terminal.kill.
 // The address alone can be reused, and a new turn may have already finished.
 func (m *Manager) stillIdle(req KillIdleHerdrRequest, current herdrTermSnap) bool {
 	t := req.Terminal
-	if strings.TrimSpace(req.VaultRoot) == "" || !matchesWorkspace(current, req.VaultRoot, req.GroupID) ||
-		!sameVaultPath(t.Vault, req.VaultRoot) || t.GroupID != strings.TrimSpace(current.Labels["wuwei_group"]) ||
+	if unboundIdleSnapshot(req) {
+		if current.State != "live" || current.Labels["wuwei_vault"] != "" {
+			return false
+		}
+	} else if strings.TrimSpace(req.VaultRoot) == "" || !matchesWorkspace(current, req.VaultRoot, req.GroupID) ||
+		!sameVaultPath(t.Vault, req.VaultRoot) {
+		return false
+	}
+	if t.GroupID != strings.TrimSpace(current.Labels["wuwei_group"]) ||
 		t.Address == "" || t.Address != current.Address || t.PID != current.PID || t.Name != current.Name || t.Turn != current.Turn {
 		return false
 	}
@@ -992,7 +1010,7 @@ func (m *Manager) stillIdle(req KillIdleHerdrRequest, current herdrTermSnap) boo
 }
 
 func (m *Manager) KillIdleHerdr(ctx context.Context, req KillIdleHerdrRequest) (bool, error) {
-	if strings.TrimSpace(req.Terminal.Address) == "" || strings.TrimSpace(req.VaultRoot) == "" {
+	if strings.TrimSpace(req.Terminal.Address) == "" || (strings.TrimSpace(req.VaultRoot) == "" && !unboundIdleSnapshot(req)) {
 		return false, errors.New("缺少工作区或 Herdr 终端地址")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)

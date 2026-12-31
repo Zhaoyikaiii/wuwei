@@ -86,6 +86,37 @@ func TestPersonalExecutionPermissionDetail(t *testing.T) {
 	}
 }
 
+func TestSessionApprovalRequests(t *testing.T) {
+	agent := agentSummary{ID: "desk/t2", Machine: "desk", Created: 100}
+	prompt := "允许检查发布文件吗？\n  git diff  " + strings.Repeat("docs/guide.md ", 40) + "\n  END"
+	request := func(at uint64, title string) *hostv2.HostEvent {
+		return &hostv2.HostEvent{Machine: agent.Machine, AgentId: agent.ID, TimestampMs: at,
+			Payload: &hostv2.HostEvent_Permission{Permission: &hostv2.PermissionPromptEvent{
+				Title: title, ToolName: "Bash", InputJson: "private arguments",
+			}}}
+	}
+	status := func(at uint64, state string) *hostv2.HostEvent {
+		return &hostv2.HostEvent{Machine: agent.Machine, AgentId: agent.ID, TimestampMs: at,
+			Payload: &hostv2.HostEvent_StatusChanged{StatusChanged: &hostv2.AgentStatusEvent{
+				Turn: 3, Status: &hostv2.AgentStatus{State: state, Message: prompt},
+			}}}
+	}
+	other, reused := request(110, "other"), request(111, "reused")
+	other.Machine, reused.AgentId = "another", "desk/t3"
+	events := []*hostv2.HostEvent{
+		request(99, "old"), other, reused, status(120, "permission"), request(121, prompt),
+		status(122, "working"), request(130, "TOKEN=private"), request(140, "Allow writing?"),
+	}
+	for i := range 18 {
+		events = append(events, &hostv2.HostEvent{AgentId: agent.ID, Machine: agent.Machine, TimestampMs: uint64(150 + i),
+			Payload: &hostv2.HostEvent_Tool{Tool: &hostv2.ToolActivityEvent{ToolName: "wait", Phase: "completed"}}})
+	}
+	rows := approvalRequests(events, agent)
+	if len(rows) != 2 || rows[0].Title != prompt || rows[0].Turn != 3 || rows[1].Title != "Allow writing?" {
+		t.Fatalf("unexpected approval history: %+v", rows)
+	}
+}
+
 func TestPersonalExecutionReplies(t *testing.T) {
 	info := agentSummary{Machine: "mac", ID: "mac/t34", Created: 10}
 	message := func(at uint64, machine, role, text string, final bool) *hostv2.HostEvent {
@@ -125,6 +156,14 @@ func mockToolRelay(t *testing.T, h *libraryHost, a *hostv2.AgentInstance) (strin
 		switch f.Method {
 		case "herdr.status":
 			return map[string]any{"terminals": []map[string]any{{"address": "t32", "agent": a.Kind, "pid": a.Pid, "created_ms": a.CreatedMs, "turn": a.Turn, "cwd": a.Cwd, "title": a.Title, "labels": a.Labels, "state": "live"}}}
+		case "host.files":
+			var req fileOp
+			if err := json.Unmarshal(f.Params, &req); err != nil || req.Action != "read" ||
+				req.Path != chatImagesDir+"/CQIUX6EM2KYHCDLPWIFWUV7KUL.png" {
+				t.Errorf("unexpected file request %s", f.Params)
+				return nil
+			}
+			return fileReply{Data: testPhoto(t)}
 		case "host.tools":
 			if err := os.WriteFile(filepath.Join(root, "request"), f.Params, 0600); err != nil {
 				t.Error(err)
@@ -494,4 +533,33 @@ func TestToolCacheHoldsLastVerifiedAcrossTransientUnidentified(t *testing.T) {
 			t.Fatalf("ambiguous must never reuse verified tools, got %+v", got)
 		}
 	})
+}
+
+func TestPersonalExecutionSessionImage(t *testing.T) {
+	h := lookupLibrary(t)
+	a := executionAgent("codex")
+	a.Pid = 77
+	root, _ := mockToolRelay(t, h, a)
+	const filename = "CQIUX6EM2KYHCDLPWIFWUV7KUL.png"
+	const log = `{"timestamp":"2026-01-01T00:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<image name=\"[Image #1]\" path=\"/tmp/codex-clipboard-abc.jpeg\">"},{"type":"input_image","image_url":"data:image/png;base64,ignored"},{"type":"input_text","text":"</image>"},{"type":"input_text","text":"[Image #1] 需要全选\n/root/.wuwei/chat-images/CQIUX6EM2KYHCDLPWIFWUV7KUL.png"}]}}`
+	if err := os.WriteFile(filepath.Join(root, "sessions", "2026", "01", "01", "rollout-now-"+executionSID+".jsonl"), []byte(log), 0600); err != nil {
+		t.Fatal(err)
+	}
+	call := personalTestAPI(t, h)
+	var out executionSnapshot
+	const url = "execution?id=ykmac-mini%2Ft32&replies=1"
+	raw := call(url, nil, 200, &out)
+	if len(out.Messages) != 1 || out.Messages[0].Text != "需要全选" || !slices.Equal(out.Messages[0].ImageFiles, []string{filename}) ||
+		strings.Contains(raw, "codex-clipboard") || strings.Contains(raw, "/root/") || strings.Contains(raw, "ignored") {
+		t.Fatalf("unexpected upload projection: %s", raw)
+	}
+	var data []byte
+	call(url+"&created_ms=1000&image="+filename, nil, 200, &data)
+	if !slices.Equal(data, testPhoto(t)) {
+		t.Fatal("missing remote image")
+	}
+	call(url+"&created_ms=1001&image="+filename, nil, 404, nil)
+	call(url+"&created_ms=1000&image=JMGNPIRGRVZOQK74A57454UUUM.png", nil, 404, nil)
+	call(url+"&created_ms=1000&image=../"+filename, nil, 404, nil)
+	call("execution?id=ykmac-mini%2Ft32&created_ms=1000&image="+filename, nil, 404, nil)
 }

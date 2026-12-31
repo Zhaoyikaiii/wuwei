@@ -18,11 +18,15 @@ export interface HandoffInput {
 
 export const HANDOFF_SUMMARY_REQUEST = [
   '请用简洁要点总结当前任务进度，供下一个 Agent 接手：',
-  '1. 已完成的改动与涉及文件；',
-  '2. 已通过的验证与尚未验证的检查；',
-  '3. 未完成事项、已知风险与下一步建议。',
-  '仅输出交接摘要，不要修改文件。',
+  '1. 任务目标、必须保留的约束、未完成事项与下一步；',
+  '2. 已完成的改动与关键文件；',
+  '3. 验证结果、尚未验证的检查与已知风险。',
+  '仅输出交接摘要，限 800 字以内。用相对路径，不列长链接或日志。不要修改文件。',
 ].join('\n')
+
+export function truncatedSummary(text: string) {
+  return /<truncated \d+ bytes?>/i.test(text)
+}
 
 export function latestAssistantOutput(exec?: {
   messages?: readonly {at: number; role: string; text: string}[]
@@ -62,11 +66,20 @@ function escapeCell(value: string) {
   return value.replace(/\|/g, '\\|')
 }
 
-export function nextAttemptTag(currentTurn?: number) {
-  const n = typeof currentTurn === 'number' && Number.isFinite(currentTurn) && currentTurn > 0
-    ? Math.floor(currentTurn) + 1
-    : 1
-  return `R${n}`
+export function nextAttemptTag(markdown: string) {
+  // CLI 的对话轮次会在换模型时重置，交接轮次以同一篇笔记中的账本和时间线为准。
+  let highest = 0
+  let section = ''
+  for (const line of markdown.split(/\r?\n/)) {
+    if (/^#{1,2}\s/.test(line)) {
+      section = /^##\s+.*(?:轮次账本|Attempts)/i.test(line) ? 'ledger'
+        : /^##\s+.*(?:交接时间线|Handoff Timeline)/i.test(line) ? 'timeline' : ''
+    }
+    const match = section === 'ledger' ? line.match(/^\s*\|\s*`?R(\d+)`?\s*\|/i)
+      : section === 'timeline' ? line.match(/^###\s+[^·]+·\s*R(\d+)\s*·/i) : null
+    if (match) highest = Math.max(highest, Number(match[1]))
+  }
+  return `R${highest + 1}`
 }
 
 export function buildHandoffPrompt(input: HandoffInput): string {
@@ -118,7 +131,7 @@ export function formatAttemptRow(input: AttemptLedgerInput): string {
 }
 
 function splitTableCells(line: string) {
-  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim())
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map(cell => cell.trim())
 }
 
 function formatAttemptRowForHeader(headerLine: string, input: AttemptLedgerInput): string {
@@ -255,7 +268,7 @@ function formatStamp(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-export function handoffNotePath(title: string, now = new Date()): string {
+export function handoffNotePath(title: string, now = new Date(), createdMs?: number): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
   const slug = cleanLine(title)
@@ -263,7 +276,8 @@ export function handoffNotePath(title: string, now = new Date()): string {
     .replace(/\s+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 48) || 'session'
-  return `handoffs/${day}-${slug}.md`
+  // 同一天多个终端可能都叫 codex，不能把不同任务写入同一篇笔记。
+  return `handoffs/${day}-${slug}${createdMs ? '-' + createdMs.toString(36) : ''}.md`
 }
 
 export function createHandoffNoteContent(title: string, cwd?: string): string {
@@ -303,9 +317,8 @@ export function appendHandoffTimeline(markdown: string, input: HandoffTimelineIn
   if (input.failureDelta?.trim()) block.push(`- 差距与要求：${cleanLine(input.failureDelta)}`)
   if (input.summary?.trim()) {
     block.push('- 进度摘要：')
-    for (const rawLine of input.summary.trim().split(/\r?\n/).slice(0, 12)) {
-      const trimmed = rawLine.trim()
-      if (trimmed) block.push(`  > ${trimmed}`)
+    for (const line of input.summary.trim().split(/\r?\n/)) {
+      block.push(line ? `  > ${line}` : '  >')
     }
   }
 
@@ -329,8 +342,7 @@ export function appendHandoffTimeline(markdown: string, input: HandoffTimelineIn
     }
   }
   while (sectionEnd > headingIndex + 1 && lines[sectionEnd - 1].trim() === '') sectionEnd--
-  const insert = sectionEnd > headingIndex + 1 ? ['', ...block] : ['', ...block]
-  lines.splice(sectionEnd, 0, ...insert)
+  lines.splice(sectionEnd, 0, '', ...block)
   return lines.join(eol) + eol
 }
 
@@ -382,8 +394,8 @@ export function parseHandoffTimeline(markdown: string): HandoffTimelineEntry[] {
         current.note = deltaMatch[1].trim()
         continue
       }
-      const quote = line.match(/^\s*>\s*(.+)$/)
-      if (quote) summaryLines.push(quote[1].trim())
+      const quote = line.match(/^\s*> ?(.*)$/)
+      if (quote) summaryLines.push(quote[1])
     }
     flush()
     if (entries.length) return entries

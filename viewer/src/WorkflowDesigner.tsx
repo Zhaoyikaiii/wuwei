@@ -8,10 +8,10 @@ import {EditorView, highlightActiveLine, keymap, lineNumbers} from '@codemirror/
 import {copyText, errorText, workflowApi} from './api'
 import {useDesk} from './desk'
 import {Icon} from './Icon'
-import {TextField} from './ui'
+import {DropdownMenu, TextField} from './ui'
 import {tr} from './i18n.ts'
 import {WorkflowAIChat} from './WorkflowAIChat'
-import {WorkflowCanvas, blockLabel, type Selection} from './WorkflowCanvas'
+import {WorkflowCanvas, WorkflowSteps, blockLabel, type Selection} from './WorkflowCanvas'
 import {WorkflowInspector, entities, Field, relations, values} from './WorkflowInspector'
 import {useWorkflowApprovalRecords, useWorkflowRoot, useWorkflowSnapshot} from './WorkflowControls'
 import {WorkflowRunsView} from './WorkflowRunsView'
@@ -195,7 +195,8 @@ function navigateTabs(e: KeyboardEvent<HTMLDivElement>) {
   tabs[next].click()
 }
 
-export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close}: {
+export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close, phone}: {
+  phone?: boolean
   focusRequest?: WorkflowFocusRequest
   onOpenNote?: (path: string) => void
   onDirtyChange: (dirty: boolean) => void
@@ -205,6 +206,9 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
   const snapshot = useWorkflowSnapshot(root)
   const rootRef = useWorkflowRoot(root)
   const winRef = useRef<HTMLDivElement>(null)
+  const [pane, setPane] = useState<'steps' | 'list' | 'add' | 'details' | 'canvas'>('steps')
+  const [width, setWidth] = useState(0)
+  const compact = phone || width > 0 && width <= 820
   const [leftOpen, setLeftOpen] = useState(true)
   const [filter, setFilter] = useState('')
   const [rightOpen, setRightOpen] = useState(true)
@@ -251,13 +255,16 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
     const {panel, workflowId} = focusRequest
     const next = panel === 'activity' ? 'runs' : panel === 'inspect' ? 'canvas' : viewMode
     if (switchMode(next, {workflowId}) && panel === 'inspect') {
-      setRightOpen(true); setPanel('inspect')
+      setRightOpen(true); setPanel('inspect'); setPane('details')
     }
   }, [focusRequest?.seq, ready])
 
   function toggleAIChat() {
     if (!switchMode('canvas')) return
-    if (rightOpen && panel === 'ai' && viewMode === 'canvas') {
+    if (compact) {
+      setPane('details')
+      setPanel('ai')
+    } else if (rightOpen && panel === 'ai' && viewMode === 'canvas') {
       setPanel('inspect')
     } else {
       setRightOpen(true)
@@ -265,7 +272,6 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
     }
   }
 
-  const [width, setWidth] = useState(0)
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
     observer.observe(winRef.current!)
@@ -389,13 +395,21 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
     if (panel !== 'ai') setPanel('inspect')
     if (s && !rightOpen) setRightOpen(true)
   }
-  function choose(i: number) { showWorkflow(i); if (panel !== 'ai') setPanel('inspect') }
+  function inspect(s: Selection) {
+    select(s)
+    if (compact) { setPane('details'); setPanel('inspect') }
+  }
+  function choose(i: number) {
+    showWorkflow(i)
+    if (panel !== 'ai') setPanel('inspect')
+    setPane('steps')
+  }
   function locate(record: WorkflowRecord) {
     const i = draft.workflows.findIndex(w => w.id === record.workflow_id)
     if (i < 0) return
     return () => {
       showWorkflow(i, true)
-      select(draft.workflows[i].actions.find(a => a.id === record.action.id)?.id ?? null)
+      inspect(draft.workflows[i].actions.find(a => a.id === record.action.id)?.id ?? null)
     }
   }
   function create() {
@@ -425,7 +439,7 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
       ui: {edges, positions},
     }
     if (!positions.trigger) next.ui.positions = placeBlock(next, 'trigger')
-    change(next); select('trigger')
+    change(next); inspect('trigger')
   }
 
   function add(kind: Block, position?: Position, fromNode?: string) {
@@ -456,7 +470,7 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
     }
     next.ui = {edges, positions: flow.ui.positions}
     next.ui.positions = placeBlock(next, id, position)
-    change(next); select(id)
+    change(next); inspect(id)
   }
   function remove() {
     if (!flow || busy) return
@@ -487,7 +501,7 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
         setError('')
       }
       setViewMode(next)
-      if (next === 'canvas') setPanel('inspect')
+      if (next === 'canvas') { setPanel('inspect'); setPane('steps') }
       return true
     } catch (e) { setError(errorText(e)); return false }
   }
@@ -567,13 +581,16 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
   const matches = draft.workflows.map((workflow, i) => ({workflow, i})).filter(({workflow}) =>
     [workflow.name, workflow.id].join(' ').toLowerCase().includes(filter.trim().toLowerCase()))
   return <div ref={winRef} className="wf-window" role="region" aria-label={tr('工作流设计器')}>
-    <div className="wf-designer" onKeyDown={e => {
+    <div className="wf-designer" data-compact={compact} onKeyDown={e => {
       if (confirm) return
       const mod = e.metaKey || e.ctrlKey
       const inField = !!(e.target as HTMLElement).closest('textarea,input,select,.cm-editor')
       if (e.key === 'Escape' && !inField) {
         if (document.querySelector(':popover-open')) return
-        e.preventDefault(); dismiss(); return
+        e.preventDefault()
+        if (compact && viewMode === 'canvas' && pane !== 'steps') setPane('steps')
+        else dismiss()
+        return
       }
       if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); void save(); return }
       if (viewMode === 'canvas' && !inField && mod && e.key.toLowerCase() === 'z') {
@@ -583,19 +600,19 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
         return
       }
       if (viewMode === 'canvas' && !inField && mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return }
-      if (viewMode === 'canvas' && selected && ['Backspace', 'Delete'].includes(e.key) && !inField) { e.preventDefault(); remove() }
+      if (viewMode === 'canvas' && (!compact || pane === 'canvas') && selected && ['Backspace', 'Delete'].includes(e.key) && !inField) { e.preventDefault(); remove() }
     }}>
       <header className="wf-head" inert={!!confirm}>
         <div className="wf-brand">
-          {viewMode === 'canvas' && <button className="icon-button" aria-pressed={leftOpen} title={leftOpen ? tr('收起左侧列表') : tr('展开左侧列表')} aria-label={tr('切换左侧列表')}
+          {!compact && viewMode === 'canvas' && <button className="icon-button" aria-pressed={leftOpen} title={leftOpen ? tr('收起左侧列表') : tr('展开左侧列表')} aria-label={tr('切换左侧列表')}
             onClick={() => setLeftOpen(v => !v)}><Icon name="menu" /></button>}
           <h2>{tr('工作流设计器')}</h2>
           {dirty && <small>{tr('未保存')}</small>}
           <span role="status">{!dirty && (synced ? tr('已从磁盘同步') : saved ? tr('已保存') : '')}</span>
         </div>
         <div className="wf-mode-switch" role="tablist" onKeyDown={navigateTabs} aria-label={tr('编辑模式')}>
-          <button role="tab" aria-label={tr('画布')} aria-selected={viewMode === 'canvas'} tabIndex={viewMode === 'canvas' ? 0 : -1} disabled={!view || busy} onClick={() => switchMode('canvas')}>
-            <span>{tr('画布')}</span>
+          <button role="tab" aria-label={compact ? tr('编辑') : tr('画布')} aria-selected={viewMode === 'canvas'} tabIndex={viewMode === 'canvas' ? 0 : -1} disabled={!view || busy} onClick={() => switchMode('canvas')}>
+            <span>{compact ? tr('编辑') : tr('画布')}</span>
           </button>
           <button role="tab" aria-label={tr('运行')} aria-selected={viewMode === 'runs'} tabIndex={viewMode === 'runs' ? 0 : -1} disabled={!view || busy} onClick={() => switchMode('runs')}>
             <span>{tr('运行')}</span>
@@ -606,6 +623,7 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
           </button>
         </div>
         <div className="wf-head-actions">
+          {!compact && <>
           <button className="plain-button wf-ai-btn" aria-pressed={viewMode === 'canvas' && rightOpen && panel === 'ai'}
             aria-label={tr('AI 设计')} title={tr('打开设计器内置 AI 对话')} onClick={toggleAIChat}>
             <span>{tr('AI 设计')}</span>
@@ -620,8 +638,18 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
               onClick={() => setRightOpen(v => !v)}><Icon name="panelRight" /></button>
           </>}
           <i className="divider" />
+          </>}
           <button className="primary-button" aria-label={tr('保存')} disabled={!view || busy || !dirty} onClick={save}><span>{tr('保存')}</span></button>
-          <button className="icon-button" title={tr('关闭')} aria-label={tr('关闭')} onClick={dismiss}><Icon name="close" /></button>
+          {compact ? <DropdownMenu label={tr('工作流操作')} button={{className:'icon-button', children:<Icon name="more"/>}}
+            actions={[
+              {label:tr('AI 设计'), run:toggleAIChat},
+              {label:copiedPrompt ? tr('已复制 AI 设计提示词') : tr('复制 AI 设计提示词'), run:() => void copyAIPrompt()},
+              ...(viewMode === 'canvas' ? [
+                {label:tr('撤销'), disabled:!past.length || busy, run:undo},
+                {label:tr('重做'), disabled:!future.length || busy, run:redo},
+              ] : []),
+              {label:tr('关闭'), run:dismiss},
+            ]}/> : <button className="icon-button" title={tr('关闭')} aria-label={tr('关闭')} onClick={dismiss}><Icon name="close" /></button>}
         </div>
       </header>
 
@@ -668,7 +696,7 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
             onOpenNote={onOpenNote}
             onEditWorkflow={id => {
               if (!switchMode('canvas', {workflowId: id})) return
-              setRightOpen(true); setPanel('inspect')
+              setRightOpen(true); setPanel('inspect'); setPane('details')
             }}
           />
         )}
@@ -677,8 +705,13 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
         : viewMode === 'runs' ? null : <div className="wf-workspace" data-left={leftOpen} data-right={rightOpen}
           style={{'--ui-wf-right': panelWidth + 'px'} as CSSProperties}
           inert={busy || !!confirm}>
-          {leftOpen && <aside className="wf-library">
-            <div className="wf-rail-section">
+          {compact && pane !== 'steps' && <div className="wf-pane-nav">
+            <button className="text-button" onClick={() => setPane('steps')}>{tr('返回步骤')}</button>
+            {pane === 'canvas' && <button className="plain-button" onClick={() => inspect(selected)}>{tr('配置')}</button>}
+            {pane === 'add' && <h3>{tr('添加步骤')}</h3>}
+          </div>}
+          {(compact ? pane === 'list' || pane === 'add' : leftOpen) && <aside className="wf-library">
+            {(!compact || pane === 'list') && <div className="wf-rail-section">
               <h3>
                 <span>{tr('工作流')}<em>{draft.workflows.length}</em></span>
                 <button className="icon-button" title={tr('新建工作流')} aria-label={tr('新建工作流')} onClick={create}><Icon name="plus" /></button>
@@ -699,8 +732,9 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
                   </div>
                 ))}
               </div>
-            </div>
+            </div>}
 
+            {(!compact || pane === 'add') && <>
             <div className="wf-rail-section">
               <h3><span>{tr('触发与条件')}</span></h3>
               <div className="wf-block-group">
@@ -716,10 +750,14 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
               <h3><span>{tr('执行动作')}</span></h3>
               <div className="wf-block-group">{actionBlocks.map(renderPaletteBlock)}</div>
             </div>
+            </>}
           </aside>}
 
-          <main className="wf-main">
-            {flow ? (
+          {(!compact || pane === 'steps' || pane === 'canvas') && <main className="wf-main">
+            {flow && compact && pane === 'steps' ? (
+              <WorkflowSteps flow={flow} change={change} inspect={inspect}
+                library={() => setPane('list')} canvas={() => setPane('canvas')} add={() => setPane('add')}/>
+            ) : flow ? (
               <WorkflowCanvas key={canvasKey} flow={flow} change={change} selected={selected} select={select} add={add} plan={plan} warn={setError} />
             ) : (
               <div className="wf-empty">
@@ -727,11 +765,11 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
                 <p>{tr('选择一个实体变化，连接要自动执行的动作。')}</p>
                 <div className="wf-empty-actions">
                   <button className="primary-button" onClick={create}>{tr('新建工作流')}</button>
-                  <button className="plain-button wf-ai-btn" onClick={() => { setRightOpen(true); setPanel('ai') }}>{tr('用 AI 对话生成')}</button>
+                  <button className="plain-button wf-ai-btn" onClick={toggleAIChat}>{tr('用 AI 对话生成')}</button>
                 </div>
               </div>
             )}
-            {latestRecord && latestOutcome && (
+            {!compact && latestRecord && latestOutcome && (
               <button type="button" className="wf-canvas-live" data-verdict={latestOutcome.verdict}
                 onClick={() => switchMode('runs')}>
                 {latestOutcome.verdict !== 'ok' && <small>{latestOutcome.badge}</small>}
@@ -739,9 +777,9 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
                 <span className="wf-canvas-live-cta">{tr('展开运行视图')} <Icon name="right" /></span>
               </button>
             )}
-          </main>
+          </main>}
 
-          {rightOpen && <aside className="wf-details">
+          {(rightOpen || compact) && <aside className="wf-details" hidden={compact && pane !== 'details'}>
             <div className="wf-right-split" role="separator" aria-orientation="vertical" tabIndex={0}
               aria-label={tr('属性栏宽度')} aria-valuemin={minRight} aria-valuemax={maxRight} aria-valuenow={panelWidth}
               title={tr('拖动调整右侧宽度，双击恢复')} onKeyDown={resizeFromKey}
@@ -759,7 +797,7 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
                 AI
               </button>
             </div>
-            <WorkflowAIChat key={groupId} active={panel === 'ai'} flow={flow} error={error} dirty={dirty} />
+            <WorkflowAIChat key={groupId} active={panel === 'ai' && (!compact || pane === 'details')} flow={flow} error={error} dirty={dirty} />
             <div className="wf-details-body" hidden={panel === 'ai'}>
               {!flow ? <section className="wf-inspector">
                 <div className="wf-inspect-head">

@@ -15,8 +15,8 @@ const target = {...agent, id: 't2', state: 'idle'}
 const posts: SessionRequest[] = []
 let root: Root, client: QueryClient, conflict: boolean, rosterOffline: boolean, wrongResult: boolean
 
-async function render(controls?: SessionControls, extra: Omit<ComponentProps<typeof SessionActions>, 'data'> = {}) {
-  const data: PersonalExecution = {agent, observed_ms: 2000, events: [], controls}
+async function render(controls?: SessionControls, extra: Omit<ComponentProps<typeof SessionActions>, 'data'> = {}, state = 'working') {
+  const data: PersonalExecution = {agent: {...agent, state}, observed_ms: 2000, events: [], controls}
   await act(async () => root.render(<QueryClientProvider client={client}>
     <SessionActions data={data} {...extra} />
   </QueryClientProvider>))
@@ -47,7 +47,7 @@ beforeEach(() => {
     if (url.startsWith('/api/personal/agents?')) return rosterOffline
       ? Response.json({error: 'offline'}, {status: 503}) : Response.json({agents: [agent, target]})
     if (url === '/api/personal/execution?id=t2') {
-      return Response.json({agent: target, controls: {resume: true, version: 'v2'}, observed_ms: 2000, events: []})
+      return Response.json({agent: target, controls: {can_receive: true, version: 'v2'}, observed_ms: 2000, events: []})
     }
     if (url === '/api/personal/execution?id=dev%2Ft1') {
       return Response.json({agent, controls: native, observed_ms: 2000, events: []})
@@ -89,10 +89,17 @@ test('requires review, guards against double confirmation and sends no implicit 
   expect(posts).toEqual([{action: 'fork', version: 'v1', id: agent.id}])
 })
 
+test.each(['idle', 'done'])('does not interpret a legacy %s response as an interruption', async state => {
+  await render({version: 'old', resume: true, fork: 'brief'}, {}, state)
+  expect(button('继续')).toBeUndefined()
+  expect(button('交接任务')).toBeTruthy()
+  expect(posts).toEqual([])
+})
+
 test('invalidates an open review on a turn change and never retries conflicts', async () => {
   await render(native)
   await click('暂停')
-  await render({...native, version: 'next', pause: false, resume: true})
+  await render({...native, version: 'next', pause: false, resume: true, can_receive: true}, {}, 'idle')
   expect(button('确认暂停').disabled).toBe(true)
   await click('取消')
   await click('继续')

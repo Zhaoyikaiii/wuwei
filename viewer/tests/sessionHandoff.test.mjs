@@ -12,18 +12,19 @@ import {
   nextAttemptTag,
   parseHandoffTimeline,
   rankPeerSessions,
+  truncatedSummary,
 } from '../src/shell/sessionHandoffModel.ts'
 
-test('nextAttemptTag advances turn number cleanly', () => {
+test('nextAttemptTag continues the note even when the new CLI starts at turn one', () => {
+  // 旧版的首次交接会直接采用 CLI 轮次。保留旧编号，忽略摘要中的引用和其他表格。
   const cases = [
-    {turn: undefined, want: 'R1'},
-    {turn: 0, want: 'R1'},
-    {turn: -2, want: 'R1'},
-    {turn: 1, want: 'R2'},
-    {turn: 4.8, want: 'R5'},
+    {md: createHandoffNoteContent('初次交接'), want: 'R1'},
+    {md: '## Attempts\r\n| `R24` | a |\r\n| R2 | b |', want: 'R25'},
+    {md: '## 交接时间线\n### 2026-12-30 19:46 · R2 · a → b\n  > | R8 | a |', want: 'R3'},
+    {md: '## 轮次账本\n| R4 | b |\n## 其他\n| R87 | c |\n## Handoff Timeline\n### time · R3 · a → b', want: 'R5'},
   ]
   for (const c of cases) {
-    assert.equal(nextAttemptTag(c.turn), c.want)
+    assert.equal(nextAttemptTag(c.md), c.want)
   }
 })
 
@@ -164,6 +165,9 @@ test('rankPeerSessions excludes current and prioritizes same cwd then same group
 
 test('buildHandoffPrompt embeds agent progress summary and latestAssistantOutput picks newest reply', () => {
   assert.ok(HANDOFF_SUMMARY_REQUEST.includes('不要修改文件'))
+  for (const [text, cut] of [['开头\n<truncated 1307 bytes>\n结尾', true], ['完整摘要', false]]) {
+    assert.equal(truncatedSummary(text), cut)
+  }
   const prompt = buildHandoffPrompt({
     mode: 'continue',
     sourceName: 't5z',
@@ -188,8 +192,13 @@ test('buildHandoffPrompt embeds agent progress summary and latestAssistantOutput
 test('appendHandoffTimeline and parseHandoffTimeline round-trip multi-hop handoffs and fallback to Attempts table', () => {
   const path = handoffNotePath('Review release', new Date(2026, 11, 30, 19, 15))
   assert.equal(path, 'handoffs/2026-12-30-Review-release.md')
+  const day = new Date(2026, 11, 30)
+  assert.notEqual(handoffNotePath('codex', day, 1000), handoffNotePath('codex', day, 2000))
 
   let md = createHandoffNoteContent('Review release', '/data/workspace/wuwei')
+  // 风险和下一步经常出现在第 12 行以后，嵌套列表和空行也要保留。
+  const summary = ['1. 已完成通知与排版修复', '  - 窄屏', '', ...Array(11).fill('验证通过'),
+    '## 下一步', '### time · R99 · a → b', '2. 下一步验证交接时间线'].join('\n')
   md = appendHandoffTimeline(md, {
     at: new Date(2026, 11, 30, 19, 15).getTime(),
     attempt: 'R2',
@@ -198,7 +207,7 @@ test('appendHandoffTimeline and parseHandoffTimeline round-trip multi-hop handof
     mode: 'continue',
     sourceAddress: 'workspace/t5z',
     targetAddress: 'workspace/t99',
-    summary: '1. 已完成通知与排版修复\n2. 下一步验证交接时间线',
+    summary,
     failureDelta: '继续补齐移动端验证',
   })
   md = appendHandoffTimeline(md, {
@@ -218,7 +227,8 @@ test('appendHandoffTimeline and parseHandoffTimeline round-trip multi-hop handof
   assert.equal(parsed[0].to, 'codex / gpt-6.3-astra')
   assert.equal(parsed[0].sourceAddress, 'workspace/t5z')
   assert.equal(parsed[0].targetAddress, 'workspace/t99')
-  assert.ok(parsed[0].summary?.includes('已完成通知与排版修复'))
+  assert.equal(parsed[0].summary, summary)
+  assert.equal(nextAttemptTag(md), 'R4')
   assert.equal(parsed[1].attempt, 'R3')
   assert.equal(parsed[1].mode, 'clean_retry')
 

@@ -15,6 +15,7 @@ export interface CoordinatorSidebarSlot {
 }
 
 interface NavSidebarProps {
+  phone?: boolean
   feed: WorkflowFeed
   workflowError: boolean
   workspace: string
@@ -40,7 +41,7 @@ interface NavSidebarProps {
 export function NavSidebar({
   feed, workflowError, workspace, mode, onSelectMode, collapsed, onToggleCollapse, vaultLabel, hasVault, onOpenSearch,
   onOpenVaultSettings, onMobile, onToggleTheme, isDark, indexIssue, branch, connection, connectionDetails, onOpenMcp,
-  coordinator,
+  coordinator, phone,
 }: NavSidebarProps) {
   const current = mode === 'canvas' ? 'workspace' : mode
   const summary = workflowError ? tr('状态未知') : feed.summary
@@ -124,6 +125,37 @@ export function NavSidebar({
     ['knowledge', tr('知识库'), tr('知识库')],
     ['command', 'Personal Bot', 'Bot'],
   ] as const
+  if (phone && hasVault) {
+    const secondary = sections.slice(4)
+    const more = secondary.find(([id]) => current === id)?.[2] ?? (current === 'settings' ? tr('设置') : undefined)
+    return <nav className="nav-sidebar nav-phone" data-collapsed={collapsed} aria-label={tr('主导航')}
+      onKeyDown={event => {
+        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(':scope > button'))
+        const index = buttons.indexOf(event.target as HTMLButtonElement)
+        const next = {ArrowRight:index+1, ArrowLeft:index-1, Home:0, End:buttons.length-1}[event.key]
+        if (index < 0 || next === undefined) return
+        event.preventDefault()
+        buttons[(next + buttons.length) % buttons.length].focus()
+      }}>
+      {sections.slice(0,4).map(([id, label, brief]) => <button key={id} type="button" data-nav={id}
+        className={id === 'agents' && onMobile ? 'mobile-return' : undefined}
+        aria-label={label} aria-current={current === id ? 'page' : undefined}
+        aria-description={id === 'workflows' ? summary : undefined}
+        onClick={() => id === 'agents' && onMobile ? onMobile() : onSelectMode(id)}>
+        {brief}
+        {id === 'workflows' && !!feed.attention && <span className="ui-meta" data-alert>{feed.attention}</span>}
+      </button>)}
+      <DropdownMenu label={tr('更多')} button={{children: more || tr('更多'), 'aria-current': more ? 'page' : undefined}}
+        actions={[
+          ...secondary.map(([id,label]) => ({label, run: () => onSelectMode(id)})),
+          {label: search, run: onOpenSearch},
+          {label: tr('设置'), run: () => onSelectMode('settings')},
+          {label: isDark ? tr('切换浅色主题') : tr('切换深色主题'), run: onToggleTheme},
+          {label: vault, run: onOpenVaultSettings},
+          ...(connectionLabel ? [{label: connectionLabel, run: onOpenMcp}] : []),
+        ]}/>
+    </nav>
+  }
   return <aside className="nav-sidebar" data-collapsed={collapsed} data-notes={notes} aria-label={tr('主导航')}>
     <div className="nav-rail" lang={getLocale()}>
       {hasVault && <button type="button" className="nav-vault" onClick={onOpenVaultSettings}

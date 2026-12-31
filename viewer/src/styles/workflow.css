@@ -644,19 +644,37 @@
     padding: 8px 12px 24px;
   }
 }
-@container wf (max-width: 820px) {
-  .wf-brand h2 { display: none; }
-  .wf-workspace[data-left=true][data-right=true] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-rows: minmax(220px, 1fr) minmax(0, 1fr); overflow: auto; }
-  .wf-workspace[data-left=true][data-right=true] .wf-main { grid-area: 1 / 1 / 2 / 3; }
-  .wf-workspace[data-left=false][data-right=true] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(200px, 1fr) minmax(180px, 46%); overflow: auto; }
-  .wf-workspace[data-left=true][data-right=false] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(220px, 1fr) minmax(0, 1fr); }
-  .wf-workspace[data-left=true][data-right=false] .wf-main { grid-row: 1; }
-  .wf-right-split { display: none; }
-}
-@container wf (max-width: 560px) {
-  .wf-head .divider { display: none; }
-  .wf-head { gap: 6px; padding-inline: 12px; }
-  .wf-mode-switch { margin-right: auto; }
-  .wf-head-actions { gap: 2px; }
-  .wf-head-actions .icon-button { width: 28px; }
+
+/* Small workspaces use one full-width pane. The diagram stays available for wiring. */
+.wf-designer[data-compact=true] .wf-head { display: flex; flex-wrap: nowrap; gap: 4px; height: auto; min-height: 56px; padding: 6px 10px; }
+.wf-designer[data-compact=true] .wf-brand { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.wf-designer[data-compact=true] .wf-mode-switch { min-width: 0; flex-shrink: 1; }
+.wf-designer[data-compact=true] :is(.wf-mode-switch button, .wf-tabs button) { min-width: 44px; height: 40px; padding: 0 10px; justify-content: center; }
+.wf-designer[data-compact=true] .wf-head-actions { margin-left: auto; gap: 2px; flex-wrap: nowrap; }
+.wf-designer[data-compact=true] .wf-head-actions :is(.primary-button, .icon-button) { min-width: 44px; height: 44px; }
+.wf-designer[data-compact=true] .wf-workspace { display: flex; flex-direction: column; min-width: 0; }
+.wf-designer[data-compact=true] .wf-workspace > :is(.wf-main, .wf-library, .wf-details) { flex: 1; background: var(--aui-surface); }
+.wf-designer[data-compact=true] :is(.wf-details[hidden], .wf-right-split) { display: none; }
+.wf-designer[data-compact=true] .wf-pane-nav { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 0 12px; }
+.wf-designer[data-compact=true] .wf-pane-nav h3 { font-size: var(--aui-text-base); font-weight: 500; }
+.wf-designer[data-compact=true] .wf-list { max-height: none; overflow: visible; }
+.wf-designer[data-compact=true] .wf-list-item > button:first-child { min-height: 48px; }
+.wf-designer[data-compact=true] .wf-list-item small { white-space: nowrap; flex: none; }
+.wf-designer[data-compact=true] .wf-list-item:is(:hover, :focus-within) :is(small, button:first-child > .icon) { opacity: 1; }
+.wf-designer[data-compact=true] .wf-list-copy { position: static; flex: none; background: transparent; }
+.wf-designer[data-compact=true] .wf-list-copy .icon { width: 16px; height: 16px; }
+.wf-designer[data-compact=true] :is(.wf-library .icon-button, .wf-tools button) { min-height: 44px; min-width: 44px; }
+.wf-designer[data-compact=true] .wf-tools { gap: 0; }
+.wf-designer[data-compact=true] .wf-tools button { padding-inline: 5px; }
+.wf-designer[data-compact=true] :is(.wf-block, .wf-switch, .wf-pane-nav button, .wf-empty-actions button) { min-height: 44px; }
+.wf-designer[data-compact=true] .wf-switch { padding: 0; }
+.wf-designer[data-compact=true] .wf-tabs { margin-top: 0; }
+.wf-designer[data-compact=true] .wf-inspector { padding: 16px; }
+.wf-designer[data-compact=true] .wf-inspector :is(input:not([type=checkbox]), select, textarea) { min-height: 44px; font-size: var(--aui-text-base); }
+.wf-designer[data-compact=true] .wf-inspector :is(.plain-button, .text-button, .wf-chip-btn, .wf-seg button, .wf-weekday-row button, .wf-cron-adv-toggle), .wf-designer[data-compact=true] .wf-runs-layout :is(.plain-button, .text-button, .icon-button) { min-height: 40px; }
+.wf-designer[data-compact=true] :is(.wf-confirm, .wf-sync-bar) { flex-wrap: wrap; }
+.wf-designer[data-compact=true] :is(.wf-confirm button, .wf-sync-bar button) { min-height: 40px; }
+@container wf (max-width: 375px) {
+  .wf-designer[data-compact=true] .wf-mode-switch button { padding-inline: 5px; gap: 2px; }
+  .wf-field-grid { grid-template-columns: minmax(0, 1fr); }
 }

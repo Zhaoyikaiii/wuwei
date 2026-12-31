@@ -259,7 +259,44 @@
 .project-group .project-row .project-phase .ui-path { display: block; }
 .project-group .project-row .project-name { min-height: 28px; font-weight: 400; font-size: var(--aui-text-base); }
 .project-group .project-enter { width: fit-content; gap: 10px; }
+.project-tab-short { display: none; }
 @container (max-width: 580px) {
+  .project-hub .project-main > .editorial-header {
+    width: 100%;
+    margin: 0;
+    gap: 8px;
+    padding: 12px 14px 4px;
+    flex-wrap: wrap;
+  }
+  .project-hub .project-main > .editorial-header h1 { flex: 1 1 auto; font-size: var(--aui-text-title); }
+  .project-hub .project-main > .editorial-header select {
+    order: 1;
+    flex: 1 1 100px;
+    max-width: 100%;
+    min-height: 42px;
+  }
+  .project-main .project-agents { order: 2; gap: 4px; }
+  .project-main .project-agents button { min-height: 42px; padding-inline: 8px; }
+  .project-hub .project-main > .project-tabs { width: 100%; padding: 8px 14px 0; }
+  .project-tabs .project-tab-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .project-tab-short { display: inline; }
+  .project-tab-short::after { content: attr(data-short); }
+  .project-tabs .ui-seg, .project-tabs .ui-seg-track { width: 100%; }
+  .project-hub .project-tabs .ui-seg-track > button {
+    flex: 1 1 auto;
+    min-height: 40px;
+    padding-inline: 2px;
+    gap: 2px;
+    font-size: var(--aui-text-xs);
+  }
+  .project-tabs .ui-seg-count { padding: 0; }
+  .project-hub .project-main > .project-content { padding: 12px 14px 28px; }
+  .project-hub .project-main .icon-button { width: 42px; height: 42px; }
+  .project-hub .project-main :is(.project-name, .project-group > button, .ui-seg-track button, .row-actions select) { min-height: 40px; }
+  .project-hub .project-main .row-actions select { max-width: 92px; }
+  .project-main .project-filter .ui-field { max-width: none; }
+  .project-main .project-filter .ui-field-row { min-height: 42px; }
+  .project-main .project-group { margin-top: 12px; }
   .project-group .project-row { padding: 10px 12px; }
   :is(.project-group, .project-content) > .project-row > .project-inline { flex-wrap: wrap; row-gap: 6px; }
   :is(.project-group, .project-content) > .project-row > .project-inline > .project-name { flex: 1 0 100%; }

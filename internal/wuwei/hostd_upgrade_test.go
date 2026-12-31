@@ -59,6 +59,20 @@ func publishTestHostd(t *testing.T, h *libraryHost, version, platform, arch stri
 	return release, key
 }
 
+func TestHostdUpgradeRequiresSignedBuildForClientPlatform(t *testing.T) {
+	h := testLibrary(t, nil, "", false)
+	const version = "0.1.10"
+	m := acp.HerdrMachine{Name: "windows", OS: "windows", Arch: "x86_64", HostdVersion: "0.1.9", CanUpgrade: true}
+	publishTestHostd(t, h, version, "macos", "aarch64", []byte("macOS build"))
+	if got := h.offer(m, version); got.Status != "unavailable" || got.SHA256 != "" {
+		t.Fatalf("unexpected offer without the Windows build: %+v", got)
+	}
+	win, _ := publishTestHostd(t, h, version, m.OS, m.Arch, []byte("Windows build"))
+	if got := h.offer(m, version); got.Status != "ready" || got.SHA256 != win.SHA256 || got.Size != win.Size {
+		t.Fatalf("published Windows build not offered: %+v", got)
+	}
+}
+
 func TestHostdWSUpgrade(t *testing.T) {
 	h := testLibrary(t, nil, "", false)
 	c := testWSHost(t, h, "laptop", func(f acp.WSFrame) any {

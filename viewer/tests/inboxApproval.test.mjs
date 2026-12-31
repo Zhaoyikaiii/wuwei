@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {agentApi, inboxSnapshot, permissionSnapshot} from '../src/api.ts'
-import {reviewPermission} from '../src/permissionPrompt.ts'
+import {approvalHistory, reviewPermission} from '../src/permissionPrompt.ts'
 
 const terminal = {address:'dev/t8', turn:3, status:'blocked', vault:'/notes', group_id:'work', pid:22}
 const item = {terminal, created_ms:777, current_vault:true, kind:'permission', message:'Write docs/README.md?'}
@@ -94,4 +94,33 @@ test('desktop approvals use the same guarded input route and propagate stale err
   assert.deepEqual(calls,[['Agent.SendInboxInput',[terminal.address,snapshot.instance,'',keys]]])
   await assert.rejects(desktop.sendInboxInput(snapshot,{keys}),/stale prompt/)
   assert.equal(calls.length,2)
+})
+
+test('approval history keeps actual requests across turns, without promoting generic tools or stale prompts', () => {
+  const prompt = '允许读取构建日志吗？'
+  const request = {kind:'permission',state:'permission',turn:2,at:950,title:prompt}
+  const args = JSON.stringify({cmd:'cat build.log', sandbox_permissions:'require_escalated', justification:prompt})
+  const tool = {call_id:'c1',name:'exec_command',state:'completed',started_ms:900,completed_ms:1200,args}
+  const data = {...preview,agent:{state:'working'},events:[],approval_requests:[{...request,turn:1,at:800},request],
+    tools:[tool,{...tool,name:'wait',call_id:'wait'}, {...tool,call_id:'c2',args:'{"cmd":"echo hi"}'},
+      {...tool,call_id:'c3',args:JSON.stringify({cmd:'example', metadata:{sandbox_permissions:'require_escalated'}})}]}
+  const rows = approvalHistory(data, [], '')
+  assert.equal(rows.length,2)
+  assert.equal(rows[0].input, 'cat build.log')
+  assert.equal(rows[0].approved, undefined)
+  assert.equal(rows[1].turn, 1)
+  const receipt = {at:1050, prompt, turn:2, approved:false, toolId:'c1', input:'cat build.log'}
+  assert.deepEqual(approvalHistory(data,[receipt],''),[receipt,rows[1]])
+  assert.deepEqual(approvalHistory({...data,tools_issue:'ambiguous',approval_requests:[],events:[request]},[],''),[])
+  const outstanding = {...data,agent:{state:'permission'},turn:2,tools:[{...tool,state:'started'}]}
+  assert.deepEqual(approvalHistory(outstanding,[],prompt),[rows[1]])
+})
+
+test('only a matching tool supplies command detail alongside a verified host request', () => {
+  const call = {name:'exec_command', state:'started', started_ms:800,
+    args:JSON.stringify({justification:item.message,cmd:'git diff -- docs/README.md'})}
+  const data = {...preview,events:[],tools:[call]}
+  assert.equal(reviewPermission(snapshot,data).input,'git diff -- docs/README.md')
+  assert.equal(reviewPermission(snapshot,{...data,tools:[{...call,args:'{"cmd":"unrelated"}'}]}).input,undefined)
+  assert.equal(reviewPermission(snapshot,{...data,turn:4}).input,undefined)
 })

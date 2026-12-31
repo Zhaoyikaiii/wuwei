@@ -52,3 +52,45 @@ func TestChatImages(t *testing.T) {
 		t.Fatal("image leaked into another turn")
 	}
 }
+
+func TestSessionMessageImages(t *testing.T) {
+	const first = "CQIUX6EM2KYHCDLPWIFWUV7KUL.jpeg"
+	const second = "JMGNPIRGRVZOQK74A57454UUUM.jpeg"
+	const tag = `<image name="[Image #1]" path="/data/tmp/codex-clipboard-9C8tm5.jpeg">` + "\n\n</image>\n\n"
+	const uploads = "/root/.wuwei/chat-images/" + first + " /root/.wuwei/chat-images/" + second
+	raw := tag + "[Image #1] 这里我没有全选的按钮\n" + uploads
+	msg := executionMessage{Role: "user", Text: raw, At: 2000}
+	sessionMessageImages(&msg)
+	if msg.Text != "这里我没有全选的按钮" || strings.Join(msg.ImageFiles, " ") != first+" "+second {
+		t.Fatalf("expected caption and ordered uploads, got %+v", msg)
+	}
+	// Live Codex transcripts can omit the quotes around the image name.
+	unquoted := executionMessage{Role: "user", Text: strings.Replace(raw, `name="[Image #1]"`, `name=[Image #1]`, 1)}
+	sessionMessageImages(&unquoted)
+	if unquoted.Text != msg.Text || strings.Join(unquoted.ImageFiles, " ") != first+" "+second {
+		t.Fatalf("unquoted image name: %+v", unquoted)
+	}
+	windows := executionMessage{Role: "user", Text: "截图\r\n" + `C:\Users\Ada Lee\.wuwei\chat-images\` + first}
+	sessionMessageImages(&windows)
+	if windows.Text != "截图" || len(windows.ImageFiles) != 1 || windows.ImageFiles[0] != first {
+		t.Fatalf("Windows upload: %+v", windows)
+	}
+	for _, m := range []executionMessage{
+		{Role: "assistant", Text: raw},
+		{Role: "user", Text: "请看 /tmp/example.png\n[Image #1] 这是文档示例"},
+		{Role: "user", Text: "/root/.wuwei/chat-images/../../private.png"},
+		{Role: "user", Text: "<image name=\"[Image #1]\" path=\"/etc/other\"></image>"},
+	} {
+		before := m.Text
+		sessionMessageImages(&m)
+		if m.Text != before || len(m.ImageFiles) != 0 {
+			t.Fatalf("unexpected rewrite: %+v", m)
+		}
+	}
+	duplicate := executionMessage{At: 2100, Role: "user", Text: tag + "[Image #1] " + msg.Text}
+	merged := mergeExecutionMessages([]executionMessage{duplicate}, []executionMessage{msg}, 1000)
+	merged = reconcileRecordedInputs(merged, []recordedInput{{At: 2150, Text: msg.Text, ImageFiles: []string{first, second}}}, 1000, true)
+	if len(merged) != 1 || merged[0].Text != msg.Text || len(merged[0].ImageFiles) != 2 {
+		t.Fatalf("duplicate delivery: %+v", merged)
+	}
+}

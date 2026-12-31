@@ -1354,6 +1354,7 @@ test('both approval views recover the exact pending tool, then drop it on a stal
   expect(el('.mdeck-key-allow').disabled).toBe(false)
   await click('.mdeck-bottom-tabs button','待处理')
   expect(el('.mdeck-approval-code').textContent).toBe('允许执行测试吗？')
+  expect(el('.mdeck-approval-input').textContent).toContain('cmd:"go test"')
   execution.tools[2].args = '{"cell_id":"g25:22"}'
   await click('.mobile-detail [aria-label="刷新"]')
   expect(el('.mdeck-approval-code')).toBeNull()
@@ -2030,7 +2031,7 @@ test('mobile shell and session render grouped directory and 4-tab OpenPencil vie
         }],
         messages: [
           {at: 1500, role: 'user', text: '把手机端按设计稿重构'},
-          {at: 2500, role: 'assistant', text: '已完成手机端 4 视图调整'},
+          {at: 2500, role: 'assistant', text: '已完成手机端 4 视图调整 [源码](viewer/src/terminalScroll.ts) [文件](zed://file/abc) [帮助](https://example.com)'},
         ],
       })
     }
@@ -2050,16 +2051,19 @@ test('mobile shell and session render grouped directory and 4-tab OpenPencil vie
   expect(buttons('.mdeck-bottom-tabs button').map(b => b.textContent)).toEqual(['对话', '待处理1', '变更1', '终端'])
   expect(el('.mobile-message[data-user=true]').textContent).toContain('把手机端按设计稿重构')
   expect(el('.si-changes')).toBeTruthy()
+  expect(el('.mobile-session a[href^="zed:"]')).toBeNull()
+  expect(el('.mobile-session a[data-link-kind="external"]')).toBeTruthy()
+  expect(el('.mobile-session').textContent).toContain('源码')
 
   // 06c: approvals tab shows approval card + completed rail
   await click('.mdeck-bottom-tabs button', '待处理')
   expect(el('.mdeck-approval-card').textContent).toContain('npm run test:browser')
   expect(el('.mdeck-completed-rail').textContent).toContain('edit terminalScroll.ts')
 
-  // 06d: changes tab shows compact diff + Zed icon
+  // The diff stays usable without a desktop editor.
   await click('.mdeck-bottom-tabs button', '变更')
   expect(el('.mdeck-diff-bar').textContent).toContain('terminalScroll.ts')
-  expect(el('.mdeck-diff-bar .si-zed-icon-link svg')).toBeTruthy()
+  expect(el('.mobile-session a[href^="zed:"]')).toBeNull()
 
   // 06d: terminal tab shows dark terminal card + direct command input
   await click('.mdeck-bottom-tabs button', '终端')
@@ -2198,6 +2202,7 @@ test('mobile session list supports long-press stop, delete and agent-summarized 
   const spawns: Record<string, unknown>[] = []
   const createdNotes: Record<string, unknown>[] = []
   let summarized = false
+  let finished = false
   let handoffDoc = ''
   const origFetch = globalThis.fetch
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -2235,6 +2240,9 @@ test('mobile session list supports long-press stop, delete and agent-summarized 
       return inputRequest(body)
     }
     if (path === '/api/personal/execution') {
+      // 新一轮先返回长进度消息，随后才写入最终摘要。不能用字数判定已完成。
+      if (summarized && !finished) return Response.json({...execution, turn: 4, agent: {...execution.agent, state: 'working'},
+        messages: [{at: 4000, role: 'assistant', text: '正在整理上一轮提交、已完成的验证和尚未完成的工作，请稍候。'}]})
       return Response.json(summarized
         ? {...execution, turn: 4, agent: {...execution.agent, state: 'done'}, messages: [{at: 5000, role: 'assistant', text: '1. 已完成移动通知修复；2. 下一步补齐交接验证。'}]}
         : {...execution, turn: 3, agent: {...execution.agent, state: 'idle'}, messages: [{at: 1000, role: 'assistant', text: '早先回复'}]})
@@ -2261,7 +2269,9 @@ test('mobile session list supports long-press stop, delete and agent-summarized 
   expect(document.querySelector<HTMLDetailsElement>('.sh-more')?.open).toBe(false)
   await click('.sh-actions button', '一键交接')
   await tick(2000)
-  await tick(200)
+  expect(spawns).toHaveLength(0)
+  finished = true
+  await tick(2000)
   expect(inputRequest).toHaveBeenCalledWith(expect.objectContaining({
     terminal: 'ykmac-mini/t34',
     text: expect.stringContaining('总结当前任务进度'),
@@ -2286,6 +2296,65 @@ test('mobile session list supports long-press stop, delete and agent-summarized 
   expect(el('.mdeck-action-confirm')).not.toBeNull()
   await click('.mdeck-action-danger-btn', '确认结束')
   expect(kills).toEqual(['t1'])
+})
+
+test.each(['truncated', 'replaced', 'conflict', 'offline'] as const)('mobile handoff protects incomplete records (%s)', async issue => {
+  const original = globalThis.fetch
+  const spawns: string[] = []
+  const writes: string[] = []
+  const partial = '完成第一项\n<truncated 1307 bytes>\n待验证'
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input).split('?')[0]
+    if (path === '/api/personal/execution' && inputRequest.mock.calls.length) {
+      return Response.json({...execution, turn: 4, created_ms: issue === 'replaced' ? 2000 : 1000,
+        agent: {...execution.agent, state: 'done'}, replies: [{at: 5000, text: issue === 'truncated' ? partial : '最终摘要'}]})
+    }
+    if (path === '/api/agent/herdr/spawn') {
+      spawns.push(JSON.parse(String(init?.body)).prompt)
+      const terminal = {...items[1].terminal, address: 'ykmac-mini/t99', pid: 99, title: '接手', status: 'working'}
+      items.push({current_vault: true, created_ms: 9000, terminal})
+      return Response.json(terminal)
+    }
+    if (path === '/api/note') return Response.json({path:'guide.md', title:'指南', content:'# 指南', content_hash:'h1'})
+    if (path === '/api/canvas/create' || path === '/api/canvas/edit') {
+      writes.push(path)
+      // 编辑冲突可通过 200 返回，网络错误也不能改为创建同名笔记。
+      return issue === 'conflict' ? Response.json({conflict:{path:'guide.md'}}) : new Response('offline', {status:503})
+    }
+    return original(input, init)
+  })
+  await render()
+  await click('.mobile-row', 'Review release')
+  await click('.mobile-session [aria-label="详情"]')
+  await click('.mobile-handoff-btn')
+  if (issue === 'conflict' || issue === 'offline') {
+    await click('.sh-note-chip .sh-inline-btn')
+    const field = document.querySelector<HTMLInputElement>('.sh-note-picker input')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '指南')
+      field.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    await tick()
+    await click('.sh-note-list button', '指南')
+  }
+  await click('.sh-actions button', '一键交接')
+  await tick(2000)
+  if (issue === 'truncated' || issue === 'replaced') {
+    expect(spawns).toHaveLength(0)
+    expect(writes).toHaveLength(0)
+    expect(el('.sh-error').textContent).toContain(issue === 'truncated' ? '摘要已截断' : '终端已变化')
+    if (issue === 'truncated') {
+      expect(document.querySelector<HTMLDetailsElement>('.sh-more')?.open).toBe(true)
+      expect(document.querySelector<HTMLTextAreaElement>('.sh-more textarea')?.value).toBe(partial)
+    }
+  } else {
+    expect(el('.sh-error').textContent).toContain('时间线未写入')
+    await click('.sh-actions button', '打开新会话')
+    expect(spawns).toHaveLength(1)
+    expect(writes).toEqual(['/api/canvas/edit'])
+    expect(el('.mobile-handoff')).toBeNull()
+    expect(el('.mobile-session').textContent).toContain('接手')
+  }
 })
 
 test('mobile session approves empty-message Codex permissions via pending tool justification and offers Terminal on empty unidentified sessions', async () => {
@@ -2339,6 +2408,12 @@ test('mobile session approves empty-message Codex permissions via pending tool j
   await click('.mdeck-key-allow')
   expect(inputRequest).toHaveBeenCalledWith(expect.objectContaining({terminal: 'ykmac-mini/t34', keys: ['y', 'enter']}))
 
+  await click('.mdeck-bottom-tabs button','待处理')
+  expect(el('.mah-row button').textContent).toContain('已发送允许')
+  await click('.mah-row button')
+  expect(el('.mah-fold').textContent).toContain("sandbox_permissions:'require_escalated'")
+  expect(inputRequest).toHaveBeenCalledTimes(1)
+
   // Empty unidentified Codex session shows a clear empty prompt + 打开终端 instead of raw 无法确认会话 ID.
   await click('.mobile-back')
   await click('.mobile-row', 'idle-codex')
@@ -2389,19 +2464,20 @@ test.each(['codex','agy','claude','gemini'])('pauses a %s permission without app
     await ready
     items[1].terminal.status = execution.agent.state = 'idle'
     items[1].kind = undefined
-    execution.controls = {resume:true, version:'idle-v2', fork:'brief'}
+    execution.controls = {resume:true, can_receive:true, version:'idle-v2', fork:'brief'}
     return Response.json({id:req.id, action:req.action})
   })
   await render()
   await click('.mobile-row', 'Review release')
   await draft('保留草稿')
   expect(el('.mdeck-key-allow').disabled).toBe(false)
-  await click('.mobile-compose .session-turn > button', '暂停')
+  expect(el('.mobile-compose .session-turn')).toBeNull()
+  await click('.mobile-compose [role="menuitem"]', '暂停')
   expect(el('.session-turn-dialog').textContent).toContain('不发送批准或拒绝')
   await click('.session-turn-dialog .plain-button','取消')
   expect(posts).toHaveLength(0)
   await click('.mdeck-bottom-tabs button','待处理')
-  await click('.mdeck-approval-card .session-turn > button','暂停')
+  await click('.mdeck-approval-card .session-turn > button[aria-label="暂停"]')
   await click('.session-turn-dialog .primary-button','确认暂停')
   expect(el('.mdeck-approval-allow').disabled).toBe(true)
   expect(el('.mdeck-approval-deny').disabled).toBe(true)
@@ -2411,8 +2487,10 @@ test.each(['codex','agy','claude','gemini'])('pauses a %s permission without app
   await tick()
   expect(el('.mdeck-approval-card')).toBeNull()
   await click('.mdeck-bottom-tabs button','对话')
-  expect(el('.session-turn > button').textContent).toBe('继续')
   expect(composer().value).toBe('保留草稿')
+  expect(el('.ui-compose-send').getAttribute('aria-label')).toBe('发送')
+  await draft('')
+  expect(el('.session-turn > button').getAttribute('aria-label')).toBe('继续')
   expect(inputRequest).not.toHaveBeenCalled()
 })
 
@@ -2424,9 +2502,9 @@ test('missing permission text still permits a versioned interrupt, but a stale i
   expect(el('.mdeck-key-allow').disabled).toBe(true)
   expect(el('.mdeck-key-deny').disabled).toBe(true)
   expect(el('.session-turn > button').disabled).toBe(false)
-  await click('.session-turn > button','暂停')
+  await click('.session-turn > button[aria-label="暂停"]')
   execution.agent.state = 'idle'
-  execution.controls = {resume:true, version:'next', fork:'brief'}
+  execution.controls = {resume:true, can_receive:true, version:'next', fork:'brief'}
   await tick(2600)
   await tick()
   expect(el('.session-turn')).toBeNull()
@@ -2448,31 +2526,42 @@ test('mobile composer can pause and resume an exact session without sending its 
     posts.push(req)
     const pausing = req.action === 'pause'
     items[1].terminal.status = execution.agent.state = pausing ? 'idle' : 'working'
-    execution.controls = pausing ? {resume:true, version:'v2', fork:'brief'} : {pause:true, version:'v3', fork:'brief'}
+    execution.controls = pausing ? {resume:true, can_receive:true, version:'v2', fork:'brief'} : {pause:true, version:'v3', fork:'brief'}
     execution.tools_issue = undefined
     return Response.json({id:req.id, action:req.action})
   })
   await render()
   await click('.mobile-row', 'Review release')
   expect(el('.mdeck-empty-chat').textContent).toContain('会话运行中')
-  await draft('保留草稿')
-  await click('.mobile-compose .session-turn > button', '暂停')
+  expect(buttons('.mobile-compose .ui-compose-send')).toHaveLength(1)
+  expect(el('.mobile-compose [type="submit"]')).toBeNull()
+  await click('.mobile-compose .session-turn > button[aria-label="暂停"]')
   expect(posts).toHaveLength(0)
   await click('.session-turn-dialog .plain-button','取消')
-  await click('.session-turn > button','暂停')
+  await draft('保留草稿')
+  expect(el('.mobile-compose .session-turn')).toBeNull()
+  expect(el('.mobile-compose .ui-compose-send').getAttribute('aria-label')).toBe('发送')
+  await click('.mobile-compose [role="menuitem"]', '暂停')
   const confirm = el('.session-turn-dialog .primary-button')
   await act(async () => { confirm.click(); confirm.click() })
   await tick()
   expect(posts).toEqual([{id:'ykmac-mini/t34', version:'v1', action:'pause'}])
   expect(composer().value).toBe('保留草稿')
-  await click('.session-turn > button', '继续')
+  expect(el('.mobile-compose .ui-compose-send').getAttribute('aria-label')).toBe('发送')
+  await draft('  ')
+  expect(buttons('.mobile-compose .ui-compose-send')).toHaveLength(1)
+  await click('.session-turn > button[aria-label="继续"]')
   await click('.session-turn-dialog .primary-button', '确认继续')
   expect(posts[1]).toEqual({id:'ykmac-mini/t34', version:'v2', action:'resume'})
-  expect(composer().value).toBe('保留草稿')
+  expect(composer().value).toBe('  ')
   expect(inputRequest).not.toHaveBeenCalled()
-  expect(el('.session-turn > button').textContent).toBe('暂停')
-  execution.controls = undefined
+  expect(el('.session-turn > button').getAttribute('aria-label')).toBe('暂停')
+  items[1].terminal.status = execution.agent.state = 'done'
+  execution.controls = {resume:true, can_receive:true, version:'v4', fork:'brief'}
   await tick(2600)
   await tick()
   expect(el('.session-turn')).toBeNull()
+  expect(el('.mobile-compose .ui-compose-send').getAttribute('aria-label')).toBe('发送')
+  expect(el('.mobile-compose .ui-compose-send').disabled).toBe(true)
+  expect(posts).toHaveLength(2)
 })

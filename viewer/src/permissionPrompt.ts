@@ -14,25 +14,30 @@ function objectArgs(raw: string): Record<string, unknown> {
   return {}
 }
 
-function toolRequest(call: PersonalToolCall) {
+export function permissionTool(call: PersonalToolCall) {
   const raw = call.args?.trim() || ''
   const args = objectArgs(raw)
   const reasons = call.name === 'exec' && !Object.keys(args).length
     ? [...raw.matchAll(/(?:^|[{,])\s*["']?justification["']?\s*:\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1/g)] : []
-  if (reasons.length > 1) return ''
+  if (reasons.length > 1) return
   const reason = body(typeof args.justification === 'string' ? args.justification : reasons[0]?.[2])
-  if (reason && !reason.endsWith('…')) return reason
-  if (raw && !body(raw)) return ''
   const command = [args.cmd, args.command].find((v): v is string => typeof v === 'string' && !!body(v))
+  if (reason && !reason.endsWith('…')) {
+    // Show the supplied input alongside a human explanation. Keep wrappers
+    // intact rather than evaluating code or guessing a variable's value.
+    const input = body(raw) && (command || (Object.keys(args).length === 1 && args.justification ? '' : raw))
+    return {prompt: reason, input, reason}
+  }
+  if (raw && !body(raw)) return
   const text = command?.trim() || body(raw) || body(call.summary)
-  if (!text || text === call.name || text.endsWith('…') || text.includes('…"')) return ''
-  return call.name + ' · ' + text
+  if (!text || text === call.name || text.endsWith('…') || text.includes('…"')) return
+  return {prompt: call.name + ' · ' + text, input: text}
 }
 
 // A wait can still refer to a yielded exec. Only follow an explicit cell
 // reference back to its own call, never the last completed tool in the feed.
 function pendingTool(data: PersonalExecution) {
-  if (data.tools_issue) return
+  if (data.tools_issue || !data.tools?.length) return
   const start = data.events.filter(e => e.kind === 'status' && e.turn === data.turn && e.state === 'working').at(-1)?.at ?? data.created_ms ?? 0
   const calls = data.tools?.filter(t => t.started_ms >= start) ?? []
   const pending = calls.filter(t => t.state === 'started')
@@ -67,8 +72,52 @@ export function reviewPermission(snapshot: ReturnType<typeof inboxSnapshot>, dat
   if (match && data) {
     prompt = request && request !== data.agent.title?.trim() ? request : permissionEvent(data)
   }
-  const tool = !prompt && match && data ? pendingTool(data) : undefined
-  if (tool) prompt = toolRequest(tool)
+  const tool = match && data ? pendingTool(data) : undefined
+  const candidate = tool && permissionTool(tool)
+  const requestTool = !prompt || candidate?.prompt === prompt ? candidate : undefined
+  prompt ||= requestTool?.prompt || ''
+  const input = requestTool?.input && !prompt.includes(requestTool.input) ? requestTool.input : undefined
   const missing = !prompt && (!request || request === data?.agent.title?.trim() || !body(data?.detail))
-  return {prompt, verified: prompt ? match : undefined, missing, toolId: tool?.call_id}
+  return {prompt, verified: prompt ? match : undefined, missing, toolId: requestTool ? tool?.call_id : undefined, input}
+}
+
+export type ApprovalRecord = {
+  at: number; turn?: number; prompt: string; input?: string; approved?: boolean; toolId?: string
+}
+
+// A finished tool (including a Codex wait) says nothing about whether anyone
+// approved it. Only an explicit request or a successfully sent reply belongs here.
+export function approvalHistory(data: PersonalExecution | undefined, sent: ApprovalRecord[], current: string) {
+  const rows = [...sent]
+  if (!data) return rows
+  const events = data.approval_requests ?? data.events
+  const unmatched = new Set(sent)
+  const pending = data.agent.state === 'permission' ? pendingTool(data) : undefined
+  for (const event of [...events].reverse()) {
+    if (event.kind !== 'permission' && !(event.kind === 'status' && event.state === 'permission')) continue
+    const prompt = body(event.title)
+    if (!prompt || prompt === data.agent.title || /^[a-z_][\w.:-]*$/i.test(prompt) ||
+        (prompt === current && (!event.turn || event.turn === data.turn))) continue
+    const receipt = sent.find(row => unmatched.has(row) && row.prompt === prompt && row.at >= event.at &&
+      (!event.turn || row.turn === event.turn))
+    if (receipt) { unmatched.delete(receipt); continue }
+    if (rows.some(row => row.at === event.at && row.prompt === prompt)) continue
+    rows.push({at:event.at, turn:event.turn, prompt})
+  }
+  if (!data.tools_issue) for (const tool of data.tools ?? []) {
+    if (tool === pending || tool.state === 'started' || !tool.args || !['exec','exec_command'].includes(tool.name)) continue
+    const args = objectArgs(tool.args)
+    const escalated = args.sandbox_permissions === 'require_escalated' || (tool.name === 'exec' && !Object.keys(args).length &&
+      /[{,]\s*["']?sandbox_permissions["']?\s*:\s*["']require_escalated["']/.test(tool.args))
+    if (!escalated) continue
+    const request = permissionTool(tool)
+    if (!request || tool.call_id && rows.some(row => row.toolId === tool.call_id)) continue
+    const existing = rows.find(row => !row.toolId && row.prompt === request.prompt &&
+      row.at >= tool.started_ms && row.at <= (tool.completed_ms ?? tool.started_ms) + 1000)
+    if (existing) {
+      const index = rows.indexOf(existing)
+      rows[index] = {...existing, toolId:tool.call_id, input:existing.input || request.input}
+    } else rows.push({at:tool.started_ms, toolId:tool.call_id, prompt:request.prompt, input:request.reason ? request.input : undefined})
+  }
+  return rows.sort((a,b) => b.at - a.at).slice(0,12)
 }

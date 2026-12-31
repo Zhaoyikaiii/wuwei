@@ -1,4 +1,14 @@
-import {useSyncExternalStore} from 'react'
+import {createContext, useContext, useSyncExternalStore} from 'react'
+
+export const ZedEnabled = createContext(true)
+export const noZed: ZedTarget = {mode: 'disabled'}
+
+// iPadOS can advertise a desktop platform. The remote machine's OS says
+// nothing about whether this browser can open desktop editor links.
+export function isMobileClient() {
+  return typeof navigator !== 'undefined' && (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (/Mac/i.test(navigator.platform) && navigator.maxTouchPoints > 1))
+}
 
 export type ZedMode = 'local' | 'ssh'
 
@@ -8,7 +18,7 @@ export interface ZedHostConfig {
 }
 
 export interface ZedTarget {
-  mode: ZedMode
+  mode: ZedMode | 'disabled'
   sshHost?: string
   machine?: string
 }
@@ -133,6 +143,7 @@ export function resolveZedTarget(opts: {
 }
 
 export function useZedTarget(machine?: string, machineOs?: string, samplePath?: string) {
+  const enabled = useContext(ZedEnabled)
   const all = useSyncExternalStore(subscribe, readAll, () => EMPTY_MAP)
   const key = machine && machine !== 'local' ? machine : ''
   const saved = key ? all[key] : undefined
@@ -140,7 +151,7 @@ export function useZedTarget(machine?: string, machineOs?: string, samplePath?: 
     ? {mode: saved.mode, sshHost: saved.mode === 'ssh' ? (saved.sshHost || key) : undefined, machine: key || undefined}
     : defaultZedTarget({machine: key, machineOs, samplePath})
   return {
-    target,
+    target: enabled ? target : noZed,
     hasOverride: !!saved,
     machineKey: key,
     update: (next: ZedHostConfig | null) => { if (key) setZedHostConfig(key, next) },
@@ -158,6 +169,7 @@ function normalizeSlash(path: string) {
 }
 
 export function buildZedHref(absPath: string, opts?: {line?: string; target?: ZedTarget}) {
+  if (opts?.target?.mode === 'disabled') return ''
   const clean = normalizeSlash(absPath)
   if (!clean || /[\0\r\n"<>`]/.test(clean) || !/^(\/|[A-Za-z]:\/)/.test(clean)) return ''
   const encoded = clean.split('/').map((seg, i) => (i === 0 && /^[A-Za-z]:$/.test(seg) ? seg : encodeURIComponent(seg))).join('/')

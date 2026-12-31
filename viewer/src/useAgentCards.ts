@@ -35,7 +35,7 @@ export interface AgentController {
   listExternalTerminals: () => Promise<HerdrTerminal[]>
   bindTerminal: (terminal: string, targetGroupId?: string) => Promise<HerdrTerminal>
   unbindTerminal: (terminal: string) => Promise<void>
-  killTerminal: (terminal: string) => Promise<void>
+  killTerminal: (terminal: string, idle?: HerdrTerminal) => Promise<void>
   clearIdleTerminals: (targets: HerdrTerminal[]) => Promise<{ended: string[]; failures: string[]}>
   focusHerdr: (cardId: string, terminal: string, mode: 'focus' | 'peek') => Promise<void>; sendHerdrKeys: (cardId: string, terminal: string, keys: string[]) => Promise<void>
   refreshHerdr: () => Promise<void>
@@ -323,8 +323,11 @@ export function useAgentCards(root: string, groupId: string): AgentController {
     }
   }, [closeSession])
 
-  const killTerminal = useCallback(async (terminal: string) => {
-    await agentApi.killHerdr(terminal)
+  const killTerminal = useCallback(async (terminal: string, idle?: HerdrTerminal) => {
+    if (idle) {
+      if (idle.address !== terminal || !await agentApi.killIdleHerdr({vault_root:idle.vault || '', group_id:idle.group_id, terminal:idle}))
+        throw Error(tr('终端已变化，请刷新后重试'))
+    } else await agentApi.killHerdr(terminal)
     if (workspace.current.herdrScope === herdrScope) {
       closeEndedTabs([terminal])
       await refreshHerdr()

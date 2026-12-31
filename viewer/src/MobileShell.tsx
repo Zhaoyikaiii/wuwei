@@ -54,12 +54,14 @@ export function useMobileView(root: string, inboxRequest: number) {
     try { sessionStorage.removeItem(canvasKey) } catch { /* Ignore storage failures. */ }
   }, [])
   useEffect(() => {
+    let wasNarrow = media.matches || landscape.matches
     const resize = () => {
       const nextNarrow = media.matches
       const nextLandscape = landscape.matches
       setNarrowWidth(nextNarrow)
       setPhoneLandscape(nextLandscape)
-      if ((nextNarrow || nextLandscape) && !explicitDesktop) setDesktop(false)
+      if ((nextNarrow || nextLandscape) && !wasNarrow && !explicitDesktop) setDesktop(false)
+      wasNarrow = nextNarrow || nextLandscape
     }
     media.addEventListener('change', resize)
     landscape.addEventListener('change', resize)
@@ -76,6 +78,7 @@ export function useMobileView(root: string, inboxRequest: number) {
     setDesktop(value => !value)
   }
   return {
+    narrow,
     mobile: available && !desktop,
     mobilePending: !root && mobileMode && !desktop,
     fullView: available && desktop,
@@ -315,6 +318,7 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
     pressOrigin.current = undefined
   }
   function openRowActions(row: InboxRow) {
+    longPressed.current = true
     setActionError('')
     setConfirmKill(false)
     setActionBusy(undefined)
@@ -323,11 +327,9 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
   function startLongPress(row: InboxRow, event: PointerEvent<HTMLButtonElement>) {
     if (event.pointerType === 'mouse' && event.button !== 0) return
     clearLongPress()
-    longPressed.current = false
     pressOrigin.current = {x: event.clientX, y: event.clientY}
     pressTimer.current = window.setTimeout(() => {
       pressTimer.current = undefined
-      longPressed.current = true
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(12)
       openRowActions(row)
     }, 460)
@@ -407,7 +409,15 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
     items.push(row)
   }
 
-  return <main className="mobile-shell mdeck-shell">
+  return <main className="mobile-shell mdeck-shell"
+    onPointerDownCapture={() => { longPressed.current = false }}
+    onClickCapture={event => {
+      // 松手时浏览器会把合成的点击发给指尖下刚弹出的菜单项。仅吞掉同一次按压的点击。
+      if (!longPressed.current || !event.detail) return
+      longPressed.current = false
+      event.preventDefault()
+      event.stopPropagation()
+    }}>
     {botOrigin && <AgentSpotlight origin={botOrigin} close={() => setBotOrigin(undefined)} animate={motion}
       state={workflow.attention ? 'listen' : 'idle'}>
       <strong>Bloub</strong>
@@ -580,10 +590,7 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
                   onPointerDown={e => startLongPress(leadAttention, e)} onPointerMove={moveLongPress}
                   onPointerUp={clearLongPress} onPointerCancel={clearLongPress} onPointerLeave={clearLongPress}
                   onContextMenu={e => { e.preventDefault(); clearLongPress(); openRowActions(leadAttention) }}
-                  onClick={() => {
-                    if (longPressed.current) { longPressed.current = false; return }
-                    inspect(leadAttention)
-                  }}>
+                  onClick={() => inspect(leadAttention)}>
                   <span className="mdeck-spotlight-copy">
                     <strong>{name}</strong>
                     <code>{displayIdentity(t.address.includes('/') ? t.address : host + '/' + t.address)}</code>
@@ -648,10 +655,7 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
                     onPointerDown={e => startLongPress(row, e)} onPointerMove={moveLongPress}
                     onPointerUp={clearLongPress} onPointerCancel={clearLongPress} onPointerLeave={clearLongPress}
                     onContextMenu={e => { e.preventDefault(); clearLongPress(); openRowActions(row) }}
-                    onClick={() => {
-                      if (longPressed.current) { longPressed.current = false; return }
-                      inspect(row)
-                    }}>
+                    onClick={() => inspect(row)}>
                     <span className="mdeck-run-top">
                       <strong className="mdeck-run-title">{name}</strong>
                       {!isOnline ? <span className="mdeck-row-flag">{tr('离线')}</span>

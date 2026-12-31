@@ -556,6 +556,7 @@ export interface SessionControls {
   version: string
   pause?: boolean
   resume?: boolean
+  can_receive?: boolean
   fork: 'native' | 'brief'
 }
 export type SessionOperation = 'pause' | 'resume' | 'fork' | 'handoff'
@@ -569,6 +570,7 @@ export interface SessionRequest {
   provider?: string
 }
 export interface PersonalExecutionMessage {
+  image_files?: string[]
   at: number
   role: 'user' | 'assistant'
   text: string
@@ -593,6 +595,7 @@ export interface PersonalExecution {
   detail?: string
   exit_code?: number
   events: PersonalExecutionEvent[]
+  approval_requests?: PersonalExecutionEvent[]
   events_unavailable?: boolean
   tools_issue?: 'unidentified' | 'ambiguous' | 'missing' | 'reader'
 }
@@ -715,6 +718,12 @@ export const getHerdrSessions = (signal?: AbortSignal, bot?: string) =>
   request<{agents: PersonalChatAgent[]}>('/api/personal/agents?herdr=1&links=1' + (bot ? '&' + new URLSearchParams({bot}) : ''), {signal})
 export const getPersonalExecution = (id: string, signal?: AbortSignal, replies = false) =>
   request<PersonalExecution>('/api/personal/execution?' + new URLSearchParams(replies ? {id, replies: '1'} : {id}), {signal, cache: 'no-store'})
+export async function getSessionImage(id: string, created: number, image: string, signal: AbortSignal) {
+  const query = new URLSearchParams({id, replies: '1', created_ms: String(created), image})
+  const result = await request<unknown>('/api/personal/execution?' + query, {signal, cache:'no-store'})
+  if (typeof result !== 'string' || !result) throw Error(tr('图片不可用'))
+  return result
+}
 export const controlSession = (req: SessionRequest) =>
   webPost<{action: SessionOperation; id: string}>('personal/session', req)
 export const getPersonalAgents = (ids: string[], signal?: AbortSignal, links = false, herdr = false) =>

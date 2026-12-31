@@ -50,6 +50,37 @@
   align-items: center;
 }
 .nav-sidebar { flex-direction: row; align-items: stretch; background: var(--aui-shell); }
+.app:has(> .nav-phone) {
+  flex-direction: column;
+  padding-inline-start: max(8px, env(safe-area-inset-left));
+  padding-inline-end: env(safe-area-inset-right);
+}
+.nav-phone {
+  order: 1;
+  gap: 2px;
+  padding: 0 8px max(6px, env(safe-area-inset-bottom)) 0;
+}
+.nav-phone > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 0 auto;
+  gap: 3px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px;
+  font: 400 var(--aui-text-sm)/1.4 var(--aui-font);
+  color: var(--aui-nav);
+  border-radius: var(--aui-radius);
+}
+.nav-phone > button[aria-current] {
+  background: var(--aui-rail-active);
+  color: var(--aui-ink);
+  font-weight: 500;
+}
+@container workspace (max-width: 380px) {
+  .nav-phone > button { padding-inline: 1px; font-size: var(--aui-text-xs); }
+}
 .nav-coordinator:not([hidden]) {
   width: 296px;
   flex-direction: column;

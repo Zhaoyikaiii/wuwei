@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
-import {useQuery} from '@tanstack/react-query'
-import {agentApi, copyText, createDocument, editDocument, errorText, getPersonalExecution, inboxSnapshot, queryVault, readVaultNote, type Engine} from '../api'
+import {useQuery, useQueryClient} from '@tanstack/react-query'
+import {agentApi, copyText, createDocument, editDocument, errorText, getPersonalExecution, inboxSnapshot, queryVault, readStorage, readVaultNote, type Engine, type HerdrTerminal} from '../api'
 import {isLiveTerminal, terminalName} from '../agentLabels'
 import {groupLabel} from '../groupState'
 import {tr} from '../i18n'
@@ -29,11 +29,22 @@ import {
   latestAssistantOutput,
   nextAttemptTag,
   parseHandoffTimeline,
+  truncatedSummary,
   type HandoffMode,
 } from './sessionHandoffModel'
 
-// Carry the vault timeline note across consecutive handoff hops in this browser session.
-const handoffRecordPaths = new Map<string, string>()
+// Only keep paths. agentKey scopes them to the vault, machine and terminal instance.
+const recordKey = 'wuwei.handoff.paths.v1'
+const recordPaths = () => readStorage<Record<string, string>>(recordKey, {})
+function rememberPath(key: string, path: string) {
+  const paths = recordPaths()
+  delete paths[key]
+  paths[key] = path
+  try { localStorage.setItem(recordKey, JSON.stringify(Object.fromEntries(Object.entries(paths).slice(-100)))) }
+  catch { /* The note is already saved even if this browser blocks storage. */ }
+}
+
+type LaunchedSession = {terminal: HerdrTerminal; at: number; prompt: string; notePath: string}
 
 export interface SessionHandoffProps {
   row: InboxRow
@@ -67,6 +78,7 @@ export function SessionHandoff({
   const config = useMachineConfig()
   const projects = useProjects()
   const drafts = useSessionDrafts()
+  const cache = useQueryClient()
   const t = row.terminal
   const availableHosts = useMemo(() => {
     const map = new Map(hosts.map(item => [item.id, item]))
@@ -97,6 +109,7 @@ export function SessionHandoff({
   const [failureDelta, setFailureDelta] = useState('')
   const [progressSummary, setProgressSummary] = useState('')
   const [busy, setBusy] = useState(false)
+  const [launched, setLaunched] = useState<LaunchedSession>()
   const [summarizing, setSummarizing] = useState(false)
   const [summaryElapsed, setSummaryElapsed] = useState(0)
   const [savingLedger, setSavingLedger] = useState(false)
@@ -131,7 +144,10 @@ export function SessionHandoff({
   const group = sessionGroup(row, walk)
   const sourceKey = agentKey(walk.root, row)
   const taskPath = projects?.taskPaths?.get(row)
-  const [recordPath, setRecordPath] = useState(() => taskPath || handoffRecordPaths.get(sourceKey) || '')
+  const [recordPath, setRecordPath] = useState(() => {
+    const path = row.created_ms && recordPaths()?.[sourceKey]
+    return typeof path === 'string' ? path : taskPath || ''
+  })
   const [recordSearch, setRecordSearch] = useState('')
   const [recordPickerOpen, setRecordPickerOpen] = useState(false)
   const [autoRecord, setAutoRecord] = useState(true)
@@ -140,12 +156,11 @@ export function SessionHandoff({
   useEffect(() => {
     if (taskPath && !recordPath) setRecordPath(taskPath)
   }, [taskPath, recordPath])
-  const defaultNotePath = useMemo(() => handoffNotePath(sourceName), [sourceName])
+  const defaultNotePath = useMemo(() => handoffNotePath(sourceName, new Date(), row.created_ms), [sourceName, row.created_ms])
   const effectiveNotePath = recordPath.trim()
   const targetNotePath = walk.root && autoRecord ? (effectiveNotePath || defaultNotePath) : ''
   const taskTarget = group ?? (effectiveNotePath ? taskGroup(walk, effectiveNotePath) ?? walk.group : walk.group)
   const effectiveCwd = (mode === 'clean_retry' && workDir.trim()) || t.cwd || ''
-  const attempt = nextAttemptTag(turn)
   const cwdLeaf = t.cwd ? (t.cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || t.cwd) : ''
 
   const timelineQuery = useQuery({
@@ -153,11 +168,11 @@ export function SessionHandoff({
     enabled: !!walk.root && !!effectiveNotePath,
     retry: false,
     staleTime: 10_000,
-    queryFn: ({signal}) => readVaultNote(walk.root, effectiveNotePath, signal),
+    queryFn: async ({signal}) => (await readVaultNote(walk.root, effectiveNotePath, signal)).content,
   })
   const timelineEntries = useMemo(
-    () => parseHandoffTimeline(timelineQuery.data?.content ?? ''),
-    [timelineQuery.data?.content],
+    () => parseHandoffTimeline(timelineQuery.data ?? ''),
+    [timelineQuery.data],
   )
   const vaultMatches = useQuery({
     queryKey: ['handoff-vault-notes', walk.root, recordSearch.trim()],
@@ -195,19 +210,19 @@ export function SessionHandoff({
   })
 
   const attemptInput = useMemo(() => ({
-    attempt,
     provider,
     model: model.trim() || undefined,
     target: mode === 'clean_retry' ? (workDir.trim() || baseRef.trim() || 'HEAD') : (effectiveCwd || targetMachine),
     mode,
     verdict: 'pending' as const,
     note: failureDelta.trim() || tr('由 {0} 交接', sourceName),
-  }), [attempt, provider, model, mode, workDir, baseRef, effectiveCwd, targetMachine, failureDelta, sourceName])
-
-  const ledgerRow = useMemo(() => formatAttemptRow(attemptInput), [attemptInput])
+  }), [provider, model, mode, workDir, baseRef, effectiveCwd, targetMachine, failureDelta, sourceName])
 
   async function recordTimelineInVault(notePath: string, summaryText: string, targetAddress?: string) {
-    if (!walk.root || !notePath) return
+    // Re-read before assigning a number. A second client may have appended a hop since preview.
+    const doc = effectiveNotePath ? await readVaultNote(walk.root, notePath) : undefined
+    const base = doc?.content ?? createHandoffNoteContent(sourceName, effectiveCwd || undefined)
+    const attempt = nextAttemptTag(base)
     const targetEngine = [provider, model.trim()].filter(Boolean).join(' / ')
     const timelineInput = {
       at: Date.now(),
@@ -222,55 +237,64 @@ export function SessionHandoff({
       failureDelta: failureDelta.trim() || undefined,
       summary: summaryText.trim() || undefined,
     }
-    try {
-      const doc = await readVaultNote(walk.root, notePath)
-      const withLedger = insertAttemptLedgerRow(doc.content, attemptInput)
-      const nextContent = appendHandoffTimeline(withLedger, timelineInput)
-      await editDocument(walk.root, {path: notePath, content: nextContent, expected_hash: doc.content_hash})
-    } catch {
-      const base = createHandoffNoteContent(sourceName, effectiveCwd || undefined)
-      const withLedger = insertAttemptLedgerRow(base, attemptInput)
-      const nextContent = appendHandoffTimeline(withLedger, timelineInput)
-      await createDocument(walk.root, {path: notePath, content: nextContent})
+    const content = appendHandoffTimeline(insertAttemptLedgerRow(base, {...attemptInput, attempt}), timelineInput)
+    if (doc) {
+      const saved = await editDocument(walk.root, {path: notePath, content, expected_hash: doc.content_hash})
+      if (saved.conflict) throw Error(tr('文件已变化，请重新读取'))
+    } else {
+      await createDocument(walk.root, {path: notePath, content})
     }
+    cache.setQueryData(['handoff-timeline', walk.root, notePath], content)
+    if (row.created_ms) rememberPath(sourceKey, notePath)
+  }
+
+  async function openSession({terminal, notePath, at, prompt}: LaunchedSession) {
+    const fresh = await inbox.query.refetch({throwOnError: true})
+    const item = groupSession(fresh.data ?? [], terminal)
+    if (!item) throw new Error(tr('已创建会话，正在等待机器回报。'))
+    const nextKey = agentKey(walk.root, item)
+    if (notePath && item.created_ms) rememberPath(nextKey, notePath)
+    drafts(nextKey).update({sent: [{id: 'handoff', at, text: prompt, pending: false}]})
+    if (!mounted.current) return
+    if (onSelectRow) onSelectRow(inboxRows([item], walk.group.id, [])[0])
+    else pick(nextKey)
+    onClose()
   }
 
   async function launchHandoff(summaryOverride?: string) {
-    if (busy || !targetHost.online) return
+    if (busy || savingLedger || !targetHost.online && !launched) return
     setBusy(true)
     setError('')
     setNotice('')
     try {
+      if (launched) return await openSession(launched)
       const finalSummary = summaryOverride ?? progressSummary
       const notePath = targetNotePath
       const prompt = buildPrompt(finalSummary, notePath)
       const at = Date.now()
-      const created = await agents.spawnTerminal({
+      let created = await agents.spawnTerminal({
         machine: targetMachine === 'local' ? undefined : targetMachine,
         cwd: effectiveCwd || undefined,
         ...agentLaunch({provider, model: model.trim()}, prompt, approval.mode),
       })
-      if (group && created.address) {
-        try { await agents.bindTerminal(created.address, group.id) }
-        catch { /* Keep the launched session reachable even if group binding lags. */ }
+      if (group && created.address && group.id !== created.group_id) {
+        try { created = await agents.bindTerminal(created.address, group.id) }
+        catch (err) {
+          setLaunched({terminal: created, at, prompt, notePath: ''})
+          throw Error(tr('新会话已启动，关联工作组失败。{0}', errorText(err)), {cause: err})
+        }
       }
       if (notePath) {
         try {
           await recordTimelineInVault(notePath, finalSummary, created.address)
-          handoffRecordPaths.set(sourceKey, notePath)
-        } catch { /* Keep the newly launched session reachable even if vault note write fails. */ }
+        } catch (err) {
+          setLaunched({terminal: created, at, prompt, notePath: effectiveNotePath})
+          throw Error(tr('新会话已启动，时间线未写入。{0}', errorText(err)), {cause: err})
+        }
       }
-      const fresh = await inbox.query.refetch({throwOnError: true})
-      const item = groupSession(fresh.data ?? [], created)
-      if (!item) throw new Error(tr('已创建会话，正在等待机器回报。'))
-      const nextKey = agentKey(walk.root, item)
-      if (notePath) handoffRecordPaths.set(nextKey, notePath)
-      drafts(nextKey).update({sent: [{id: 'handoff', at, text: prompt, pending: false}]})
-      if (mounted.current) {
-        if (onSelectRow) onSelectRow(inboxRows([item], walk.group.id, [])[0])
-        else pick(nextKey)
-        onClose()
-      }
+      const session = {terminal: created, at, prompt, notePath}
+      setLaunched(session)
+      await openSession(session)
     } catch (err) {
       if (mounted.current) setError(errorText(err))
     } finally {
@@ -292,16 +316,18 @@ export function SessionHandoff({
       if (mounted.current) setSummaryElapsed(Math.max(1, Math.round((Date.now() - started) / 1000)))
     }, 1000)
     try {
-      let prevAt = 0
-      let prevText = ''
-      let prevTurn = turn ?? t.turn ?? 0
-      try {
-        const baseline = await getPersonalExecution(t.address, undefined, true)
-        const prev = latestAssistantOutput(baseline)
-        prevAt = prev?.at ?? 0
-        prevText = prev?.text ?? ''
-        prevTurn = baseline.turn ?? prevTurn
-      } catch { /* Proceed even if baseline read is temporarily unavailable. */ }
+      const readSource = async () => {
+        const data = await getPersonalExecution(t.address, undefined, true)
+        if (data.agent.id !== t.address || data.created_ms !== row.created_ms ||
+            data.pid !== t.pid || (t.machine && t.machine !== 'local' && data.agent.machine !== t.machine)) {
+          throw Error(tr('终端已变化，请刷新后重试'))
+        }
+        return data
+      }
+      const baseline = await readSource()
+      if (!mounted.current || cancelSummary.current) return
+      const prev = latestAssistantOutput(baseline)
+      const prevTurn = baseline.turn ?? turn ?? 0
 
       const res = await agentApi.sendInboxInput(sourceSnapshot, {text: HANDOFF_SUMMARY_REQUEST})
       if (!res?.ok) throw new Error(tr('发送失败，请重试。'))
@@ -312,21 +338,16 @@ export function SessionHandoff({
         await new Promise(resolve => window.setTimeout(resolve, 1800))
         if (!mounted.current || cancelSummary.current) return
         if (skipWait.current) break
-        try {
-          const exec = await getPersonalExecution(t.address, undefined, true)
-          if (!mounted.current || cancelSummary.current) return
-          const latest = latestAssistantOutput(exec)
-          const isNew = !!latest && (latest.at > prevAt || (latest.text !== prevText && latest.at >= prevAt))
-          const isWorking = sessionState(exec.agent.state).tone === 'active'
-          const advancedTurn = (exec.turn ?? 0) > prevTurn
-          if (isNew) {
-            captured = latest.text
-            setProgressSummary(captured)
-            if (!isWorking || (advancedTurn && latest.text.length >= 24)) break
-          } else if (!isWorking && advancedTurn) {
-            break
-          }
-        } catch { /* Keep polling until timeout or cancellation. */ }
+        const exec = await readSource()
+        if (!mounted.current || cancelSummary.current) return
+        const tone = sessionState(exec.agent.state).tone
+        if (tone !== 'idle' && tone !== 'done') continue
+        // A turn change can arrive before its transcript. Never launch with a progress update.
+        const latest = latestAssistantOutput(exec)
+        if (!latest || prev && (latest.at < prev.at || latest.at === prev.at && latest.text === prev.text)) continue
+        if (exec.turn != null && exec.turn < prevTurn) continue
+        captured = latest.text
+        break
       }
       if (!mounted.current || cancelSummary.current) return
       if (skipWait.current) {
@@ -336,6 +357,11 @@ export function SessionHandoff({
       }
       if (captured) {
         setProgressSummary(captured)
+        if (truncatedSummary(captured)) {
+          setMoreOpen(true)
+          setError(tr('来源摘要已截断，请补充缺失内容或重新总结。'))
+          return
+        }
         if (autoLaunch) {
           setSummarizing(false)
           await launchHandoff(captured)
@@ -343,6 +369,8 @@ export function SessionHandoff({
         }
         setNotice(tr('已获取当前进度摘要，确认后可启动新会话'))
       } else {
+        setAutoSummarize(false)
+        setMoreOpen(true)
         setNotice(tr('等待摘要超时，可直接启动新会话或手动补充进度'))
       }
     } catch (err) {
@@ -357,7 +385,7 @@ export function SessionHandoff({
     setError('')
     setNotice('')
     try {
-      await copyText(ledgerRow)
+      await copyText(formatAttemptRow({...attemptInput, attempt: nextAttemptTag(timelineQuery.data ?? '')}))
       setCopied(true)
       clearTimeout(copyTimer.current)
       copyTimer.current = setTimeout(() => {
@@ -376,11 +404,7 @@ export function SessionHandoff({
     setNotice('')
     try {
       await recordTimelineInVault(notePath, progressSummary)
-      if (!effectiveNotePath) {
-        setRecordPath(notePath)
-        handoffRecordPaths.set(sourceKey, notePath)
-      }
-      void timelineQuery.refetch()
+      if (!effectiveNotePath) setRecordPath(notePath)
       if (mounted.current) setNotice(tr('已写入任务账本'))
     } catch (err) {
       if (mounted.current) setError(errorText(err))
@@ -390,7 +414,7 @@ export function SessionHandoff({
   }
 
   function handleSubmit() {
-    if (canAskSource && autoSummarize && !progressSummary.trim()) {
+    if (!launched && canAskSource && autoSummarize && !progressSummary.trim()) {
       void requestAgentSummary(true)
     } else {
       void launchHandoff()
@@ -410,7 +434,7 @@ export function SessionHandoff({
       {cwdLeaf && <><span>·</span><span>{cwdLeaf}</span></>}
     </div>
     <form className="sh-form" onSubmit={e => { e.preventDefault(); handleSubmit() }}>
-      <div className="sh-mode">
+      {!launched && <><div className="sh-mode">
         <SegmentedControl aria-label={tr('交接方式')} selected={mode} disabled={busy || summarizing}
           onSelect={value => {
             const next = value as HandoffMode
@@ -464,7 +488,7 @@ export function SessionHandoff({
               <PathLabel path={effectiveNotePath}/>
             </button> : <span className="sh-note-auto ui-meta"><PathLabel path={defaultNotePath}/></span>}
             <button type="button" className="sh-inline-btn" disabled={busy || summarizing}
-              onClick={() => setRecordPickerOpen(v => !v)}>
+              aria-expanded={recordPickerOpen} onClick={() => setRecordPickerOpen(v => !v)}>
               {tr('更换')}
             </button>
           </div>}
@@ -475,7 +499,6 @@ export function SessionHandoff({
               {noteChoices.map(choice => <li key={choice.path}>
                 <button type="button" onClick={() => {
                   setRecordPath(choice.path)
-                  handoffRecordPaths.set(sourceKey, choice.path)
                   setRecordPickerOpen(false)
                 }}>
                   <span>{choice.title}</span>
@@ -485,7 +508,7 @@ export function SessionHandoff({
             </ul>}
           </div>}
         </div>}
-      </div>
+      </div></>}
 
       {summarizing && <div className="sh-wait" role="status">
         <span>{tr('正在让当前 Agent 输出进度… {0}s', summaryElapsed)}</span>
@@ -501,12 +524,12 @@ export function SessionHandoff({
       {notice && <p className="sh-notice" role="status">{notice}</p>}
 
       <div className="sh-actions">
-        <Button type="submit" variant="accent" disabled={busy || summarizing || !targetHost.online}>
-          {summarizing ? tr('总结进度中…') : busy ? tr('启动中…') : tr('一键交接')}
+        <Button type="submit" variant="accent" disabled={busy || savingLedger || summarizing || (!launched && !targetHost.online)}>
+          {launched ? tr('打开新会话') : summarizing ? tr('总结进度中…') : busy ? tr('启动中…') : tr('一键交接')}
         </Button>
       </div>
 
-      <details className="sh-more" open={moreOpen} onToggle={e => setMoreOpen(e.currentTarget.open)}>
+      {!launched && <details className="sh-more" open={moreOpen} onToggle={e => setMoreOpen(e.currentTarget.open)}>
         <summary>{tr('更多选项')}</summary>
         <div className="sh-more-body">
           <label className="sh-field">
@@ -546,20 +569,20 @@ export function SessionHandoff({
               onChange={e => setFailureDelta(e.target.value)}/>
           </label>
           <div className="sh-more-actions">
-            {walk.root && <Button type="button" disabled={savingLedger || summarizing} onClick={() => void handleWriteLedger()}>
+            {walk.root && <Button type="button" disabled={busy || savingLedger || summarizing} onClick={() => void handleWriteLedger()}>
               {savingLedger ? tr('写入中…') : tr('写入任务账本')}
             </Button>}
-            <Button type="button" disabled={summarizing} onClick={() => void handleCopyLedger()}>
+            <Button type="button" disabled={busy || savingLedger || summarizing || timelineQuery.isFetching || timelineQuery.isError} onClick={() => void handleCopyLedger()}>
               {copied ? tr('已复制轮次行') : tr('复制轮次行')}
             </Button>
           </div>
         </div>
-      </details>
+      </details>}
     </form>
     {effectiveNotePath && timelineEntries.length > 0 && <section className="sh-vault-track" aria-label={tr('交接时间线')}>
       <span className="sh-label">{tr('交接时间线')}</span>
       <ol className="sh-timeline">
-        {timelineEntries.slice(-5).map((entry, idx) => <li key={`${entry.time}-${entry.attempt || idx}`} className="sh-timeline-item">
+        {timelineEntries.slice(-5).map((entry, idx) => <li key={`${entry.time}-${entry.attempt}-${idx}`} className="sh-timeline-item">
           <div className="sh-timeline-head ui-meta">
             {entry.attempt && <strong>{entry.attempt}</strong>}
             <span>{entry.from ? `${entry.from} → ${entry.to}` : entry.to}</span>
@@ -568,7 +591,11 @@ export function SessionHandoff({
           {(entry.sourceAddress || entry.targetAddress) && <div className="sh-timeline-meta ui-meta">
             {entry.sourceAddress || '—'} → {entry.targetAddress || '—'}
           </div>}
-          {(entry.summary || entry.note) && <p className="sh-timeline-note">{entry.summary || entry.note}</p>}
+          {entry.note && <p className="sh-timeline-note">{entry.note}</p>}
+          {entry.summary && <details className="sh-summary">
+            <summary>{tr('交接进度摘要')}</summary>
+            <p className="sh-timeline-note">{entry.summary}</p>
+          </details>}
         </li>)}
       </ol>
     </section>}
@@ -631,6 +658,7 @@ const styles = `
 }
 .sh-link {
   display: block;
+  min-width: 0;
   width: 100%;
   max-width: 100%;
   padding: 2px 4px;
@@ -728,14 +756,14 @@ const styles = `
   border-top: 1px solid var(--aui-border);
   padding-top: 10px;
 }
-.sh-more > summary {
+.sh-more > summary, .sh-summary > summary {
   cursor: pointer;
   font-size: var(--aui-text-xs);
   font-weight: 500;
   color: var(--aui-muted);
   user-select: none;
 }
-.sh-more > summary:hover {
+.sh-more > summary:hover, .sh-summary > summary:hover {
   color: var(--aui-ink);
 }
 .sh-more-body {
@@ -845,6 +873,7 @@ const styles = `
 }
 .sh-timeline-head {
   display: flex;
+  overflow-wrap: anywhere;
   align-items: baseline;
   flex-wrap: wrap;
   gap: 6px;
@@ -865,11 +894,8 @@ const styles = `
   font-size: var(--aui-text-xs);
   color: var(--aui-muted);
   line-height: 1.45;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  white-space: pre-line;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 .sh-pair {
   display: grid;

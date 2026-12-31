@@ -1,16 +1,19 @@
 import {useImperativeHandle, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode, type Ref} from 'react'
 import {useChatImages, type ImageEdit} from '../ChatImages'
 import {tr} from '../i18n'
-import {DropdownMenu} from './dropdown-menu'
+import {DropdownMenu, type MenuAction} from './dropdown-menu'
 
-export function TerminalKeys({locked, blocked, send, camera}: {camera?: ReturnType<typeof useChatImages>['camera']; locked: boolean; blocked: boolean; send: (key: 'enter' | 'esc' | 'ctrl+c') => void}) {
+export function TerminalKeys({locked, blocked, send, camera, turn}: {camera?: ReturnType<typeof useChatImages>['camera']; turn?: MenuAction; locked: boolean; blocked: boolean; send: (key: 'enter' | 'esc' | 'ctrl+c') => void}) {
   return <DropdownMenu label={tr('添加')} button={{children: '+', disabled: locked}} actions={[
     {label: 'Enter', disabled: blocked, run: () => send('enter')},
     {label: 'Esc', disabled: blocked, run: () => send('esc')},
     {label: 'Ctrl+C', disabled: locked, run: () => send('ctrl+c')},
     ...(camera ? [camera] : []),
+    ...(turn ? [turn] : []),
   ]} />
 }
+
+export type ComposerToolbar = (button?: ReactNode, action?: MenuAction) => ReactNode
 
 export type ComposerProps = {
   ref?: Ref<HTMLTextAreaElement>
@@ -24,8 +27,8 @@ export type ComposerProps = {
   onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void
   images?: string[]
   onImages?: ImageEdit
-  tools?: ReactNode | ((camera: ReturnType<typeof useChatImages>['camera']) => ReactNode)
-  beforeSend?: ReactNode
+  tools?: ReactNode | ((camera: ReturnType<typeof useChatImages>['camera'], turn?: MenuAction) => ReactNode)
+  turnControl?: (toolbar: ComposerToolbar) => ReactNode
   pending?: boolean
   disabled?: boolean
   blocked?: boolean
@@ -33,11 +36,12 @@ export type ComposerProps = {
 }
 
 export function Composer({ref, className, 'aria-label': label, placeholder, value, onEdit, onSend, onKeyDown,
-  images, onImages, tools, beforeSend, pending, disabled, blocked, sendLabel, sendOnEnter = true}: ComposerProps) {
+  images, onImages, tools, turnControl, pending, disabled, blocked, sendLabel, sendOnEnter = true}: ComposerProps) {
   const field = useRef<HTMLTextAreaElement>(null)
   useImperativeHandle(ref, () => field.current!, [])
   const photos = useChatImages(images, onImages, pending || disabled)
-  const locked = disabled || pending || blocked || photos.loading || (!value.trim() && !images?.length)
+  const hasDraft = !!value.trim() || !!images?.length || photos.loading
+  const locked = disabled || pending || blocked || photos.loading || !hasDraft
 
   useLayoutEffect(() => {
     const input = field.current!
@@ -50,6 +54,19 @@ export function Composer({ref, className, 'aria-label': label, placeholder, valu
     observer.observe(input)
     return () => observer.disconnect()
   }, [value])
+
+  // Enter only submits a real draft. An interrupt always requires an explicit click.
+  const toolbar: ComposerToolbar = (button, action) => {
+    const showTurn = button && !hasDraft && !pending
+    return <>
+      {typeof tools === 'function' ? tools(photos.camera, showTurn ? undefined : action) : tools}
+      {photos.button}
+      {showTurn ? button : <button className="ui-compose-send" type="submit" aria-label={sendLabel} title={sendLabel} disabled={locked}>
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+          strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6"><path d="M3 7.5 8 2.5l5 5M8 3v10.5" /></svg>
+      </button>}
+    </>
+  }
 
   return <>
     <style href="wuwei-composer" precedence="default">{css}</style>
@@ -71,13 +88,7 @@ export function Composer({ref, className, 'aria-label': label, placeholder, valu
             if (!locked && !event.repeat) event.currentTarget.form?.requestSubmit()
           }} />
         <footer>
-          {typeof tools === 'function' ? tools(photos.camera) : tools}
-          {photos.button}
-          {beforeSend}
-          <button className="ui-compose-send" type="submit" aria-label={sendLabel} title={sendLabel} disabled={locked}>
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
-              strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6"><path d="M3 7.5 8 2.5l5 5M8 3v10.5" /></svg>
-          </button>
+          {turnControl ? turnControl(toolbar) : toolbar()}
         </footer>
       </div>
     </form>

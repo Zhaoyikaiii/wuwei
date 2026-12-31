@@ -21,14 +21,15 @@ import (
 // Activity uses structured host events and redacted tool previews.
 // Terminal reads stay behind an explicit logs request.
 type executionSnapshot struct {
-	PID        uint32              `json:"pid,omitempty"`
-	Replies    []executionReply    `json:"replies,omitempty"`
-	Messages   []executionMessage  `json:"messages,omitempty"`
-	Context    *acp.SessionContext `json:"context,omitempty"`
-	Controls   *sessionControls    `json:"controls,omitempty"`
-	Tools      []personal.ToolCall `json:"tools,omitempty"`
-	ToolsIssue string              `json:"tools_issue,omitempty"`
-	Agent      personal.ChatAgent  `json:"agent"`
+	PID              uint32              `json:"pid,omitempty"`
+	Replies          []executionReply    `json:"replies,omitempty"`
+	Messages         []executionMessage  `json:"messages,omitempty"`
+	ApprovalRequests []executionEvent    `json:"approval_requests,omitzero"`
+	Context          *acp.SessionContext `json:"context,omitempty"`
+	Controls         *sessionControls    `json:"controls,omitempty"`
+	Tools            []personal.ToolCall `json:"tools,omitempty"`
+	ToolsIssue       string              `json:"tools_issue,omitempty"`
+	Agent            personal.ChatAgent  `json:"agent"`
 	executionActivity
 }
 
@@ -38,10 +39,11 @@ type executionReply struct {
 }
 
 type executionMessage struct {
-	At       uint64 `json:"at"`
-	Role     string `json:"role"`
-	Text     string `json:"text"`
-	Delivery string `json:"delivery,omitempty"`
+	At         uint64   `json:"at"`
+	Role       string   `json:"role"`
+	Text       string   `json:"text"`
+	Delivery   string   `json:"delivery,omitempty"`
+	ImageFiles []string `json:"image_files,omitempty"`
 }
 
 type executionActivity struct {
@@ -106,10 +108,11 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 			out.Detail = permissionDetail(agent.GetStatus().GetMessage())
 		}
 		out.Replies = assistantReplies(recent.GetEvents(), info)
+		out.ApprovalRequests = approvalRequests(recent.GetEvents(), info)
 		out.Messages = conversationMessages(recent.GetEvents(), info)
 		recorded = h.recordedInputs.list(info.ID, int(agent.GetPid()), info.Created)
 	}
-	out.Controls = availableControls(ctx, agent)
+	out.Controls = h.sessionControls(ctx, agent)
 	shell := toolShell(info.Kind) && agent.State == "live" && agent.GetPid() != 0
 	if info.Herdr && (info.Kind == "codex" || info.Kind == "claude" || info.Kind == "agy" || shell) {
 		tools := h.executionTools.read(ctx, c, agent, info, out.Controls, replies)
@@ -149,8 +152,49 @@ func (h *libraryHost) personalExecution(w http.ResponseWriter, r *http.Request) 
 	if replies && len(recorded) > 0 {
 		out.Messages = reconcileRecordedInputs(out.Messages, recorded, info.Created, isWorkingInputStatus(out.Agent.State))
 	}
+	if r.URL.Query().Has("image") {
+		h.sessionImage(ctx, w, r, info, out.Messages)
+		return
+	}
 	out.ObservedMS = time.Now().UnixMilli()
 	writeJSON(w, http.StatusOK, out)
+}
+
+// Keep requests separate from the short activity feed. Tool events can push a
+// prompt out of that feed before the user opens the session. These are read-only
+// observations, never evidence of a decision or a source of live controls.
+func approvalRequests(events []*hostv2.HostEvent, agent agentSummary) []executionEvent {
+	requests := make([]executionEvent, 0)
+	var turn uint64
+	var previous string
+	for _, event := range events {
+		if event.GetAgentId() != agent.ID || event.GetMachine() != agent.Machine || event.GetTimestampMs() < agent.Created {
+			continue
+		}
+		var title string
+		if change := event.GetStatusChanged(); change != nil {
+			permission := executionState(change.Status) == "permission"
+			if turn != change.Turn || !permission {
+				previous = ""
+			}
+			turn = change.Turn
+			if !permission {
+				continue
+			}
+			title = change.GetStatus().GetMessage()
+		} else if request := event.GetPermission(); request != nil {
+			title = request.GetTitle()
+		} else {
+			continue
+		}
+		title = permissionDetail(title)
+		if strings.TrimSpace(title) == "" || title == "•••" || title == previous {
+			continue
+		}
+		previous = title
+		requests = append(requests, executionEvent{At: event.TimestampMs, Kind: "permission", State: "permission", Title: title, Turn: turn})
+	}
+	return requests[max(0, len(requests)-12):]
 }
 
 // Hooks can already include these updates. Keep their complete text and
@@ -233,7 +277,9 @@ func conversationMessages(events []*hostv2.HostEvent, agent agentSummary) []exec
 		}
 		text := clipPersonal(redactDialogueSecrets(m.Text), limit)
 		if text != "" && text != "•••" {
-			out = append(out, executionMessage{At: m.At, Role: m.Role, Text: text})
+			m.Text = text
+			sessionMessageImages(&m)
+			out = append(out, m)
 		}
 	}
 	return out
@@ -258,12 +304,24 @@ func mergeExecutionMessages(primary, extra []executionMessage, created uint64) [
 		if text == "" || text == "•••" {
 			return
 		}
-		if slices.ContainsFunc(merged, func(cur executionMessage) bool {
-			return cur.Role == m.Role && strings.TrimSpace(cur.Text) == text && max(cur.At, m.At)-min(cur.At, m.At) < window
-		}) {
+		m.Text = text
+		sessionMessageImages(&m)
+		for i, cur := range merged {
+			if cur.Role != m.Role || max(cur.At, m.At)-min(cur.At, m.At) >= window {
+				continue
+			}
+			if cur.Text != m.Text && (m.Role != "user" || normalizeUserInput(cur.Text) != normalizeUserInput(m.Text)) {
+				continue
+			}
+			if len(cur.ImageFiles) > 0 && len(m.ImageFiles) > 0 && !slices.Equal(cur.ImageFiles, m.ImageFiles) {
+				continue
+			}
+			if len(cur.ImageFiles) == 0 && len(m.ImageFiles) > 0 {
+				merged[i].ImageFiles, merged[i].Text = m.ImageFiles, m.Text
+			}
 			return
 		}
-		merged = append(merged, executionMessage{At: m.At, Role: m.Role, Text: text})
+		merged = append(merged, m)
 	}
 	for _, m := range primary {
 		add(m)
@@ -302,11 +360,12 @@ func mergeAssistantMessages(replies []executionReply, messages []executionMessag
 }
 
 type recordedInput struct {
-	At       uint64
-	Text     string
-	SentTurn uint64
-	SentBusy bool
-	Steered  bool
+	ImageFiles []string
+	At         uint64
+	Text       string
+	SentTurn   uint64
+	SentBusy   bool
+	Steered    bool
 }
 
 type sessionInputKey struct {
@@ -318,6 +377,7 @@ type sessionInputKey struct {
 type sessionInputEntry struct {
 	updated  time.Time
 	messages []recordedInput
+	pause    *pausedTurn
 }
 
 type sessionInputStore struct {
@@ -334,14 +394,11 @@ func isWorkingInputStatus(status string) bool {
 	}
 }
 
-func (s *sessionInputStore) record(address string, pid int, created uint64, text string, turn int, status string) {
+func (s *sessionInputStore) record(address string, pid int, created uint64, text string, turn int, status string, images ...string) {
 	if address == "" || pid <= 0 || created == 0 {
 		return
 	}
 	clean := clipPersonal(redactDialogueSecrets(strings.TrimSpace(text)), 4096)
-	if clean == "" || clean == "•••" {
-		return
-	}
 	now := time.Now()
 	at := uint64(now.UnixMilli())
 	if at < created {
@@ -350,6 +407,24 @@ func (s *sessionInputStore) record(address string, pid int, created uint64, text
 	key := sessionInputKey{address: address, pid: pid, created: created}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	entry := s.entryLocked(key, now)
+	entry.pause = nil
+	if clean == "" || clean == "•••" {
+		return
+	}
+	entry.messages = append(entry.messages, recordedInput{
+		At:         at,
+		Text:       clean,
+		ImageFiles: images,
+		SentTurn:   uint64(max(0, turn)),
+		SentBusy:   isWorkingInputStatus(status),
+	})
+	if len(entry.messages) > 24 {
+		entry.messages = entry.messages[len(entry.messages)-24:]
+	}
+}
+
+func (s *sessionInputStore) entryLocked(key sessionInputKey, now time.Time) *sessionInputEntry {
 	if s.entries == nil {
 		s.entries = make(map[sessionInputKey]*sessionInputEntry)
 	}
@@ -369,15 +444,7 @@ func (s *sessionInputStore) record(address string, pid int, created uint64, text
 		s.entries[key] = entry
 	}
 	entry.updated = now
-	entry.messages = append(entry.messages, recordedInput{
-		At:       at,
-		Text:     clean,
-		SentTurn: uint64(max(0, turn)),
-		SentBusy: isWorkingInputStatus(status),
-	})
-	if len(entry.messages) > 24 {
-		entry.messages = entry.messages[len(entry.messages)-24:]
-	}
+	return entry
 }
 
 func (s *sessionInputStore) markSteered(address string, pid int, created uint64) {
@@ -446,12 +513,16 @@ func reconcileRecordedInputs(confirmed []executionMessage, recorded []recordedIn
 		idx := -1
 		for i := range merged {
 			if merged[i].Role == "user" && normalizeUserInput(merged[i].Text) == normRec &&
+				(len(merged[i].ImageFiles) == 0 || len(rec.ImageFiles) == 0 || slices.Equal(merged[i].ImageFiles, rec.ImageFiles)) &&
 				max(merged[i].At, rec.At)-min(merged[i].At, rec.At) < 180_000 {
 				idx = i
 				break
 			}
 		}
 		if idx >= 0 {
+			if len(rec.ImageFiles) > 0 {
+				merged[idx].ImageFiles, merged[idx].Text = rec.ImageFiles, text
+			}
 			if working && (rec.SentBusy || rec.Steered) && merged[idx].At >= lastAssistantAt {
 				merged[idx].Delivery = "steered"
 			}
@@ -465,7 +536,7 @@ func reconcileRecordedInputs(confirmed []executionMessage, recorded []recordedIn
 				delivery = "queued"
 			}
 		}
-		merged = append(merged, executionMessage{At: rec.At, Role: "user", Text: text, Delivery: delivery})
+		merged = append(merged, executionMessage{At: rec.At, Role: "user", Text: text, Delivery: delivery, ImageFiles: rec.ImageFiles})
 	}
 	slices.SortStableFunc(merged, func(a, b executionMessage) int { return cmp.Compare(a.At, b.At) })
 	if len(merged) > 24 {

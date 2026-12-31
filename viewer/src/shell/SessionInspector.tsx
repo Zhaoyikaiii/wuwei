@@ -3,7 +3,7 @@ import {useQuery} from '@tanstack/react-query'
 import {agentApi, errorText, inboxSnapshot, readStorage, readVaultNote, type HerdrTerminal} from '../api'
 import {reviewPermission} from '../permissionPrompt'
 import {displayIdentity, isLiveTerminal, terminalName} from '../agentLabels'
-import {ChatImageGallery} from '../ChatImages'
+import {SessionImages} from '../ChatImages'
 import {ConsoleMarkdown} from '../ConsoleMarkdown'
 import {ContextRing, describeContextUsage, type ContextMeterInfo} from '../ContextMeter'
 import {activityTime, bareStatus, buildTimeline, ConsoleActivity, consoleParts} from '../HerdrActivity'
@@ -669,7 +669,7 @@ export function SessionInspector({
                           : null)}
                   </header>
                   {item.kind === 'user'
-                    ? <div className="si-user">{item.text}<ChatImageGallery images={item.images}/></div>
+                    ? <div className="si-user">{item.text}<SessionImages message={item} session={data}/></div>
                     : <div className="si-assistant"><ConsoleMarkdown text={item.text} vaultRoot={board.walk.root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote}/></div>}
                 </article>}
             </Fragment>)}
@@ -722,7 +722,7 @@ export function SessionInspector({
                 {queuedUsers.map((item, idx) => <li key={item.id} className="si-delivery-item">
                   <span className="si-delivery-item-meta ui-meta">#{idx + 1} · {activityTime(item.at).slice(0, 5)}</span>
                   <div className="si-delivery-item-text">{item.text}</div>
-                  {item.images?.length ? <ChatImageGallery images={item.images}/> : null}
+                  <SessionImages message={item} session={data}/>
                 </li>)}
               </ol>}
             </div> : steeredUsers.length > 0 ? <div className="si-delivery-strip" data-delivery="steered" role="status">
@@ -738,7 +738,7 @@ export function SessionInspector({
                 {steeredUsers.map((item, idx) => <li key={item.id} className="si-delivery-item">
                   <span className="si-delivery-item-meta ui-meta">#{idx + 1} · {activityTime(item.at).slice(0, 5)}</span>
                   <div className="si-delivery-item-text">{item.text}</div>
-                  {item.images?.length ? <ChatImageGallery images={item.images}/> : null}
+                  <SessionImages message={item} session={data}/>
                 </li>)}
               </ol>}
             </div> : input.trim().length > 0 ? <div className="si-delivery-strip" data-delivery="hint" role="status">
@@ -765,9 +765,9 @@ export function SessionInspector({
                 onEdit={text => { setCmdDismissed(false); setCmdPicker(null); setCmdIndex(0); updateDraft({text}) }}
                 onKeyDown={handleComposerKeyDown}
                 onSend={submitText}
-                beforeSend={data && snapshot && !exec.isError && !exec.isPaused && !workflow?.approval && !shellOnlyCenter &&
-                  <SessionTurnControl data={data} waiting={permission || waiting} unavailable={sending} />}
-                tools={camera => <TerminalKeys camera={camera} locked={!snapshot || sending} blocked={!snapshot || sending || !!workflow?.approval} send={key => void send({keys: [key]})} />}/>
+                turnControl={data && snapshot && !exec.isError && !exec.isPaused && !workflow?.approval && !shellOnlyCenter
+                  ? toolbar => <SessionTurnControl data={data} terminal={t} waiting={permission || waiting} unavailable={sending} toolbar={toolbar} /> : undefined}
+                tools={(camera, turn) => <TerminalKeys camera={camera} turn={turn} locked={!snapshot || sending} blocked={!snapshot || sending || !!workflow?.approval} send={key => void send({keys: [key]})} />}/>
             </div>
             <div className="si-composer-bar">
               <div className="si-composer-tools">
@@ -925,7 +925,7 @@ function SessionContextPane({root, cwd, machine, machineKey, zedTarget, onUpdate
       </dd></div>}
       {cwd && <div><dt>{tr('目录')}</dt><dd><PathLabel path={cwd}/></dd></div>}
       {taskPath && <div><dt>{tr('任务')}</dt><dd><PathLabel path={taskPath}/></dd></div>}
-      {cwd && <div className="si-zed-row">
+      {cwd && zedTarget.mode !== 'disabled' && <div className="si-zed-row">
         <dt>{tr('Zed 联动')}</dt>
         <dd className="si-zed-controls">
           {machineKey && <>

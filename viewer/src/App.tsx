@@ -1,4 +1,5 @@
 import {MachineContext, botHosts} from './machineBot'
+import {isMobileClient, ZedEnabled} from './zedLinks'
 import {inboxKey} from './inboxModel'
 import type {HerdrInboxItem} from './mygo'
 import {milestone, trackVault} from './performanceStats'
@@ -133,7 +134,7 @@ function Workspace() {
   useEffect(() => setMarkTarget(undefined), [status?.root])
   const walk = useWalk(status?.root || ''), {group, groups, setScope, selectGroup} = walk
   const inboxRequest = useInboxNavigation()
-  const {mobile, mobilePending, fullView, switchView, view} = useMobileView(walk.root, inboxRequest)
+  const {mobile, mobilePending, fullView, narrow, switchView, view} = useMobileView(walk.root, inboxRequest)
   const {folder, query, kind, relation, connected, trail} = group.scope, center = trail.at(-1)?.path ?? null
   const [menu, setMenu] = useState<'filter' | 'notes' | null>(null), [groupAction, setGroupAction] = useState<GroupAction | null>(null)
   const hasFilter = !!(query || kind || relation || connected)
@@ -1115,6 +1116,11 @@ function Workspace() {
     [workflowSnapshot.view,workflowSnapshot.loadError])
   const openRun: OpenRun = record => {
     if (mobile) switchView()
+    if (mobile && !record) {
+      setWorkflowFocusReq(undefined)
+      openWorkflowDesigner()
+      return
+    }
     openWorkflowDesigner({panel:'activity',workflowId:record?.workflow_id,runId:record?.causation_id})
   }
   const activeRuns = liveWorkflowRuns(records)
@@ -1458,7 +1464,7 @@ function Workspace() {
   }
   if (mobile) {
     return (
-      <Desk value={desk}><MachineContext value={machines}>
+      <Desk value={desk}><MachineContext value={machines}><ZedEnabled value={false}>
         <MobileShell
           key={JSON.stringify([walk.root, inboxRequest])}
           view={view}
@@ -1474,12 +1480,12 @@ function Workspace() {
           retryPull={gitBarQuery.error || portable.pull.error
             ? () => void (gitBarQuery.error ? gitBarQuery.refetch() : portable.pull.refetch()) : undefined}
         />
-      </MachineContext></Desk>
+      </ZedEnabled></MachineContext></Desk>
     )
   }
 
   return (
-    <Desk value={desk}><MachineContext value={machines}>
+    <Desk value={desk}><MachineContext value={machines}><ZedEnabled value={!narrow && !isMobileClient()}>
       <ProjectHub defaultBoard space={projectSpace} active={mode === 'projects'} inbox={inbox} navigate={() => setMode('projects')}
         openNote={openSourceNote} follow={(note,agent) => {followTask(note,agent); setMode('command')}}>
       {mode !== 'canvas' && inboxView}
@@ -1487,6 +1493,7 @@ function Workspace() {
 
       <div className="app" data-mode={mode} data-welcome={welcome} data-collapsed={!!desk.root && compactNav} inert={closing}>
         <NavSidebar
+          phone={narrow}
           workspace={groupLabel(group)} feed={feed} workflowError={!!workflowSnapshot.loadError}
           mode={mode}
           onSelectMode={(next: WorkspaceMode) => {
@@ -1515,9 +1522,9 @@ function Workspace() {
           vaultLabel={vaultLabel}
           hasVault={!!desk.root}
           onOpenSearch={() => search()}
-          onOpenVaultSettings={() => openSettings('vault')}
+          onOpenVaultSettings={() => { if (mode !== 'workflows' || workflowGuard.canDiscard()) openSettings('vault') }}
           onToggleTheme={toggleThemeMode}
-          onMobile={fullView ? switchView : undefined}
+          onMobile={fullView ? () => { if (mode !== 'workflows' || workflowGuard.canDiscard()) switchView() } : undefined}
           isDark={isDark}
           indexIssue={!!indexIssue}
           branch={gitBar?.is_repo ? gitBar.branch : undefined}
@@ -1526,7 +1533,7 @@ function Workspace() {
             hostLabel(machines.host), machines.host.online ? tr('已连接') : tr('未连接'),
             terminals.summary, mcpStatus.summary.tooltip,
           ].filter(Boolean).join(' · ')}
-          onOpenMcp={() => openSettings('mcp')}
+          onOpenMcp={() => { if (mode !== 'workflows' || workflowGuard.canDiscard()) openSettings('mcp') }}
           coordinator={desk.root ? {
             list: <AgentList key={walk.root} walk={walk} inbox={inbox} agents={agents}
               selected={mode === 'agents' ? selectedAgentKey : ''} collapsed={compactNav} pick={pickAgent}
@@ -1598,6 +1605,7 @@ function Workspace() {
                 <div className="workflow-embedded">
                   <WorkflowDesigner
                     key={desk.root}
+                    phone={narrow}
                     focusRequest={workflowFocusReq}
                     onOpenNote={addCard}
                     onDirtyChange={workflowGuard.onDirtyChange}
@@ -1973,6 +1981,6 @@ function Workspace() {
         )}
       </div>
       </ProjectHub>
-    </MachineContext></Desk>
+    </ZedEnabled></MachineContext></Desk>
   )
 }

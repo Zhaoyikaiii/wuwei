@@ -254,7 +254,10 @@ func TestSpawnHerdrPromptArgv(t *testing.T) {
 	bin, _ := setupHerdrTestEnv(t, t.TempDir())
 	m := NewManager(Options{})
 	defer m.CloseAll()
-	var run struct{ Argv []string }
+	var run struct {
+		Argv   []string
+		Labels map[string]string
+	}
 	installHerdrTestResponder(m, bin, func(method string, params json.RawMessage) (any, error) {
 		if method != "terminal.run" {
 			t.Fatalf("unexpected %s", method)
@@ -283,6 +286,9 @@ func TestSpawnHerdrPromptArgv(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := append([]string{tc.command}, tc.want...)
+		if run.Labels["herdr.space"] != "wuwei" || run.Labels["herdr.tab"] != "" {
+			t.Fatalf("interactive terminal needs its own tab in the Wuwei space: %v", run.Labels)
+		}
 		if want = append(want, "--yolo"); !slices.Equal(run.Argv, want) {
 			t.Fatalf("argv = %q, want %q", run.Argv, want)
 		}
@@ -1970,6 +1976,18 @@ func TestKillIdleHerdrRPC(t *testing.T) {
 	lookupErr = errors.New("disconnected")
 	check(false, true, "terminal.get t7")
 	req.VaultRoot = ""
+	check(false, true)
+
+	// An unbound inbox snapshot must not match the bound terminal at this address.
+	lookupErr, killErr = nil, nil
+	current.Status = json.RawMessage(`"idle"`)
+	req.Terminal.Vault = ""
+	check(false, false, "terminal.get t7")
+	current.Labels = nil
+	check(true, false, "terminal.get t7", "terminal.kill t7")
+	current.Status = json.RawMessage(`"working"`)
+	check(false, false, "terminal.get t7")
+	req.Terminal.PID = 0
 	check(false, true)
 }
 

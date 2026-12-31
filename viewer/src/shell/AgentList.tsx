@@ -27,6 +27,8 @@ function bucketName(row: InboxRow, groups: Map<string, string>) {
   return t.machine && t.machine !== 'local' ? t.machine : tr('本机')
 }
 
+const idleStatus = (status?: string) => status === 'idle' || status === 'done'
+
 function shortRowTime(ms?: number) {
   if (!ms || !Number.isFinite(ms)) return ''
   const date = new Date(ms)
@@ -59,7 +61,9 @@ export function AgentList({walk, inbox, agents, selected, collapsed, pick, feed,
   const [machine, setMachine] = useState('')
   const [filter, setFilter] = useState('')
   const [filtersOpen, setFiltersOpen] = useState(false)
-  const [batch, setBatch] = useState<Set<string>>()
+  // A quick selection is conditional on that particular turn staying idle.
+  // Explicit picks (including Select all) can include a running terminal.
+  const [batch, setBatch] = useState<Map<string, number | 'manual'>>()
   const [busy, setBusy] = useState(false)
   const [issue, setIssue] = useState('')
   const list = useRef<HTMLDivElement>(null)
@@ -73,7 +77,8 @@ export function AgentList({walk, inbox, agents, selected, collapsed, pick, feed,
     if (offline(row)) return 'offline'
     if (row.filter === 'attention' || run?.status === 'blocked') return 'attention'
     if (run?.status === 'paused') return 'paused'
-    return run || sessionBadge(row).live ? 'working' : 'rest'
+    if (run || sessionBadge(row).live) return 'working'
+    return (row.status === 'idle' || row.status === 'done') && idleStatus(row.terminal.status) ? 'rest' : 'unknown'
   }
   const needle = query.trim().toLowerCase()
   const activeRows = inbox.rows.filter(row => activeSession(row) && !dismissed.has(inboxKey(row.terminal)))
@@ -101,7 +106,13 @@ export function AgentList({walk, inbox, agents, selected, collapsed, pick, feed,
     bucket.push(row)
   }
   const showFilters = !collapsed && (filtersOpen || !!query || !!machine || (!!filter && filter !== 'attention') || !!batch)
-  const picked = rows.filter(r => batch?.has(key(r)) && !offline(r))
+  const selectable = batch ? rows.filter(r => !offline(r)) : []
+  function selectedForRemoval(row: InboxRow) {
+    const mark = batch?.get(key(row))
+    return mark === 'manual' || (mark != null && mark === (row.terminal.turn ?? 0) && phase(row) === 'rest')
+  }
+  const picked = selectable.filter(selectedForRemoval)
+  const allPicked = selectable.length > 0 && picked.length === selectable.length
   useLayoutEffect(() => {
     list.current?.querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'})
   }, [selected, collapsed])
@@ -117,12 +128,16 @@ export function AgentList({walk, inbox, agents, selected, collapsed, pick, feed,
     setIssue('')
     const removed: string[] = []
     try {
-      const fresh = await agentApi.inbox()
       for (const row of picked) {
         if (isLiveTerminal(row.terminal)) {
-          if (!fresh.some(r => sameCandidate(row,r) && r.created_ms === row.created_ms && isLiveTerminal(r.terminal)))
-            throw new Error(tr('终端已变化，请刷新后重试'))
-          await agents.killTerminal(row.terminal.address)
+          const mark = batch?.get(key(row))
+          const current = (await agentApi.inbox()).find(r => sameCandidate(row,r) && r.created_ms === row.created_ms && activeSession(r))
+          if (!current || sessionOffline(current, hosts) || (mark !== 'manual' &&
+            (!idleStatus(current.terminal.status) || (current.terminal.turn ?? 0) !== mark))) {
+            setIssue(tr('终端已变化，请刷新后重试'))
+            continue
+          }
+          await agents.killTerminal(row.terminal.address, mark !== 'manual' ? current.terminal : undefined)
         }
         removed.push(inboxKey(row.terminal))
       }
@@ -164,7 +179,7 @@ export function AgentList({walk, inbox, agents, selected, collapsed, pick, feed,
             {label:tr('事件日志'), run:onLog},
             {label:tr('用量'), run:onUsage},
             ...(dismissed.count ? [{label:tr('恢复全部'), run:dismissed.restoreAll}] : []),
-            {label:tr('批量删除'), disabled:busy || !!batch || !rows.length || stale, run:() => setBatch(new Set())},
+            {label:tr('批量删除'), disabled:busy || !!batch || !rows.length || stale, run:() => setBatch(new Map())},
           ]}/>
       </div>
     </div>}
@@ -185,7 +200,9 @@ export function AgentList({walk, inbox, agents, selected, collapsed, pick, feed,
       </select>
     </div>}
     {!collapsed && batch && <div className="al-batch">
-      <button type="button" disabled={busy} onClick={() => setBatch(new Set(rows.filter(r => phase(r) === 'rest').map(key)))}>{tr('选已完成/空闲')}</button>
+      <button type="button" disabled={busy || !selectable.length}
+        onClick={() => setBatch(new Map(allPicked ? [] : selectable.map(row => [key(row), 'manual'])))}>{allPicked ? tr('取消全选') : tr('全选')}</button>
+      <button type="button" disabled={busy || !selectable.length} onClick={() => setBatch(new Map(selectable.filter(r => phase(r) === 'rest').map(row => [key(row), row.terminal.turn ?? 0])))}>{tr('选已完成/空闲')}</button>
       <button type="button" disabled={busy || !picked.length} onClick={() => void remove()}>{tr('删除所选 ({0})',picked.length)}</button>
       <button type="button" disabled={busy} onClick={() => setBatch(undefined)}>{tr('取消')}</button>
     </div>}
@@ -222,10 +239,10 @@ export function AgentList({walk, inbox, agents, selected, collapsed, pick, feed,
           const full = [name,host,context,state].filter(Boolean).join(' · ')
           return <div key={id} className="al-row">
             {batch && !collapsed && <input type="checkbox" aria-label={name} disabled={busy || offline(row)}
-              checked={batch.has(id)} onChange={() => {
-                const next = new Set(batch)
-                if (batch.has(id)) next.delete(id)
-                else next.add(id)
+              checked={!offline(row) && selectedForRemoval(row)} onChange={() => {
+                const next = new Map(batch)
+                if (selectedForRemoval(row)) next.delete(id)
+                else next.set(id, 'manual')
                 setBatch(next)
               }}/>}
             <button type="button" className="al-open" aria-current={id === selected || undefined}
@@ -265,6 +282,8 @@ const styles = `
 .al-filters select:hover { color:var(--aui-ink) }
 .al-filters .ui-field { grid-column:1/-1 }
 .al-batch { gap:6px; justify-content:space-between; flex-wrap:wrap; font-size:var(--aui-text-xs); padding:4px 12px 6px }
+.al-batch button { min-height:30px; white-space:nowrap }
+@media (pointer:coarse) { .al-batch button { min-height:44px; min-width:44px } }
 .al-list { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; padding:2px 8px 10px }
 .al-group + .al-group { margin-top:14px }
 .al-group-name { padding:4px 8px 5px; font-size:var(--aui-text-xs); font-weight:500; color:var(--aui-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }

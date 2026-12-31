@@ -1,4 +1,6 @@
 import {useEffect, useRef, useState, type ClipboardEvent, type DragEvent} from 'react'
+import {useQueries} from '@tanstack/react-query'
+import {getSessionImage, type PersonalExecution} from './api'
 import {tr} from './i18n'
 import {Icon} from './Icon'
 import {Modal} from './Search'
@@ -81,6 +83,39 @@ export function ImageLightbox({images, index, onSelect, onClose}: {
         onClick={e => e.stopPropagation()}/>
     </div>
   </Modal>
+}
+
+export function SessionImages({message, session}: {
+  message: {images?: string[]; files?: string[]}; session?: PersonalExecution
+}) {
+  if (message.images?.length) return <ChatImageGallery images={message.images}/>
+  if (!message.files?.length || !session?.created_ms) return null
+  return <SavedImages id={session.agent.id} created={session.created_ms} files={message.files}/>
+}
+
+function SavedImages({id, created, files}: {id:string; created:number; files:string[]}) {
+  const anchor = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined')
+  useEffect(() => {
+    if (visible || !anchor.current) return
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(e => e.isIntersecting)) setVisible(true)
+    }, {rootMargin:'200px'})
+    observer.observe(anchor.current)
+    return () => observer.disconnect()
+  }, [visible])
+  const photos = useQueries({queries:files.map(file => ({
+    queryKey:['session-image', id, created, file], enabled:visible, staleTime:Infinity, gcTime:30_000, retry:false,
+    queryFn:({signal}: {signal:AbortSignal}) => getSessionImage(id, created, file, signal),
+  }))})
+  return <div ref={anchor} className="photo-saved">
+    <style href="chat-images" precedence="default">{styles}</style>
+    {photos.some(p => p.isPending) ? <span role="status">{tr('正在加载图片…')}</span> : <>
+      <ChatImageGallery images={photos.flatMap(p => p.data ? [p.data] : [])}/>
+      {photos.some(p => p.isError) && <button type="button" className="text-button"
+        onClick={() => photos.forEach(p => { if (p.isError) void p.refetch() })}>{tr('图片不可用')} · {tr('重试')}</button>}
+    </>}
+  </div>
 }
 
 export function ChatImageGallery({images}: {images?: string[]}) {
@@ -192,6 +227,7 @@ const styles = `
 .photo-remove .icon { width:14px; height:14px }
 .photos-add { display:grid; place-items:center; flex:none; width:40px; height:40px; color:var(--aui-nav) }
 .photos-add:enabled:hover { background:var(--aui-row-hover); border-radius:var(--aui-radius) }
+.photo-saved { min-height:88px; font-size:var(--aui-text-sm); color:var(--aui-nav) }
 .photo-gallery { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px }
 .photo-gallery-item { padding:0; width:88px; height:88px; border-radius:var(--aui-radius); overflow:hidden; background:var(--aui-panel) }
 .photo-gallery-item img { display:block; width:100%; height:100%; object-fit:cover }

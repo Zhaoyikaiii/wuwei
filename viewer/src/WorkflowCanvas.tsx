@@ -46,6 +46,68 @@ function describe(flow: Flow, id: string): [Block, string, string, string?] {
   return ['agent_prompt', a.prompt || tr('输入提示内容'), target]
 }
 
+type WorkflowEdit = {flow: Flow; change: (next: Flow) => void}
+
+function WorkflowSwitch({flow, change}: WorkflowEdit) {
+  return <label className="wf-switch" title={flow.trigger.type === 'schedule' ? tr('按计划自动触发') : tr('启用')}>
+    <input type="checkbox" checked={flow.enabled !== false} onChange={e => change({...flow, enabled: e.target.checked})} />
+    <span>{flow.trigger.type === 'schedule'
+      ? flow.enabled !== false ? tr('计划已启用') : tr('计划已暂停')
+      : flow.enabled !== false ? tr('已启用') : tr('已停用')}</span>
+  </label>
+}
+
+export function WorkflowSteps({flow, change, inspect, library, canvas, add}: WorkflowEdit & {
+  inspect: (id: string | null) => void; library: () => void; canvas: () => void; add: () => void
+}) {
+  const issues = nodeIssues(flow)
+  return <div className="wf-steps">
+    <style href="wuwei-workflow-steps" precedence="default">{stepStyles}</style>
+    <button className="wf-steps-title" onClick={library} aria-label={tr('切换工作流') + ' · ' + (flow.name || flow.id)}>
+      <span>{flow.name || flow.id || tr('新工作流')}</span><Icon name="down"/>
+    </button>
+    <div className="wf-steps-actions">
+      <WorkflowSwitch flow={flow} change={change}/>
+      {flow.mode === 'preview' && <span className="wf-preview">{tr('仅预览')}</span>}
+      <button className="text-button" onClick={() => inspect(null)}>{tr('工作流设置')}</button>
+    </div>
+    <div className="wf-steps-actions">
+      <h3>{tr('步骤')}</h3>
+      <button className="text-button" onClick={canvas}>{tr('画布')}</button>
+      <button className="plain-button" onClick={add}>{tr('添加步骤')}</button>
+    </div>
+    {ids(flow).map(id => {
+      const [kind, title, detail] = describe(flow, id)
+      const issue = Object.hasOwn(issues, id) && issues[id][0]
+      return <button key={id} className="wf-step" onClick={() => inspect(id)}>
+        <span>{id === 'trigger' && flow.trigger.type === 'schedule' ? tr('定时执行') : blockLabel(kind)}</span>
+        <strong>{title}</strong>
+        <small className="ui-meta">{detail}</small>
+        {issue && <small className="wf-step-issue">{issue}</small>}
+        <Icon name="right"/>
+      </button>
+    })}
+  </div>
+}
+
+const stepStyles = `
+.wf-steps-actions h3 { font-size: var(--aui-text-base); font-weight: 500; }
+.wf-steps-actions button { min-height: 44px; }
+.wf-steps { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 32px; }
+.wf-steps-title { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; text-align: left; font-size: var(--aui-text-section); font-weight: 500; overflow-wrap: anywhere; }
+.wf-steps-title .icon { flex: none; color: var(--aui-nav); }
+.wf-steps-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.wf-steps-actions + .wf-steps-actions { margin-top: 20px; }
+.wf-steps-actions > :first-child { margin-right: auto; }
+.wf-step { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; width: 100%; padding: 12px 0; margin-top: 6px; color: var(--aui-ink); text-align: left; overflow-wrap: anywhere; }
+.wf-step > :not(.icon) { grid-column: 1; }
+.wf-step > span { font-size: var(--aui-text-sm); color: var(--aui-nav); }
+.wf-step > strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: var(--aui-text-base); font-weight: 500; line-height: 1.55; white-space: pre-wrap; }
+.wf-step > .icon { grid-area: 1 / 2 / 4; color: var(--aui-nav); }
+.wf-step > .ui-meta { color: var(--aui-muted); white-space: normal; }
+.wf-step-issue { font-size: var(--aui-text-xs); color: var(--aui-danger); }
+`
+
 export function WorkflowCanvas({flow, change, select, selected, add, plan, warn}: {
   flow: Flow
   change: (next: Flow) => void
@@ -278,12 +340,7 @@ export function WorkflowCanvas({flow, change, select, selected, add, plan, warn}
         <b>{flow.name || flow.id || tr('新工作流')}</b>
         {flow.mode === 'preview' && <span className="wf-preview">{tr('仅预览')}</span>}
       </button>
-      <label className="wf-switch" title={flow.trigger.type === 'schedule' ? tr('按计划自动触发') : tr('启用')}>
-        <input type="checkbox" checked={flow.enabled !== false} onChange={e => change({...flow, enabled: e.target.checked})} />
-        <span>{flow.trigger.type === 'schedule'
-          ? flow.enabled !== false ? tr('计划已启用') : tr('计划已暂停')
-          : flow.enabled !== false ? tr('已启用') : tr('已停用')}</span>
-      </label>
+      <WorkflowSwitch flow={flow} change={change}/>
     </div>
 
     <div className="wf-plane" style={{transform: `translate(${x}px,${y}px) scale(${k})`}}>
