@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {approvalOptions, approvalProvider} from '../src/sessionApproval.ts'
-import {agentLaunch} from '../src/machineBot.ts'
+import {agentLaunch, preferredBotHost} from '../src/machineBot.ts'
 import {launchArgs} from '../src/workspaceTerminal.ts'
 
 test('each Agent receives only its own native session flags before the initial prompt', () => {
@@ -50,4 +50,25 @@ test('explicit session modes replace legacy YOLO and never modify custom command
     assert.equal(approvalProvider(cmd), undefined)
     assert.equal(launch(cmd, 'auto'), undefined)
   }
+})
+
+test('preferredBotHost selects an available online peer when local server has no installed CLIs', () => {
+  const now = Date.now()
+  const hosts = [
+    {id: 'local', online: true},
+    {id: 'older', online: true, device: {bot_upgrade_required: true, metrics: {sample_ms: now, agents: {codex: {installed: true}}}}},
+    {id: 'offline', online: false, device: {metrics: {sample_ms: now, agents: {codex: {installed: true}}}}},
+    {id: 'workspace', online: true, device: {metrics: {sample_ms: now, agents: {codex: {installed: true}, agy: {installed: true}}}}},
+  ]
+  // Local has codex installed -> stays on local.
+  assert.equal(preferredBotHost(hosts, {config: {}, local_bot_clis: {codex: true}}), 'local')
+  // Local has zero CLIs (cloud hub) -> picks online usable peer, skipping older/offline.
+  assert.equal(preferredBotHost(hosts, {config: {}, local_bot_clis: {codex: false, claude: false, gemini: false, agy: false}}), 'workspace')
+  // Last-used session machine is preferred when online and usable, even if local has CLIs.
+  assert.equal(preferredBotHost(hosts, {config: {}, local_bot_clis: {codex: true}}, 'workspace'), 'workspace')
+  // Offline or upgrade-required remembered machine falls back cleanly to an available host.
+  assert.equal(preferredBotHost(hosts, {config: {}, local_bot_clis: {codex: false}}, 'offline'), 'workspace')
+  assert.equal(preferredBotHost(hosts, {config: {}, local_bot_clis: {codex: false}}, 'older'), 'workspace')
+  // Before local_bot_clis is known -> does not guess.
+  assert.equal(preferredBotHost(hosts, {config: {}}), undefined)
 })

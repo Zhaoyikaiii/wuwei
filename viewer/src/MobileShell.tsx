@@ -16,6 +16,7 @@ import {useDismissedSessions} from './shell/dismissedSessions'
 import {SessionHandoff} from './shell/SessionHandoff'
 import {SessionWorkspace} from './shell/SessionWorkspace'
 import {agentKey, type WorkflowFeed, type OpenRun} from './shell/agentFeed'
+import {readLastSessionMachine, rememberSessionMachine} from './machineBot'
 import {MobileNewSession} from './MobileNewSession'
 import {MachineList} from './Machines'
 import {AgentFiles} from './AgentFiles'
@@ -307,11 +308,17 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
   function inspect(row: InboxRow, origin?: DOMRect) {
     const key = inboxKey(row.terminal)
     if (log.events.some(e => !e.read && e.key === key)) updateLog(markInboxRead(log, e => e.key === key))
+    rememberSessionMachine(row.terminal.machine || '')
     select({row, origin})
   }
   function startSession(id: string) {
     setStatusOpen(false)
-    setLaunch(id)
+    let target = id
+    if (target === '*') {
+      const remembered = readLastSessionMachine()
+      if (remembered !== undefined && online(remembered)) target = remembered
+    }
+    setLaunch(target)
     void mcp.refresh()
   }
   function clearLongPress() {
@@ -543,6 +550,7 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
               updateLog(markInboxRead(log, item => item === e))
               if (row) {
                 setNotifNotice(undefined)
+                rememberSessionMachine(row.terminal.machine || '')
                 select({row})
               } else {
                 setNotifNotice({
@@ -730,8 +738,10 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
       space={{...projectSpace, inspect, manage: () => { setHistory(false); setTab('会话') }, launch: () => startSession(machine)}}
       follow={(_, target) => {
         const row = rows.find(r => r.terminal.address === target.id && (!r.terminal.machine || r.terminal.machine === target.machine))
-        if (row) select({row, target})
-        else { setTab('会话'); setHistory(false); setFilter('all'); setMachine('*') }
+        if (row) {
+          rememberSessionMachine(row.terminal.machine || '')
+          select({row, target})
+        } else { setTab('会话'); setHistory(false); setFilter('all'); setMachine('*') }
       }}>
       {openedTasks && <Activity mode={tab === '任务' ? 'visible' : 'hidden'}>
         {desk.workspaceReady ? <ProjectWorkspace /> : <div className="mobile-error mdeck-alert" role="status"><span>{desk.issue || tr('正在读取…')}</span>
@@ -852,6 +862,7 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
         setHistory(false)
         setFilter('all')
         setMachine(row.terminal.machine || '')
+        rememberSessionMachine(row.terminal.machine || '')
         select({row, terminal: agent ? false : undefined})
       }} />}
 

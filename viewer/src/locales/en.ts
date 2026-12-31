@@ -7,6 +7,7 @@ export const english = {
   "筛选模型…": "Filter models…",
   "筛选模型": "Filter models",
   "不支持列出模型 · 可输入模型 ID": "No model list command · enter model ID",
+  "当前机器未安装 {0}，请切换可用机器或智能体": "{0} is not installed on this machine; switch machine or agent",
   "刷新失败，已保留上次列表": "Refresh failed, keeping cached list",
   "未能读取模型列表": "Could not load models",
   "可用模型": "Available models",

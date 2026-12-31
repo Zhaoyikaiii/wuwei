@@ -61,6 +61,7 @@ async function render(url = '/') {
 }
 
 beforeEach(() => {
+  try { localStorage.removeItem('wuwei.lastSessionMachine.v1') } catch {}
   HTMLElement.prototype.hidePopover = vi.fn()
   vi.useFakeTimers()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -396,6 +397,40 @@ test('mobile requires a destination, clears machine-specific input, and can open
   expect(el('.mobile-pty .herdr-viewport')).toBeTruthy()
   expect(el('.mobile-compose')).toBeNull()
   await act(async () => { await vi.dynamicImportSettled() })
+})
+
+test('mobile new session defaults to the machine from the previous opened session when online', async () => {
+  await render()
+  await click('.mobile-row', 'Review release')
+  await click('.mobile-session .mobile-back')
+  await click('.mobile-new')
+  expect(el('.mobile-launch select').value).toBe('ykmac-mini')
+  expect(el('.mobile-launch .primary-button').disabled).toBe(false)
+})
+
+test('mobile changes tab keeps diff expanded directly when stepping to the next file', async () => {
+  execution.tools = [
+    {
+      name: 'edit_file', state: 'completed', started_ms: 2100, completed_ms: 2200,
+      summary: 'viewer/src/first.ts',
+      args: JSON.stringify({Path: '/work/project/viewer/src/first.ts', Target: 'const a = 1', Replacement: 'const a = 2'}),
+    },
+    {
+      name: 'edit_file', state: 'completed', started_ms: 2300, completed_ms: 2400,
+      summary: 'viewer/src/second.ts',
+      args: JSON.stringify({Path: '/work/project/viewer/src/second.ts', Target: 'const b = 1', Replacement: 'const b = 9'}),
+    },
+  ]
+  await render()
+  await click('.mobile-row', 'Review release')
+  await click('.mdeck-bottom-tabs button', '变更')
+  expect(el('.mdeck-diff-bar').textContent).toContain('first.ts')
+  expect(el('.mdeck-diff-bar').textContent).toContain('1 / 2')
+  expect(el('.mdeck-diff-card .sc-diff-code').textContent).toContain('const a = 2')
+  await click('.mdeck-diff-next')
+  expect(el('.mdeck-diff-bar').textContent).toContain('second.ts')
+  expect(el('.mdeck-diff-bar').textContent).toContain('2 / 2')
+  expect(el('.mdeck-diff-card .sc-diff-code').textContent).toContain('const b = 9')
 })
 
 test('mobile accepts Windows paths and never silently retargets a disconnected machine', async () => {

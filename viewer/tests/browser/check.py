@@ -1580,8 +1580,12 @@ def check_kanban_tracking_after_close(page):
 def check_agent_feedback(page):
     page.set_viewport_size({"width": 1240, "height": 780})
     page.emulate_media(color_scheme="dark", reduced_motion="reduce")
+    page.evaluate("localStorage.removeItem('wuwei.lastSessionMachine.v1')")
     page.goto("http://reader.test/index.html?activity#personal")
     page.get_by_role("button", name="Personal Bot", exact=True).click()
+    # When local has no installed CLIs, default machine auto-selects an available peer.
+    expect(page.locator(".mw-switch select")).to_have_value("devbox")
+    page.locator(".mw-switch select").select_option("local")
     problem = page.locator(".personal-problem")
     expect(problem).to_contain_text("未检测到 Codex CLI")
     expect(problem).not_to_contain_text("herdr:codex")
@@ -3455,6 +3459,7 @@ def check(page, url):
     page.mouse.wheel(0, 100)
     page.wait_for_function("document.querySelector('.card-body-scroll').scrollTop > 0")
     check_mobile_companion(page)
+    page.evaluate("localStorage.removeItem('wuwei.lastSessionMachine.v1')")
     check_kanban_assistant(page)
     check_kanban_tracking_filter(page)
     check_kanban_review(page)

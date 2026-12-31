@@ -14,7 +14,7 @@ interface Props {
   projectHref?: string
   onOpenNote?: (path: string) => void
   onOpenSplit?: () => void
-  mode: 'inline' | 'pane'
+  mode: 'inline' | 'pane' | 'single'
 }
 
 function resolveTarget(filePath: string, opts: {vaultRoot?: string; cwd?: string; canOpenNote?: boolean; zedTarget?: ZedTarget}) {
@@ -41,16 +41,28 @@ function DiffLines({file}: {file: SessionFileChange}) {
 }
 
 export function SessionChanges({changes, vaultRoot, cwd, zedTarget, projectHref, onOpenNote, onOpenSplit, mode}: Props) {
-  const [expanded, setExpanded] = useState<Record<string, boolean>>(() => (
-    mode === 'pane' && changes[0] ? {[changes[0].path]: true} : {}
-  ))
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [listOpen, setListOpen] = useState(true)
   if (!changes.length) {
-    return mode === 'pane' ? <p className="si-split-empty">{tr('暂无文件变更')}</p> : null
+    return mode === 'pane' || mode === 'single' ? <p className="si-split-empty">{tr('暂无文件变更')}</p> : null
+  }
+  if (mode === 'single') {
+    const file = changes[0]
+    const link = resolveTarget(file.path, {vaultRoot, cwd, canOpenNote: !!onOpenNote, zedTarget})
+    return <section className="si-changes" data-mode="single" aria-label={tr('变更文件')}>
+      <style href="wuwei-session-changes" precedence="default">{styles}</style>
+      {link?.kind === 'vault' && link.notePath && onOpenNote && (
+        <div className="si-changes-head">
+          <button type="button" className="si-source-link ui-meta" title={link.title}
+            onClick={() => onOpenNote(link.notePath!)}>{tr('笔记')}</button>
+        </div>
+      )}
+      <DiffLines file={file}/>
+    </section>
   }
   const totalAdded = changes.reduce((sum, f) => sum + f.added, 0)
   const totalRemoved = changes.reduce((sum, f) => sum + f.removed, 0)
-  const toggleFile = (path: string) => setExpanded(cur => ({...cur, [path]: !cur[path]}))
+  const toggleFile = (path: string, current: boolean) => setExpanded(cur => ({...cur, [path]: !current}))
 
   return <section className="si-changes" data-mode={mode} aria-label={tr('变更文件')}>
     <style href="wuwei-session-changes" precedence="default">{styles}</style>
@@ -81,13 +93,13 @@ export function SessionChanges({changes, vaultRoot, cwd, zedTarget, projectHref,
       </div>
     </header>
     {(mode === 'pane' || listOpen) && <ul className="si-changes-list">
-      {changes.map(file => {
-        const open = !!expanded[file.path]
+      {changes.map((file, index) => {
+        const open = expanded[file.path] ?? (mode === 'pane' && index === 0)
         const link = resolveTarget(file.path, {vaultRoot, cwd, canOpenNote: !!onOpenNote, zedTarget})
         return <li key={file.path} className="si-change-item">
           <div className="si-change-row">
             <button type="button" className="si-change-file" aria-expanded={open}
-              onClick={() => toggleFile(file.path)}>
+              onClick={() => toggleFile(file.path, open)}>
               <PathLabel path={file.displayPath} className="si-change-path"/>
               <span className="si-diff-delta ui-meta">
                 {file.added > 0 && <span className="si-diff-add">+{file.added}</span>}
@@ -119,6 +131,8 @@ const styles = `
 .si-changes { display:flex; flex-direction:column; gap:6px; min-width:0 }
 .si-changes[data-mode=inline] { border-inline-start:2px solid var(--ui-si-rail); padding-inline-start:14px }
 .si-changes[data-mode=pane] { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:14px 16px }
+.si-changes[data-mode=single] { flex:1; min-height:0; padding:0 }
+.si-changes[data-mode=single] .sc-diff-code { max-height:none }
 .si-changes-head { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:28px }
 .si-changes-head-actions { display:flex; align-items:center; gap:6px; flex:none }
 .si-changes-toggle,.si-changes-summary { display:flex; align-items:center; gap:8px; font-size:var(--aui-text-xs); font-weight:500; color:var(--aui-nav) }

@@ -87,6 +87,8 @@ export function ModelPopover({
 
   const split = (agents?.length ?? 0) > 1
   const activeAgent = open ? browsing : currentAgent
+  const activeEntry = agents?.find(item => normalizeAgentKey(item.id) === activeAgent)
+  const activeMissing = activeEntry?.installed === false
   const catalog = useSyncExternalStore(
     subscribeModelCatalog,
     () => getModelCatalog(activeAgent, targetMachine),
@@ -95,8 +97,8 @@ export function ModelPopover({
 
   const supportsCli = supportsModelCatalog(activeAgent)
   const rawModels = useMemo(
-    () => catalog.models?.length ? catalog.models.map(m => ({value: m.id, label: m.name || m.id})) : [],
-    [catalog.models],
+    () => !activeMissing && catalog.models?.length ? catalog.models.map(m => ({value: m.id, label: m.name || m.id})) : [],
+    [activeMissing, catalog.models],
   )
 
   const filtered = useMemo(() => {
@@ -106,20 +108,20 @@ export function ModelPopover({
   }, [rawModels, query])
 
   const groups = useMemo(() => groupModelOptions(activeAgent, filtered), [activeAgent, filtered])
-  const showDefault = !query.trim()
+  const showDefault = !activeMissing && !query.trim()
   const isSameAgent = activeAgent === currentAgent
   const activeModel = isSameAgent ? model : ''
-  const showSkeleton = supportsCli && catalog.loading && !catalog.models?.length
-  const showCustom = customOpen || !supportsCli || (!!catalog.error && !rawModels.length)
-  const commandText = catalogCommandLabel(activeAgent)
-  const countText = catalog.models?.length ? String(catalog.models.length) : ''
+  const showSkeleton = !activeMissing && supportsCli && catalog.loading && !catalog.models?.length
+  const showCustom = !activeMissing && (customOpen || !supportsCli || (!!catalog.error && !rawModels.length))
+  const commandText = activeMissing ? '' : catalogCommandLabel(activeAgent)
+  const countText = !activeMissing && catalog.models?.length ? String(catalog.models.length) : ''
 
   useEffect(() => {
-    if (!open) return
+    if (!open || activeMissing) return
     if (supportsModelCatalog(activeAgent)) {
       void loadAgentModels(activeAgent, fetchModels, false, targetMachine)
     }
-  }, [open, activeAgent, targetMachine, fetchModels])
+  }, [open, activeAgent, activeMissing, targetMachine, fetchModels])
 
   useLayoutEffect(() => {
     if (!open) return
@@ -160,13 +162,19 @@ export function ModelPopover({
   }
 
   function handleShow() {
-    const startAgent = normalizeAgentKey(agent)
+    let startAgent = normalizeAgentKey(agent)
+    const startEntry = agents?.find(item => normalizeAgentKey(item.id) === startAgent)
+    if (startEntry?.installed === false) {
+      const available = agents?.find(item => item.installed !== false)
+      if (available) startAgent = normalizeAgentKey(available.id)
+    }
+    const startMissing = agents?.find(item => normalizeAgentKey(item.id) === startAgent)?.installed === false
     setBrowsing(startAgent)
     setQuery('')
-    setDraft(model)
+    setDraft(startAgent === currentAgent ? model : '')
     setInvalid(false)
-    setCustomOpen(!supportsModelCatalog(startAgent))
-    if (supportsModelCatalog(startAgent)) {
+    setCustomOpen(!startMissing && !supportsModelCatalog(startAgent))
+    if (!startMissing && supportsModelCatalog(startAgent)) {
       void loadAgentModels(startAgent, fetchModels, false, targetMachine)
     }
   }
@@ -274,7 +282,8 @@ export function ModelPopover({
       aria-label={trigger['aria-label'] ?? label}
       onPointerEnter={event => {
         trigger.onPointerEnter?.(event)
-        if (!open && !trigger.disabled && supportsModelCatalog(currentAgent) && !getModelCatalog(currentAgent, targetMachine).models?.length) {
+        const currentMissing = agents?.find(item => normalizeAgentKey(item.id) === currentAgent)?.installed === false
+        if (!open && !trigger.disabled && !currentMissing && supportsModelCatalog(currentAgent) && !getModelCatalog(currentAgent, targetMachine).models?.length) {
           void loadAgentModels(currentAgent, fetchModels, false, targetMachine)
         }
       }}
@@ -351,7 +360,7 @@ export function ModelPopover({
         </aside>}
 
         <div className="ui-mp-pane">
-          <div className="ui-mp-top">
+          {!activeMissing && <div className="ui-mp-top">
             {supportsCli ? <>
               <div className="ui-mp-search">
                 <Icon name="search" />
@@ -383,9 +392,11 @@ export function ModelPopover({
                 <Icon name="refresh" />
               </button>
             </> : <div className="ui-mp-fallback-note">{tr('不支持列出模型 · 可输入模型 ID')}</div>}
-          </div>
+          </div>}
 
-          {catalog.error && <div className="ui-mp-alert" role="status">
+          {activeMissing ? <div className="ui-mp-alert" role="status">
+            <span>{tr('当前机器未安装 {0}，请切换可用机器或智能体', activeAgent)}</span>
+          </div> : catalog.error && <div className="ui-mp-alert" role="status">
             <span>{catalog.models?.length
               ? tr('刷新失败，已保留上次列表')
               : catalog.error !== 'empty' ? catalog.error : tr('未能读取模型列表')}</span>
@@ -484,7 +495,7 @@ export function ModelPopover({
                 : hint || tr('实际可用模型取决于智能体和账号。')}
             </span>
             <div className="ui-mp-foot-actions">
-              {supportsCli && (
+              {!activeMissing && supportsCli && (
                 <button
                   type="button"
                   className="ui-mp-link"
@@ -702,8 +713,9 @@ const css = `
   .ui-mp-shell { flex-direction: column; }
   .ui-mp-rail { width: 100%; border-inline-end: 0; padding: 8px 10px 4px; gap: 4px; }
   .ui-mp-rail-head, .ui-mp-host { display: none; }
-  .ui-mp-rail-list { flex-direction: row; overflow-x: auto; gap: 4px; }
-  .ui-mp-agent { width: auto; flex: 1 0 auto; justify-content: center; min-height: 30px; padding: 0 10px; }
+  .ui-mp-rail-list { flex-direction: row; overflow-x: auto; gap: 4px; scrollbar-width: none; }
+  .ui-mp-rail-list::-webkit-scrollbar { display: none; }
+  .ui-mp-agent { width: auto; flex: 1 0 auto; justify-content: center; gap: 4px; min-height: 30px; padding: 0 7px; font-size: var(--aui-text-xs); }
   .ui-mp-agent[aria-pressed=true]::before { display: none; }
 }
 @media (pointer: coarse) {

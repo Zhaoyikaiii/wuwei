@@ -1,4 +1,4 @@
-import {MachineContext, botHosts} from './machineBot'
+import {MachineContext, botHosts, preferredBotHost, readLastSessionMachine, rememberSessionMachine} from './machineBot'
 import {isMobileClient, ZedEnabled} from './zedLinks'
 import {inboxKey} from './inboxModel'
 import type {HerdrInboxItem} from './mygo'
@@ -78,7 +78,7 @@ import {changedNotePaths, type NoteUpdate} from './canvasDraft'
 import type {SchemaView} from './vault'
 import {useKanban} from './KanbanCard'
 import {Button, IconButton, Spinner} from './ui'
-import {hostLabel} from './shell/MachineBar'
+import {hostLabel, useMachineConfig} from './shell/MachineBar'
 import {NavSidebar} from './shell/NavSidebar'
 import {SidebarSlot, SidebarSlotContext} from './shell/SidebarSlot'
 import {CommandCenterView} from './shell/CommandCenterView'
@@ -329,6 +329,13 @@ function Workspace() {
   const personalCombo = resolveShortcut('agent.personal', keybindings)
   const activeNote = walk.active || center || ''
   const [botId, setBotId] = useState('local')
+  const botManual = useRef(false)
+  const selectBot = useCallback((id: string) => {
+    botManual.current = true
+    rememberSessionMachine(id)
+    setBotId(id)
+  }, [])
+  const botConfig = useMachineConfig(!!walk.root)
   const draftsByMachine = useMemo(() => new Map<string, ReturnType<typeof createPersonalDrafts>>(), [walk.root])
   function draftsFor(machine: string) {
     if (!draftsByMachine.has(machine)) draftsByMachine.set(machine, createPersonalDrafts())
@@ -336,7 +343,7 @@ function Workspace() {
   }
   const [personalSelection, setPersonalSelection] = useState('')
   const followTask: FollowTask = (note, agent) => {
-    setBotId(agent.machine)
+    selectBot(agent.machine)
     setPersonalSelection('')
     draftsFor(agent.machine).openBoardNote(note, '', agent)
   }
@@ -388,8 +395,13 @@ function Workspace() {
   const mcpStatus = useMCPStatus(walk.root)
   const machines = useMemo(() => {
     const hosts = botHosts(botId, mcpStatus.snapshot, agents.herdr?.machines, !!mcpStatus.error && inbox.query.isError)
-    return {host: hosts.find(h => h.id === botId)!, hosts, select: setBotId}
-  }, [botId, mcpStatus.snapshot, mcpStatus.error, agents.herdr?.machines, inbox.query.isError])
+    return {host: hosts.find(h => h.id === botId)!, hosts, select: selectBot}
+  }, [botId, selectBot, mcpStatus.snapshot, mcpStatus.error, agents.herdr?.machines, inbox.query.isError])
+  useEffect(() => {
+    if (botManual.current || botId !== 'local') return
+    const next = preferredBotHost(machines.hosts, botConfig.data, readLastSessionMachine())
+    if (next && next !== botId) setBotId(next)
+  }, [botId, machines.hosts, botConfig.data])
   const terminals = terminalActivity(agents.herdr, agents.cards)
   const visibleRef = useRef(walk.visible); visibleRef.current = walk.visible
   const canvasTerminals = useCanvasTerminals(walk.root, group.id, mobile ? null : agents.herdr, agents.herdrScope, () => visibleRef.current, () => walk.viewportCenter.current)

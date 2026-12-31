@@ -559,6 +559,12 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
             <div className="mdeck-diff-file">
               <code className="ui-meta" title={activeChange.path}>{activeChange.displayPath}</code>
               <span className="ui-meta">{safeChangeIndex + 1} / {fileChanges.length}</span>
+              {(activeChange.added > 0 || activeChange.removed > 0) && (
+                <span className="mdeck-head-diff ui-meta">
+                  {activeChange.added > 0 && <span className="mdeck-diff-add">+{activeChange.added}</span>}
+                  {activeChange.removed > 0 && <span className="mdeck-diff-del">-{activeChange.removed}</span>}
+                </span>
+              )}
             </div>
             <div className="mdeck-diff-actions">
               {buildZedHref(activeChange.path, {target: zed.target}) && <a
@@ -571,7 +577,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
                 onClick={() => setChangeIndex(i => (i + 1) % fileChanges.length)}>{tr('下个文件')}</button>}
             </div>
           </header>
-          <SessionChanges mode="pane" changes={[activeChange]} vaultRoot={root} cwd={t.cwd}
+          <SessionChanges mode="single" changes={[activeChange]} vaultRoot={root} cwd={t.cwd}
             zedTarget={zed.target} projectHref={projectZedHref} onOpenNote={openVaultNote}/>
         </section> : <p className="mdeck-empty-tab" role="status">{tr('暂无文件变更')}</p>}
       </div>

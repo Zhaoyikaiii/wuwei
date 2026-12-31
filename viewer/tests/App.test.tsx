@@ -30,6 +30,7 @@ const board = () => document.querySelector<HTMLButtonElement>(`button[aria-label
 const navButton = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('.nav-sidebar :is(.nav-item, .coord-nav-btn, .settings-launch)')).find(b => (b.ariaLabel || b.textContent)?.includes(label))!
 
 beforeEach(async () => {
+  try { localStorage.removeItem('wuwei.lastSessionMachine.v1') } catch {}
   vi.useFakeTimers()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('WUWEI_API_ORIGIN', '')

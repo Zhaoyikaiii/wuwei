@@ -57,8 +57,8 @@ export function MachineBar({title, portrait, children, actions = [], tools}: {
   </header>
 }
 
-export function useMachineConfig() {
-  return useQuery({queryKey: ['personal', 'config'], queryFn: ({signal}) => getPersonalConfig(signal), staleTime: 15000})
+export function useMachineConfig(enabled = true) {
+  return useQuery({queryKey: ['personal', 'config'], queryFn: ({signal}) => getPersonalConfig(signal), staleTime: 15000, enabled})
 }
 
 export function MachineModelDialog({close, machine}: {close: () => void; machine?: BotHost}) {

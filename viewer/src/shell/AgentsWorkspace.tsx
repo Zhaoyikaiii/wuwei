@@ -7,7 +7,7 @@ import {Icon} from '../Icon'
 import type {useHerdrInbox} from '../Inbox'
 import {inboxKey, sameCandidate, type InboxRow} from '../inboxModel'
 import {tr} from '../i18n'
-import {agentLaunch, cliNames, cliProviders, detectedCLI, modelsFor, useBotMachine} from '../machineBot'
+import {agentLaunch, cliNames, cliProviders, detectedCLI, modelsFor, rememberSessionMachine, useBotMachine} from '../machineBot'
 import {useSessionApproval} from '../useSessionApproval'
 import type {WorkflowRecord} from '../mygo'
 import {normalizeDir, recommendDirsForMachine, recordRecentDir} from '../recentDirs'
@@ -102,7 +102,7 @@ function Launcher({kind, agents, space, inbox, pick, sidebarCollapsed, onToggleS
   const agent = kind === 'agent'
   const chosenEngine = engines[host.id]
   const engine = chosenEngine ?? configured
-  const modelLabel = useModelDisplayName(engine.provider, engine.model)
+  const modelLabel = useModelDisplayName(engine.provider, engine.model, host.id === 'local' ? '' : host.id)
   const dir = dirs[host.id] || ''
   const prompt = agent ? tasks[host.id]?.trim() : ''
   const {walk} = space
@@ -157,6 +157,7 @@ function Launcher({kind, agents, space, inbox, pick, sidebarCollapsed, onToggleS
       if (session.prompt) {
         drafts(id).update({sent: [{id: 'initial', at: session.at, text: session.prompt, pending: false}]})
       }
+      rememberSessionMachine(host.id)
       if (form.current) pick(id)
     } catch (err) {
       setError(errorText(err))
@@ -269,6 +270,7 @@ function Launcher({kind, agents, space, inbox, pick, sidebarCollapsed, onToggleS
               label: id,
               installed: detectedCLI(host, config.data, id),
             }))}
+            machine={host.id === 'local' ? '' : host.id}
             machineLabel={hostLabel(host)}
             extraAction={{label: tr('机器模型'), run: () => showModels(true)}}
             trigger={{
