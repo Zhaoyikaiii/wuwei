@@ -117,3 +117,46 @@ func TestInboxForegroundCLI(t *testing.T) {
 		}
 	}
 }
+
+func TestSendInboxInputShellKeysAllowedOnlyOnUnguardedShell(t *testing.T) {
+	bin, _ := setupHerdrTestEnv(t, t.TempDir())
+	m := NewManager(Options{})
+	defer m.CloseAll()
+	current := herdrTermSnap{Address: "t1", PID: 77, CreatedMS: 80, State: "live", Program: "pwsh.exe"}
+	var sent [][]string
+	installHerdrTestResponder(m, bin, func(method string, params json.RawMessage) (any, error) {
+		switch method {
+		case "events.subscribe":
+			return map[string]any{"channel": 1, "terminals": []herdrTermSnap{current}}, nil
+		case "terminal.keys":
+			var req struct {
+				Keys []string `json:"keys"`
+			}
+			_ = json.Unmarshal(params, &req)
+			sent = append(sent, req.Keys)
+			return map[string]any{"ok": true}, nil
+		default:
+			return map[string]any{"ok": true}, nil
+		}
+	})
+	expected := HerdrInboxInput{HerdrInstance: HerdrInstance{PID: 77, CreatedMS: 80}}
+	for _, key := range []string{"tab", "up", "down", "left", "right", "ctrl+d", "ctrl+z"} {
+		if err := m.SendInboxInput(t.Context(), "t1", expected, "", []string{key}); err != nil {
+			t.Fatalf("shell key %q rejected: %v", key, err)
+		}
+	}
+	if len(sent) != 7 {
+		t.Fatalf("expected 7 shell key sends, got %d", len(sent))
+	}
+	// Agent foreground or guarded permission prompt must still reject shell-only keys.
+	current.Foreground = &herdrForeground{PID: 91, Name: "codex"}
+	if err := m.SendInboxInput(t.Context(), "t1", expected, "", []string{"tab"}); err == nil {
+		t.Fatal("expected foreground agent to reject shell-only key")
+	}
+	current.Foreground = nil
+	current.Status = json.RawMessage(`{"state":"permission","kind":"permission","msg":"allow?"}`)
+	expected.Status, expected.Kind, expected.Message = "permission", "permission", "allow?"
+	if err := m.SendInboxInput(t.Context(), "t1", expected, "", []string{"up"}); err == nil {
+		t.Fatal("expected permission prompt to reject shell-only key")
+	}
+}

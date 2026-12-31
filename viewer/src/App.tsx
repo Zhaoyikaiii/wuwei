@@ -80,6 +80,7 @@ import {useKanban} from './KanbanCard'
 import {Button, IconButton, Spinner} from './ui'
 import {hostLabel} from './shell/MachineBar'
 import {NavSidebar} from './shell/NavSidebar'
+import {SidebarSlot, SidebarSlotContext} from './shell/SidebarSlot'
 import {CommandCenterView} from './shell/CommandCenterView'
 import {AgentsWorkspace} from './shell/AgentsWorkspace'
 import {AgentList} from './shell/AgentList'
@@ -154,7 +155,7 @@ function Workspace() {
   const [schemaExplainPath, setSchemaExplainPath] = useState<string | undefined>()
 
   const {
-    mode, setMode, navCollapsed, toggleNavCollapsed, opsRailOpen, setOpsRailOpen,
+    mode, setMode, navCollapsed, setNavCollapsed, toggleNavCollapsed, opsRailOpen, setOpsRailOpen,
     canvasExplorer, setCanvasExplorer, canvasDrawer, setCanvasDrawer,
     closeDrawer, theme, setTheme, palette, graph, labels, grid, minimap, setCanvasOption,
     leaderKey, keybindings, noteFind, openNoteFind, stepNoteFind, closeNoteFind, dispatchNoteMotion,
@@ -184,6 +185,8 @@ function Workspace() {
   }, [])
   useEffect(() => clearPendingSeq, [clearPendingSeq])
   const [motion, setMotion] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [wideDesktop, setWideDesktop] = useState(() => !matchMedia('(max-width: 959px)').matches)
+  const [sidebarHost, setSidebarHost] = useState<HTMLDivElement | null>(null)
   const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
   const isDark = theme === 'dark' || (theme === 'system' && systemDark)
   const filterInput = useRef<HTMLInputElement>(null)
@@ -227,6 +230,11 @@ function Workspace() {
     const mq = matchMedia('(prefers-reduced-motion: reduce)'), updateMotion = () => setMotion(!mq.matches)
     mq.addEventListener('change', updateMotion)
     return () => mq.removeEventListener('change', updateMotion)
+  }, [])
+  useEffect(() => {
+    const mq = matchMedia('(max-width: 959px)'), updateWide = () => setWideDesktop(!mq.matches)
+    mq.addEventListener('change', updateWide)
+    return () => mq.removeEventListener('change', updateWide)
   }, [])
   useEffect(() => () => { statusReq.current?.abort(); actionReq.current?.abort(); switching.current?.abort() }, [])
 
@@ -1405,8 +1413,15 @@ function Workspace() {
   const botView = (drawer = false) => (
     <CommandCenterView
       assistant={tools => makeAssistant(drawer, tools)}
-      opsOpen={!drawer && opsRailOpen}
-      onToggleOps={() => setOpsRailOpen(!opsRailOpen)}
+      opsOpen={!drawer && opsRailOpen && !compactNav}
+      onToggleOps={() => {
+        if (opsRailOpen && !compactNav) {
+          setOpsRailOpen(false)
+        } else {
+          if (navCollapsed) setNavCollapsed(false)
+          setOpsRailOpen(true)
+        }
+      }}
       close={drawer ? closeAssistant : undefined}
       inbox={inbox}
       onOpenSession={openInboxSession}
@@ -1473,6 +1488,12 @@ function Workspace() {
           refreshLayout={portable.refresh}
           projectSpace={projectSpace} feed={feed} openRun={openRun}
           openBot={() => { switchView(); setMode('command') }}
+          onOpenMode={next => { switchView(); setMode(next) }}
+          onOpenSearch={() => { switchView(); search() }}
+          onToggleTheme={() => setTheme(isDark ? 'light' : 'dark')}
+          isDark={isDark}
+          noteCount={data.nodes.length}
+          machineLabel={hostLabel(machines.host)}
           agents={agents}
           inbox={inbox}
           mcp={mcpStatus}
@@ -1484,9 +1505,20 @@ function Workspace() {
     )
   }
 
+  const workbenchSidebar = !!desk.root && !narrow && wideDesktop && !compactNav && (
+    mode === 'workspace' ||
+    mode === 'canvas' ||
+    mode === 'workflows' ||
+    mode === 'projects' ||
+    mode === 'knowledge' ||
+    mode === 'settings' ||
+    (mode === 'command' && opsRailOpen)
+  )
+
   return (
     <Desk value={desk}><MachineContext value={machines}><ZedEnabled value={!narrow && !isMobileClient()}>
-      <ProjectHub defaultBoard space={projectSpace} active={mode === 'projects'} inbox={inbox} navigate={() => setMode('projects')}
+      <SidebarSlotContext value={workbenchSidebar ? sidebarHost : null}>
+      <ProjectHub defaultBoard collapsed={compactNav} space={projectSpace} active={mode === 'projects'} inbox={inbox} navigate={() => setMode('projects')}
         openNote={openSourceNote} follow={(note,agent) => {followTask(note,agent); setMode('command')}}>
       {mode !== 'canvas' && inboxView}
       {closing && <div className="vault-transition" role="status"><span>{tr('正在保存并结束当前工作区…')}</span></div>}
@@ -1494,6 +1526,10 @@ function Workspace() {
       <div className="app" data-mode={mode} data-welcome={welcome} data-collapsed={!!desk.root && compactNav} inert={closing}>
         <NavSidebar
           phone={narrow}
+          workbench={workbenchSidebar}
+          onSlotHost={setSidebarHost}
+          noteCount={data.nodes.length}
+          machineLabel={hostLabel(machines.host)}
           workspace={groupLabel(group)} feed={feed} workflowError={!!workflowSnapshot.loadError}
           mode={mode}
           onSelectMode={(next: WorkspaceMode) => {
@@ -1648,6 +1684,57 @@ function Workspace() {
                 onDragOverCapture={replies.onDrag}
                 onDropCapture={replies.onDrag}
               >
+                {workbenchSidebar && !!sidebarHost && <SidebarSlot active>
+                  <aside className="canvas-sidebar context-pane" aria-label={tr('画布导航')}>
+                    <div className="canvas-sb-group">
+                      <label className="canvas-sb-picker">
+                        <span>{groupLabel(group)}</span>
+                        <Icon name="down" />
+                        <select aria-label={tr('所有工作组')} value={group.id} onChange={e => walk.selectGroup(e.target.value)}>
+                          {walk.groups.map(g => <option key={g.id} value={g.id}>{groupLabel(g)}</option>)}
+                        </select>
+                      </label>
+                      <Button onClick={() => setMode('workspace')}>{tr('标签视图')}</Button>
+                    </div>
+                    <div className="canvas-sb-head">
+                      <h3><span>{tr('画布卡片')}</span><em className="ui-meta">{walk.items.length + canvasTerminals.items.length}</em></h3>
+                      <IconButton size="sm" label={tr('添加笔记')} icon={<Icon name="plus" />} onClick={() => search()} />
+                    </div>
+                    <div className="canvas-sb-list">
+                      {!walk.items.length && !canvasTerminals.items.length && <p className="canvas-sb-empty">{tr('这个工作组还没有打开的卡片')}</p>}
+                      {walk.items.map(card => {
+                        const title = cards.get(card.path)?.title || card.path.split('/').at(-1)!
+                        const active = card.path === walk.active
+                        return <div key={card.path} className="canvas-sb-row" data-current={active}>
+                          <button type="button" className="canvas-sb-open" title={card.path} aria-current={active || undefined}
+                            onClick={() => walk.locate(card.path)}>
+                            <span>{title}</span>
+                            <small className="ui-meta">{card.path.toLowerCase().endsWith('.pdf') ? 'PDF' : tr('笔记')}</small>
+                          </button>
+                          <IconButton className="row-actions" size="sm" label={tr('关闭 {0}', title)} icon={<Icon name="close" />}
+                            onClick={() => walk.close(card.path)} />
+                        </div>
+                      })}
+                      {canvasTerminals.items.map(term => (
+                        <div key={term.id} className="canvas-sb-row" data-current={false}>
+                          <button type="button" className="canvas-sb-open" title={term.title || tr('终端')}
+                            onClick={() => canvasTerminals.activate(term.id)}>
+                            <span>{term.title || tr('终端')}</span>
+                            <small className="ui-meta">{tr('会话')}</small>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="canvas-sb-foot">
+                      <Button onClick={() => {
+                        try {
+                          quickSnapshot(walk, canvasTerminals, group)
+                          desk.setIssue(tr('已保存工作区快照 · {0}', groupLabel(group)))
+                        } catch (e) { desk.setIssue(tr('快照保存失败 · {0}', errorText(e))) }
+                      }}>{tr('保存快照')}</Button>
+                    </div>
+                  </aside>
+                </SidebarSlot>}
                 <div className="workspace-body">
                   <div className="canvas-split">
                     {canvasExplorer && (
@@ -1981,6 +2068,7 @@ function Workspace() {
         )}
       </div>
       </ProjectHub>
+      </SidebarSlotContext>
     </ZedEnabled></MachineContext></Desk>
   )
 }

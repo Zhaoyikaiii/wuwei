@@ -14,7 +14,9 @@ import type {MCPStatusController} from './useMCPStatus'
 import {useSessionDrafts} from './WorkspaceDrafts'
 import {agentLaunch, cliNames, cliProviders, detectedCLI, modelsFor, sessionEngine} from './machineBot'
 import {useSessionApproval} from './useSessionApproval'
-import {MachineModelDialog, useMachineConfig} from './shell/MachineBar'
+import {hostLabel, MachineModelDialog, useMachineConfig} from './shell/MachineBar'
+import {Icon} from './Icon'
+import {ModelPopover, useModelDisplayName, useWarmAgentModels} from './ModelPopover'
 
 type Props = {
   initial: string; group: string; agents: AgentController; mcp: MCPStatusController
@@ -31,7 +33,10 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
   const [editing, setEditing] = useState(false)
   const config = useMachineConfig()
   const [provider, setProvider] = useState<Engine['provider']>()
-  const engine = sessionEngine(modelsFor(config.data?.config, machine || 'local').agent, provider)
+  const [modelOverride, setModelOverride] = useState<string>()
+  const baseEngine = sessionEngine(modelsFor(config.data?.config, machine || 'local').agent, provider)
+  const engine: Engine = modelOverride === undefined ? baseEngine : {...baseEngine, model: modelOverride}
+  const modelDisplay = useModelDisplayName(engine.provider, engine.model)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [created, setCreated] = useState<HerdrTerminal>()
@@ -42,6 +47,7 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
   const clients = mcp.snapshot?.clients.filter(terminalHost) || []
   const target = machine ? clients.find(m => m.name === machine) : server
   const host = {id: machine || 'local', online: !!target, device: target}
+  useWarmAgentModels(!!target)
   const approval = useSessionApproval({provider: agent ? engine.provider : undefined, machine: target,
     scope: [machine, root, groupId], disabled: !target || busy || !!created})
   const cwd = directory.trim()
@@ -112,7 +118,7 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
       <fieldset disabled={busy || !!created}>
         <label>{tr('目标机器')}
           <select value={machine} onChange={event => {
-            setMachine(event.target.value); setProvider(undefined); setDirectory(''); setSuggest(false); setCommand(''); setError('')
+            setMachine(event.target.value); setProvider(undefined); setModelOverride(undefined); setDirectory(''); setSuggest(false); setCommand(''); setError('')
           }}>
             <option value="*" disabled>{tr('选择在线机器')}</option>
             {server && <option value="">{tr('服务端 · {0}', server.name)}</option>}
@@ -121,19 +127,39 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
           </select>
         </label>
         <div className="mobile-kind" role="group" aria-label={tr('新建会话')}>
-          <button type="button" aria-pressed={!agent} onClick={() => {setAgent(false); setProvider(undefined); setCommand('')}}>{tr('终端')}</button>
+          <button type="button" aria-pressed={!agent} onClick={() => {setAgent(false); setProvider(undefined); setModelOverride(undefined); setCommand('')}}>{tr('终端')}</button>
           <button type="button" aria-pressed={agent} onClick={() => {setAgent(true); setCommand('')}}>Agent</button>
           {target && <button type="button" onClick={() => setEditing(true)}>{tr('机器模型')}</button>}
         </div>
         {agent && <div className="mobile-launch-options">
-          <label>Agent
-            <select aria-label={tr('选择 Agent')} value={engine.provider} disabled={!target}
-              onChange={e => setProvider(e.target.value as Engine['provider'])}>
-              {cliProviders.map(id => <option key={id} value={id}>
-                {cliNames[id]}{detectedCLI(host, config.data, id) === false ? ' · ' + tr('未检测到') : ''}
-              </option>)}
-            </select>
-          </label>
+          <div className="mobile-launch-field">
+            <span>Agent</span>
+            <ModelPopover
+              label={tr('选择 Agent 与模型')}
+              agent={engine.provider}
+              model={engine.model}
+              agents={cliProviders.map(id => ({
+                id,
+                label: id,
+                installed: detectedCLI(host, config.data, id),
+              }))}
+              machineLabel={hostLabel(host)}
+              extraAction={target ? {label: tr('机器模型'), run: () => setEditing(true)} : undefined}
+              trigger={{
+                className: 'agent-model-button',
+                'aria-label': tr('选择 Agent'),
+                disabled: !target,
+                children: <>
+                  <span>{cliNames[engine.provider]}{modelDisplay ? ' · ' + modelDisplay : ''}</span>
+                  <Icon name="down" />
+                </>,
+              }}
+              onSelect={(nextProvider, nextModel) => {
+                setProvider(nextProvider as Engine['provider'])
+                setModelOverride(nextModel)
+              }}
+            />
+          </div>
           {approval.picker}
         </div>}
         <label>{tr('工作目录（可选）')}

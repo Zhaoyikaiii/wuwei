@@ -1,5 +1,6 @@
 import {useId, useMemo, useRef, useState, type ReactNode} from 'react'
 import {NotePreview} from './NotePreview'
+import {SidebarSlot, useSidebarHost} from './SidebarSlot'
 import {Button, EmptyState, IconButton, PathLabel, TextField, TreeView, type TreeNode} from '../ui'
 import {Icon} from '../Icon'
 import {getLocale, tr} from '../i18n.ts'
@@ -160,14 +161,34 @@ export function KnowledgeWorkspace({
     setQuery('')
     requestAnimationFrame(() => list.current?.closest('.know-sidebar')?.querySelector('input')?.focus())
   }
+  const sidebarHost = useSidebarHost()
+  const docked = !collapsed && !!sidebarHost
+  const topFolders = treeItems[0]?.children ?? []
+  const treePanel = <div id={browserId} className="know-tree" data-expanded={browse || docked}>
+    {vaultHeading}
+    <div className="know-folders">
+      <h2>{tr('文件夹')}</h2>
+      <TreeView items={treeItems} guides={false} defaultExpanded={['/']} selected={folder || '/'}
+        onSelect={id => {
+          reset()
+          selectFolder(id === '/' ? '' : id)
+          if (tab !== 'explorer') setTab('explorer')
+          if (browseButton.current?.offsetWidth) closeBrowser()
+        }} aria-label={tr('知识库文件夹')}/>
+    </div>
+    {views}
+    <Button className="know-schema" aria-current={tab === 'schema' ? 'page' : undefined}
+      onClick={() => setTab(tab === 'schema' ? 'explorer' : 'schema')}>{tr('Schema 结构')}</Button>
+  </div>
   return <section className="stage" aria-label={tr('知识库与结构')}>
+    {docked && <SidebarSlot active>{treePanel}</SidebarSlot>}
     {tab === 'schema' ? <SchemaOverview
       explainPath={explainPath}
       close={() => setTab('explorer')}
       filterEntity={nextKind => {clear(); setKind(nextKind); setTab('explorer')}}
       filterFolder={nextFolder => {clear(); selectFolder(nextFolder); setTab('explorer')}}
       runView={onEditView}
-    /> : <div className="knowledge-workspace" data-collapsed={collapsed} data-reading={reading && !!current} data-empty={!current}>
+    /> : <div className="knowledge-workspace" data-collapsed={collapsed} data-docked={docked} data-reading={reading && !!current} data-empty={!current}>
       <aside className="know-sidebar" aria-label={tr('笔记列表')} onKeyDown={event => {
         if (event.key === 'Escape' && browse && !event.defaultPrevented && !event.nativeEvent.isComposing) {
           event.stopPropagation()
@@ -195,20 +216,19 @@ export function KnowledgeWorkspace({
             onClick={() => setBrowse(!browse)}>{tr('目录与视图')}<Icon name={browse ? 'up' : 'down'}/></Button>
           <Button onClick={() => setTab('schema')}>{tr('Schema 结构')}</Button>
         </div>
-        <div id={browserId} className="know-tree" data-expanded={browse}>
-          {vaultHeading}
-          <div className="know-folders">
-            <h2>{tr('文件夹')}</h2>
-            <TreeView items={treeItems} guides={false} defaultExpanded={['/']} selected={folder || '/'}
-              onSelect={id => {
-                reset()
-                selectFolder(id === '/' ? '' : id)
-                if (browseButton.current?.offsetWidth) closeBrowser()
-              }} aria-label={tr('知识库文件夹')}/>
-          </div>
-          {views}
-          <Button className="know-schema" onClick={() => setTab('schema')}>{tr('Schema 结构')}</Button>
-        </div>
+        {topFolders.length > 0 && <div className="know-folders-bar" role="group" aria-label={tr('文件夹')}>
+          <button type="button" className="know-folder-btn" aria-pressed={!folder && !kind}
+            onClick={() => { reset(); selectFolder(''); setKind('') }}>
+            <span>{tr('全部')}</span><em className="ui-meta">{data.nodes.length}</em>
+          </button>
+          {topFolders.map(child => (
+            <button key={child.id} type="button" className="know-folder-btn" aria-pressed={folder === child.id}
+              onClick={() => { reset(); selectFolder(folder === child.id ? '' : child.id) }}>
+              <span>{child.label}/</span>{child.meta != null && <em className="ui-meta">{child.meta}</em>}
+            </button>
+          ))}
+        </div>}
+        {!docked && treePanel}
         <div className="know-filter">
           {folder ? <PathLabel path={folder}/> : <span>{kind ? nodeTypeLabel(kind) : tr('全部笔记')}</span>}
           <code className="ui-meta" role="status" aria-label={tr('{0} 篇笔记', filteredNotes.length)}>{filteredNotes.length}</code>
@@ -258,7 +278,9 @@ export function KnowledgeWorkspace({
           {index >= 0 && filteredNotes.length > 1 && <div className="know-step">
             <IconButton label={tr('上一篇笔记')} aria-disabled={index === 0} onClick={() => step(index-1)} icon={<Icon name="left"/>}/>
             <IconButton label={tr('下一篇笔记')} aria-disabled={index === filteredNotes.length-1} onClick={() => step(index+1)} icon={<Icon name="right"/>}/>
+            <code className="know-step-count ui-meta">{index + 1} / {filteredNotes.length}</code>
           </div>}
+          <Button className="know-local-btn" onClick={() => onFocusLocal(current)}>{tr('局部关系')}</Button>
           <Button variant="accent" onClick={() => onOpenNote(current)}>{tr('打开笔记')}</Button>
         </div>
         <NotePreview key={current} path={current} open={read} showPath={false}/>

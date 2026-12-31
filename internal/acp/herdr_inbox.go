@@ -200,8 +200,15 @@ func (m *Manager) SendInboxInput(ctx context.Context, address string, expected H
 	if text != "" || state != expected.Status {
 		return errInboxChanged
 	}
-	if len(keys) == 1 && (keys[0] == "enter" || keys[0] == "esc" || keys[0] == "ctrl+c" || keys[0] == "alt+m") {
-		return c.sendKeys(ctx, address, keys)
+	if len(keys) == 1 {
+		switch keys[0] {
+		case "enter", "esc", "ctrl+c", "alt+m":
+			return c.sendKeys(ctx, address, keys)
+		case "tab", "up", "down", "left", "right", "space", "backspace", "ctrl+d", "ctrl+z":
+			if !guarded(state) && state != "auth" && state != "needs_login" && inboxAgentProgram(current) == "" {
+				return c.sendKeys(ctx, address, keys)
+			}
+		}
 	}
 	if len(keys) == 2 && (keys[0] == "y" || keys[0] == "n") && keys[1] == "enter" && samePrompt &&
 		kind != "auth" && guarded(state) {
@@ -230,7 +237,7 @@ func (m *Manager) WatchInboxTerminal(ctx context.Context, address string, id Her
 		st.Close()
 		return nil, errInboxChanged
 	}
-	w := &herdrObserver{ctx: ctx, frames: make(chan HerdrFrame, 16)}
+	w := &herdrObserver{ctx: ctx, frames: make(chan HerdrFrame, herdrObserverBuffer)}
 	go func() {
 		defer close(w.frames)
 		w.relay(st, nil)

@@ -11,6 +11,7 @@ import {isPdf, pdfTitle} from '../pdf'
 import {useProjects} from '../ProjectControls'
 import {Button, IconButton} from '../ui'
 import {SessionInspector} from './SessionInspector'
+import {SidebarSlot, useSidebarHost} from './SidebarSlot'
 import {WorkspaceStart} from './WorkspaceStart'
 import {sessionBadge} from './agentFeed'
 
@@ -87,48 +88,59 @@ export function TabWorkspace({board, groups, vaultHeading, views, collapsed, row
       next?.focus()
     })
   }
+  const sidebarHost = useSidebarHost()
+  const docked = !collapsed && !!sidebarHost
   const marks = {target: markTarget?.group === group.id ? markTarget : undefined, open: walk.open,
     select: setMarkTarget, done: () => setMarkTarget(undefined), ask: agents?.askAboutMarks, shareNote: agents?.shareNote}
   return <section ref={pane} className="tab-workspace" aria-label={tr('工作区')}>
     <style>{styles}</style>
-    <div className="tw-layout" data-collapsed={collapsed}>
-      <aside className="tw-context" aria-label={tr('工作区导航')}>
-        {vaultHeading}
-        <div className="workspace-heading tw-heading">
-          {groups}
-          <Button className="tw-canvas" onClick={onCanvas}>{tr('无限画布')}</Button>
-        </div>
-        {hasTabs ? <div className="tw-tabs">
-          <h2>{tr('标签页')}</h2>
-          <div className="tw-strip" ref={strip} role="tablist" aria-label={tr('工作区标签页')}>
-            {tabs.map((name, i) => {
-              const item = items[i], row = sessions[i - items.length]
-              const active = i === selected
-              return <div key={item ? item.path : sessionTab(row)} className="tw-tab" data-current={active}>
-                <button role="tab" type="button" aria-selected={active} tabIndex={active ? 0 : -1}
-                  id={id + '-tab-' + i} aria-controls={item || active ? id + '-panel-' + i : undefined} title={item?.path || name}
-                  onClick={() => select(i)} onAuxClick={e => { if (item && e.button === 1) close(i) }}
-                  onKeyDown={e => {
-                    if (e.key === 'Delete' && item) { e.preventDefault(); close(i); return }
-                    const next = {ArrowLeft: i - 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowDown: i + 1,
-                      Home: 0, End: tabs.length - 1}[e.key]
-                    if (next == null) return
-                    e.preventDefault()
-                    const index = (next + tabs.length) % tabs.length
-                    select(index)
-                    document.getElementById(id + '-tab-' + index)?.focus()
-                  }}>
-                  {row && <small>{tr('会话')}</small>}<span>{name}</span>
-                  {row && <small>{stale ? tr('已断开') : sessionBadge(row).label}</small>}
-                </button>
-                {item && <IconButton className="row-actions" size="sm" icon={<Icon name="close" />}
-                  label={tr('关闭 {0}', name)} onClick={() => close(i)}/>}
-              </div>
-            })}
+    <div className="tw-layout" data-collapsed={collapsed} data-docked={docked}>
+      <SidebarSlot active={docked}>
+        <aside className="tw-context" aria-label={tr('工作区导航')}>
+          {vaultHeading}
+          <div className="workspace-heading tw-heading">
+            {groups}
+            <Button className="tw-canvas" onClick={onCanvas}>{tr('无限画布')}</Button>
           </div>
-          <IconButton label={tr('打开笔记')} icon={<Icon name="plus" />} onClick={() => search()}/>
-        </div> : views}
-      </aside>
+          {hasTabs ? <div className="tw-tabs">
+            <h2><span>{tr('标签页')}</span><em className="ui-meta">{tabs.length}</em></h2>
+            <div className="tw-strip" ref={strip} role="tablist" aria-label={tr('工作区标签页')}>
+              {tabs.map((name, i) => {
+                const item = items[i], row = sessions[i - items.length]
+                const active = i === selected
+                const folder = item?.path.includes('/') ? item.path.slice(0, item.path.lastIndexOf('/')) : ''
+                const badge = row ? sessionBadge(row) : undefined
+                return <div key={item ? item.path : sessionTab(row)} className="tw-tab" data-current={active}>
+                  <button role="tab" type="button" aria-selected={active} tabIndex={active ? 0 : -1}
+                    id={id + '-tab-' + i} aria-controls={item || active ? id + '-panel-' + i : undefined} title={item?.path || name}
+                    onClick={() => select(i)} onAuxClick={e => { if (item && e.button === 1) close(i) }}
+                    onKeyDown={e => {
+                      if (e.key === 'Delete' && item) { e.preventDefault(); close(i); return }
+                      const next = {ArrowLeft: i - 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowDown: i + 1,
+                        Home: 0, End: tabs.length - 1}[e.key]
+                      if (next == null) return
+                      e.preventDefault()
+                      const index = (next + tabs.length) % tabs.length
+                      select(index)
+                      document.getElementById(id + '-tab-' + index)?.focus()
+                    }}>
+                    {row && badge?.live && !stale && <i className="agent-running" aria-hidden="true" />}
+                    <span className="tw-tab-copy">
+                      <span className="tw-tab-title">{name}</span>
+                      {folder && <small className="tw-tab-sub ui-meta">{folder}</small>}
+                      {row && <small className="tw-tab-sub">{tr('会话')} · {stale ? tr('已断开') : badge?.label}</small>}
+                    </span>
+                  </button>
+                  {item && <IconButton className="row-actions" size="sm" icon={<Icon name="close" />}
+                    label={tr('关闭 {0}', name)} onClick={() => close(i)}/>}
+                </div>
+              })}
+            </div>
+            <IconButton label={tr('打开笔记')} icon={<Icon name="plus" />} onClick={() => search()}/>
+          </div> : null}
+          {views}
+        </aside>
+      </SidebarSlot>
       {!hasTabs ? <WorkspaceStart board={board} onLibrary={onLibrary} onProjects={onProjects}/> :
         <div className="tw-body" key={group.id}>
           <ExcerptProvider board={board}>
@@ -183,7 +195,9 @@ const styles = `
 .tw-tab[data-current=true] { color: var(--aui-ink); font-weight: 500; background: var(--aui-selected); }
 .tw-tab [role=tab] { padding-inline: 8px; height: 32px; font-size: var(--aui-text-sm); color: inherit; border-radius: var(--aui-radius); }
 .tw-tab [role=tab]:hover { background: transparent; }
-.tw-tab [role=tab] span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tw-tab-copy { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.tw-tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tw-tab-sub { display: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--aui-muted); font-size: var(--aui-text-xs); line-height: 1.3; }
 .tw-tab small { flex: none; color: var(--aui-muted); font-size: var(--aui-text-xs); }
 .tw-body { position: relative; overflow: hidden; }
 .tw-body .tw-reader { flex: 1; position: relative; min-width: 0; min-height: 0; border-radius: 0; box-shadow: none; }
@@ -233,12 +247,15 @@ const styles = `
     flex: 0 1 auto;
   }
   .tw-heading .group-heading, .tw-tabs h2 {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 6px;
     padding-inline: 10px;
     color: var(--aui-muted);
-    font-size: var(--aui-text-sm);
+    font-size: var(--aui-text-xs);
     font-weight: 500;
   }
+  .tw-tabs h2 em { font-style: normal; color: var(--aui-muted); }
   .tw-heading .group-add-btn { grid-column: 3; grid-row: 1; }
   .tw-heading .workspace-history-button { grid-column: 2; grid-row: 1; }
   .tw-heading .group-tabs, .tw-strip {
@@ -259,11 +276,18 @@ const styles = `
   }
   .tw-heading .group-tab, .tw-tab {
     max-width: 100%;
-    height: 36px;
+    min-height: 36px;
+    height: auto;
     color: var(--aui-nav);
   }
-  .tw-heading .group-tab[data-current=true] { background: var(--aui-selected); color: var(--aui-ink); box-shadow: none; }
-  .tw-heading .group-select, .tw-tab [role=tab] { width: 100%; height: 36px; padding-inline: 10px; }
+  .tw-heading .group-tab[data-current=true], .tw-tab[data-current=true] {
+    background: var(--ui-al-selected);
+    color: var(--aui-ink);
+    box-shadow: var(--ui-al-ring);
+  }
+  .tw-heading .group-select { width: 100%; height: 36px; padding-inline: 10px; }
+  .tw-tab [role=tab] { width: 100%; min-height: 38px; height: auto; padding: 6px 10px; align-items: center; }
+  .tw-tab-sub { display: block; }
   .tw-heading .group-count { display: block; margin-left: auto; font-variant-numeric: tabular-nums; }
   .tw-heading .group-notes.popover {
     width: 320px;
@@ -271,7 +295,14 @@ const styles = `
     left: calc(100% + 8px);
     max-height: min(440px, 100dvh - 130px);
   }
-  .tw-heading .tw-canvas { margin-top: var(--aui-row-gap); min-height: 36px; padding-inline: 10px; justify-content: flex-start; }
+  .tw-heading .tw-canvas {
+    margin-top: var(--aui-row-gap);
+    min-height: 32px;
+    padding-inline: 10px;
+    justify-content: flex-start;
+    background: var(--aui-control);
+    color: var(--aui-ink);
+  }
   .tw-tabs > .ui-icbc { width: 26px; grid-column: 3; grid-row: 1; }
   .tw-tab { padding-inline: 0 4px; }
   .tw-tab [role=tab] { text-align: left; }
@@ -280,13 +311,16 @@ const styles = `
   .tw-heading, .tw-tabs { padding-inline: 10px; }
 }
 @container tab-workspace (width < 540px) {
-  .tw-heading { gap: 4px; }
+  .tw-heading { gap: 4px; min-height: 40px; padding: 4px 12px 2px; }
+  .tw-tabs { padding: 2px 12px 6px; }
+  .tw-tab { background: transparent; }
+  .tw-tab[data-current=true] { background: var(--aui-control); }
   .tw-heading .group-tabs { min-width: 0; flex: 1; max-width: none; background: transparent; padding: 0; }
   .tw-heading .group-tab:not([data-current=true]) { display: none; }
   .tw-heading .group-tab[data-current=true] { max-width: 100%; background: transparent; box-shadow: none; }
-  .tw-heading .group-select { padding-inline: 4px; font-size: var(--aui-text-base); }
+  .tw-heading .group-select { padding-inline: 4px; font-size: var(--aui-text-base); font-weight: 500; }
   .tw-heading .group-jump[data-overflow=false] { display: grid; }
-  .tw-heading .tw-canvas { flex: none; padding-inline: 6px; }
+  .tw-heading .tw-canvas { flex: none; padding-inline: 8px; min-height: 30px; background: var(--aui-control); }
   .tw-heading .group-bar { display: grid; grid-template-columns: minmax(0, auto) auto 1fr auto auto; gap: 2px; }
   .tw-heading .group-jump { grid-column: 2; grid-row: 1; }
   .tw-heading .group-add-btn { grid-column: 4; grid-row: 1; }

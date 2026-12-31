@@ -293,6 +293,8 @@ func TestPersonalExecutionToolIdentity(t *testing.T) {
 		{"agy", "", []string{"agy", "--resume=" + executionSID, "-r", other}, "", false},
 		{"agy", "agy:id:" + other, []string{"agy", "--resume", executionSID}, "", false},
 		{"agy", "codex:id:" + executionSID, nil, "", false},
+		{"agy", "codex:id:" + executionSID, []string{"/usr/bin/zsh"}, "", true},
+		{"agy", "agy:id:../unsafe", []string{"/usr/bin/zsh"}, "", false},
 		{"agy", "agy:id:../unsafe", nil, "", false},
 		{"codex", "", []string{"codex", "resume", executionSID}, executionSID, true},
 		{"claude", "claude-code:id:" + executionSID, nil, executionSID, true},

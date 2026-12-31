@@ -60,10 +60,15 @@ func newAgent(d *Desktop) *Agent {
 			_ = herdrEvents.Emit(w, true)
 		}
 	}
+	var cacheDir string
+	if dir, err := os.UserCacheDir(); err == nil && dir != "" {
+		cacheDir = filepath.Join(dir, "wuwei")
+	}
 	a.manager = acp.NewManager(acp.Options{
-		Workspace: wuwei.WorkspaceAccess(d.library),
-		Hub:       wuwei.HostdHub(d.library, notify),
-		HerdrOnly: true,
+		Workspace:     wuwei.WorkspaceAccess(d.library),
+		Hub:           wuwei.HostdHub(d.library, notify),
+		HerdrOnly:     true,
+		ModelCacheDir: cacheDir,
 		MCPTarget: func() (string, string, string, error) {
 			exe, err := os.Executable()
 			if err != nil {
@@ -91,9 +96,11 @@ func newAgent(d *Desktop) *Agent {
 		},
 		OnHerdrChange: func() {
 			wuwei.NotifyWorkspaceTerminals(d.library)
+			a.manager.WarmupModels()
 			notify()
 		},
 	})
+	a.manager.WarmupModels()
 	return a
 }
 
@@ -103,6 +110,9 @@ func (a *Agent) Usage(ctx context.Context) acp.AgentUsageSnapshot {
 }
 func (a *Agent) HerdrModels(ctx context.Context, provider string) ([]acp.ModelChoice, error) {
 	return a.manager.HerdrModels(ctx, provider)
+}
+func (a *Agent) RefreshHerdrModels(ctx context.Context, provider string) ([]acp.ModelChoice, error) {
+	return a.manager.RefreshHerdrModels(ctx, provider)
 }
 func (a *Agent) Proxy() acp.ProxyInfo { return a.manager.Proxy() }
 func (a *Agent) Config() acp.Config   { return acp.CleanConfig(a.desktop.Preferences().ACP) }

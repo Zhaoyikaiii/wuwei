@@ -2,10 +2,10 @@ import {tr} from './i18n.ts'
 import {useEffect, useRef, useState, type ReactNode} from 'react'
 import {useNearCanvas} from './useNearCanvas'
 import type {Terminal} from '@xterm/xterm'
-import type {HerdrWatchRequest} from './mygo'
+import type {HerdrInboxItem, HerdrWatchRequest} from './mygo'
 import terminalCss from '@xterm/xterm/css/xterm.css' with {type: 'text'}
 import {terminalRetryDelay} from './workspaceTerminal'
-import {agentApi, copyText, errorText, type HerdrTerminal} from './api'
+import {agentApi, copyText, errorText, inboxSnapshot, type HerdrTerminal} from './api'
 import {eventToStroke, expandSequence, formatCombo, resolveShortcut, stepSequence} from './commands'
 import {useView} from './store'
 import {terminalLabels} from './agentLabels'
@@ -176,9 +176,10 @@ function panelSize(t: Terminal, grid: HTMLElement, box: HTMLElement) {
 type ScreenSource = {id: string; generation: number; inbox?: never} |
   {inbox: Parameters<typeof agentApi.watchInboxShell>[0]; id?: never; generation?: never}
 
-export function HerdrScreen({id, generation, inbox, live, save, reconnect, rebuild, autoFocus = true, draft, dismissDraft, onSubmit}: ScreenSource & {
+export function HerdrScreen({id, generation, inbox, live, save, reconnect, rebuild, autoFocus = true, draft, dismissDraft, onSubmit, onSwitchSync}: ScreenSource & {
   reconnect?: () => void; rebuild?: ReactNode
   onSubmit?: () => void
+  onSwitchSync?: () => void
   draft?: string; dismissDraft?: () => void
   live?: HerdrTerminal; save?: (text: string) => void; autoFocus?: boolean
 }) {
@@ -316,12 +317,17 @@ export function HerdrScreen({id, generation, inbox, live, save, reconnect, rebui
         theme: terminalTheme(grid),
       })
       t = term
+      const mobileModal = grid.closest<HTMLElement>('.modal.mobile-session')
       const syncTerminalSize = () => {
         if (signal.aborted || !measurable()) return
+        // Keep remote PTY rows stable while a phone soft keyboard is open so
+        // PowerShell/TUIs do not collapse and other Herdr viewers stay intact.
+        if (mobileModal?.dataset.keyboard === 'true') return
         const {cols, rows} = panelSize(term, grid, box)
         if (cols === term.cols && rows === term.rows) return
         term.resize(cols, rows)
         setSize(cols + ' × ' + rows)
+        view.current?.layout(false)
         send({action: 'resize', cols, rows})
       }
       const applyFontSize = (nextSize: number) => {
@@ -502,6 +508,10 @@ export function HerdrScreen({id, generation, inbox, live, save, reconnect, rebui
       term.onBinary((s) => write(Uint8Array.from(s, (c) => c.charCodeAt(0))))
       if (inbox && term.textarea) {
         term.textarea.setAttribute('aria-label', tr('终端'))
+        term.textarea.setAttribute('autocorrect', 'off')
+        term.textarea.setAttribute('autocapitalize', 'off')
+        term.textarea.setAttribute('autocomplete', 'off')
+        term.textarea.setAttribute('spellcheck', 'false')
         term.textarea.style.fontSize = '16px'
         // Software keyboards can edit without a keydown. Let xterm handle
         // regular keys, composition, paste and the remote echo.
@@ -513,6 +523,31 @@ export function HerdrScreen({id, generation, inbox, live, save, reconnect, rebui
         }, {signal})
         term.onData(() => scroll.follow(true))
       }
+      const syncKeyboardInset = () => {
+        if (!mobileModal || signal.aborted) return
+        if (mobileModal.dataset.keyboard !== 'true') {
+          scroll.setBottomInset(0)
+          return
+        }
+        // Keep the active prompt/command elevated in the upper half of the
+        // terminal viewport so the software keyboard and IME bar never cover it.
+        const inset = Math.round(Math.min(180, Math.max(72, box.clientHeight * 0.42)))
+        scroll.setBottomInset(inset)
+      }
+      if (mobileModal) {
+        const kbObserver = new MutationObserver(() => {
+          syncKeyboardInset()
+          if (mobileModal.dataset.keyboard === 'true') scroll.follow(true)
+          else syncTerminalSize()
+        })
+        kbObserver.observe(mobileModal, {attributes: true, attributeFilter: ['data-keyboard']})
+        signal.addEventListener('abort', () => kbObserver.disconnect(), {once: true})
+        term.textarea?.addEventListener('focus', () => {
+          syncKeyboardInset()
+          scroll.follow(true)
+        }, {signal})
+        syncKeyboardInset()
+      }
       if (autoFocusRef.current && measurable()) term.focus()
 
       let visible = measurable()
@@ -520,16 +555,22 @@ export function HerdrScreen({id, generation, inbox, live, save, reconnect, rebui
         clearTimeout(timer)
         visible = measurable()
         if (!visible) return
+        syncKeyboardInset()
         scroll.layout(false)
         timer = window.setTimeout(syncTerminalSize, 90)
       })
       observer.observe(box); observer.observe(grid)
-      if (visible) scroll.layout(false)
+      if (visible) { syncKeyboardInset(); scroll.layout(false) }
 
       while (!signal.aborted) {
         frame = await request({action: 'read'})
         if (signal.aborted) return
         if (frame.ended) throw new Error(tr('终端已断开'))
+        if (frame.cols && frame.rows && (frame.cols !== term.cols || frame.rows !== term.rows)) {
+          term.resize(frame.cols, frame.rows)
+          setSize(frame.cols + ' × ' + frame.rows)
+          if (visible) scroll.layout(false)
+        }
         if (!frame.data) continue
         const bytes = Uint8Array.from(atob(frame.data), (c) => c.charCodeAt(0))
         await new Promise<void>((resolve) => term.write(bytes, resolve))
@@ -658,7 +699,7 @@ export function HerdrScreen({id, generation, inbox, live, save, reconnect, rebui
         {issue ? <><span role="alert" title={issue}>{issue}</span><button onClick={() => { attempts.current = 0; if (reconnect) reconnect(); else setRetry((n) => n + 1) }}>{tr('重新连接')}</button>{rebuild}</>
           : selection ? <><span>{tr('已选中 {0} 字', selection.length)}</span><button onClick={() => void copyText(selection)}>{tr('复制')}</button>{save && <button onClick={() => save(selection)}>{tr('存为笔记')}</button>}</>
           : inbox ? !size || !terminal.current ? <span role="status">{tr('正在连接终端…')}</span> :
-            <MobileKeys terminal={terminal.current} />
+            <MobileKeys terminal={terminal.current} onSwitchSync={onSwitchSync} />
           : <>
             <span>{size ? activity + ' · ' + size : tr('正在连接终端…')}</span>
             <button type="button" title={tr('终端字号（Ctrl++ / Ctrl+- 调整，点击或 Ctrl+0 还原）')}
@@ -681,14 +722,294 @@ export function HerdrScreen({id, generation, inbox, live, save, reconnect, rebui
   )
 }
 
-function MobileKeys({terminal}: {terminal: Terminal}) {
+function MobileKeys({terminal, onSwitchSync}: {terminal: Terminal; onSwitchSync?: () => void}) {
   const keys = [['Esc', '\x1b'], ['Tab', '\t'], ['Ctrl+C', '\x03'],
     ['←', 'D', tr('向左键')], ['↑', 'A', tr('向上键')],
     ['↓', 'B', tr('向下键')], ['→', 'C', tr('向右键')]]
-  return keys.map(([label, data, name]) => <button type="button" key={label} aria-label={name}
-    onPointerDown={e => e.preventDefault()} onClick={() => {
-      const arrow = terminal.modes.applicationCursorKeysMode ? '\x1bO' : '\x1b['
-      terminal.input(name ? arrow + data : data)
-      terminal.focus()
-    }}>{label}</button>)
+  return <>
+    {keys.map(([label, data, name]) => <button type="button" key={label} aria-label={name}
+      onPointerDown={e => e.preventDefault()} onClick={() => {
+        const arrow = terminal.modes.applicationCursorKeysMode ? '\x1bO' : '\x1b['
+        terminal.input(name ? arrow + data : data)
+        terminal.focus()
+      }}>{label}</button>)}
+    {onSwitchSync && <button type="button" className="mpty-mode" aria-label={tr('切回同步模式')} title={tr('切回同步模式')}
+      onPointerDown={e => e.preventDefault()} onClick={onSwitchSync}>{tr('同步')}</button>}
+  </>
+}
+
+const syncedKeys: readonly [label: string, key: string, aria?: string][] = [
+  ['Esc', 'esc'],
+  ['Tab', 'tab'],
+  ['Ctrl+C', 'ctrl+c'],
+  ['Ctrl+D', 'ctrl+d'],
+  ['↑', 'up', '向上键'],
+  ['↓', 'down', '向下键'],
+  ['←', 'left', '向左键'],
+  ['→', 'right', '向右键'],
+]
+
+// Observe the live Herdr screen without changing its PTY dimensions, so Herdr
+// and mobile always render the exact same layout. Commands and keys go through
+// checked inbox delivery with a native mobile input bar above the keyboard.
+export function ObservedHerdrScreen({session, snapshot, draft, dismissDraft, onSubmit, onSwitchDirect}: {
+  session: HerdrInboxItem
+  snapshot: NonNullable<ReturnType<typeof inboxSnapshot>>
+  draft?: string
+  dismissDraft?: () => void
+  onSubmit?: () => void
+  onSwitchDirect?: () => void
+}) {
+  const host = useRef<HTMLDivElement>(null), viewport = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const view = useRef<ReturnType<typeof terminalScroll> | null>(null)
+  const terminal = useRef<Terminal | null>(null)
+  const submitRef = useRef(onSubmit); submitRef.current = onSubmit
+  const snapshotRef = useRef(snapshot); snapshotRef.current = snapshot
+  const [fit, setFit] = useState(true)
+  const fitRef = useRef(fit); fitRef.current = fit
+  const [size, setSize] = useState('')
+  const [issue, setIssue] = useState('')
+  const [sendError, setSendError] = useState('')
+  const [retry, setRetry] = useState(0)
+  const [following, setFollowing] = useState(true), [pending, setPending] = useState(false)
+  const [cmd, setCmd] = useState('')
+  const [sending, setSending] = useState(false)
+  const historyRef = useRef<string[]>([])
+  const historyIdxRef = useRef(-1)
+  const attempts = useRef(0)
+  const checkJobRef = useRef<number | undefined>(undefined)
+
+  useEffect(() => () => window.clearTimeout(checkJobRef.current), [])
+
+  useEffect(() => {
+    fitRef.current = fit
+    view.current?.layout(fit)
+  }, [fit])
+
+  useEffect(() => {
+    const grid = host.current!, box = viewport.current!
+    let disposed = false
+    let closeStream: (() => void) | undefined
+    let observer: ResizeObserver | undefined
+    let reconnect: number | undefined
+    let stable: number | undefined
+    let term: Terminal | undefined
+    let writeQueue = Promise.resolve()
+    let paused = false, unread = false
+    setIssue(''); setSize(''); setFollowing(true); setPending(false)
+    box.scrollTo(0, 0)
+
+    const onDisconnect = (message: string) => {
+      if (disposed) return
+      window.clearTimeout(stable)
+      const delay = terminalRetryDelay(message, attempts.current)
+      if (delay && session.terminal.state !== 'finished') {
+        attempts.current++
+        setIssue(tr('{0} 秒后重连 · {1}', delay, message))
+        reconnect = window.setTimeout(() => {
+          if (!disposed) setRetry(n => n + 1)
+        }, delay * 1000)
+      } else {
+        setIssue(message)
+      }
+    }
+
+    const start = async () => {
+      const {Terminal} = await import('@xterm/xterm')
+      if (disposed) return
+      const t = new Terminal({
+        disableStdin: true, scrollback: 3000, scrollOnUserInput: false, cursorInactiveStyle: 'none',
+        fontSize: 13, lineHeight: 1.25, fontWeight: '400', fontWeightBold: '600', customGlyphs: true,
+        fontFamily: TERMINAL_FONT_FAMILY,
+        theme: terminalTheme(grid),
+      })
+      term = t
+      for (const code of [8, 52]) t.parser.registerOscHandler(code, () => true)
+      terminal.current = t
+      if (session.terminal.cols && session.terminal.rows) {
+        t.resize(session.terminal.cols, session.terminal.rows)
+        setSize(session.terminal.cols + ' × ' + session.terminal.rows)
+      }
+      let opened = false
+      const mount = () => {
+        if (disposed || opened || box.clientWidth < 40 || box.clientHeight < 40) return
+        opened = true
+        t.open(terminalHost(grid))
+        grid.dataset.mounted = 'true'
+        view.current = terminalScroll(t, box, grid, false, follow => {
+          paused = !follow
+          setFollowing(follow)
+          if (follow) { unread = false; setPending(false) }
+        })
+        view.current.layout(fitRef.current)
+        void document.fonts?.load('13px "Symbols Nerd Font Mono"', '\uE0A0').then(() => {
+          if (!disposed && t.rows > 0) t.refresh(0, t.rows - 1)
+        }).catch(() => {})
+      }
+      const layout = () => {
+        if (disposed || box.clientWidth < 40 || box.clientHeight < 40) return
+        if (!opened) mount()
+        else view.current?.layout(fitRef.current)
+      }
+      mount()
+      observer = new ResizeObserver(layout)
+      observer.observe(box); observer.observe(grid)
+
+      stable = window.setTimeout(() => { attempts.current = 0 }, 30_000)
+      closeStream = agentApi.watchInboxTerminal(session, frame => {
+        if (disposed) return
+        setIssue('')
+        if (frame.cols && frame.rows) {
+          if (frame.cols !== t.cols || frame.rows !== t.rows) t.resize(frame.cols, frame.rows)
+          setSize(frame.cols + ' × ' + frame.rows)
+          layout()
+        }
+        if (frame.data) {
+          const bytes = Uint8Array.from(atob(frame.data), c => c.charCodeAt(0))
+          writeQueue = writeQueue.then(() => new Promise<void>(resolve => {
+            if (disposed) { resolve(); return }
+            t.write(bytes, () => {
+              if (!disposed) {
+                view.current?.update()
+                if (paused && !unread) { unread = true; setPending(true) }
+              }
+              resolve()
+            })
+          }))
+        }
+      }, () => onDisconnect(tr('终端已断开')))
+    }
+
+    void start().catch(err => onDisconnect(errorText(err)))
+
+    return () => {
+      disposed = true
+      window.clearTimeout(reconnect)
+      window.clearTimeout(stable)
+      closeStream?.()
+      observer?.disconnect()
+      view.current?.dispose(); view.current = null
+      term?.dispose(); terminal.current = null
+      delete grid.dataset.mounted
+      grid.shadowRoot?.replaceChildren()
+    }
+  }, [session.terminal.address, session.terminal.pid, session.created_ms, retry])
+
+  function scheduleRefresh() {
+    window.clearTimeout(checkJobRef.current)
+    checkJobRef.current = window.setTimeout(() => submitRef.current?.(), 600)
+  }
+
+  async function sendKey(key: string) {
+    if (sending) return
+    setSendError('')
+    setSending(true)
+    try {
+      await agentApi.sendInboxInput(snapshotRef.current, {keys: [key]})
+      view.current?.follow(true)
+      if (key === 'enter' || key === 'ctrl+c' || key === 'ctrl+d') scheduleRefresh()
+    } catch (err) {
+      setSendError(errorText(err))
+    } finally {
+      setSending(false)
+    }
+  }
+
+  async function submitCommand(text = cmd) {
+    if (sending) return
+    const trimmed = text.trim()
+    setSendError('')
+    setSending(true)
+    if (trimmed) {
+      setCmd('')
+      historyRef.current = [trimmed, ...historyRef.current.filter(item => item !== trimmed)].slice(0, 30)
+      historyIdxRef.current = -1
+    }
+    try {
+      if (trimmed) await agentApi.sendInboxInput(snapshotRef.current, {text: trimmed})
+      else await agentApi.sendInboxInput(snapshotRef.current, {keys: ['enter']})
+      view.current?.follow(true)
+      scheduleRefresh()
+    } catch (err) {
+      if (trimmed) setCmd(text)
+      setSendError(errorText(err))
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <div className="herdr-screen mpty-observed" data-fit={fit}>
+      <div className="herdr-viewport" ref={viewport} role="region" aria-label={tr('终端')}>
+        <div className="herdr-size"><div className="herdr-grid" ref={host} /></div>
+      </div>
+      {draft && <div className="terminal-preview">
+        <p>{draft}</p>
+        <div className="herdr-info">
+          <span>{tr('不会自动回车')}</span>
+          <button type="button" onClick={dismissDraft}>{tr('取消')}</button>
+          <button type="button" onClick={() => {
+            setCmd(draft)
+            dismissDraft?.()
+            inputRef.current?.focus()
+          }}>{tr('填入终端')}</button>
+        </div>
+      </div>}
+      <div className="mpty-dock">
+        {(issue || sendError) && <div className="mpty-alert" role="alert">
+          <span>{sendError || issue}</span>
+          {issue && <button type="button" onClick={() => { attempts.current = 0; setRetry(n => n + 1) }}>{tr('重新连接')}</button>}
+        </div>}
+        <div className="mpty-keys" role="toolbar" aria-label={tr('快捷按键')}>
+          {syncedKeys.map(([label, key, aria]) => <button type="button" key={key}
+            aria-label={aria ? tr(aria as '向上键') : label}
+            disabled={sending}
+            onPointerDown={e => e.preventDefault()}
+            onClick={() => void sendKey(key)}>{label}</button>)}
+          <button type="button" className="mpty-mode" aria-pressed={!fit}
+            title={size ? tr('终端尺寸 {0}', size) : undefined}
+            onPointerDown={e => e.preventDefault()}
+            onClick={() => setFit(v => !v)}>{tr(fit ? '原宽' : '适配')}</button>
+          {!following && <button type="button" className="mpty-mode" data-pending={pending || undefined}
+            aria-label={tr('回到最新')}
+            onPointerDown={e => e.preventDefault()}
+            onClick={() => view.current?.follow(true)}>↓</button>}
+          {onSwitchDirect && <button type="button" className="mpty-mode" aria-label={tr('直输模式')}
+            title={tr('切换为直接键盘输入（用于 vim 等全屏程序）')}
+            onPointerDown={e => e.preventDefault()}
+            onClick={onSwitchDirect}>{tr('直输')}</button>}
+        </div>
+        <form className="mpty-cmd" onSubmit={e => {
+          e.preventDefault()
+          void submitCommand()
+        }}>
+          <input ref={inputRef} type="text" className="mpty-input" value={cmd}
+            enterKeyHint="send" autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false}
+            aria-label={tr('输入命令')} placeholder={tr('输入命令…')}
+            onFocus={() => view.current?.follow(true)}
+            onChange={e => { setCmd(e.target.value); historyIdxRef.current = -1; if (sendError) setSendError('') }}
+            onKeyDown={e => {
+              if (e.key === 'ArrowUp' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+                const list = historyRef.current
+                if (!list.length) return
+                e.preventDefault()
+                const next = Math.min(list.length - 1, historyIdxRef.current + 1)
+                historyIdxRef.current = next
+                setCmd(list[next])
+              } else if (e.key === 'ArrowDown' && historyIdxRef.current >= 0) {
+                e.preventDefault()
+                const next = historyIdxRef.current - 1
+                historyIdxRef.current = next
+                setCmd(next >= 0 ? historyRef.current[next] : '')
+              }
+            }} />
+          <button type="submit" className="mpty-send" disabled={sending}
+            aria-label={cmd.trim() ? tr('发送') : tr('回车')}>
+            {cmd.trim() ? tr('发送') : '↵'}
+          </button>
+        </form>
+      </div>
+    </div>
+  )
 }

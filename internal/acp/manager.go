@@ -34,6 +34,7 @@ type Options struct {
 	Hub           *WSHub
 	Workspace     WorkspaceAccess
 	HerdrOnly     bool
+	ModelCacheDir string
 	MCPTarget     func() (command, vaultRoot, modelDir string, err error)
 	MCPInfo       func() *MCPInfo
 	Config        func() Config
@@ -59,6 +60,11 @@ type Manager struct {
 	herdrConn        *herdrRPC
 	herdrBin         string
 	herdrWatchCancel context.CancelFunc
+	modelsMu         sync.Mutex
+	modelCache       map[string]cachedModelCatalog
+	modelFlights     map[string]*modelFlight
+	modelDiskLoaded  bool
+	modelWarmupAt    time.Time
 }
 
 type cardSession struct {
@@ -157,7 +163,9 @@ func (m *Manager) Providers() []ProviderInfo {
 			resolveProvider(ProviderCodex, "Codex", cfg.Providers[ProviderCodex], pathEnv))
 	}
 	if hcBin, ok := findHerdr(pathEnv); ok {
-		out = append(out, herdrProviders(hcBin, cfg, pathEnv)...)
+		providers := herdrProviders(hcBin, cfg, pathEnv)
+		m.attachCachedModels(providers)
+		out = append(out, providers...)
 	}
 	return out
 }

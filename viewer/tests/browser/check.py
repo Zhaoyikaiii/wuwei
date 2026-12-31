@@ -15,9 +15,13 @@ def check_mobile_approvals(page):
     launch = page.locator(".mobile-launch")
     launch.locator("fieldset > label select").select_option("devbox")
     launch.get_by_role("button", name="Agent", exact=True).tap()
-    agent = launch.get_by_role("combobox", name="选择 Agent")
+    agent = launch.get_by_role("button", name="选择 Agent")
     approval = launch.get_by_role("combobox", name="本次审批")
-    agent.select_option("agy")
+    agent.tap()
+    bubble = page.get_by_role("dialog", name="选择 Agent 与模型")
+    expect(bubble).to_be_visible()
+    bubble.get_by_role("button", name=re.compile(r"^agy\b")).tap()
+    bubble.get_by_role("option", name=re.compile("默认模型")).tap()
     approval.select_option("auto")
     expect(approval).to_have_value("auto")
     for width, theme in [(320, "dark"), (411, "light")]:
@@ -26,7 +30,10 @@ def check_mobile_approvals(page):
         assert launch.evaluate("""root => [root, ...root.querySelectorAll('.mobile-scroll,.mobile-launch-options')]
             .every(el => el.scrollWidth <= el.clientWidth)""")
         assert approval.bounding_box()["height"] >= 40
-    agent.select_option("gemini")
+    agent.tap()
+    expect(bubble).to_be_visible()
+    bubble.get_by_role("button", name=re.compile(r"^gemini\b")).tap()
+    bubble.get_by_role("option", name=re.compile("默认模型")).tap()
     expect(approval).to_have_value("default")
     expect(approval.locator("option[value=auto]")).to_have_count(0)
     launch.get_by_role("button", name="终端", exact=True).tap()
@@ -56,8 +63,10 @@ def check_mobile_approval_details(page):
     terminal.focus()
     expect(terminal).to_be_focused()
     expect(terminal).to_be_in_viewport()
-    tabs = panel.locator(".mdeck-bottom-tabs button")
-    tabs.filter(has_text="待处理").tap()
+    tabs = panel.locator(".mdeck-bottom-tabs")
+    assert tabs.evaluate("""e => e.scrollWidth <= e.clientWidth &&
+        [...e.querySelectorAll('button')].every(b => b.offsetHeight >= 44 && b.offsetWidth >= 44 && !!b.querySelector('svg.icon') && !!b.getAttribute('aria-label'))""")
+    tabs.get_by_role("button", name="待处理").tap()
     expect(panel.locator(".mdeck-approval-allow")).to_be_disabled()
     expect(panel.locator(".mdeck-approval-note")).to_contain_text("没有收到这次审批的内容")
     prompt = "允许检查发布记录吗？" + "release/" * 35 + "最后一项"
@@ -68,7 +77,7 @@ def check_mobile_approval_details(page):
     panel.locator('.mobile-header [aria-label="刷新"]').tap()
     expect(panel.locator(".mdeck-approval-code")).to_have_text(prompt)
     expect(panel.locator(".mdeck-approval-allow")).to_be_enabled()
-    tabs.filter(has_text="对话").tap()
+    tabs.get_by_role("button", name="对话").tap()
     for width, theme in [(320, "dark"), (390, "light")]:
         page.emulate_media(color_scheme=theme)
         page.set_viewport_size({"width": width, "height": 568})
@@ -80,7 +89,7 @@ def check_mobile_approval_details(page):
         expect(panel.locator(".mdeck-approval-code")).to_have_text(prompt)
         panel.locator(".mdeck-approval-allow").scroll_into_view_if_needed()
         expect(panel.locator(".mdeck-approval-allow")).to_be_in_viewport()
-        tabs.filter(has_text="对话").tap()
+        tabs.get_by_role("button", name="对话").tap()
     page.evaluate("""() => {
         const execution = kanban.executions['devbox/t6c']
         execution.approval_requests = [{at:1250, kind:'permission', turn:2,
@@ -93,7 +102,7 @@ def check_mobile_approval_details(page):
         ]
     }""")
     panel.locator('.mobile-header [aria-label="刷新"]').tap()
-    tabs.filter(has_text="待处理").tap()
+    tabs.get_by_role("button", name="待处理").tap()
     expect(panel.locator('.mdeck-approval-input')).to_contain_text("git diff --stat")
     requests = panel.locator('.mah-row')
     expect(requests).to_have_count(1)
@@ -126,7 +135,7 @@ def check_phone_workspace(page):
         expect(nav).to_be_in_viewport()
         assert nav.bounding_box()["y"] >= height-68
         assert nav.evaluate("""e => e.scrollWidth <= e.clientWidth &&
-            [...e.querySelectorAll(':scope > button')].every(b => b.offsetHeight >= 44 && b.offsetWidth >= 44)""")
+            [...e.querySelectorAll(':scope > button')].every(b => b.offsetHeight >= 44 && b.offsetWidth >= 44 && !!b.querySelector('svg.icon') && !!b.getAttribute('aria-label'))""")
         assert page.locator(".wf-head").evaluate("e => e.scrollWidth <= e.clientWidth")
     steps.locator(".wf-steps-title").tap()
     expect(page.locator(".wf-list")).to_be_visible()
@@ -229,13 +238,13 @@ def check_session_pause(page, permission=False):
     expect(pause).not_to_be_attached()
     if permission:
         expect(panel.locator(".mdeck-key-allow")).to_be_enabled()
-        panel.locator(".mdeck-bottom-tabs button").filter(has_text="待处理").tap()
+        panel.locator(".mdeck-bottom-tabs").get_by_role("button", name="待处理").tap()
         expect(panel.locator(".mdeck-approval-card .session-turn button")).to_be_enabled()
         assert panel.locator(".mdeck-approval-card").evaluate("el => el.scrollWidth <= el.clientWidth")
         pause.tap()
         expect(dialog).to_contain_text("不发送批准或拒绝")
         dialog.get_by_role("button", name="取消", exact=True).tap()
-        panel.locator(".mdeck-bottom-tabs button").filter(has_text="对话").tap()
+        panel.locator(".mdeck-bottom-tabs").get_by_role("button", name="对话").tap()
         expect(draft).to_have_value("保留草稿")
     panel.locator('.mobile-compose [aria-haspopup="menu"]').tap()
     panel.get_by_role("menuitem", name="暂停", exact=True).tap()
@@ -269,7 +278,7 @@ def check_session_pause(page, permission=False):
         }]
     }""")
     panel.locator('.mobile-header [aria-label="刷新"]').tap()
-    panel.locator(".mdeck-bottom-tabs button").filter(has_text="变更").tap()
+    panel.locator(".mdeck-bottom-tabs").get_by_role("button", name="变更").tap()
     expect(panel.locator(".mdeck-diff-file")).to_contain_text("src/check.ts")
     expect(panel.locator(".sc-diff-code")).to_contain_text("new")
     expect(panel.locator('a[href^="zed:"]')).to_have_count(0)
@@ -286,12 +295,38 @@ def check_touch_terminal(page):
     page.evaluate(r"""() => {
         const id = 'devbox/t3z', machine = 'devbox', pid = 42, created_ms = 1000
         agentFlow.sessions.push({current_vault:true, created_ms, machine_state:'connected',
-            terminal:{title:'cd work', address:id, machine, pid, state:'live', program:'zsh'}})
+            terminal:{title:'cd work', address:id, machine, pid, state:'live', program:'zsh', cols:66, rows:43}})
         kanban.executions[id] = {agent:{id, machine, state:'live', provider:'zsh', herdr:true}, pid, created_ms,
             events:[{kind:'lifecycle', state:'created', at:created_ms}], observed_ms:Date.now()}
-        const fetch = window.fetch, watches = new Map()
-        window.tty = {input:'', opened:[], closed:[], sizes:[]}
+        const fetch = window.fetch, watches = new Map(), BaseES = window.EventSource
+        window.tty = {input:'', opened:[], closed:[], sizes:[], sent:[], observed:0, observedClosed:0}
+        let activeObserver = null
+        window.EventSource = class extends BaseES {
+            constructor(url) {
+                super(url)
+                if (url.split('?')[0].endsWith('/api/agent/herdr/watch')) {
+                    tty.observed++
+                    activeObserver = this
+                    queueMicrotask(() => {
+                        this.onmessage?.({data: JSON.stringify({cols:66, rows:43})})
+                        this.onmessage?.({data: JSON.stringify({data: btoa('~ % cd work\r\nwork % ')})})
+                    })
+                }
+            }
+            close() {
+                if (activeObserver === this) { tty.observedClosed++; activeObserver = null }
+                super.close?.()
+            }
+        }
         window.fetch = async (url, init) => {
+            if (url === '/api/agent/herdr/keys') {
+                const req = JSON.parse(init.body)
+                tty.sent.push(req)
+                if (activeObserver && req.text) {
+                    activeObserver.onmessage?.({data: JSON.stringify({data: btoa(req.text + '\r\n/Users/demo/work\r\nwork % ')})})
+                }
+                return Response.json({ok:true})
+            }
             if (url !== '/api/agent/herdr/shell') return fetch(url, init)
             const req = JSON.parse(init.body), key = req.watch_id
             if (req.terminal !== id || req.instance.pid !== pid || req.instance.created_ms !== created_ms)
@@ -330,6 +365,18 @@ def check_touch_terminal(page):
     rows = screen.locator(".xterm-rows")
     expect(rows).to_contain_text("work %")
     expect(detail.locator(".mobile-message,.ap-face,.mobile-compose,.mobile-switch")).to_have_count(0)
+    # Default synced observer mode: sends command & keys without resizing remote PTY.
+    cmd_input = detail.locator(".mpty-input")
+    cmd_input.fill("pwd")
+    cmd_input.press("Enter")
+    expect(rows).to_contain_text("/Users/demo/work")
+    for key in ["Tab", "向上键", "Ctrl+C", "Esc"]:
+        detail.locator(".mpty-keys").get_by_role("button", name=key, exact=True).tap()
+    page.wait_for_function("tty.sent.length === 5 && tty.opened.length === 0")
+    assert detail.evaluate("e => e.scrollWidth <= e.clientWidth")
+    # Switch to Direct PTY mode for raw interactive input (e.g., vim / TUIs).
+    detail.locator(".mpty-keys").get_by_role("button", name="直输模式").tap()
+    expect(rows).to_contain_text("work %")
     screen.tap()
     expect(screen.locator(".xterm-helper-textarea")).to_be_focused()
     page.keyboard.type("pwd")
@@ -349,7 +396,13 @@ def check_touch_terminal(page):
     }""")
     page.wait_for_function(r"new TextDecoder().decode(Uint8Array.from(tty.input, c => c.charCodeAt(0))).endsWith('中文\x7f\r')")
     assert detail.evaluate("e => e.scrollWidth <= e.clientWidth")
+    # Opening the soft keyboard freezes remote PTY dimensions so PowerShell/TUIs do not collapse.
     page.set_viewport_size({"width":320, "height":380})
+    expect(detail).to_have_attribute("data-keyboard", "true")
+    page.wait_for_timeout(180)
+    assert page.evaluate("tty.sizes.length === 1")
+    # Dismissing the keyboard reconciles remote PTY rows to the current viewport.
+    screen.locator(".xterm-helper-textarea").evaluate("el => el.blur()")
     page.wait_for_function("tty.sizes.at(-1)[1] < tty.sizes[0][1]")
     assert page.evaluate("tty.sizes.every(([cols]) => cols === tty.sizes[0][0])")
     page.evaluate("kanban.executions['devbox/t3z'].agent.provider = 'codex'")
@@ -361,7 +414,7 @@ def check_touch_terminal(page):
     page.evaluate("kanban.executions['devbox/t3z'].agent.provider = 'zsh'")
     expect(rows).to_contain_text("work %")
     expect(detail.locator(".mobile-compose,.terminal-preview")).to_have_count(0)
-    assert page.evaluate("tty.opened.length === 2 && !requests.includes('/api/agent/herdr/keys')")
+    assert page.evaluate("tty.opened.length === 2")
 
 
 def check_touch_images(page):
@@ -546,8 +599,16 @@ def check_mobile_companion(page):
     expect(shell.locator(".mobile-compose textarea")).to_have_value("核对签名")
     assert not page.evaluate("kanban.attached.length")
     shell.locator(".mobile-back").click()
+    assert shell.locator(".mobile-tabs").evaluate("""e => e.scrollWidth <= e.clientWidth &&
+        [...e.querySelectorAll(':scope > button')].every(b => b.offsetHeight >= 44 && b.offsetWidth >= 44 && !!b.querySelector('svg.icon') && !!b.getAttribute('aria-label'))""")
     for tab in ["通知", "任务", "笔记"]:
-        shell.locator(".mobile-switch" if tab == "通知" else ".mobile-tabs").get_by_text(tab).click()
+        if tab == "通知":
+            shell.locator(".mobile-switch").get_by_text(tab).click()
+        elif tab == "笔记":
+            shell.locator(".mobile-tabs").get_by_role("button", name="更多").click()
+            shell.locator(".mobile-tabs").get_by_role("menuitem", name="笔记").click()
+        else:
+            shell.locator(".mobile-tabs").get_by_role("button", name=tab).click()
         if tab == "任务":
             expect(shell.locator(".project-row")).to_have_count(6)
             expect(shell.locator(".project-hub header select")).not_to_be_focused()
@@ -1088,7 +1149,7 @@ def check_projects(page):
     hub = page.get_by_role("region", name="项目总览")
     def button(title):
         if title in ("任务清单", "批量分派", "拆解目标", "项目复盘", "任务提醒"):
-            return hub.get_by_role("radio", name=title, exact=True).or_(hub.locator(".project-index").get_by_role("button", name=title, exact=True))
+            return hub.get_by_role("radio", name=title, exact=True).or_(page.locator(".project-index").get_by_role("button", name=title, exact=True))
         return hub.get_by_role("button", name=title, exact=True)
     row = lambda title: hub.locator(".project-row").filter(has=page.locator(".project-name", has_text=title))
     def failed_refresh():
@@ -2068,11 +2129,11 @@ def check_shell(page):
     mono(page.locator(".bot-engine"))
     mono(page.locator(".nav-connection"))
     expect(page.locator(".nav-connection")).to_have_accessible_name("main · 1 MCP")
-    expect(page.locator(".nav-sidebar")).to_have_css("width", "68px")
+    expect(page.locator(".nav-sidebar")).to_have_css("width", "296px")
     rail_toggle = page.get_by_role("button", name="机器和会话")
     if rail_toggle.get_attribute("aria-expanded") == "false":
         rail_toggle.click()
-    expect(page.locator(".bot-rail .agent-running")).to_have_count(1)
+    expect(page.locator(".nav-workbench .bot-rail .agent-running")).to_have_count(1)
     expect(page.locator(".personal-user").first).to_have_css("padding", "10px 16px")
     expect(page.locator(".personal-user").first).to_have_css("border-radius", "12px")
     chip = page.locator(".personal-composer .personal-context")
@@ -2087,7 +2148,11 @@ def check_shell(page):
     page.keyboard.press("Escape")
     expect(more).to_be_focused()
 
-    expect(page.locator(".nav-sidebar .nav-toggle")).not_to_be_attached()
+    expect(page.locator(".nav-sidebar .nav-toggle")).to_be_visible()
+    page.locator(".nav-sidebar .nav-toggle").click()
+    expect(page.locator(".nav-sidebar")).to_have_css("width", "68px")
+    page.locator(".nav-sidebar .nav-toggle").click()
+    expect(page.locator(".nav-sidebar")).to_have_css("width", "296px")
     navigate("Agent 会话")
     coord = page.locator(".nav-coordinator")
     expect(coord).to_be_visible()
@@ -2152,13 +2217,17 @@ def check_shell(page):
     approval = page.locator(".aw-launch").get_by_role("combobox", name="本次审批")
     expect(approval).to_have_value("default")
     approval.press("Tab")
-    agent = page.locator(".aw-launch").get_by_role("combobox", name="选择 Agent")
+    agent = page.locator(".aw-launch").get_by_role("button", name="选择 Agent")
     expect(agent).to_be_focused()
     agent.press("Shift+Tab")
     expect(approval).to_be_focused()
     approval.select_option("auto")
     expect(approval).to_have_value("auto")
-    agent.select_option("agy")
+    agent.click()
+    bubble = page.get_by_role("dialog", name="选择 Agent 与模型")
+    expect(bubble).to_be_visible()
+    bubble.get_by_role("button", name=re.compile(r"^agy\b")).click()
+    bubble.get_by_role("option", name=re.compile("默认模型")).click()
     expect(approval).to_have_value("default")
     assert page.locator(".aw-launch .ui-seg-mark").evaluate("el => getComputedStyle(el).boxShadow.includes('inset')")
     assert page.locator(".aw-launch [type=submit]").evaluate("el => getComputedStyle(el).boxShadow.includes('inset')")
@@ -2166,7 +2235,7 @@ def check_shell(page):
     navigate("设置")
     for name in ("appearance", "agent"):
         tab(name).click()
-        expect(tab(name)).to_have_css("background-color", "rgb(46, 46, 42)")
+        expect(tab(name)).to_have_css("background-color", "rgb(37, 37, 34)")
         segment = page.locator(".settings-body .ui-seg").first
         assert segment.bounding_box()["width"] < 360
         expect(segment.get_by_role("radio").first).to_have_css("padding", "6px 14px")
@@ -2324,7 +2393,8 @@ def check_personal(page):
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto("http://reader.test/personal?canvas#personal")
     expect(page.locator(".nav-connection")).to_have_count(1)
-    expect(page.locator(".status-bar, .nav-section svg, .mw-avatar")).to_have_count(0)
+    expect(page.locator(".status-bar, .mw-avatar")).to_have_count(0)
+    expect(page.locator(".coord-top-nav .coord-nav-btn svg.icon")).to_have_count(6)
     composer = page.locator(".personal-composer")
     expect(composer.locator("textarea")).to_have_attribute("placeholder", "发消息...")
     expect(composer.locator(".personal-toolbar button:visible")).to_have_count(4)
@@ -2335,7 +2405,7 @@ def check_personal(page):
     expect(composer.locator(".personal-add")).to_be_focused()
     expect(composer).to_have_css("border-radius", "12px")
     expect(composer).to_have_css("padding", "16px 20px")
-    expect(page.locator(".nav-section .nav-item").first).to_have_css("height", "38px")
+    expect(page.locator(".nav-sidebar")).to_have_css("width", "296px")
     page.locator(".nav-sidebar").get_by_role("button", name="工作区", exact=True).click()
     page.locator(".tw-heading").get_by_role("button", name="无限画布", exact=True).click()
     launch = page.get_by_role("button", name="助手", exact=True)

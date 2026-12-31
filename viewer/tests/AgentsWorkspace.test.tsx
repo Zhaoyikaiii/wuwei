@@ -4,6 +4,8 @@ import {act, useState} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, test, vi} from 'vitest'
 import {setLanguage} from '../src/i18n'
+import {agentApi} from '../src/api'
+import {hydrateProviderModels, resetModelCatalog} from '../src/agentModels'
 import {ChatImageGallery} from '../src/ChatImages'
 import {clearRecentDirs, readRecentDirs, recordRecentDir} from '../src/recentDirs'
 import {clearZedHostConfigs, ZedEnabled} from '../src/zedLinks'
@@ -865,45 +867,77 @@ test('new session directory input recommends per-machine frequent paths and live
   expect(readRecentDirs('local')[0]).toBe('/data/workspace/wuwei')
 })
 
-test('new session allows selecting machine, directory, and Agent CLI inline before dispatching on Enter', async () => {
+test('new session allows selecting machine, directory, and Agent + CLI model via popover bubble before dispatching on Enter', async () => {
   client.setQueryData(['personal', 'config'], {config: {machines: {local: {
     bot: {provider: 'codex', model: ''}, agent: {provider: 'codex', model: ''},
   }}}})
-  await renderWorkspace([], 'agent')
+  const mockedProviders = [
+    {
+      id: 'herdr:codex', name: 'Codex', runtime: 'herdr', available: true, command: 'codex', args: [],
+      models: [{id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra'}], models_synced_at: Date.now(),
+    },
+    {
+      id: 'herdr:agy', name: 'Antigravity', runtime: 'herdr', available: true, command: 'agy', args: [],
+      models: [{id: 'gemini-4-neon-high', name: 'Gemini Neon (High)'}], models_synced_at: Date.now(),
+    },
+  ]
+  hydrateProviderModels(mockedProviders)
+  const providersSpy = vi.spyOn(agentApi, 'providers').mockResolvedValue(mockedProviders)
+  try {
+    await renderWorkspace([], 'agent')
 
-  // Machine selector is visible in the top-left alongside 新建会话.
-  expect(document.querySelector('.aw-top-left select[aria-label="目标机器"]')).toBeTruthy()
-  const approval = document.querySelector<HTMLSelectElement>('.aw-launch .session-approval select')!
-  expect(approval.value).toBe('default')
-  await chooseOption('.aw-launch .session-approval select', 'auto')
-  await chooseOption('select[aria-label="选择 Agent"]', 'agy')
-  expect(approval.value).toBe('default')
-  await chooseOption('select[aria-label="选择 Agent"]', 'codex')
-  expect(approval.value).toBe('default')
-  await chooseOption('select[aria-label="选择 Agent"]', 'agy')
-  await chooseOption('.aw-launch .session-approval select', 'auto')
-  expect(document.querySelector('.aw-provider-icon')?.getAttribute('data-provider')).toBe('gemini')
+    // Machine selector is visible in the top-left alongside 新建会话.
+    expect(document.querySelector('.aw-top-left select[aria-label="目标机器"]')).toBeTruthy()
+    const approval = document.querySelector<HTMLSelectElement>('.aw-launch .session-approval select')!
+    expect(approval.value).toBe('default')
+    await chooseOption('.aw-launch .session-approval select', 'auto')
 
-  const folder = document.querySelector<HTMLInputElement>('.aw-launch .aw-folder')!
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(folder, '/data/workspace/wuwei')
-    folder.dispatchEvent(new Event('input', {bubbles: true}))
-  })
-  const text = document.querySelector<HTMLTextAreaElement>('.aw-launch textarea')!
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(text, '开始检查')
-    text.dispatchEvent(new Event('input', {bubbles: true}))
-  })
-  await act(async () => {
-    text.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
-  })
-  expect(spawnTerminal).toHaveBeenCalledWith({
-    machine: undefined,
-    cwd: '/data/workspace/wuwei',
-    command: 'agy',
-    args: ['--mode', 'auto'],
-    prompt: '开始检查',
-  })
+    async function pickInBubble(agentName: string, modelText: string) {
+      await act(async () => {
+        document.querySelector<HTMLButtonElement>('.aw-launch .aw-model-btn')!.click()
+      })
+      const agentBtn = [...document.querySelectorAll<HTMLButtonElement>('.ui-mp-agent')]
+        .find(b => b.textContent?.includes(agentName))!
+      expect(agentBtn).toBeTruthy()
+      await act(async () => { agentBtn.click() })
+      const opt = [...document.querySelectorAll<HTMLButtonElement>('.ui-mp-option')]
+        .find(b => b.textContent?.includes(modelText))!
+      expect(opt).toBeTruthy()
+      await act(async () => { opt.click() })
+    }
+
+    await pickInBubble('agy', '默认模型')
+    expect(approval.value).toBe('default')
+    await pickInBubble('codex', 'GPT-6.3-Astra')
+    expect(approval.value).toBe('default')
+    await pickInBubble('agy', 'Gemini Neon (High)')
+    await chooseOption('.aw-launch .session-approval select', 'auto')
+    expect(document.querySelector('.aw-provider-icon')?.getAttribute('data-provider')).toBe('gemini')
+
+    const folder = document.querySelector<HTMLInputElement>('.aw-launch .aw-folder')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(folder, '/data/workspace/wuwei')
+      folder.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    const text = document.querySelector<HTMLTextAreaElement>('.aw-launch textarea')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(text, '开始检查')
+      text.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    await act(async () => {
+      text.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
+    })
+    expect(spawnTerminal).toHaveBeenCalledWith({
+      machine: undefined,
+      cwd: '/data/workspace/wuwei',
+      command: 'agy',
+      args: ['--model', 'gemini-4-neon-high', '--mode', 'auto'],
+      prompt: '开始检查',
+    })
+  } finally {
+    providersSpy.mockRestore()
+    resetModelCatalog()
+  }
 })
 
 test('switching to 终端 immediately opens a shell without bottom composer, ignores local hostname mismatch, and pops up dialogue on codex', async () => {

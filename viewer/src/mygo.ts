@@ -984,6 +984,8 @@ export interface ProviderInfo {
   detail?: string;
   install_hint?: string;
   resolved_via_npx?: boolean;
+  models?: ModelChoice[];
+  models_synced_at?: number;
 }
 
 /** ProviderUsage summarizes remaining quota and recent local usage for one agent CLI. */
@@ -1798,6 +1800,7 @@ export const Agent = {
   herdr: bind<[string, string], HerdrStatus>("Agent.Herdr", (vaultRoot: string, groupID: string) => [vaultRoot, groupID]),
   herdrInbox: bind<[], HerdrInboxItem[]>("Agent.HerdrInbox", () => []),
   herdrModels: bind<[string], ModelChoice[]>("Agent.HerdrModels", (provider: string) => [provider]),
+  refreshHerdrModels: bind<[string], ModelChoice[]>("Agent.RefreshHerdrModels", (provider: string) => [provider]),
   killHerdr: bind<[string], void>("Agent.KillHerdr", (terminal: string) => [terminal]),
   killIdleHerdr: bind<[KillIdleHerdrRequest], boolean>("Agent.KillIdleHerdr", (req: KillIdleHerdrRequest) => [req]),
   mcpInfo: bind<[], MCPInfo | null>("Agent.MCPInfo", () => []),

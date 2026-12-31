@@ -8,6 +8,7 @@ import {EditorView, highlightActiveLine, keymap, lineNumbers} from '@codemirror/
 import {copyText, errorText, workflowApi} from './api'
 import {useDesk} from './desk'
 import {Icon} from './Icon'
+import {SidebarSlot, useSidebarHost} from './shell/SidebarSlot'
 import {DropdownMenu, TextField} from './ui'
 import {tr} from './i18n.ts'
 import {WorkflowAIChat} from './WorkflowAIChat'
@@ -578,9 +579,82 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
     </button>
   }
 
+  const sidebarHost = useSidebarHost()
+  const docked = !compact && !!sidebarHost
   const matches = draft.workflows.map((workflow, i) => ({workflow, i})).filter(({workflow}) =>
     [workflow.name, workflow.id].join(' ').toLowerCase().includes(filter.trim().toLowerCase()))
+  const alertsByFlow = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const run of runs) {
+      if (run.alert) {
+        counts.set(run.main.workflow_id, (counts.get(run.main.workflow_id) ?? 0) + 1)
+      }
+    }
+    return counts
+  }, [runs])
+  const scheduledMatches = matches.filter(({workflow}) => workflow.trigger.type === 'schedule')
+  const eventMatches = matches.filter(({workflow}) => workflow.trigger.type !== 'schedule')
+  const groupedFlows = docked && scheduledMatches.length > 0 && eventMatches.length > 0
+  const renderFlowItem = ({workflow: r, i}: {workflow: Flow; i: number}) => {
+    const flowAlerts = alertsByFlow.get(r.id) ?? 0
+    const eventMeta = [r.trigger.type, r.trigger.entity].filter(Boolean).join(' · ')
+    const meta = r.trigger.type === 'schedule'
+      ? [r.trigger.cron ? describeCron(r.trigger.cron) : tr('定时执行'), r.enabled === false && tr('已停用')].filter(Boolean).join(' · ')
+      : [eventMeta || tr('事件驱动'), r.enabled === false && tr('已停用')].filter(Boolean).join(' · ')
+    return (
+      <div className="wf-list-item" key={r.id + ':' + i} data-active={index === i}>
+        <button aria-pressed={index === i} onClick={() => choose(i)}>
+          <i className="wf-dot" data-enabled={r.enabled !== false} aria-hidden="true" />
+          <span className="wf-list-text">
+            <span className="wf-list-name">{r.name || r.id}</span>
+            <small className="wf-list-sub ui-meta">{meta}</small>
+          </span>
+          {flowAlerts > 0 && <small className="wf-list-alert ui-meta">{flowAlerts}</small>}
+        </button>
+        <button className="icon-button wf-list-copy row-actions" title={tr('复制工作流')} aria-label={tr('复制工作流')}
+          onClick={e => { e.stopPropagation(); duplicate(i) }}><Icon name="copy" /></button>
+      </div>
+    )
+  }
+  const libraryAside = <aside className="wf-library">
+    {(!compact || pane === 'list') && <div className="wf-rail-section">
+      <h3>
+        <span>{tr('工作流')}<em>{draft.workflows.length}</em></span>
+        <button className="icon-button" title={tr('新建工作流')} aria-label={tr('新建工作流')} onClick={create}><Icon name="plus" /></button>
+      </h3>
+      <TextField type="search" value={filter} onEdit={setFilter} placeholder={tr('搜索工作流')}
+        leading={<Icon name="search"/>} clearLabel={tr('清除筛选')}/>
+      <div className="wf-list">
+        {!matches.length && !!filter && <p role="status">{tr('没有匹配的工作流')}</p>}
+        {groupedFlows ? <>
+          <span className="wf-group-label">{tr('定时计划')}</span>
+          {scheduledMatches.map(renderFlowItem)}
+          <span className="wf-group-label">{tr('事件驱动')}</span>
+          {eventMatches.map(renderFlowItem)}
+        </> : matches.map(renderFlowItem)}
+      </div>
+    </div>}
+
+    {viewMode === 'canvas' && (!compact || pane === 'add') && <>
+    <div className="wf-rail-section">
+      <h3><span>{tr('触发与条件')}</span></h3>
+      <div className="wf-block-group">
+        {setupBlocks.map(renderPaletteBlock)}
+        <button className="wf-block" data-kind="trigger" disabled={!flow || flow.trigger.type === 'schedule'}
+          onClick={addScheduleTrigger}>
+          <span>{tr('定时触发')}</span>
+        </button>
+      </div>
+    </div>
+
+    <div className="wf-rail-section">
+      <h3><span>{tr('执行动作')}</span></h3>
+      <div className="wf-block-group">{actionBlocks.map(renderPaletteBlock)}</div>
+    </div>
+    </>}
+  </aside>
   return <div ref={winRef} className="wf-window" role="region" aria-label={tr('工作流设计器')}>
+    {docked && !!view && <SidebarSlot active>{libraryAside}</SidebarSlot>}
     <div className="wf-designer" data-compact={compact} onKeyDown={e => {
       if (confirm) return
       const mod = e.metaKey || e.ctrlKey
@@ -604,9 +678,10 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
     }}>
       <header className="wf-head" inert={!!confirm}>
         <div className="wf-brand">
-          {!compact && viewMode === 'canvas' && <button className="icon-button" aria-pressed={leftOpen} title={leftOpen ? tr('收起左侧列表') : tr('展开左侧列表')} aria-label={tr('切换左侧列表')}
+          {!compact && !docked && viewMode === 'canvas' && <button className="icon-button" aria-pressed={leftOpen} title={leftOpen ? tr('收起左侧列表') : tr('展开左侧列表')} aria-label={tr('切换左侧列表')}
             onClick={() => setLeftOpen(v => !v)}><Icon name="menu" /></button>}
-          <h2>{tr('工作流设计器')}</h2>
+          <h2>{!compact && flow ? (flow.name || flow.id) : tr('工作流设计器')}</h2>
+          {!compact && flow?.id && <code className="wf-brand-id ui-meta">{flow.id}</code>}
           {dirty && <small>{tr('未保存')}</small>}
           <span role="status">{!dirty && (synced ? tr('已从磁盘同步') : saved ? tr('已保存') : '')}</span>
         </div>
@@ -702,7 +777,7 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
         )}
       {!view ? !error && <p className="wf-empty">{tr('正在读取工作流…')}</p>
         : viewMode === 'yaml' ? <YamlEditor value={source} disabled={busy || !!confirm} onChange={next => { modified(); setSource(next) }} />
-        : viewMode === 'runs' ? null : <div className="wf-workspace" data-left={leftOpen} data-right={rightOpen}
+        : viewMode === 'runs' ? null : <div className="wf-workspace" data-left={!docked && leftOpen} data-right={rightOpen}
           style={{'--ui-wf-right': panelWidth + 'px'} as CSSProperties}
           inert={busy || !!confirm}>
           {compact && pane !== 'steps' && <div className="wf-pane-nav">
@@ -710,48 +785,7 @@ export function WorkflowDesigner({focusRequest, onOpenNote, onDirtyChange, close
             {pane === 'canvas' && <button className="plain-button" onClick={() => inspect(selected)}>{tr('配置')}</button>}
             {pane === 'add' && <h3>{tr('添加步骤')}</h3>}
           </div>}
-          {(compact ? pane === 'list' || pane === 'add' : leftOpen) && <aside className="wf-library">
-            {(!compact || pane === 'list') && <div className="wf-rail-section">
-              <h3>
-                <span>{tr('工作流')}<em>{draft.workflows.length}</em></span>
-                <button className="icon-button" title={tr('新建工作流')} aria-label={tr('新建工作流')} onClick={create}><Icon name="plus" /></button>
-              </h3>
-              <TextField type="search" value={filter} onEdit={setFilter} placeholder={tr('搜索工作流')}
-                leading={<Icon name="search"/>} clearLabel={tr('清除筛选')}/>
-              <div className="wf-list">
-                {!matches.length && !!filter && <p role="status">{tr('没有匹配的工作流')}</p>}
-                {matches.map(({workflow: r, i}) => (
-                  <div className="wf-list-item" key={r.id + ':' + i} data-active={index === i}>
-                    <button aria-pressed={index === i} onClick={() => choose(i)}>
-                      <span>{r.name || r.id}</span>
-                      {r.enabled === false ? <small>{tr('已停用')}</small> :
-                        r.trigger.type === 'schedule' ? <Icon name="clock"/> : <small className="ui-meta">{r.actions.length}</small>}
-                    </button>
-                    <button className="icon-button wf-list-copy row-actions" title={tr('复制工作流')} aria-label={tr('复制工作流')}
-                      onClick={e => { e.stopPropagation(); duplicate(i) }}><Icon name="copy" /></button>
-                  </div>
-                ))}
-              </div>
-            </div>}
-
-            {(!compact || pane === 'add') && <>
-            <div className="wf-rail-section">
-              <h3><span>{tr('触发与条件')}</span></h3>
-              <div className="wf-block-group">
-                {setupBlocks.map(renderPaletteBlock)}
-                <button className="wf-block" data-kind="trigger" disabled={!flow || flow.trigger.type === 'schedule'}
-                  onClick={addScheduleTrigger}>
-                  <span>{tr('定时触发')}</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="wf-rail-section">
-              <h3><span>{tr('执行动作')}</span></h3>
-              <div className="wf-block-group">{actionBlocks.map(renderPaletteBlock)}</div>
-            </div>
-            </>}
-          </aside>}
+          {!docked && (compact ? pane === 'list' || pane === 'add' : leftOpen) && libraryAside}
 
           {(!compact || pane === 'steps' || pane === 'canvas') && <main className="wf-main">
             {flow && compact && pane === 'steps' ? (

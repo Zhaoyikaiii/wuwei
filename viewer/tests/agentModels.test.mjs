@@ -1,6 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {chooseModel, defaultHerdrAgent, herdrAgents, herdrAgentId, modelKey, selectedModel, validModelId} from '../src/agentModels.ts'
+import {
+  catalogCommandLabel, chooseModel, defaultHerdrAgent, getModelCatalog, groupModelOptions,
+  herdrAgents, herdrAgentId, hydrateProviderModels, loadAgentModels, modelKey,
+  resetModelCatalog, selectedModel, validModelId,
+} from '../src/agentModels.ts'
 
 test('custom model IDs reject flags, whitespace and shell characters without changing the selection', () => {
   const key = modelKey('custom', 'herdr:codex')
@@ -29,6 +33,67 @@ test('invalid model IDs already in storage are ignored', () => {
     if (original) Object.defineProperty(globalThis, 'localStorage', original)
     else delete globalThis.localStorage
   }
+})
+
+test('pre-warmed provider models hydrate immediately and avoid redundant fetches', async () => {
+  resetModelCatalog()
+  hydrateProviderModels([
+    {
+      id: 'herdr:codex', name: 'Codex', runtime: 'herdr', available: true, command: 'codex', args: [],
+      models: [{id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra'}], models_synced_at: 1700000000000,
+    },
+    {
+      id: 'herdr:agy', name: 'Antigravity', runtime: 'herdr', available: true, command: 'agy', args: [],
+      models: [
+        {id: 'gemini-4-neon-high', name: 'Gemini Neon (High)'},
+        {id: 'claude-opus-5-5-high', name: 'Claude Opus 5.5 (High)'},
+      ],
+      models_synced_at: 1700000000000,
+    },
+  ])
+  assert.equal(getModelCatalog('codex').models?.[0]?.id, 'gpt-6.3-astra')
+  assert.equal(catalogCommandLabel('codex'), 'codex debug models')
+  assert.equal(catalogCommandLabel('agy'), 'agy models')
+
+  let fetches = 0
+  const cached = await loadAgentModels('codex', async () => {
+    fetches++
+    return [{id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol'}]
+  })
+  assert.equal(fetches, 0)
+  assert.equal(cached[0].id, 'gpt-6.3-astra')
+
+  // Force refresh fetches fresh models; errors preserve the last known snapshot.
+  const refreshed = await loadAgentModels('codex', async (_provider, force) => {
+    fetches++
+    assert.equal(force, true)
+    return [{id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol'}]
+  }, true)
+  assert.equal(fetches, 1)
+  assert.equal(refreshed[0].id, 'gpt-6.2-sol')
+
+  const fallback = await loadAgentModels('codex', async () => {
+    throw Error('timeout')
+  }, true)
+  assert.equal(fallback[0].id, 'gpt-6.2-sol')
+  assert.equal(getModelCatalog('codex').error, 'timeout')
+  assert.equal(getModelCatalog('codex').models?.[0]?.id, 'gpt-6.2-sol')
+  resetModelCatalog()
+})
+
+test('agy catalogs with multiple families group cleanly into GEMINI and CLAUDE sections', () => {
+  const groups = groupModelOptions('agy', [
+    {value: 'gemini-4-neon-high', label: 'Gemini Neon (High)'},
+    {value: 'gemini-4-neon-medium', label: 'Gemini Neon (Medium)'},
+    {value: 'gemini-4-carbon-high', label: 'Gemini Carbon (High)'},
+    {value: 'gemini-helium-high', label: 'Gemini Helium (High)'},
+    {value: 'gemini-4-hydrogen-high', label: 'Gemini Hydrogen (High)'},
+    {value: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)'},
+    {value: 'claude-sonnet-5-5-high', label: 'Claude Sonnet 5.5 (High)'},
+  ])
+  assert.deepEqual(groups.map(g => g.label), ['GEMINI', 'CLAUDE'])
+  assert.equal(groups[0].items.length, 5)
+  assert.equal(groups[1].items.length, 2)
 })
 
 test('models are scoped by vault and Herdr agent and never applied to shell sessions', () => {
@@ -70,4 +135,65 @@ test('model storage failure is reported while the session keeps the choice', () 
     if (original) Object.defineProperty(globalThis, 'localStorage', original)
     else delete globalThis.localStorage
   }
+})
+
+test('pre-warmed provider models hydrate immediately and avoid redundant fetches', async () => {
+  resetModelCatalog()
+  hydrateProviderModels([
+    {
+      id: 'herdr:codex', name: 'Codex', runtime: 'herdr', available: true, command: 'codex', args: [],
+      models: [{id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra'}], models_synced_at: 1700000000000,
+    },
+    {
+      id: 'herdr:agy', name: 'Antigravity', runtime: 'herdr', available: true, command: 'agy', args: [],
+      models: [
+        {id: 'gemini-4-neon-high', name: 'Gemini Neon (High)'},
+        {id: 'claude-opus-5-5-high', name: 'Claude Opus 5.5 (High)'},
+      ],
+      models_synced_at: 1700000000000,
+    },
+  ])
+  assert.equal(getModelCatalog('codex').models?.[0]?.id, 'gpt-6.3-astra')
+  assert.equal(catalogCommandLabel('codex'), 'codex debug models')
+  assert.equal(catalogCommandLabel('agy'), 'agy models')
+
+  let fetches = 0
+  const cached = await loadAgentModels('codex', async () => {
+    fetches++
+    return [{id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol'}]
+  })
+  assert.equal(fetches, 0)
+  assert.equal(cached[0].id, 'gpt-6.3-astra')
+
+  // Force refresh fetches fresh models; errors preserve the last known snapshot.
+  const refreshed = await loadAgentModels('codex', async (_provider, force) => {
+    fetches++
+    assert.equal(force, true)
+    return [{id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol'}]
+  }, true)
+  assert.equal(fetches, 1)
+  assert.equal(refreshed[0].id, 'gpt-6.2-sol')
+
+  const fallback = await loadAgentModels('codex', async () => {
+    throw Error('timeout')
+  }, true)
+  assert.equal(fallback[0].id, 'gpt-6.2-sol')
+  assert.equal(getModelCatalog('codex').error, 'timeout')
+  assert.equal(getModelCatalog('codex').models?.[0]?.id, 'gpt-6.2-sol')
+  resetModelCatalog()
+})
+
+test('agy catalogs with multiple families group cleanly into GEMINI and CLAUDE sections', () => {
+  const groups = groupModelOptions('agy', [
+    {value: 'gemini-4-neon-high', label: 'Gemini Neon (High)'},
+    {value: 'gemini-4-neon-medium', label: 'Gemini Neon (Medium)'},
+    {value: 'gemini-4-carbon-high', label: 'Gemini Carbon (High)'},
+    {value: 'gemini-helium-high', label: 'Gemini Helium (High)'},
+    {value: 'gemini-4-hydrogen-high', label: 'Gemini Hydrogen (High)'},
+    {value: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)'},
+    {value: 'claude-sonnet-5-5-high', label: 'Claude Sonnet 5.5 (High)'},
+  ])
+  assert.deepEqual(groups.map(g => g.label), ['GEMINI', 'CLAUDE'])
+  assert.equal(groups[0].items.length, 5)
+  assert.equal(groups[1].items.length, 2)
 })

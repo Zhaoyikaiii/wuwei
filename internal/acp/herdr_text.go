@@ -15,42 +15,6 @@ import (
 	"time"
 )
 
-// Query only the built-in catalog commands. This never starts a conversation or
-// passes a vault prompt or MCP credentials to the CLI.
-func (m *Manager) HerdrModels(ctx context.Context, provider string) ([]ModelChoice, error) {
-	var args []string
-	switch provider {
-	case "herdr:agy":
-		args = []string{"models"}
-	case "herdr:codex":
-		args = []string{"debug", "models"}
-	default:
-		return nil, errors.New("该智能体不支持列出模型")
-	}
-	for _, p := range m.Providers() {
-		if p.ID != provider || !p.Available {
-			continue
-		}
-		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		defer cancel()
-		client, err := m.herdrClient(ctx)
-		if err != nil {
-			return nil, err
-		}
-		params := map[string]any{"argv": append([]string{p.Command}, args...), "timeout": 15}
-		var result herdrExecResult
-		if err := client.call(ctx, "machine.exec", params, &result); err != nil {
-			return nil, err
-		}
-		raw, err := result.reply()
-		if err != nil {
-			return nil, err
-		}
-		return parseHerdrModels(provider, raw)
-	}
-	return nil, errors.New("Herdr 智能体不可用")
-}
-
 var herdrModelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127}$`)
 
 func parseHerdrModels(provider, raw string) ([]ModelChoice, error) {

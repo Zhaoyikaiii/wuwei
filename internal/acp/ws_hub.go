@@ -545,7 +545,7 @@ func (p *wsPeer) start(ctx context.Context, method string, params any, stream bo
 		req.progress = make(chan int, 20)
 	}
 	if stream {
-		req.chunks = make(chan json.RawMessage, 16)
+		req.chunks = make(chan json.RawMessage, wsStreamChunkBuffer)
 	} else {
 		req.reply = make(chan WSFrame, 1)
 	}

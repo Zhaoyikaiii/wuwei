@@ -241,37 +241,198 @@ func (p *wsPeer) spawn(ctx context.Context, params map[string]any) (herdrTermSna
 	return t, nil
 }
 
+const (
+	wsStreamChunkBuffer  = 512
+	herdrObserverBuffer  = 256
+	herdrQueueMaxBytes   = 4 << 20
+	herdrQueueMaxResizes = 64
+	herdrCoalesceChunk   = 64 << 10
+	herdrReadCoalesceMax = 128 << 10
+)
+
+type herdrQueuedItem struct {
+	data   []byte
+	resize *HerdrFrame
+}
+
+// herdrFrameQueue coalesces bursts of small PTY chunks into contiguous byte
+// slices while preserving FIFO order relative to resize frames and bounding
+// memory if a viewer genuinely stalls.
+type herdrFrameQueue struct {
+	mu      sync.Mutex
+	items   []herdrQueuedItem
+	bytes   int
+	resizes int
+	closed  bool
+	err     error
+	notify  chan struct{}
+}
+
+func newHerdrFrameQueue() *herdrFrameQueue {
+	return &herdrFrameQueue{notify: make(chan struct{}, 1)}
+}
+
+func (q *herdrFrameQueue) signal() {
+	select {
+	case q.notify <- struct{}{}:
+	default:
+	}
+}
+
+func (q *herdrFrameQueue) pushData(data []byte) bool {
+	if len(data) == 0 {
+		return true
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.closed {
+		return false
+	}
+	if q.bytes+len(data) > herdrQueueMaxBytes {
+		q.items = nil
+		q.bytes = 0
+		q.resizes = 0
+		q.err = errors.New("Herdr 终端输出积压，请重新接入")
+		q.closed = true
+		q.signal()
+		return false
+	}
+	for len(data) > 0 {
+		if n := len(q.items); n > 0 && q.items[n-1].resize == nil && len(q.items[n-1].data) < herdrCoalesceChunk {
+			space := herdrCoalesceChunk - len(q.items[n-1].data)
+			take := min(space, len(data))
+			q.items[n-1].data = append(q.items[n-1].data, data[:take]...)
+			q.bytes += take
+			data = data[take:]
+			continue
+		}
+		take := min(herdrCoalesceChunk, len(data))
+		cp := make([]byte, take)
+		copy(cp, data[:take])
+		q.items = append(q.items, herdrQueuedItem{data: cp})
+		q.bytes += take
+		data = data[take:]
+	}
+	q.signal()
+	return true
+}
+
+func (q *herdrFrameQueue) pushResize(frame HerdrFrame) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.closed {
+		return false
+	}
+	if n := len(q.items); n > 0 && q.items[n-1].resize != nil {
+		f := frame
+		q.items[n-1].resize = &f
+		q.signal()
+		return true
+	}
+	if q.resizes >= herdrQueueMaxResizes {
+		q.items = nil
+		q.bytes = 0
+		q.resizes = 0
+		q.err = errors.New("Herdr 终端输出积压，请重新接入")
+		q.closed = true
+		q.signal()
+		return false
+	}
+	f := frame
+	q.items = append(q.items, herdrQueuedItem{resize: &f})
+	q.resizes++
+	q.signal()
+	return true
+}
+
+func (q *herdrFrameQueue) close(err error) {
+	q.mu.Lock()
+	if err != nil && q.err == nil {
+		q.err = err
+	}
+	q.closed = true
+	q.signal()
+	q.mu.Unlock()
+}
+
+func (q *herdrFrameQueue) pop() (frame HerdrFrame, ok bool, done bool, err error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.items) == 0 {
+		if q.closed {
+			return HerdrFrame{}, false, true, q.err
+		}
+		return HerdrFrame{}, false, false, nil
+	}
+	head := &q.items[0]
+	if head.resize != nil {
+		f := *head.resize
+		q.items[0] = herdrQueuedItem{}
+		q.items = q.items[1:]
+		if len(q.items) == 0 {
+			q.items = nil
+		}
+		q.resizes--
+		return f, true, false, nil
+	}
+	n := min(len(head.data), herdrCoalesceChunk)
+	chunk := make([]byte, n)
+	copy(chunk, head.data[:n])
+	if n == len(head.data) {
+		q.items[0] = herdrQueuedItem{}
+		q.items = q.items[1:]
+		if len(q.items) == 0 {
+			q.items = nil
+		}
+	} else {
+		head.data = head.data[n:]
+	}
+	q.bytes -= n
+	return HerdrFrame{Data: base64.StdEncoding.EncodeToString(chunk)}, true, false, nil
+}
+
+func (q *herdrFrameQueue) streamErr() error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.err
+}
+
 // The first chunk is the size from the actual attachment. The
 // daemon checks its PID and creation time before releasing any bytes.
 func (c *wsTerminal) watch(ctx, opening context.Context, address string, w *herdrObserver, size *herdrSize) (<-chan HerdrFrame, error) {
+	frames, _, err := c.watchWithErr(ctx, opening, address, w, size)
+	return frames, err
+}
+
+func (c *wsTerminal) watchWithErr(ctx, opening context.Context, address string, w *herdrObserver, size *herdrSize) (<-chan HerdrFrame, func() error, error) {
 	args := map[string]any{"history": 300}
 	if size != nil {
 		args["control"], args["cols"], args["rows"] = true, size.Cols, size.Rows
 	}
 	params, err := c.params(address, args)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	id, chunks, cancel, err := c.peer.openStream(ctx, "herdr.attach", params)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var initial HerdrFrame
 	select {
 	case <-opening.Done():
 		cancel()
-		return nil, opening.Err()
+		return nil, nil, opening.Err()
 	case raw, ok := <-chunks:
 		if !ok || json.Unmarshal(raw, &initial) != nil || !wsSize(initial) {
 			cancel()
-			return nil, errInboxChanged
+			return nil, nil, errInboxChanged
 		}
 	}
-	frames := make(chan HerdrFrame, 16)
+	frames := make(chan HerdrFrame, 32)
 	if size != nil {
 		if !initial.CanControl {
 			cancel()
-			return nil, errors.New("当前终端无法接管")
+			return nil, nil, errors.New("当前终端无法接管")
 		}
 		w.mu.Lock()
 		w.control = true
@@ -279,34 +440,59 @@ func (c *wsTerminal) watch(ctx, opening context.Context, address string, w *herd
 		w.mu.Unlock()
 	}
 	frames <- HerdrFrame{Cols: initial.Cols, Rows: initial.Rows, CanControl: w != nil && initial.CanControl}
+	q := newHerdrFrameQueue()
 	go func() {
-		defer close(frames)
 		defer cancel()
+		defer q.close(nil)
 		for raw := range chunks {
 			var f HerdrFrame
 			if json.Unmarshal(raw, &f) != nil {
 				return
 			}
 			if f.Data != "" {
-				if _, err := base64.StdEncoding.DecodeString(f.Data); err != nil {
+				decoded, err := base64.StdEncoding.DecodeString(f.Data)
+				if err != nil {
 					return
 				}
-				f = HerdrFrame{Data: f.Data}
+				if !q.pushData(decoded) {
+					return
+				}
 			} else if wsSize(f) {
-				f = HerdrFrame{Cols: f.Cols, Rows: f.Rows, CanControl: w != nil && initial.CanControl}
+				if !q.pushResize(HerdrFrame{Cols: f.Cols, Rows: f.Rows, CanControl: w != nil && initial.CanControl}) {
+					return
+				}
 			} else {
-				return
-			}
-			select {
-			case frames <- f:
-			case <-ctx.Done():
-				return
-			default:
 				return
 			}
 		}
 	}()
-	return frames, nil
+	go func() {
+		defer close(frames)
+		defer cancel()
+		for {
+			for {
+				frame, ok, done, _ := q.pop()
+				if ok {
+					select {
+					case frames <- frame:
+					case <-ctx.Done():
+						return
+					}
+					continue
+				}
+				if done {
+					return
+				}
+				break
+			}
+			select {
+			case <-q.notify:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return frames, q.streamErr, nil
 }
 
 func wsSize(f HerdrFrame) bool { return f.Cols > 0 && f.Cols <= 1000 && f.Rows > 0 && f.Rows <= 1000 }

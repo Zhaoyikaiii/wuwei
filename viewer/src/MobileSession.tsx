@@ -23,7 +23,7 @@ import {tr} from './i18n'
 import {inboxQueryKey, type useHerdrInbox} from './Inbox'
 import type {InboxRow} from './inboxModel'
 import {MobileTerminal} from './MobileTerminal'
-import {HerdrScreen} from './HerdrScreen'
+import {HerdrScreen, ObservedHerdrScreen} from './HerdrScreen'
 import {mobileExecutionKey, useExecution} from './PersonalExecution'
 import {matchesSession, sessionState} from './PersonalSessions'
 import {Modal} from './Search'
@@ -54,6 +54,14 @@ const mobileCompanionShells = new Map<string, HerdrTerminal>()
 const normMobileDir = (path?: string) => (path || '').replace(/[\\/]+$/, '')
 const normMobileHost = (machine?: string) => (!machine || machine === 'local') ? '' : machine
 
+function isKeyboardEditable(el: Element | null, scope: HTMLElement): boolean {
+  if (!el || !scope.contains(el)) return false
+  let inner: Element | null = el
+  while (inner?.shadowRoot?.activeElement) inner = inner.shadowRoot.activeElement
+  if (!inner || (inner.tagName !== 'TEXTAREA' && inner.tagName !== 'INPUT')) return false
+  return !!el.closest('.mobile-compose, .mobile-pty, .mdeck-shell-pty, .mdeck-term-cmd')
+}
+
 export function useKeyboardViewport<T extends HTMLElement = HTMLTextAreaElement>() {
   const input = useRef<T>(null)
   useEffect(() => {
@@ -61,30 +69,47 @@ export function useKeyboardViewport<T extends HTMLElement = HTMLTextAreaElement>
     const dialog = input.current?.closest('dialog')
     if (!viewport || !dialog) return
     const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false
+    let baselineHeight = Math.max(window.innerHeight || 0, viewport.height || 0)
+    let lastWidth = viewport.width || window.innerWidth || 0
+    const timers: number[] = []
     function fit() {
       if (!viewport || !dialog) return
-      const fitViewport = viewport.scale === 1 && viewport.height > 0
-      const height = fitViewport ? Math.min(viewport.height, window.innerHeight || viewport.height) : 0
+      const width = viewport.width || window.innerWidth || 0
+      if (Math.abs(width - lastWidth) > 40) {
+        lastWidth = width
+        baselineHeight = Math.max(window.innerHeight || 0, viewport.height || 0)
+      } else {
+        baselineHeight = Math.max(baselineHeight, window.innerHeight || 0, viewport.height || 0)
+      }
+      const fitViewport = Math.abs((viewport.scale || 1) - 1) < 0.02 && viewport.height > 0
+      // Use visualViewport.height directly instead of Math.min(..., window.innerHeight):
+      // on Android Chrome Custom Tabs, window.innerHeight can exclude browser chrome and
+      // leave a dead strip of dialog backdrop above the soft keyboard.
+      const height = fitViewport ? Math.round(viewport.height) : 0
       dialog.style.setProperty('--vv-height', fitViewport ? height + 'px' : '')
-      dialog.style.setProperty('--vv-top', fitViewport ? viewport.offsetTop + 'px' : '')
-      const active = document.activeElement
-      const typing = !!active && dialog.contains(active) &&
-        (active.tagName === 'TEXTAREA' || active.tagName === 'INPUT') &&
-        !!active.closest('.mobile-compose')
-      const shrunk = window.innerHeight - viewport.height > 110
-      const keyboard = fitViewport && typing && (shrunk || (coarse && height < 580))
+      dialog.style.setProperty('--vv-top', fitViewport ? Math.round(viewport.offsetTop) + 'px' : '')
+      const typing = isKeyboardEditable(document.activeElement, dialog)
+      const shrunk = (window.innerHeight - viewport.height > 110) || (baselineHeight - viewport.height > 110)
+      const keyboard = fitViewport && typing && (shrunk || (coarse && height < 640))
       if (keyboard) dialog.dataset.keyboard = 'true'
       else delete dialog.dataset.keyboard
+    }
+    function onFocusIn() {
+      fit()
+      timers.push(window.setTimeout(fit, 150), window.setTimeout(fit, 350))
     }
     fit()
     viewport.addEventListener('resize', fit)
     viewport.addEventListener('scroll', fit)
-    dialog.addEventListener('focusin', fit)
+    window.addEventListener('resize', fit)
+    dialog.addEventListener('focusin', onFocusIn)
     dialog.addEventListener('focusout', fit)
     return () => {
+      for (const timer of timers) window.clearTimeout(timer)
       viewport.removeEventListener('resize', fit)
       viewport.removeEventListener('scroll', fit)
-      dialog.removeEventListener('focusin', fit)
+      window.removeEventListener('resize', fit)
+      dialog.removeEventListener('focusin', onFocusIn)
       dialog.removeEventListener('focusout', fit)
       dialog.style.removeProperty('--vv-height')
       dialog.style.removeProperty('--vv-top')
@@ -108,6 +133,7 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
   const [spawningShell, setSpawningShell] = useState(false)
   const [shellError, setShellError] = useState('')
   const [launchingAgent, setLaunchingAgent] = useState(startInTerminal === false)
+  const [directPty, setDirectPty] = useState(false)
   const [ended, setEnded] = useState(false)
   const end = useCallback(() => setEnded(true), [])
   const {terminal: t, status, current_vault, message, exit_code, kind} = current ?? selected
@@ -450,9 +476,14 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
     </div>}
     {workspace}
     {shell ? <div className="mobile-pty" ref={thread}>
-      {available && snapshot && !locked ? <HerdrScreen inbox={snapshot} autoFocus={false}
+      {available && snapshot && !locked ? (directPty ? <HerdrScreen inbox={snapshot} autoFocus
         onSubmit={() => { void query.refetch({cancelRefetch:false}); void inbox.query.refetch({cancelRefetch:false}) }}
-        draft={shellCommand} dismissDraft={() => update({shellCommand:undefined, delivery:undefined})} /> :
+        onSwitchSync={() => setDirectPty(false)}
+        draft={shellCommand} dismissDraft={() => update({shellCommand:undefined, delivery:undefined})} />
+        : <ObservedHerdrScreen session={current ?? selected} snapshot={snapshot}
+          onSubmit={() => { void query.refetch({cancelRefetch:false}); void inbox.query.refetch({cancelRefetch:false}) }}
+          onSwitchDirect={() => setDirectPty(true)}
+          draft={shellCommand} dismissDraft={() => update({shellCommand:undefined, delivery:undefined})} />) :
         <div className="mobile-scroll"><p role="status">{notice || tr('正在连接终端…')}</p></div>}
       {shellCommand && delivery?.state === 'error' && <div className="console-receipt" role="alert">
         {tr('未确认送达，请先核对终端再重试。')}
@@ -656,26 +687,44 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
           images={images} onImages={attach ? images => update({images, delivery:undefined}) : undefined}
           pending={delivery?.state === 'sending'} blocked={inputLocked || imageBlocked} disabled={!available || ended}
           turnControl={turnControl && (toolbar => <SessionTurnControl {...turnControl} toolbar={toolbar} />)}
-          tools={(camera, turn) => <TerminalKeys camera={camera} turn={turn} blocked={inputLocked} locked={locked} send={key => void send({keys: [key]})} />}
+          tools={(camera, turn) => <TerminalKeys camera={camera} turn={turn}
+            extra={space && agents && onSelectRow ? [{label: tr('换模型接力'), meta: provider || undefined, run: () => setHandoffOpen(true)}] : []}
+            blocked={inputLocked} locked={locked} send={key => void send({keys: [key]})} />}
           aria-label={tr('发给会话 {0}', displayIdentity(t.address))} sendLabel={tr(retry ? '重试' : '发送')}
           placeholder={available && !ended ? tr('发消息...') : tr('已断开')}
           onEdit={text => update({text, delivery: undefined})} onSend={submit} />}
       </footer>
 
-      <nav className="mobile-switch mdeck-bottom-tabs" aria-label={tr('会话视图')}>
-        <button type="button" aria-pressed={activeTab === 'chat'} onClick={() => setActiveTab('chat')}>{tr('对话')}</button>
-        <button type="button" aria-pressed={activeTab === 'approvals'} onClick={() => setActiveTab('approvals')}>
-          <span>{tr('待处理')}</span>
-          {permission && <b className="mdeck-tab-pill">1</b>}
+      <nav className="mobile-switch mdeck-bottom-tabs" aria-label={tr('会话视图')} onKeyDown={event => {
+        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+        const target = (event.target as Element)?.closest<HTMLButtonElement>('button')
+        const index = target ? buttons.indexOf(target) : -1
+        const next = {ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: buttons.length - 1}[event.key]
+        if (index < 0 || next === undefined) return
+        event.preventDefault()
+        buttons[(next + buttons.length) % buttons.length].focus()
+      }}>
+        <button type="button" data-tab="chat" aria-label={tr('对话')} title={tr('对话')}
+          aria-pressed={activeTab === 'chat'} onClick={() => setActiveTab('chat')}>
+          <Icon name="message" />
         </button>
-        <button type="button" aria-pressed={activeTab === 'changes'} onClick={() => setActiveTab('changes')}>
-          <span>{tr('变更')}</span>
-          {fileChanges.length > 0 && <b className="mdeck-tab-count">{fileChanges.length}</b>}
+        <button type="button" data-tab="approvals" aria-label={tr('待处理')} title={tr('待处理')}
+          aria-pressed={activeTab === 'approvals'} onClick={() => setActiveTab('approvals')}>
+          <Icon name="flag" />
+          {permission && <b className="mdeck-tab-pill mdeck-tab-count ui-meta">1</b>}
         </button>
-        <button type="button" aria-pressed={activeTab === 'terminal'} disabled={!canOpenMobileTerminal} onClick={() => {
-          if ((!available || ended) && agents) void openDirectoryShell(false)
-          showTerminal()
-        }}>{tr('终端')}</button>
+        <button type="button" data-tab="changes" aria-label={tr('变更')} title={tr('变更')}
+          aria-pressed={activeTab === 'changes'} onClick={() => setActiveTab('changes')}>
+          <Icon name="fileDiff" />
+          {fileChanges.length > 0 && <b className="mdeck-tab-count ui-meta">{fileChanges.length}</b>}
+        </button>
+        <button type="button" data-tab="terminal" aria-label={tr('终端')} title={tr('终端')}
+          aria-pressed={activeTab === 'terminal'} disabled={!canOpenMobileTerminal} onClick={() => {
+            if ((!available || ended) && agents) void openDirectoryShell(false)
+            showTerminal()
+          }}>
+          <Icon name="terminal" />
+        </button>
       </nav>
     </div>}
     {handoffOpen && space && agents && onSelectRow && <Modal title={tr('换模型接力')} close={() => setHandoffOpen(false)} className="mobile-detail mobile-handoff">

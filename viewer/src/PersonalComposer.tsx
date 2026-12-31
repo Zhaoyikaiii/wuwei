@@ -1,11 +1,14 @@
 import {useChatImages, type ImageEdit} from './ChatImages'
-import {modelsFor, useBotMachine} from './machineBot'
+import {cliProviders, detectedCLI, modelsFor, useBotMachine} from './machineBot'
 import {useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject} from 'react'
+import {useMutation, useQueryClient} from '@tanstack/react-query'
 import {matchSkills, PersonalSkills, skillLabel, skillPrefix, SkillTitle} from './PersonalSkills'
 import {ExecutionBar, useExecutionBar} from './PersonalExecution'
 import {PersonalSessions, sessionPrefix, SessionTitle, useSessionList} from './PersonalSessions'
-import {copyText, type PersonalChatAgent, type PersonalSkill, type PersonalChatHistory, type PersonalConfig} from './api'
+import {copyText, savePersonalConfig, type Engine, type PersonalChatAgent, type PersonalSkill, type PersonalChatHistory, type PersonalConfig, type PersonalConfigResponse} from './api'
 import {DropdownMenu, type MenuAction} from './ui/dropdown-menu'
+import {ModelPopover} from './ModelPopover'
+import {hostLabel} from './shell/MachineBar'
 import {displayIdentity} from './agentLabels'
 import {Icon} from './Icon'
 import {tr} from './i18n'
@@ -25,13 +28,20 @@ type Props = {
   stop: () => void
   chat: PersonalChatHistory
   config?: PersonalConfig
+  info?: PersonalConfigResponse
   disabled: boolean
   children: ReactNode
 }
 
 export function PersonalComposer({images, onImages, composer, voice, text, change, send, openSettings, historyAction, stop,
-  chat, config, disabled, children}: Props) {
+  chat, config, info, disabled, children}: Props) {
   const {host} = useBotMachine()
+  const cache = useQueryClient()
+  const saveBotEngine = useMutation({
+    mutationKey: ['personal', 'config'],
+    mutationFn: savePersonalConfig,
+    onSuccess: data => { cache.setQueryData(['personal', 'config'], data) },
+  })
   const menuID = useId()
   const stopLabel = chat.error ? tr('保存') : tr('停止')
   const menu = useRef<HTMLDivElement>(null)
@@ -345,7 +355,14 @@ export function PersonalComposer({images, onImages, composer, voice, text, chang
     setDismissed(true)
     voice.start(setFeedback)
   }})
-  const engine = modelsFor(config, host.id).bot
+  const machineModels = modelsFor(config, host.id)
+  const engine = machineModels.bot
+  const engineLabel = engine.model ? `${engine.provider} · ${engine.model}` : engine.provider
+  const agentChoices = cliProviders.map(id => ({
+    id,
+    label: id,
+    installed: detectedCLI(host, info, id),
+  }))
   return <>
     <ExecutionBar bar={bar} input={mention?.input} show={showSessions} disabled={!!preview} />
     {skill && <div className="personal-pin">
@@ -418,9 +435,31 @@ export function PersonalComposer({images, onImages, composer, voice, text, chang
       <DropdownMenu label={tr('添加')} button={{className: 'personal-add', children: '+'}} actions={actions} />
       {photos.button}
       {direct ? <span className="personal-direct-mode">{tr('仅发送正文，不附带笔记和选文')}</span> :
-        !mention && <button type="button" className="bot-engine" title={tr('选择模型')} onClick={() => openSettings('model')}>
-          <span>{engine.model || engine.provider}</span><Icon name="down" />
-        </button>}
+        !mention && <ModelPopover
+          label={tr('机器模型')}
+          agent={engine.provider}
+          model={engine.model}
+          agents={agentChoices}
+          machineLabel={hostLabel(host)}
+          trigger={{
+            className: 'bot-engine',
+            disabled: saveBotEngine.isPending,
+            title: tr('选择模型'),
+            children: <><span>{engineLabel}</span><Icon name="down" /></>,
+          }}
+          extraAction={{label: tr('全部配置'), run: () => openSettings('model')}}
+          onSelect={(nextAgent, nextModel) => {
+            const nextProvider = nextAgent as Engine['provider']
+            saveBotEngine.mutate({
+              machines: {
+                [host.id]: {
+                  ...machineModels,
+                  bot: {provider: nextProvider, model: nextModel},
+                },
+              },
+            })
+          }}
+        />}
       {chat.state === 'working' && <button type="button" className="personal-stop" aria-label={stopLabel} title={stopLabel} onClick={stop}>
         <Icon name={chat.error ? 'refresh' : 'stop'} />
       </button>}

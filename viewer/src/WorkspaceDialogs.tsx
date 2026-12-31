@@ -19,6 +19,7 @@ import {shortcutKeys} from './shortcuts'
 import {Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
 import {Modal} from './Search'
 import {Icon} from './Icon'
+import {SidebarSlot, useSidebarHost} from './shell/SidebarSlot'
 import {readNote, useDesk, type Job} from './desk'
 import {Desktop, Library, type ReplaceResult} from './mygo'
 import type {AgentController} from './useAgentCards'
@@ -345,6 +346,8 @@ function WritingInput({field, label}: {field: keyof Preferences; label: string})
 
 export function SettingsPanel({walk, tab, setTab, agents, mcpStatus, inbox, openSessions, appearance, vault}: SettingsProps) {
   const desk = useDesk()
+  const sidebarHost = useSidebarHost()
+  const docked = !!desk.root && !!sidebarHost
   const [finding, setFinding] = useState(false)
   const tabs = settingsTabs()
   const active = tab === 'mcp' || tab === 'skill' || tab === 'agent-rules' ? 'agent' : tab
@@ -364,36 +367,38 @@ export function SettingsPanel({walk, tab, setTab, agents, mcpStatus, inbox, open
   return (
     <section id="settings-panel" className="settings-page" aria-label={tr('设置')}>
       <div className="settings-form" onKeyDown={e => { if (finding) e.stopPropagation() }}>
-        <header className="settings-header context-pane">
-          <div className="settings-context">
-            <h2>{tr('设置')}</h2>
-            <button type="button" className="icon-button" title={tr('搜索设置')} aria-label={tr('搜索设置')}
-              onClick={() => setFinding(true)}><Icon name="search" /></button>
-          </div>
-          <div className="settings-tabs" role="tablist" aria-label={tr('设置分组')}
-            onKeyDown={e => {
-              const index = tabs.findIndex(item => item.id === active)
-              const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1
-                : e.key === 'ArrowRight' || e.key === 'ArrowDown' ? (index + 1) % tabs.length
-                : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? (index + tabs.length - 1) % tabs.length : -1
-              if (next < 0) return
-              e.preventDefault()
-              setTab(tabs[next].id)
-              e.currentTarget.querySelectorAll('button')[next].focus()
-            }}>
-            {tabs.map(item => (
-              <Fragment key={item.id}>
-                {item.id === 'vault' && <span className="settings-category" aria-hidden="true">{tr('常规')}</span>}
-                {item.id === 'machines' && <span className="settings-category" aria-hidden="true">{tr('连接与服务')}</span>}
-                <button type="button" role="tab" aria-selected={active === item.id}
-                  className="settings-tab" data-tab={item.id} aria-label={item.label}
-                  aria-controls="settings-content" tabIndex={active === item.id ? 0 : -1} onClick={() => setTab(item.id)}>
-                  {item.label}
-                </button>
-              </Fragment>
-            ))}
-          </div>
-        </header>
+        <SidebarSlot active={docked}>
+          <header className="settings-header context-pane">
+            <div className="settings-context">
+              <h2>{tr('设置')}</h2>
+              <button type="button" className="icon-button" title={tr('搜索设置')} aria-label={tr('搜索设置')}
+                onClick={() => setFinding(true)}><Icon name="search" /></button>
+            </div>
+            <div className="settings-tabs" role="tablist" aria-label={tr('设置分组')}
+              onKeyDown={e => {
+                const index = tabs.findIndex(item => item.id === active)
+                const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1
+                  : e.key === 'ArrowRight' || e.key === 'ArrowDown' ? (index + 1) % tabs.length
+                  : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? (index + tabs.length - 1) % tabs.length : -1
+                if (next < 0) return
+                e.preventDefault()
+                setTab(tabs[next].id)
+                e.currentTarget.querySelectorAll('button')[next].focus()
+              }}>
+              {tabs.map(item => (
+                <Fragment key={item.id}>
+                  {item.id === 'vault' && <span className="settings-category" aria-hidden="true">{tr('常规')}</span>}
+                  {item.id === 'machines' && <span className="settings-category" aria-hidden="true">{tr('连接与服务')}</span>}
+                  <button type="button" role="tab" aria-selected={active === item.id}
+                    className="settings-tab" data-tab={item.id} aria-label={item.label}
+                    aria-controls="settings-content" tabIndex={active === item.id ? 0 : -1} onClick={() => setTab(item.id)}>
+                    {item.label}
+                  </button>
+                </Fragment>
+              ))}
+            </div>
+          </header>
+        </SidebarSlot>
         <div className="settings-main">
           <header className="editorial-header">
             <h1>{tabs.find(item => item.id === active)?.label}</h1>

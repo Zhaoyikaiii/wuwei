@@ -37,14 +37,15 @@ type herdrSize struct {
 }
 
 type herdrObserver struct {
-	id     string
-	ctx    context.Context
-	cancel context.CancelFunc
-	expiry *time.Timer
-	frames chan HerdrFrame
-	err    error // read only after frames closes
-	mu     sync.Mutex
-	stream interface {
+	id      string
+	ctx     context.Context
+	cancel  context.CancelFunc
+	expiry  *time.Timer
+	frames  chan HerdrFrame
+	err     error // read only after frames closes
+	mu      sync.Mutex
+	pending *HerdrFrame
+	stream  interface {
 		Resize(uint16, uint16) error
 		WriteData([]byte) error
 	}
@@ -104,7 +105,7 @@ func (m *Manager) observeHerdr(w *herdrObserver, terminal string, size *herdrSiz
 				return
 			}
 		}
-		frames, err := remote.watch(w.ctx, ctx, terminal, w, size)
+		frames, watchErr, err := remote.watchWithErr(w.ctx, ctx, terminal, w, size)
 		if err != nil {
 			w.err = err
 			return
@@ -115,6 +116,9 @@ func (m *Manager) observeHerdr(w *herdrObserver, terminal string, size *herdrSiz
 			case <-w.ctx.Done():
 				return
 			}
+		}
+		if err := watchErr(); err != nil {
+			w.err = err
 		}
 		return
 	}
@@ -215,7 +219,7 @@ func (m *Manager) WatchHerdr(ctx context.Context, req HerdrWatchRequest) (HerdrF
 			w.cancel()
 		}
 		viewCtx, cancel := context.WithCancel(s.ctx)
-		w = &herdrObserver{id: req.WatchID, ctx: viewCtx, cancel: cancel, frames: make(chan HerdrFrame, 16)}
+		w = &herdrObserver{id: req.WatchID, ctx: viewCtx, cancel: cancel, frames: make(chan HerdrFrame, herdrObserverBuffer)}
 		w.expiry = time.AfterFunc(idle, cancel)
 		s.observer = w
 		go m.observeHerdr(w, s.terminal, size, nil)
@@ -246,18 +250,95 @@ func (m *Manager) WatchHerdr(ctx context.Context, req HerdrWatchRequest) (HerdrF
 	return w.read(ctx)
 }
 
+func (w *herdrObserver) popPending() (HerdrFrame, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.pending == nil {
+		return HerdrFrame{}, false
+	}
+	f := *w.pending
+	w.pending = nil
+	return f, true
+}
+
+func (w *herdrObserver) stashPending(f HerdrFrame) {
+	w.mu.Lock()
+	w.pending = &f
+	w.mu.Unlock()
+}
+
 func (w *herdrObserver) read(ctx context.Context) (HerdrFrame, error) {
-	select {
-	case <-ctx.Done():
-		return HerdrFrame{}, ctx.Err()
-	case <-w.ctx.Done():
+	if err := ctx.Err(); err != nil {
+		return HerdrFrame{}, err
+	}
+	if w.ctx.Err() != nil {
 		return HerdrFrame{Ended: true}, nil
-	case frame, ok := <-w.frames:
-		if !ok {
-			return HerdrFrame{Ended: true}, w.err
+	}
+	var frame HerdrFrame
+	if p, ok := w.popPending(); ok {
+		frame = p
+	} else {
+		select {
+		case <-ctx.Done():
+			return HerdrFrame{}, ctx.Err()
+		case <-w.ctx.Done():
+			return HerdrFrame{Ended: true}, nil
+		case f, ok := <-w.frames:
+			if !ok {
+				return HerdrFrame{Ended: true}, w.err
+			}
+			frame = f
+		case <-time.After(2 * time.Second):
+			return HerdrFrame{}, nil
 		}
-		return frame, nil
-	case <-time.After(2 * time.Second):
-		return HerdrFrame{}, nil
+	}
+	return w.coalesceData(frame), nil
+}
+
+// coalesceData drains immediately available consecutive data frames into a
+// single poll response so bursty command output does not stall behind
+// one-chunk-per-RTT HTTP polling on mobile or WAN links.
+func (w *herdrObserver) coalesceData(first HerdrFrame) HerdrFrame {
+	if first.Data == "" || first.Cols > 0 || first.Rows > 0 || first.Ended {
+		return first
+	}
+	var buf []byte
+	for {
+		select {
+		case next, ok := <-w.frames:
+			if !ok {
+				if buf != nil {
+					first.Data = base64.StdEncoding.EncodeToString(buf)
+				}
+				return first
+			}
+			if next.Data == "" || next.Cols > 0 || next.Rows > 0 || next.Ended {
+				w.stashPending(next)
+				if buf != nil {
+					first.Data = base64.StdEncoding.EncodeToString(buf)
+				}
+				return first
+			}
+			if buf == nil {
+				decoded, err := base64.StdEncoding.DecodeString(first.Data)
+				if err != nil {
+					w.stashPending(next)
+					return first
+				}
+				buf = decoded
+			}
+			decoded, err := base64.StdEncoding.DecodeString(next.Data)
+			if err != nil || len(buf)+len(decoded) > herdrReadCoalesceMax {
+				w.stashPending(next)
+				first.Data = base64.StdEncoding.EncodeToString(buf)
+				return first
+			}
+			buf = append(buf, decoded...)
+		default:
+			if buf != nil {
+				first.Data = base64.StdEncoding.EncodeToString(buf)
+			}
+			return first
+		}
 	}
 }

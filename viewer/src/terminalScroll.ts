@@ -5,10 +5,22 @@ import type {IMarker, Terminal} from '@xterm/xterm'
 export function terminalScroll(t: Terminal, box: HTMLElement, grid: HTMLElement, control: boolean,
   onFollow: (following: boolean) => void) {
   const space = grid.parentElement!
-  let following = true, top = 0, tail = 0, row = 0, scale = 1
+  let following = true, top = 0, tail = 0, row = 0, scale = 1, inset = 0
   let buffer = t.buffer.active.type
   let anchor: IMarker | undefined, fraction = 0
 
+  function cushionFor(b: typeof t.buffer.active) {
+    if (!inset || !row || b.type !== 'normal') return 0
+    return Math.max(0, Math.min(inset, Math.max(0, box.clientHeight - row * 3)))
+  }
+  function liveTarget(b: typeof t.buffer.active, cushion: number) {
+    if (cushion > 0) {
+      const desired = Math.max(0, (b.cursorY + 1) * row + cushion - box.clientHeight)
+      const maxOffset = Math.max(0, b.cursorY * row - row)
+      return Math.ceil(b.baseY * row + Math.min(desired, maxOffset))
+    }
+    return Math.ceil(b.baseY * row + Math.max(0, tail * row - box.clientHeight))
+  }
   function pin() {
     anchor?.dispose()
     anchor = undefined
@@ -23,7 +35,8 @@ export function terminalScroll(t: Terminal, box: HTMLElement, grid: HTMLElement,
     const b = t.buffer.active
     const start = Math.min(b.baseY, Math.floor(top / row))
     if (b.viewportY !== start) t.scrollToLine(start)
-    const y = t.rows * row <= box.clientHeight ? top : start * row
+    const maxY = b.baseY * row
+    const y = t.rows * row <= box.clientHeight ? Math.min(top, maxY) : start * row
     if (scale === 1) {
       const snapped = Math.round(y)
       grid.style.transform = snapped ? 'translateY(' + snapped + 'px)' : ''
@@ -34,7 +47,10 @@ export function terminalScroll(t: Terminal, box: HTMLElement, grid: HTMLElement,
   function scroll() {
     if (!row || box.scrollTop === top) return
     top = Math.max(0, box.scrollTop)
-    const atBottom = box.scrollHeight - box.clientHeight - top <= 1
+    const b = t.buffer.active
+    const cushion = cushionFor(b)
+    const limit = cushion > 0 ? liveTarget(b, cushion) : box.scrollHeight - box.clientHeight
+    const atBottom = top >= limit - 1
     if (following !== atBottom) onFollow(following = atBottom)
     pin()
     paint()
@@ -52,11 +68,13 @@ export function terminalScroll(t: Terminal, box: HTMLElement, grid: HTMLElement,
     }
     // TUIs move the cursor up for transient redraws. Only advance the tail.
     tail = Math.min(t.rows, Math.max(tail, b.cursorY + 1))
-    // Keep spare pixels below the grid so the final cursor row stays visible.
-    const screen = Math.max(t.rows * row, box.clientHeight)
+    const cushion = cushionFor(b)
+    // Keep spare pixels below the grid so the final cursor row stays visible
+    // and stays elevated above a mobile software keyboard when inset is set.
+    const screen = Math.max(t.rows * row + cushion, box.clientHeight)
     const height = Math.ceil(b.baseY * row + screen) + 'px'
     if (space.style.height !== height) space.style.height = height
-    const target = following ? Math.ceil(b.baseY * row + Math.max(0, tail * row - box.clientHeight))
+    const target = following ? liveTarget(b, cushion)
       : anchor ? (anchor.isDisposed ? 0 : (anchor.line + fraction) * row) : top
     if (Math.abs(target - box.scrollTop) >= 0.5) box.scrollTop = target
     top = Math.max(0, box.scrollTop)
@@ -66,6 +84,12 @@ export function terminalScroll(t: Terminal, box: HTMLElement, grid: HTMLElement,
     if (following === value) return
     onFollow(following = value)
     pin()
+    update()
+  }
+  function setBottomInset(px: number) {
+    const next = Number.isFinite(px) && px > 0 ? Math.round(px) : 0
+    if (inset === next) return
+    inset = next
     update()
   }
   function layout(fit: boolean) {
@@ -84,7 +108,7 @@ export function terminalScroll(t: Terminal, box: HTMLElement, grid: HTMLElement,
   }
   box.addEventListener('scroll', scroll)
   box.addEventListener('wheel', wheel, {capture: true, passive: true})
-  return {layout, follow, update, dispose() {
+  return {layout, follow, setBottomInset, update, dispose() {
     anchor?.dispose()
     box.removeEventListener('scroll', scroll)
     box.removeEventListener('wheel', wheel, true)

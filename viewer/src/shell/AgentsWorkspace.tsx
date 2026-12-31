@@ -7,11 +7,12 @@ import {Icon} from '../Icon'
 import type {useHerdrInbox} from '../Inbox'
 import {inboxKey, sameCandidate, type InboxRow} from '../inboxModel'
 import {tr} from '../i18n'
-import {agentLaunch, cliNames, cliProviders, detectedCLI, modelsFor, sessionEngine, useBotMachine} from '../machineBot'
+import {agentLaunch, cliNames, cliProviders, detectedCLI, modelsFor, useBotMachine} from '../machineBot'
 import {useSessionApproval} from '../useSessionApproval'
 import type {WorkflowRecord} from '../mygo'
 import {normalizeDir, recommendDirsForMachine, recordRecentDir} from '../recentDirs'
 import {Button, DropdownMenu, SegmentedControl} from '../ui'
+import {ModelPopover, useModelDisplayName, useWarmAgentModels} from '../ModelPopover'
 import type {AgentController} from '../useAgentCards'
 import {useWorkflowApprovalRecords, WorkflowDecisions} from '../WorkflowControls'
 import {useSessionDrafts} from '../WorkspaceDrafts'
@@ -86,8 +87,9 @@ function Launcher({kind, agents, space, inbox, pick, sidebarCollapsed, onToggleS
 }) {
   const {host} = useBotMachine()
   const config = useMachineConfig()
+  useWarmAgentModels(host.online)
   const configured = modelsFor(config.data?.config, host.id).agent
-  const [providers, setProviders] = useState<Record<string, Engine['provider']>>({})
+  const [engines, setEngines] = useState<Record<string, Engine>>({})
   const [modelsOpen, showModels] = useState(false)
   const [dirs, setDirs] = useState<Record<string, string>>({})
   const [tasks, setTasks] = useState<Record<string, string>>({})
@@ -98,12 +100,13 @@ function Launcher({kind, agents, space, inbox, pick, sidebarCollapsed, onToggleS
   const form = useRef<HTMLFormElement>(null)
   const drafts = useSessionDrafts()
   const agent = kind === 'agent'
-  const chosenProvider = providers[host.id]
-  const engine = sessionEngine(configured, chosenProvider)
+  const chosenEngine = engines[host.id]
+  const engine = chosenEngine ?? configured
+  const modelLabel = useModelDisplayName(engine.provider, engine.model)
   const dir = dirs[host.id] || ''
   const prompt = agent ? tasks[host.id]?.trim() : ''
   const {walk} = space
-  const disabled = busy || (!created && (!host.online || (agent && !chosenProvider && !config.data)))
+  const disabled = busy || (!created && (!host.online || (agent && !chosenEngine && !config.data)))
   const machines = agents.herdr?.machines || []
   const targetMachine: HerdrMachine | undefined = host.id === 'local'
     ? (host.device ?? machines.find(m => m.local) ?? (host.online
@@ -134,7 +137,7 @@ function Launcher({kind, agents, space, inbox, pick, sidebarCollapsed, onToggleS
 
   async function start(mode: 'agent' | 'terminal' = kind) {
     const isAgent = mode === 'agent'
-    if (busy || (!created && (!host.online || (isAgent && !chosenProvider && !config.data)))) return
+    if (busy || (!created && (!host.online || (isAgent && !chosenEngine && !config.data)))) return
     setBusy(true)
     setError('')
     try {
@@ -257,18 +260,34 @@ function Launcher({kind, agents, space, inbox, pick, sidebarCollapsed, onToggleS
           <span className="aw-provider-icon" role="img" aria-label={cliNames[engine.provider]} title={modelMeta} data-provider={providerIcon}>
             <Icon name={providerIcon}/>
           </span>
-          <label className="aw-agent-select" title={modelMeta}>
-            <span className="ui-meta">{cliNames[engine.provider]}{engine.model ? ` · ${engine.model}` : ''}</span>
-            <Glyph name="down"/>
-            <select aria-label={tr('选择 Agent')} value={engine.provider} disabled={busy || !!created}
-              onChange={e => setProviders({...providers, [host.id]: e.target.value as Engine['provider']})}>
-              {cliProviders.map(id => (
-                <option key={id} value={id}>
-                  {cliNames[id]}{detectedCLI(host, config.data, id) === false ? ' · ' + tr('未检测到') : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+          <ModelPopover
+            label={tr('选择 Agent 与模型')}
+            agent={engine.provider}
+            model={engine.model}
+            agents={cliProviders.map(id => ({
+              id,
+              label: id,
+              installed: detectedCLI(host, config.data, id),
+            }))}
+            machineLabel={hostLabel(host)}
+            extraAction={{label: tr('机器模型'), run: () => showModels(true)}}
+            trigger={{
+              className: 'aw-model-btn',
+              disabled: busy || !!created,
+              title: modelMeta,
+              'aria-label': tr('选择 Agent'),
+              children: <>
+                <span className="ui-meta">{engine.provider}{modelLabel ? ` · ${modelLabel}` : ''}</span>
+                <Glyph name="down"/>
+              </>,
+            }}
+            onSelect={(nextProvider, nextModel) => {
+              setEngines({
+                ...engines,
+                [host.id]: {provider: nextProvider as Engine['provider'], model: nextModel},
+              })
+            }}
+          />
         </div>
       </div>
     </div>}
@@ -315,10 +334,9 @@ const styles = `
 .aw-meta-right { display:inline-flex; align-items:center; gap:4px; margin-inline-start:auto; min-width:0; max-width:100% }
 .aw-provider-icon { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; flex:none; color:var(--aui-muted) }
 .aw-provider-icon .icon { width:15px; height:15px }
-.aw-agent-select { position:relative; display:inline-flex; align-items:center; gap:4px; height:26px; padding:0 6px; border-radius:var(--aui-radius-sm); color:var(--aui-muted); cursor:pointer; max-width:220px }
-.aw-agent-select:hover { background:var(--aui-row-hover); color:var(--aui-ink) }
-.aw-agent-select:has(select:focus-visible) { box-shadow:var(--aui-shadow-focus) }
-.aw-agent-select > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.aw-agent-select svg { flex:none }
-.aw-agent-select select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer }
+.aw-model-btn { display:inline-flex; align-items:center; gap:4px; height:26px; padding:0 7px; border:0; border-radius:var(--aui-radius-sm); background:transparent; color:var(--aui-muted); cursor:pointer; max-width:240px }
+.aw-model-btn:is(:enabled:hover, [aria-expanded=true]) { background:var(--aui-row-hover); color:var(--aui-ink) }
+.aw-model-btn:focus-visible { box-shadow:var(--aui-shadow-focus); outline:none }
+.aw-model-btn > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.aw-model-btn svg { flex:none }
 `

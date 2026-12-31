@@ -180,12 +180,14 @@ export function consoleParts(events: PersonalExecutionEvent[], tools: PersonalTo
   let firstCall = 0
   let running: {id: string; started: number; command: string} | undefined
   let recent = ''
-  // Herdr can replay a completed status under the next turn number.
+  // Herdr can replay a completed or waiting status under the next turn number.
   // Collapse the pair before emitting turn dividers, keeping the current turn.
   const rows = [...events, ...tools].sort((a, b) => at(a) - at(b))
   const distinct = rows.filter((row, i) => {
     const next = rows[i + 1]
-    return !('kind' in row && row.kind === 'status' && row.state === 'done' && row.title && row.turn &&
+    return !('kind' in row && row.kind === 'status' &&
+      ['done', 'question', 'blocked', 'permission', 'waiting', 'error'].includes(row.state) &&
+      row.title && row.turn &&
       next && 'kind' in next && next.kind === 'status' && next.state === row.state && next.title === row.title &&
       next.at === row.at && next.turn === row.turn + 1 && next.percent === row.percent)
   })

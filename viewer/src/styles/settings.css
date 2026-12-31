@@ -40,6 +40,12 @@
   white-space: nowrap;
 }
 .settings-tab:not([aria-selected=true]):hover { color: var(--aui-ink); background: var(--ui-mc-hover); }
+.settings-tab[aria-selected=true] {
+  background: var(--ui-al-selected);
+  color: var(--aui-ink);
+  font-weight: 500;
+  box-shadow: var(--ui-al-shadow);
+}
 .settings-body {
   width: 100%;
   max-width: calc(var(--aui-list) + 2 * var(--aui-gutter));

@@ -32,11 +32,12 @@ import {Reading} from './Reading'
 import {Modal} from './Search'
 import type {AgentController} from './useAgentCards'
 import type {MCPStatusController} from './useMCPStatus'
+import type {WorkspaceMode} from './store'
 import {readVisits, saveVisits, visitsSnapshot} from './workspaceHistory'
 import {isShellSession} from './workspaceTerminal'
 import {
-  Button, IconButton, SegmentedControl, Select, TextField,
-  type SelectOption,
+  Button, DropdownMenu, IconButton, SegmentedControl, Select, TextField,
+  type MenuAction, type SelectOption,
 } from './ui'
 
 const canvasKey = 'wuwei.mobile.canvas'
@@ -103,6 +104,12 @@ type Props = {
   projectSpace: ProjectSpace
   feed: WorkflowFeed
   openBot?: () => void
+  onOpenMode?: (mode: WorkspaceMode) => void
+  onOpenSearch?: () => void
+  onToggleTheme?: () => void
+  isDark?: boolean
+  noteCount?: number
+  machineLabel?: string
   openRun: OpenRun
   refreshLayout: () => void
   agents: AgentController
@@ -111,8 +118,7 @@ type Props = {
   issue?: string
   retryPull?: () => void
 }
-const tabs = ['会话', '任务', '笔记'] as const
-type Tab = typeof tabs[number]
+type Tab = '会话' | '任务' | '笔记'
 const filters = [['all', '全部'], ['attention', '待处理'], ['working', '运行中'], ['done', '已完成']] as const
 type Filter = typeof filters[number][0]
 const labels: Record<InboxStatus, Message> = {
@@ -166,10 +172,6 @@ function WorkflowDrop({feed, open}: {feed: WorkflowFeed; open: OpenRun}) {
   </button>
 }
 
-function SessionCount({count}: {count: number}) {
-  return count > 0 ? <b className="mobile-badge">{count > 99 ? '99+' : count}</b> : null
-}
-
 function Detail({title, back, refresh, busy, children}: {
   title: string; back: () => void; refresh: () => void; busy: boolean; children: ReactNode
 }) {
@@ -211,7 +213,7 @@ function rowSnippet(row: InboxRow, name: string): string {
   return ''
 }
 
-export function MobileShell({view, vault, walk, projectSpace, feed:workflow, openRun, openBot, refreshLayout, agents, inbox, mcp, issue, retryPull}: Props) {
+export function MobileShell({view, vault, walk, projectSpace, feed:workflow, openRun, openBot, onOpenMode, onOpenSearch, onToggleTheme, isDark, noteCount, machineLabel:hostName, refreshLayout, agents, inbox, mcp, issue, retryPull}: Props) {
   const desk = useDesk()
   const dismissed = useDismissedSessions()
   const {rows: allRows, query, log, unread, count, updateLog} = inbox
@@ -432,7 +434,13 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
       <div className="mdeck-brand">
         <AgentPortrait label={tr('和 Bloub 互动')} size={28} animate={motion && !botOrigin && !selected}
           state={workflow.attention ? 'listen' : 'idle'} onActivate={setBotOrigin}/>
-        {!searching && <strong className="mdeck-vault" title={vault}>{vault}</strong>}
+        {!searching && <>
+          <strong className="mdeck-vault" title={vault}>{vault}</strong>
+          <button type="button" className="mdeck-fleet mobile-connection ui-meta" aria-haspopup="dialog"
+            data-warning={!!warning || offline} onClick={() => setStatusOpen(true)}>
+            <span>{connection}</span>
+          </button>
+        </>}
       </div>
       {searching ? <div className="mdeck-find">
         <input ref={focusSearch} type="search" aria-label={tr('搜索会话')}
@@ -445,25 +453,9 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
           {tab === '会话' && !history && <IconButton className="mdeck-new mobile-new" icon={<Icon name="squarePen"/>}
             aria-haspopup="dialog" label={tr('新建会话')} onClick={() => startSession(machine)}/>}
           {tab !== '任务' && <IconButton icon={<Icon name="refresh" />} label={tr('刷新')} disabled={query.isFetching} onClick={refresh} />}
-          <IconButton className="mobile-workspace" icon={<Icon name="home" />} label={tr('工作区')} onClick={() => projectSpace.enter(walk.group.id)} />
         </div>
       </>}
     </header>
-
-    <nav className="mobile-tabs" aria-label={tr('手机视图')}>
-      {tabs.map(id => <button type="button" key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => {
-        if (id === '笔记') refreshLayout()
-        if (id === '任务') setOpenedTasks(true)
-        setSessionSearch(undefined)
-        setTab(id)
-      }}>
-        <span>{tr(id)}</span>
-        {id === '会话' && <SessionCount count={unread || count} />}
-      </button>)}
-      <button type="button" onClick={() => openRun(workflow.first)} aria-description={workflow.summary}>
-        <span>{tr('工作流')}</span>{workflow.attention > 0 && <SessionCount count={workflow.attention}/>}
-      </button>
-    </nav>
 
     {tab === '会话' && <>
       <WorkflowDrop feed={workflow} open={openRun}/>
@@ -681,15 +673,58 @@ export function MobileShell({view, vault, walk, projectSpace, feed:workflow, ope
       </div>
     </>}
 
-    <footer className="mdeck-footer">
-      {notifications.supported && !(tab === '会话' && history) ? <button type="button" className="mdeck-notif-pill" onClick={notifications.toggle}>
-        {notifications.enabled ? tr('关闭通知') : tr('开启通知')}
-      </button> : <span />}
-      <button type="button" className="mdeck-fleet mobile-connection ui-meta" aria-haspopup="dialog"
-        data-warning={!!warning || offline} onClick={() => setStatusOpen(true)}>
-        <span>{connection}</span>
+    <nav className="mobile-tabs mdeck-bottom-nav" aria-label={tr('手机视图')} onKeyDown={event => {
+      const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(':scope > button'))
+      const target = (event.target as Element)?.closest<HTMLButtonElement>('button')
+      const index = target ? items.indexOf(target) : -1
+      const next = {ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: items.length - 1}[event.key]
+      if (index < 0 || next === undefined) return
+      event.preventDefault()
+      items[(next + items.length) % items.length].focus()
+    }}>
+      <button type="button" data-nav="agents" aria-label={tr('会话')} title={tr('会话')}
+        aria-current={tab === '会话' ? 'page' : undefined} onClick={() => {
+          setSessionSearch(undefined)
+          setTab('会话')
+        }}>
+        <Icon name="message" />
+        {(unread || count) > 0 && <span className="ui-meta mdeck-nav-count" data-alert>{(unread || count) > 99 ? '99+' : (unread || count)}</span>}
       </button>
-    </footer>
+      <button type="button" className="mobile-workspace" data-nav="workspace" aria-label={tr('工作区')}
+        title={tr('工作区')} onClick={() => projectSpace.enter(walk.group.id)}>
+        <Icon name="home" />
+      </button>
+      <button type="button" data-nav="workflows" aria-label={tr('工作流')}
+        title={workflow.summary || tr('工作流')} aria-description={workflow.summary}
+        onClick={() => openRun(workflow.first)}>
+        <Icon name="workflow" />
+        {workflow.attention > 0 && <span className="ui-meta mdeck-nav-count" data-alert>{workflow.attention > 99 ? '99+' : workflow.attention}</span>}
+      </button>
+      <button type="button" data-nav="projects" aria-label={tr('任务')} title={tr('任务')}
+        aria-current={tab === '任务' ? 'page' : undefined} onClick={() => {
+          setOpenedTasks(true)
+          setSessionSearch(undefined)
+          setTab('任务')
+        }}>
+        <Icon name="box" />
+      </button>
+      <DropdownMenu label={tr('更多')} button={{
+        children: <Icon name="more" />,
+        title: tab === '笔记' ? `${tr('更多')} · ${tr('笔记')}` : tr('更多'),
+        'aria-current': tab === '笔记' ? 'page' : undefined,
+        'aria-description': tab === '笔记' ? tr('笔记') : undefined,
+      }} actions={[
+        {label: tr('笔记'), current: tab === '笔记', run: () => { refreshLayout(); setSessionSearch(undefined); setTab('笔记') }},
+        ...(onOpenMode ? [{label: tr('知识库'), meta: noteCount ? tr('{0} 篇', noteCount) : undefined, run: () => onOpenMode('knowledge')}] : []),
+        ...(openBot ? [{label: 'Personal Bot', meta: hostName, run: openBot}] : []),
+        ...(onOpenSearch ? [{label: tr('搜索与命令'), divider: true, run: onOpenSearch}] : []),
+        ...(onOpenMode ? [{label: tr('设置'), divider: !onOpenSearch, run: () => onOpenMode('settings')}] : []),
+        ...(onToggleTheme ? [{label: isDark ? tr('切换浅色主题') : tr('切换深色主题'), run: onToggleTheme}] : []),
+        ...(notifications.supported && !(tab === '会话' && history)
+          ? [{label: notifications.enabled ? tr('关闭通知') : tr('开启通知'), run: notifications.toggle}] : []),
+        {label: connection, divider: true, run: () => setStatusOpen(true)},
+      ] satisfies MenuAction[]} />
+    </nav>
 
     {(openedTasks || selected || handoffRow) && <ProjectHub active inbox={inbox} openNote={openNote}
       space={{...projectSpace, inspect, manage: () => { setHistory(false); setTab('会话') }, launch: () => startSession(machine)}}

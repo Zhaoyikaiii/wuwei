@@ -460,6 +460,7 @@ func (h *libraryHost) ensureAgentLocked() *acp.Manager {
 	defer h.agentMu.Unlock()
 	if h.agent == nil {
 		h.agent = acp.NewManager(h.agentOptions(h.current))
+		h.agent.WarmupModels()
 	}
 	return h.agent
 }
@@ -469,10 +470,15 @@ func (h *libraryHost) agentOptions(owner *application) acp.Options {
 	if owner != nil {
 		root = owner.root
 	}
+	var modelCacheDir string
+	if h.data != "" {
+		modelCacheDir = filepath.Join(h.data, "cache")
+	}
 	return acp.Options{
-		Workspace: h,
-		Hub:       &h.hostdHub,
-		HerdrOnly: true,
+		Workspace:     h,
+		Hub:           &h.hostdHub,
+		HerdrOnly:     true,
+		ModelCacheDir: modelCacheDir,
 		MCPTarget: func() (string, string, string, error) {
 			exe, err := os.Executable()
 			if err != nil {
@@ -491,6 +497,12 @@ func (h *libraryHost) agentOptions(owner *application) acp.Options {
 		OnHerdrChange: func() {
 			if owner != nil {
 				owner.workspace.signal()
+			}
+			h.agentMu.Lock()
+			mgr := h.agent
+			h.agentMu.Unlock()
+			if mgr != nil {
+				mgr.WarmupModels()
 			}
 			owner.broadcastSSE("herdr", map[string]bool{"changed": true})
 		},
@@ -553,6 +565,7 @@ func (h *libraryHost) open(root string) (string, error) {
 	retiringAgent := h.agent
 	h.agent = mgr
 	h.agentMu.Unlock()
+	mgr.WarmupModels()
 	h.current = next
 	next.startWorkflowScheduler()
 	next.startIndex()
@@ -1132,12 +1145,23 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 		writeJSON(w, http.StatusOK, okMap)
 	})
 	mux.HandleFunc("GET /api/agent/herdr/models", func(w http.ResponseWriter, r *http.Request) {
-		provider := r.URL.Query().Get("provider")
+		q := r.URL.Query()
+		provider := q.Get("provider")
+		refresh := q.Get("refresh") == "1" || q.Get("refresh") == "true"
 		if err := r.Context().Err(); err != nil {
 			reportError(w, err)
 			return
 		}
-		models, err := h.ensureAgent().HerdrModels(r.Context(), provider)
+		mgr := h.ensureAgent()
+		var (
+			models []acp.ModelChoice
+			err    error
+		)
+		if refresh {
+			models, err = mgr.RefreshHerdrModels(r.Context(), provider)
+		} else {
+			models, err = mgr.HerdrModels(r.Context(), provider)
+		}
 		if err != nil {
 			switch {
 			case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), r.Context().Err() != nil:
@@ -1148,6 +1172,14 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 				apiError(w, http.StatusBadGateway, err)
 			}
 			return
+		}
+		if _, syncedAt, source, ok := mgr.HerdrModelsMeta(provider); ok {
+			if syncedAt > 0 {
+				w.Header().Set("X-Wuwei-Models-Synced-At", strconv.FormatInt(syncedAt, 10))
+			}
+			if source != "" {
+				w.Header().Set("X-Wuwei-Models-Source", source)
+			}
 		}
 		writeJSON(w, http.StatusOK, models)
 	})

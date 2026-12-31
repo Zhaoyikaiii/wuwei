@@ -37,7 +37,7 @@ async function draft(text: string, field = composer()) {
 const el = (selector: string) => document.querySelector<HTMLButtonElement>(selector)!
 const buttons = (selector: string) => Array.from(document.querySelectorAll<HTMLButtonElement>(selector))
 const click = async (selector: string, text = '') => {
-  const button = buttons(selector).find(b => b.textContent.includes(text))!
+  const button = buttons(selector).find(b => !text || (b.getAttribute('aria-label') || '').includes(text) || b.textContent.includes(text))!
   await act(async () => button.click())
   await tick()
 }
@@ -138,7 +138,8 @@ afterEach(async () => {
 test('narrow vault starts with live sessions, filters counts by machine, and keeps the inbox log', async () => {
   await render()
   expect(requests).not.toContain('/api/graph')
-  expect(el('.mobile-tabs [aria-current]').textContent).toContain('会话')
+  expect(el('.mobile-tabs [aria-current]').getAttribute('aria-label')).toBe('会话')
+  expect(el('.mobile-tabs [aria-current] svg.icon')).toBeTruthy()
   expect(el('.mobile-connection').textContent).toContain('3 台在线')
   expect(buttons('.mdeck-filters button').map(b => b.textContent)).toEqual(['全部3','待处理1','运行中1','已完成1'])
   expect(el('.mdeck-spotlight').textContent).toContain('需要你处理')
@@ -297,16 +298,21 @@ test('mobile selects provider and approvals for one launch and drops opt-in on h
   await click('.mobile-new')
   expect(el('.mobile-launch .session-approval')).toBeNull()
   await click('.mobile-kind button', 'Agent')
-  const provider = 'select[aria-label="选择 Agent"]'
+  const provider = '.mobile-launch button[aria-label="选择 Agent"]'
+  const selectProvider = async (id: string) => {
+    await click(provider)
+    await click('.ui-mp-agent', id)
+    await click('.ui-mp-default')
+  }
   const approval = '.session-approval select'
   await launchField(approval, 'auto')
   await launchField('select', 'yk-3')
   await launchField('select', 'ykmac-mini')
   expect(el('.mobile-launch ' + approval).value).toBe('default')
-  await launchField(provider, 'gemini')
+  await selectProvider('gemini')
   expect(el('.mobile-launch .session-approval option[value=auto]')).toBeNull()
   await launchField(approval, 'edits')
-  await launchField(provider, 'agy')
+  await selectProvider('agy')
   expect(el('.mobile-launch ' + approval).value).toBe('default')
   await launchField(approval, 'auto')
   await launchField('label:last-child input', '检查改动')
@@ -318,7 +324,7 @@ test('mobile selects provider and approvals for one launch and drops opt-in on h
   await click('.mobile-launch .mobile-back')
   await click('.mobile-new')
   await click('.mobile-kind button', 'Agent')
-  expect(el('.mobile-launch ' + provider).value).toBe('codex')
+  expect(el(provider).textContent).toContain('Codex')
   expect(el('.mobile-launch ' + approval).value).toBe('default')
 })
 
@@ -480,7 +486,7 @@ test('detail stops following a reused address and returns to the filtered list',
 
 test('task link embeds ProjectHub without moving focus, and opens task notes in the reader', async () => {
   await render('/?view=tasks')
-  expect(el('.mobile-tabs [aria-current]').textContent).toBe('任务')
+  expect(el('.mobile-tabs [aria-current]').getAttribute('aria-label')).toBe('任务')
   expect(el('dialog.project-hub')).toBeNull()
   expect(el('.project-hub header select')).not.toBe(document.activeElement)
   await click('.project-name','Write guide')
@@ -546,7 +552,7 @@ test('mobile notes follow the shared group and write closures without loading th
 
 test('notes use a bounded search and return from Markdown to the same search', async () => {
   await render()
-  await click('.mobile-tabs button','笔记')
+  await click('.mobile-tabs [role=menuitem]','笔记')
   const field = document.querySelector('input')!
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field,'指南')
@@ -606,7 +612,7 @@ test('an unexpected query root or vault change during a note read cannot leak re
     if (url === '/api/status' && switched) return Response.json({root:'/elsewhere'})
     return original(url, init)
   })
-  await click('.mobile-tabs button','笔记')
+  await click('.mobile-tabs [role=menuitem]','笔记')
   expect(el('.mobile-error').textContent).toContain('无法读取笔记')
   expect(document.body.textContent).not.toContain('Wrong result')
   await click('.mobile-tabs button','任务')
@@ -1176,7 +1182,7 @@ test('Android uses the notification worker and taps open the feed from another t
   try {
     await render('/?view=inbox')
     await click('.mobile-actions button','开启浏览器通知')
-    await click('.mobile-tabs button','笔记')
+    await click('.mobile-tabs [role=menuitem]','笔记')
     items[0].terminal.status = 'blocked'
     await tick(4100)
     await tick()
@@ -1249,7 +1255,7 @@ test('cross-path session shows live activity, assistant replies and accepts foll
   await render()
   expect(el('.mobile-scroll').textContent).toContain('Running checks')
   await click('.mobile-row','Review release')
-  expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').textContent).toBe('对话')
+  expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').getAttribute('aria-label')).toBe('对话')
   expect(el('.mobile-detail').textContent).not.toContain('请在原知识库')
   expect(el('.console-event').textContent).toBe('Preparing')
   expect(el('.console-call[data-tone=active] .call-name').textContent).toBe('Read')
@@ -1412,7 +1418,7 @@ test.each(['question','auth','blocked','waiting','attention'])('%s never offers 
   await render()
   await click('.mobile-row','Review release')
   expect(buttons('.mobile-keys > button')).toHaveLength(0)
-  expect(buttons('.mobile-compose [role=menuitem]:enabled').map(b=>b.textContent)).toEqual(['Enter','Esc','Ctrl+C'])
+  expect(buttons('.mobile-compose [role=menuitem]:enabled').map(b => b.title)).toEqual(['Enter','Esc','Ctrl+C','换模型接力'])
   expect(inputRequest).not.toHaveBeenCalled()
 })
 
@@ -1601,11 +1607,12 @@ test('the foreground job switches between a Shell and Agent chat without transfe
   await act(async () => { await vi.dynamicImportSettled() })
   await tick(4100)
   expect(el('.mobile-screen')).toBeTruthy()
-  expect(streams).toHaveLength(1)
+  expect(streams).toHaveLength(2)
+  expect(streams[0].close).toHaveBeenCalledOnce()
   execution.agent.provider = 'zsh'
   await tick(2600)
   await tick()
-  expect(streams[0].close).toHaveBeenCalledOnce()
+  expect(streams[1].close).toHaveBeenCalledOnce()
   expect(el('.mobile-pty .herdr-viewport')).toBeTruthy()
   expect(el('.mobile-compose,.terminal-preview')).toBeNull()
   execution.agent.provider = 'claude'
@@ -1738,11 +1745,11 @@ test('bare hooks fold across idle flips within a turn and link to the read-only 
   expect(el('.console-call[data-tone=error]').textContent).toContain('失败')
   vi.stubGlobal('EventSource', class { close() {} })
   await click('.console-fold')
-  expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').textContent).toBe('终端')
+  expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').getAttribute('aria-label')).toBe('终端')
   await click('.mobile-detail .mobile-switch button', '对话')
   await click('.console-toggle')
   await click('.console-terminal-link', '无详情记录')
-  expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').textContent).toBe('终端')
+  expect(el('.mobile-detail .mobile-switch [aria-pressed=true]').getAttribute('aria-label')).toBe('终端')
   expect(inputRequest).not.toHaveBeenCalled()
 })
 
@@ -1775,6 +1782,8 @@ test('adjacent turns share one live reply and never append the opening prompt as
   execution.turn = 84
   const title = '**已部署** https://example.org/，小米上的 DOM'
   execution.events = [
+    {kind:'status', state:'question', at:1500, turn:82, title:'请确认具体情况'},
+    {kind:'status', state:'question', at:1500, turn:83, title:'请确认具体情况'},
     {kind:'status', state:'done', at:2000, turn:83, title},
     {kind:'status', state:'done', at:2000, turn:84, title},
     {kind:'status', state:'working', at:3000, turn:84},
@@ -1784,9 +1793,10 @@ test('adjacent turns share one live reply and never append the opening prompt as
     args:JSON.stringify({CommandLine:JSON.stringify(command), toolSummary:'Capture screenshots', WaitMsBeforeAsync:8000})}]
   await render()
   await click('.mobile-row','Review release')
-  expect(buttons('.console-turn')).toHaveLength(1)
-  expect(el('.console-turn').textContent).toContain('第 84 轮')
-  expect(buttons('.console-event')).toHaveLength(1)
+  expect(buttons('.console-turn')).toHaveLength(2)
+  expect(buttons('.console-turn')[1].textContent).toContain('第 84 轮')
+  expect(buttons('.console-event')).toHaveLength(2)
+  expect(buttons('.console-event')[0].textContent).toBe('请确认具体情况')
   expect(el('.console-event strong').textContent).toBe('已部署')
   expect(el('.console-event a').getAttribute('href')).toBe('https://example.org/')
   await click('.console-event button')
@@ -1925,6 +1935,54 @@ test('keyboard viewport tracks height and offset while the dialog is open and de
   expect(dialog.style.getPropertyValue('--vv-height')).toBe('')
 })
 
+test('mobile shell defaults to Herdr-synced view with command bar, extra keys, keyboard height and direct PTY toggle', async () => {
+  const viewport = Object.assign(new EventTarget(), {width:412, height:780, scale:1.0001, offsetTop:0})
+  vi.stubGlobal('visualViewport', viewport)
+  items[1].terminal = {...items[1].terminal, title:'pwsh', program:'pwsh.exe', status:'idle', turn:undefined, cols:66, rows:43}
+  execution = {...execution, agent:{...execution.agent, provider:'pwsh', state:'idle'}, turn:undefined, detail:undefined,
+    events:[{at:1000, kind:'lifecycle', state:'created'}]}
+  await render()
+  const streams = terminalStreams()
+  await click('.mobile-row', 'pwsh')
+  await act(async () => { await vi.dynamicImportSettled() })
+  expect(el('.mobile-pty .mpty-observed .herdr-viewport')).toBeTruthy()
+  expect(streams).toHaveLength(1)
+  // Submit command via bottom input bar and send extra shell keys without resizing remote PTY.
+  const cmdInput = document.querySelector<HTMLInputElement>('.mpty-input')!
+  await act(async () => {
+    cmdInput.focus()
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(cmdInput, 'ls')
+    cmdInput.dispatchEvent(new Event('input', {bubbles:true}))
+  })
+  // Simulate Android Chrome Custom Tab where visualViewport.height exceeds window.innerHeight.
+  viewport.height = 446
+  viewport.dispatchEvent(new Event('resize'))
+  const dialog = el('.mobile-session')
+  expect(dialog.style.getPropertyValue('--vv-height')).toBe('446px')
+  expect(dialog.dataset.keyboard).toBe('true')
+  await act(async () => { document.querySelector<HTMLFormElement>('.mpty-cmd')!.requestSubmit() })
+  await tick()
+  expect(inputRequest).toHaveBeenCalledWith(expect.objectContaining({
+    terminal: 'ykmac-mini/t34',
+    text: 'ls',
+    instance: expect.objectContaining({pid:34, created_ms:1000, status:'idle', group_id:'default', vault:'/work'}),
+  }))
+  await click('.mpty-keys button', 'Tab')
+  await tick()
+  expect(inputRequest).toHaveBeenLastCalledWith(expect.objectContaining({
+    terminal: 'ykmac-mini/t34',
+    keys: ['tab'],
+    instance: expect.objectContaining({pid:34, created_ms:1000, status:'idle', group_id:'default', vault:'/work'}),
+  }))
+  // Toggle fit mode and switch to direct PTY mode and back.
+  expect(el('.mpty-observed').getAttribute('data-fit')).toBe('true')
+  await click('.mpty-keys button', '原宽')
+  expect(el('.mpty-observed').getAttribute('data-fit')).toBe('false')
+  await click('.mpty-keys button', '直输')
+  expect(el('.mpty-observed')).toBeNull()
+  expect(el('.mobile-pty .herdr-screen[data-control=true]')).toBeTruthy()
+})
+
 test('desktop HerdrActivity keeps its grouped timeline, command details and duration formatting', async () => {
   execution.events = [{kind:'status', state:'working', at:1000, turn:3},
     {kind:'tool', title:'exec', state:'completed', at:1200}, {kind:'tool', title:'exec', state:'completed', at:1500}]
@@ -2042,13 +2100,20 @@ test('mobile shell and session render grouped directory and 4-tab OpenPencil vie
     return origFetch(input, init)
   })
   await render('/?view=mobile')
-  // 06a: footer connection summary + attention spotlight
-  expect(el('.mdeck-footer .mobile-connection')).toBeTruthy()
+  // 18g: header connection summary + unified 5-icon bottom nav + attention spotlight
+  expect(el('.mobile-header .mobile-connection')).toBeTruthy()
+  expect(buttons('.mobile-tabs > button').map(b => b.getAttribute('aria-label'))).toEqual(['会话', '工作区', '工作流', '任务', '更多'])
   await click('.mdeck-spotlight-actions button', '立即处理')
   await tick()
 
-  // 06b: bottom 4-tab dock (exact 4 OpenPencil tabs) + user/assistant messages + inline changes
-  expect(buttons('.mdeck-bottom-tabs button').map(b => b.textContent)).toEqual(['对话', '待处理1', '变更1', '终端'])
+  // 18h/18i/20: bottom 4-icon session dock + count badges + user/assistant messages + inline changes
+  expect(buttons('.mdeck-bottom-tabs button').map(b => [b.getAttribute('aria-label'), b.textContent.trim()])).toEqual([
+    ['对话', ''],
+    ['待处理', '1'],
+    ['变更', '1'],
+    ['终端', ''],
+  ])
+  expect(buttons('.mdeck-bottom-tabs button').every(b => !!b.querySelector('svg.icon'))).toBe(true)
   expect(el('.mobile-message[data-user=true]').textContent).toContain('把手机端按设计稿重构')
   expect(el('.si-changes')).toBeTruthy()
   expect(el('.mobile-session a[href^="zed:"]')).toBeNull()
@@ -2105,7 +2170,7 @@ test('mobile dialogue hides stale opening detail and older-turn file diffs below
   expect(el('.si-changes')).toBeNull()
   const threadMsgs = [...document.querySelectorAll('.mobile-message')]
   expect(threadMsgs.at(-1)?.textContent).toContain('已推送到 GitHub')
-  expect(buttons('.mdeck-bottom-tabs button').map(b => b.textContent)).toContain('变更1')
+  expect(el('.mdeck-bottom-tabs [data-tab="changes"]').textContent.trim()).toBe('1')
 })
 
 test('mobile notifications open live unlinked sessions, explain ended ones, and clear stale history', async () => {
@@ -2123,8 +2188,8 @@ test('mobile notifications open live unlinked sessions, explain ended ones, and 
   items.push({current_vault: false, created_ms: 5000, terminal: {address: 'workspace/t5z', machine: 'workspace', pid: 55, title: 'Antigravity', status: 'working', turn: 1, cwd: '/data/workspace/wuwei', state: 'live'}})
   await render('/?view=inbox')
 
-  // Duplicate notification toggle is hidden in footer while viewing 通知, and duplicate stored events are collapsed.
-  expect(el('.mdeck-footer .mdeck-notif-pill')).toBeNull()
+  // Duplicate notification toggle is hidden in the 更多 menu while viewing 通知, and duplicate stored events are collapsed.
+  expect(buttons('.mobile-tabs [role=menuitem]').some(b => b.title.includes('通知'))).toBe(false)
   const endedCards = buttons('.mdeck-notif-card[data-ended=true]')
   expect(endedCards).toHaveLength(2)
   expect(endedCards[0].textContent).toContain('已结束')

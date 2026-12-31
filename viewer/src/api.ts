@@ -1,6 +1,6 @@
 import type {HostdInstallers, PairCode, PairRequest, DeviceRequest, DirectoryQuery, DirectoryResult, HerdrInboxItem, SkillRequest, SkillResult, ServiceReport, ServiceRequest, UpgradeRequest} from './mygo'
 import {tr} from './i18n.ts'
-import {selectedModel} from './agentModels.ts'
+import {hydrateProviderModels, selectedModel} from './agentModels.ts'
 import {isMyGo} from 'mygo-runtime'
 import {
   Agent, Desktop, Library, events,
@@ -293,8 +293,17 @@ export const agentApi = {
     if (machine) query.set('machine', machine)
     return request<Record<string, CapabilityCatalog>>('/api/agent/capabilities?' + query)
   },
-  herdrModels: (provider: string) => native ? Agent.herdrModels(provider) : request<ModelChoice[]>('/api/agent/herdr/models?' + new URLSearchParams({provider})),
-  providers: () => (native ? (Agent.providers() as Promise<AgentProvider[]>) : request<AgentProvider[]>('/api/agent/providers')),
+  herdrModels: (provider: string, refresh = false) => {
+    if (native) return refresh ? Agent.refreshHerdrModels(provider) : Agent.herdrModels(provider)
+    const params = new URLSearchParams({provider})
+    if (refresh) params.set('refresh', '1')
+    return request<ModelChoice[]>('/api/agent/herdr/models?' + params)
+  },
+  providers: async () => {
+    const list = await (native ? (Agent.providers() as Promise<AgentProvider[]>) : request<AgentProvider[]>('/api/agent/providers'))
+    hydrateProviderModels(list)
+    return list
+  },
   config: () => (native ? Agent.config() : request<Config>('/api/agent/config')),
   saveConfig: async (cfg: Config) => {
     await (native ? Agent.saveConfig(cfg) : webPost<void>('agent/config', cfg))

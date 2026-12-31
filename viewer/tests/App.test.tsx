@@ -27,7 +27,7 @@ async function openVault() {
   await act(async () => { await vi.advanceTimersByTimeAsync(32) })
 }
 const board = () => document.querySelector<HTMLButtonElement>(`button[aria-label="${tr('打开默认看板')}"]`)!
-const navButton = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('.nav-sidebar .nav-item')).find(b => (b.ariaLabel || b.textContent)?.includes(label))!
+const navButton = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('.nav-sidebar :is(.nav-item, .coord-nav-btn, .settings-launch)')).find(b => (b.ariaLabel || b.textContent)?.includes(label))!
 
 beforeEach(async () => {
   vi.useFakeTimers()
@@ -89,8 +89,9 @@ test('the welcome screen exposes settings until a vault opens into the Agent-Fir
   expect(document.querySelector('.mw-avatar, .status-bar')).toBeNull()
   expect(document.querySelector('.mw-switch')).not.toBeNull()
   expect(document.querySelectorAll('.personal-top')).toHaveLength(0)
-  expect([...document.querySelectorAll<HTMLElement>('.nav-section .nav-item')].map(b => b.dataset.nav))
+  expect([...document.querySelectorAll<HTMLElement>('.coord-top-nav .coord-nav-btn')].map(b => b.dataset.nav))
     .toEqual(['agents','workspace','workflows','projects','knowledge','command'])
+  expect(document.querySelector('.nav-workbench .bot-rail')).not.toBeNull()
   expect(document.querySelector('.al-section')).toBeNull()
 })
 
@@ -108,21 +109,26 @@ test('search has one entry in the sidebar and remains available when collapsed',
   expect(document.querySelectorAll('.nav-search-btn')).toHaveLength(1)
   await act(async () => navButton(tr('Agent 会话')).click())
   expect(document.querySelector('.nav-coordinator')).not.toBeNull()
+  expect([...document.querySelectorAll<HTMLElement>('.coord-top-nav .coord-nav-btn')].map(b => b.dataset.nav))
+    .toEqual(['agents','workspace','workflows','projects','knowledge','command'])
   expect(document.querySelector('.al-section')).not.toBeNull()
   const backToWorkspace = document.querySelector<HTMLButtonElement>('.nav-coordinator [data-nav=workspace]')!
   await act(async () => backToWorkspace.click())
-  const toggle = document.querySelector<HTMLButtonElement>('.nav-brand-row .nav-toggle')!
-  expect(toggle.getAttribute('aria-expanded')).toBe('true')
-  await act(async () => toggle.click())
-  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(document.querySelector('.nav-workbench .tw-context')).not.toBeNull()
+  const collapse = () => document.querySelector<HTMLButtonElement>('.nav-sidebar .nav-toggle')!
+  expect(collapse().getAttribute('aria-expanded')).toBe('true')
+  await act(async () => collapse().click())
+  expect(collapse().getAttribute('aria-expanded')).toBe('false')
   expect([...document.querySelectorAll<HTMLElement>('.nav-section .nav-item')].map(b => b.dataset.nav))
     .toEqual(['agents','workspace','workflows','projects','knowledge','command'])
-  expect(navButton(tr('工作区')).textContent).toBe(tr('工作区'))
+  expect(navButton(tr('工作区')).getAttribute('aria-label')).toBe(tr('工作区'))
+  expect(navButton(tr('工作区')).querySelector('svg.icon')).not.toBeNull()
   const search = document.querySelector<HTMLButtonElement>(`.nav-sidebar button[aria-label="${tr('搜索与命令')}"]`)!
   await act(async () => search.click())
   expect(document.querySelector('.search-modal')).not.toBeNull()
-  await act(async () => toggle.click())
-  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  await act(async () => collapse().click())
+  expect(collapse().getAttribute('aria-expanded')).toBe('true')
+  expect(document.querySelector('.nav-workbench .tw-context')).not.toBeNull()
 })
 
 test('switching to canvas enables board and inbox shortcuts in an empty vault', async () => {
@@ -130,6 +136,7 @@ test('switching to canvas enables board and inbox shortcuts in an empty vault', 
   await act(async () => { navButton(tr('工作区')).click() })
   expect(document.querySelector('.tab-workspace')).not.toBeNull()
   await act(async () => Array.from(document.querySelectorAll<HTMLButtonElement>('.tw-heading button')).find(b => b.textContent===tr('无限画布'))!.click())
+  expect(document.querySelector('.nav-workbench .canvas-sidebar')).not.toBeNull()
   expect(board().dataset.active).toBe('false')
   await press('KeyG')
   await press('KeyB')

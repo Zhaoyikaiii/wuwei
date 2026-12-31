@@ -340,7 +340,7 @@ export function PersonalAgentPanel({tools, onNew, close, followTask, openNote, v
             <PersonalComposer images={draft.images} onImages={images => setDraft(current => ({...current, images}))}
               composer={composer} voice={voice} text={draft.text} change={text => setDraft({...draft, text})}
               send={submit} openSettings={setSettings} stop={stopActive} historyAction={historyAction}
-              chat={chat} config={info?.config} disabled={disabled}>
+              chat={chat} config={info?.config} info={info} disabled={disabled}>
               {attached && selection && clearSelection && <button type="button" className="personal-excerpt" title={selection}
                 aria-label={tr('移除选文')} onClick={clearSelection}>{tr('选文 · {0} 字', selection.length)}<Icon name="close" /></button>}
               {excluded && <button type="button" className="personal-restore" title={tr('本轮不检索笔记和记忆')}

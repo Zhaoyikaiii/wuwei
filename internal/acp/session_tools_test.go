@@ -323,6 +323,26 @@ func TestSessionToolsShellProcess(t *testing.T) {
 	req.Created += 15000
 	shellReader(t, req, "", "unidentified", 0)
 	req.Created -= 15000
+	// A keep=true Herdr terminal can restart its shell hours after created_ms.
+	// Only a direct child of the Herdr holder starting at or after created_ms matches.
+	const restartedUnderHolder = `
+Path.samefile = lambda self, other: str(self) == "/dev/pts/7" and other == "/proc/42/fd/0"
+_orig_stat = Path.stat
+Path.stat = lambda self, **kw: type("TTY", (), {"st_ctime": 1767225600 + 7200}) if str(self) == "/dev/pts/7" else _orig_stat(self, **kw)
+def holder_info(args, **kwargs):
+    if args[:2] == ["ps", "-p"] and args[2] == "42":
+        return psrow("42 99 42 71", 7200, "/bin/zsh")
+    if args[:2] == ["ps", "-p"] and args[2] == "99":
+        return psrow("99 1 99 -1", -3600, os.environ["HOLDER_PROC"])
+    if args[:2] == ["ps", "-t"]:
+        return psrow("71 42 71 71", 10800, os.environ["CLI"])
+    return process_info(args, **kwargs)
+subprocess.check_output = holder_info
+`
+	t.Setenv("HOLDER_PROC", "herdr-core")
+	shellReader(t, req, restartedUnderHolder, "", 2)
+	t.Setenv("HOLDER_PROC", "sshd")
+	shellReader(t, req, restartedUnderHolder, "unidentified", 0)
 	t.Setenv("CLI", "vim")
 	shellReader(t, req, "", "unidentified", 0)
 	t.Setenv("CLI", "agy")

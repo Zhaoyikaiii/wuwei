@@ -81,6 +81,9 @@
   --aui-dot-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='1' fill='%2377777c' opacity='.20'/%3E%3C/svg%3E");
   --ui-al-selected: light-dark(#ffffff, #252522);
   --ui-al-shadow: 0 1px 2px light-dark(rgb(22 22 21 / 6%), rgb(0 0 0 / 24%));
+  --ui-al-ring: inset 0 0 0 1px var(--aui-shell-edge), var(--ui-al-shadow);
+  --ui-wf-edge: inset 0 0 0 1px var(--aui-border);
+  --ui-wf-edge-strong: inset 0 0 0 1px var(--aui-border-strong);
   --ui-al-amber-bg: light-dark(#f4e7ce, #332814);
   --ui-al-amber-soft: light-dark(#fbf6ec, #262014);
   --ui-al-amber-ink: light-dark(#8e5b12, #e9be74);

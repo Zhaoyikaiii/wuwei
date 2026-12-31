@@ -93,17 +93,19 @@ type ProxyInfo struct {
 }
 
 type ProviderInfo struct {
-	ID             string   `json:"id"`
-	Name           string   `json:"name"`
-	Runtime        string   `json:"runtime,omitempty"`
-	Available      bool     `json:"available"`
-	Command        string   `json:"command"`
-	Args           []string `json:"args"`
-	CustomCommand  string   `json:"custom_command,omitempty"`
-	CustomArgs     []string `json:"custom_args,omitempty"`
-	Detail         string   `json:"detail,omitempty"`
-	InstallHint    string   `json:"install_hint,omitempty"`
-	ResolvedViaNPX bool     `json:"resolved_via_npx,omitempty"`
+	ID             string        `json:"id"`
+	Name           string        `json:"name"`
+	Runtime        string        `json:"runtime,omitempty"`
+	Available      bool          `json:"available"`
+	Command        string        `json:"command"`
+	Args           []string      `json:"args"`
+	CustomCommand  string        `json:"custom_command,omitempty"`
+	CustomArgs     []string      `json:"custom_args,omitempty"`
+	Detail         string        `json:"detail,omitempty"`
+	InstallHint    string        `json:"install_hint,omitempty"`
+	ResolvedViaNPX bool          `json:"resolved_via_npx,omitempty"`
+	Models         []ModelChoice `json:"models,omitempty"`
+	ModelsSyncedAt int64         `json:"models_synced_at,omitempty"`
 }
 
 type StartRequest struct {

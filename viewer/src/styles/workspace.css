@@ -33,28 +33,45 @@
   color: var(--aui-muted);
   font-size: var(--aui-text-xs);
 }
-.bot-rail header h2 { font-weight: 500; font-size: var(--aui-text-sm); color: var(--aui-muted); }
-.bot-rail header:first-child h2 { font-size: var(--aui-text-section); font-weight: 600; color: var(--aui-ink); }
+.bot-rail header h2 { font-weight: 500; font-size: var(--aui-text-xs); color: var(--aui-muted); }
+.bot-rail[data-docked=false] header:first-child h2 { font-size: var(--aui-text-section); font-weight: 600; color: var(--aui-ink); }
+.bot-rail header .bot-host-ratio { margin-left: auto; color: var(--aui-muted); }
 .bot-rail header button { margin-left: auto; }
-.bot-rail header:not(:first-child) { margin-block: 24px 6px; }
+.bot-rail header:not(:first-child) { margin-block: 20px 6px; }
 .bot-rail .ui-field { margin-bottom: var(--aui-row-gap); }
 .bot-rail p { padding: 6px 10px; font-size: var(--aui-text-xs); color: var(--aui-muted); }
 .bot-rail .bot-item {
+  display: flex;
+  align-items: center;
   min-height: 36px;
   height: auto;
-  gap: 10px;
+  gap: 8px;
   justify-content: flex-start;
+  text-align: left;
   width: 100%;
   margin-top: var(--aui-row-gap);
   color: var(--aui-nav);
-  padding: 5px 10px;
+  padding: 6px 10px;
   border-radius: var(--aui-radius-sm);
+  transition: background-color var(--aui-dur-fast) var(--aui-ease);
 }
 .bot-rail .bot-item:hover:not([aria-pressed=true]) { background: var(--ui-mc-hover); color: var(--aui-ink); }
-.bot-rail .bot-item[aria-pressed=true] { font-weight: 500; color: var(--ui-mc-nav-command-ink); background: var(--ui-mc-nav-command-bg); }
+.bot-rail .bot-item[aria-pressed=true] {
+  font-weight: 500;
+  color: var(--aui-ink);
+  background: var(--ui-al-selected);
+  box-shadow: var(--ui-al-ring);
+}
 .bot-item > span { white-space: normal; text-align: left; min-width: 0; overflow-wrap: anywhere; }
 .bot-item > code { font: var(--aui-text-xs) var(--font-mono); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bot-item small { font-size: var(--aui-text-xs); color: var(--aui-muted); margin-left: auto; }
+.bot-item small { font-size: var(--aui-text-xs); color: var(--aui-muted); margin-left: auto; flex: none; }
+.bot-host-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; flex: 1; }
+.bot-host-copy code { font: 500 var(--aui-text-sm)/1.3 var(--aui-font); color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bot-host-copy > .bot-host-sub { margin-left: 0; color: var(--aui-muted); }
+.bot-session-label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+.bot-session-label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bot-attention-dot { width: 6px; height: 6px; border-radius: var(--aui-radius-round); background: var(--ui-al-amber-ink); flex: none; }
+.bot-item-alert { flex: none; padding: 1px 6px; border-radius: var(--aui-radius-sm); background: var(--ui-al-amber-bg); color: var(--ui-al-amber-ink); }
 .bot-topic { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 16px; margin-block: auto 12px; }
 .bot-topic h1 { font-size: 26px; font-weight: 600; letter-spacing: -.025em; }
 .bot-topic span { font: var(--aui-text-xs) var(--font-mono); font-variant-numeric: tabular-nums; color: var(--aui-muted); overflow-wrap: anywhere; }
@@ -181,9 +198,23 @@
   background: var(--ui-mc-hover);
   color: var(--aui-ink);
 }
-.context-index button:is([aria-pressed=true], [aria-current]) {
-  color: var(--ui-mc-nav-projects-ink);
+.context-index button[aria-current] {
+  color: var(--aui-ink);
   font-weight: 500;
-  background: var(--ui-mc-nav-projects-bg);
+  background: var(--ui-al-selected);
+  box-shadow: var(--ui-al-ring);
+}
+.context-index button[aria-pressed=true] {
+  color: var(--aui-ink);
+  font-weight: 500;
+  background: var(--aui-selected);
 }
 .context-index .ui-meta { color: var(--aui-muted); }
+.context-index .project-alert-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: var(--aui-radius-sm);
+  background: var(--ui-al-amber-bg);
+  color: var(--ui-al-amber-ink);
+}

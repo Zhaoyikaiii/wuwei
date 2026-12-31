@@ -5,6 +5,7 @@ import {matchTaskSessions, ProjectActivity, ProjectSessions, ProjectStatus, sess
 import {SessionInspector} from './shell/SessionInspector'
 import {agentKey} from './shell/agentFeed'
 import {Inspector} from './shell/Inspector'
+import {SidebarSlot, useSidebarHost} from './shell/SidebarSlot'
 import {NotePreview} from './shell/NotePreview'
 import {Button, PathLabel, SegmentedControl, TextField} from './ui'
 import {errorText, projectFeed, type BoardTracking} from './api'
@@ -48,8 +49,8 @@ export function ProjectWorkspace() {
 
 // Keep reminders and delayed tasks available to the agent inbox and briefing
 // while the project page is closed. Only the selected page mounts the list.
-export function ProjectHub({children, inbox, active, navigate, defaultBoard = false, ...actions}: Actions & {
-  children?:ReactNode; inbox:Inbox; active?:boolean; navigate?: () => void; defaultBoard?:boolean
+export function ProjectHub({children, inbox, active, navigate, defaultBoard = false, collapsed = false, ...actions}: Actions & {
+  children?:ReactNode; inbox:Inbox; active?:boolean; navigate?: () => void; defaultBoard?:boolean; collapsed?:boolean
 }) {
   const desk = useDesk()
   const {root,workspaceReady,revision} = desk
@@ -116,7 +117,7 @@ export function ProjectHub({children, inbox, active, navigate, defaultBoard = fa
   const {linked, taskPaths} = useMemo(() => matchTaskSessions(rows, inbox.rows), [rows, inbox.rows])
   const managed = new Set(inbox.rows.filter(r=>r.current_vault &&
     coversInbox(log,byPath.get(taskPaths.get(r) ?? ''),r.terminal.address,r.status,alert)).map(r=>inboxKey(r.terminal)))
-  const overview = enabled && tab && <Overview inbox={inbox} linked={linked} key={root} closable={active == null} defaultBoard={defaultBoard} tab={tab} show={show} rows={rows} byPath={byPath} {...actions}
+  const overview = enabled && tab && <Overview inbox={inbox} linked={linked} key={root} closable={active == null} defaultBoard={defaultBoard} collapsed={collapsed} tab={tab} show={show} rows={rows} byPath={byPath} {...actions}
     filter={state.project} setProject={project=>set(s=>({...s,project}))}
     projects={valid ? data!.projects : {}} loading={query.isLoading} error={!valid && !query.isLoading}
     refresh={()=>void refetch()} read={read} quiet={()=>save({...log,quiet:!log.quiet})} />
@@ -132,16 +133,18 @@ export function ProjectHub({children, inbox, active, navigate, defaultBoard = fa
 }
 
 type Props = Actions & {
-  inbox:Inbox; linked:Map<BoardTracking,InboxRow>; closable:boolean; defaultBoard:boolean
+  inbox:Inbox; linked:Map<BoardTracking,InboxRow>; closable:boolean; defaultBoard:boolean; collapsed?:boolean
   filter:string; setProject:(project:string)=>void
   tab:ProjectTab; show:(tab?:ProjectTab)=>void; rows:WorkItem[]; byPath:Map<string,WorkItem>
   projects:Record<string,string>; error:boolean; loading:boolean; refresh:()=>void
   read:(paths:Set<string>)=>void; quiet:()=>void
 }
-function Overview({space,inbox,linked,closable,defaultBoard,tab,show,rows,byPath,projects,loading,error,refresh,read,quiet,openNote,follow,
+function Overview({space,inbox,linked,closable,defaultBoard,collapsed,tab,show,rows,byPath,projects,loading,error,refresh,read,quiet,openNote,follow,
   filter,setProject}:Props) {
   const {plans, assignments} = useProjectDrafts()
   const {log,count} = useProjects()!
+  const sidebarHost = useSidebarHost()
+  const docked = !!defaultBoard && !collapsed && !!sidebarHost
   const desk = useDesk()
   const cache = useQueryClient()
   const [layout, setLayout] = useState<'board' | 'list'>('list')
@@ -358,26 +361,31 @@ function Overview({space,inbox,linked,closable,defaultBoard,tab,show,rows,byPath
       </div>
   </>
   return <>
-    <section className="project-hub" aria-label={tr('项目总览')} data-board={board}>
+    <section className="project-hub" aria-label={tr('项目总览')} data-board={board} data-docked={docked}>
       <div className="project-layout">
-        {defaultBoard && <aside className="context-pane context-index project-index" aria-label={tr('筛选项目')}>
-          <h2>{tr('项目与任务')}</h2>
-          <h3>{tr('任务视图')}</h3>
-          {tabs.map(t => <button type="button" key={t} disabled={move.isPending}
-            aria-current={tab === t ? 'page' : undefined} onClick={() => switchTab(t)}>
-            {tr(t)}{t === '任务提醒' && count > 0 && <span className="ui-meta">{count}</span>}
-          </button>)}
-          <h3>{tr('筛选项目')}</h3>
-          {!common && <button type="button" disabled={move.isPending || !!handoff}
-            aria-pressed={!project} onClick={() => filterProject('')}>
-            {tr('全部项目')}<span className="ui-meta">{rows.length}</span>
-          </button>}
-          {Object.entries(projects).map(([path,name]) => <button type="button" key={path}
-            title={path} aria-pressed={project === path} disabled={move.isPending || !!handoff}
-            onClick={() => filterProject(path)}>
-            {name || <PathLabel path={path}/>}<span className="ui-meta">{counts.get(path) ?? 0}</span>
-          </button>)}
-        </aside>}
+        {defaultBoard && !collapsed && <SidebarSlot active={docked}>
+          <aside className="context-pane context-index project-index" aria-label={tr('筛选项目')}>
+            {!docked && <h2>{tr('项目与任务')}</h2>}
+            <h3>{tr('任务视图')}</h3>
+            {tabs.map(t => <button type="button" key={t} disabled={move.isPending}
+              aria-label={tr(t)}
+              aria-current={tab === t ? 'page' : undefined} onClick={() => switchTab(t)}>
+              {tr(t)}
+              {t === '任务清单' && rows.length > 0 && <span className="ui-meta" aria-hidden="true">{rows.length}</span>}
+              {t === '任务提醒' && count > 0 && <span className="ui-meta project-alert-count" aria-hidden="true">{count}</span>}
+            </button>)}
+            <h3>{tr('筛选项目')}</h3>
+            {!common && <button type="button" disabled={move.isPending || !!handoff}
+              aria-pressed={!project} onClick={() => filterProject('')}>
+              {tr('全部项目')}<span className="ui-meta">{rows.length}</span>
+            </button>}
+            {Object.entries(projects).map(([path,name]) => <button type="button" key={path}
+              title={path} aria-pressed={project === path} disabled={move.isPending || !!handoff}
+              onClick={() => filterProject(path)}>
+              {name || <PathLabel path={path}/>}<span className="ui-meta">{counts.get(path) ?? 0}</span>
+            </button>)}
+          </aside>
+        </SidebarSlot>}
         <div className="inspector-layout">
           <div className="project-main">{content}</div>
           {watching && space?.board?.agents ? <Inspector title={tr('会话详情')} close={() => setWatch(undefined)}>

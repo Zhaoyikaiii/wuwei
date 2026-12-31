@@ -94,16 +94,17 @@ const stepStyles = `
 .wf-steps-actions h3 { font-size: var(--aui-text-base); font-weight: 500; }
 .wf-steps-actions button { min-height: 44px; }
 .wf-steps { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 32px; }
-.wf-steps-title { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; text-align: left; font-size: var(--aui-text-section); font-weight: 500; overflow-wrap: anywhere; }
+.wf-steps-title { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; text-align: left; font-size: var(--aui-text-title); font-weight: 600; letter-spacing: -0.02em; overflow-wrap: anywhere; }
 .wf-steps-title .icon { flex: none; color: var(--aui-nav); }
 .wf-steps-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .wf-steps-actions + .wf-steps-actions { margin-top: 20px; }
 .wf-steps-actions > :first-child { margin-right: auto; }
-.wf-step { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; width: 100%; padding: 12px 0; margin-top: 6px; color: var(--aui-ink); text-align: left; overflow-wrap: anywhere; }
+.wf-step { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; width: 100%; padding: 14px; margin-top: 10px; border-radius: var(--aui-radius); background: var(--aui-panel); color: var(--aui-ink); text-align: left; overflow-wrap: anywhere; transition: background-color var(--aui-dur-fast) var(--aui-ease); }
+.wf-step:is(:hover, :focus-visible) { background: var(--aui-row-hover); }
 .wf-step > :not(.icon) { grid-column: 1; }
-.wf-step > span { font-size: var(--aui-text-sm); color: var(--aui-nav); }
+.wf-step > span { font-size: var(--aui-text-xs); color: var(--aui-muted); }
 .wf-step > strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: var(--aui-text-base); font-weight: 500; line-height: 1.55; white-space: pre-wrap; }
-.wf-step > .icon { grid-area: 1 / 2 / 4; color: var(--aui-nav); }
+.wf-step > .icon { grid-area: 1 / 2 / 4; color: var(--aui-muted); }
 .wf-step > .ui-meta { color: var(--aui-muted); white-space: normal; }
 .wf-step-issue { font-size: var(--aui-text-xs); color: var(--aui-danger); }
 `

@@ -1,15 +1,24 @@
 import {useImperativeHandle, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode, type Ref} from 'react'
 import {useChatImages, type ImageEdit} from '../ChatImages'
+import {Icon} from '../Icon'
 import {tr} from '../i18n'
 import {DropdownMenu, type MenuAction} from './dropdown-menu'
 
-export function TerminalKeys({locked, blocked, send, camera, turn}: {camera?: ReturnType<typeof useChatImages>['camera']; turn?: MenuAction; locked: boolean; blocked: boolean; send: (key: 'enter' | 'esc' | 'ctrl+c') => void}) {
-  return <DropdownMenu label={tr('添加')} button={{children: '+', disabled: locked}} actions={[
-    {label: 'Enter', disabled: blocked, run: () => send('enter')},
-    {label: 'Esc', disabled: blocked, run: () => send('esc')},
-    {label: 'Ctrl+C', disabled: locked, run: () => send('ctrl+c')},
-    ...(camera ? [camera] : []),
-    ...(turn ? [turn] : []),
+export function TerminalKeys({locked, blocked, send, camera, turn, extra = []}: {
+  camera?: ReturnType<typeof useChatImages>['camera']
+  turn?: MenuAction
+  extra?: readonly MenuAction[]
+  locked: boolean
+  blocked: boolean
+  send: (key: 'enter' | 'esc' | 'ctrl+c') => void
+}) {
+  const secondary = [...(camera ? [camera] : []), ...extra, ...(turn ? [turn] : [])]
+    .map((item, i) => (i === 0 ? {...item, divider: true} : item))
+  return <DropdownMenu label={tr('添加')} button={{children: <Icon name="plus" />, disabled: locked}} actions={[
+    {label: 'Enter', meta: '⏎', disabled: blocked, run: () => send('enter')},
+    {label: 'Esc', meta: '⎋', disabled: blocked, run: () => send('esc')},
+    {label: 'Ctrl+C', meta: '^C', disabled: locked, run: () => send('ctrl+c')},
+    ...secondary,
   ]} />
 }
 
@@ -117,7 +126,8 @@ const css = `
 }
 .ui-compose-body textarea:focus-visible { outline: none; }
 .ui-compose-body footer { align-items: center; min-width: 0; color: var(--aui-muted); }
-.ui-compose-body footer > button { min-width: 40px; min-height: 40px; border-radius: var(--aui-radius); font-size: var(--aui-text-title); }
+.ui-compose-body footer > button { display: inline-grid; place-items: center; min-width: 40px; min-height: 40px; border-radius: var(--aui-radius); font-size: var(--aui-text-title); }
+.ui-compose-body footer > button .icon { width: 18px; height: 18px; }
 .ui-compose-body .ui-compose-send {
 
   display: grid; place-items: center;
@@ -132,7 +142,7 @@ const css = `
 }
 @media (pointer: coarse) {
   .ui-compose-body textarea { font-size: var(--aui-text-base); min-height: 40px; }
-  .ui-compose-body footer > button { min-width: 40px; min-height: 40px; border-radius: var(--aui-radius); font-size: var(--aui-text-title); }
-.ui-compose-body .ui-compose-send { width: 40px; height: 40px; }
+  .ui-compose-body footer > button { min-width: 40px; min-height: 40px; }
+  .ui-compose-body .ui-compose-send { width: 40px; height: 40px; }
 }
 `

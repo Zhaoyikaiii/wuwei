@@ -23,10 +23,27 @@ func toolShell(kind string) bool {
 	return false
 }
 
+func staleShellSessionLabel(a *hostv2.AgentInstance, provider string) bool {
+	if len(a.Argv) == 0 || !toolShell(strings.TrimSuffix(filepath.Base(a.Argv[0]), ".exe")) {
+		return false
+	}
+	kind, id, ok := strings.Cut(a.Labels["alma.session"], ":id:")
+	if !ok || !sessionUUID.MatchString(id) {
+		return false
+	}
+	if kind == "claude-code" {
+		kind = "claude"
+	}
+	return kind != provider && (kind == "codex" || kind == "claude" || kind == "agy")
+}
+
 // Only interpret a direct CLI invocation, never shell text, a prompt, or the
 // parent ID of a fork. Ambiguous explicit bindings forbid further lookups.
 func toolThread(a *hostv2.AgentInstance, provider, thread string) (string, bool) {
 	if a.Labels["alma.session"] != "" && thread == "" {
+		if staleShellSessionLabel(a, provider) {
+			return "", true
+		}
 		return "", false
 	}
 	if len(a.Argv) < 2 || strings.TrimSuffix(filepath.Base(a.Argv[0]), ".exe") != provider ||

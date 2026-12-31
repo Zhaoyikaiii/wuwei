@@ -2,6 +2,9 @@ import {useId, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef,
 
 export type MenuAction = {
   label: string
+  meta?: string
+  current?: boolean
+  divider?: boolean
   disabled?: boolean
   checked?: boolean
   run: () => void
@@ -109,10 +112,13 @@ export function DropdownMenu({label, button, actions, note}: DropdownMenuProps) 
       onBeforeToggle={event => setOpen(event.newState === 'open')}
       onToggle={event => { if (event.newState === 'open') focusPanel(event.currentTarget) }}
       onKeyDown={navigate}>
-      {actions.map(({label, checked, disabled, run}) => (
-        <button type="button" key={label} title={label} role={checked == null ? 'menuitem' : 'menuitemradio'}
-          aria-checked={checked} disabled={disabled} tabIndex={-1} onClick={() => { close(); run() }}>
-          <span>{label}</span>{checked && <span aria-hidden="true">✓</span>}
+      {actions.map(({label, meta, current, divider, checked, disabled, run}) => (
+        <button type="button" key={label} title={label} aria-description={meta} role={checked == null ? 'menuitem' : 'menuitemradio'}
+          aria-checked={checked} data-current={current || undefined} data-divider={divider || undefined}
+          disabled={disabled} tabIndex={-1} onClick={() => { close(); run() }}>
+          <span>{label}</span>
+          {meta && !checked && <small className="ui-dm-meta ui-meta" aria-hidden="true">{meta}</small>}
+          {checked && <span aria-hidden="true">✓</span>}
         </button>
       ))}
       {note && <small>{note}</small>}
@@ -132,9 +138,10 @@ const css = `
   --ui-dm-bg: var(--aui-panel);
   position: fixed; inset: auto; margin: 0; padding: 8px;
   container: ui-dm / inline-size;
-  width: min(216px, 100dvw - 16px);
+  width: min(248px, 100dvw - 16px);
   background: var(--ui-dm-bg); color: var(--aui-ink);
   border: 0; border-radius: var(--aui-radius-lg); outline: 1px solid var(--aui-border-strong);
+  box-shadow: var(--aui-shadow-popover);
   overflow: auto; overscroll-behavior: contain;
   font: 400 var(--aui-text-sm)/1.4 var(--aui-font);
 }
@@ -155,6 +162,9 @@ const css = `
   transition: background-color 120ms var(--aui-ease);
 }
 .ui-dm > button > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ui-dm > button > .ui-dm-meta { flex: none; font-size: var(--aui-text-xs); color: var(--aui-muted); }
+.ui-dm > button[data-current=true] { background: var(--ui-al-selected); font-weight: 500; }
+.ui-dm > button[data-divider=true] { margin-top: 8px; }
 .ui-dm > button:is(:enabled:hover, :focus-visible) { background: var(--aui-row-hover); }
 .ui-dm > button:focus-visible { outline: none; outline: 1px solid var(--aui-muted); outline-offset: -1px; }
 .ui-dm > small {

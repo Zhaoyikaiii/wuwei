@@ -77,3 +77,38 @@ test('a fitted terminal with a partial spare row still displays the cursor row',
   assert.equal(p.active.viewportY, p.active.baseY)
   assert.equal(p.box.scrollTop, p.box.scrollHeight - p.box.clientHeight)
 })
+
+test('keyboard bottom inset keeps the active prompt elevated above the bottom edge', () => {
+  const p = panel(20, 340) // 20 * 17 = 340px fitted viewport
+  p.active.baseY = 40
+  p.active.viewportY = 40
+  p.active.cursorY = 19 // bottom row
+  p.view.update()
+  assert.equal(p.box.scrollTop, 40 * 17)
+
+  // Software keyboard opens: reserve 136px (~40%) below the active prompt.
+  p.view.setBottomInset(136)
+  assert.equal(p.box.scrollHeight, 40 * 17 + 20 * 17 + 136)
+  assert.equal(p.box.scrollTop, 40 * 17 + 136)
+  assert.equal(p.active.viewportY, 40)
+  // Grid stays anchored at baseY * row so scrolling down lifts the cursor up by 136px.
+  const gridOffset = 40 * 17
+  const cursorVisualY = gridOffset + p.active.cursorY * 17 - p.box.scrollTop
+  assert.equal(cursorVisualY, 340 - 17 - 136)
+
+  // Running clear moves the cursor back to row 0 without scrolling row 0 off-screen.
+  p.active.cursorY = 0
+  p.view.update()
+  assert.equal(p.box.scrollTop, 40 * 17)
+
+  // Full-screen alternate buffer ignores the keyboard cushion.
+  p.active.type = 'alternate'
+  p.active.cursorY = 19
+  p.view.update()
+  assert.equal(p.box.scrollHeight, 40 * 17 + 20 * 17)
+
+  // Closing the keyboard clears the cushion cleanly.
+  p.active.type = 'normal'
+  p.view.setBottomInset(0)
+  assert.equal(p.box.scrollHeight, 40 * 17 + 20 * 17)
+})

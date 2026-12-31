@@ -7,6 +7,7 @@ from collections import namedtuple
 
 SHELLS = ("zsh", "bash", "sh", "fish")
 PROVIDERS = ("codex", "claude", "agy")
+HERDR_HOLDERS = ("herdr-core", "wuwei-hostd", "hc")
 Process = namedtuple("Process", "pid parent group foreground tty started name")
 
 
@@ -37,8 +38,20 @@ def terminal_matches(root, created):
     # WSL suspends. Require the original PTY on the shell's stdin instead.
     if sys.platform.startswith("linux") and re.fullmatch(r"pts/\d+", root.tty):
         tty = Path("/dev") / root.tty
-        return (tty.samefile("/proc/" + root.pid + "/fd/0") and
-                abs(tty.stat().st_ctime * 1000 - created) <= 5000)
+        try:
+            if not tty.samefile("/proc/" + root.pid + "/fd/0"):
+                return False
+            if abs(tty.stat().st_ctime * 1000 - created) <= 5000:
+                return True
+        except OSError:
+            return False
+    # A persistent (keep=true) Herdr terminal can restart its shell later under
+    # the same address while preserving the original created_ms. Verify that the
+    # shell started at or after created_ms and is a direct child of a Herdr holder.
+    if root.started >= created - 5000 and root.parent not in ("0", "1"):
+        parent = next(processes("-p", root.parent), None)
+        if parent and parent.pid == root.parent and parent.name in HERDR_HOLDERS:
+            return True
     return False
 
 

@@ -102,7 +102,7 @@ func (m *Manager) WatchInboxShell(ctx context.Context, address string, expected 
 			m.inboxShells = make(map[string]*inboxShell)
 		}
 		viewCtx, cancel := context.WithCancel(m.lifetime)
-		w = &inboxShell{herdrObserver: &herdrObserver{ctx: viewCtx, cancel: cancel, frames: make(chan HerdrFrame, 16)},
+		w = &inboxShell{herdrObserver: &herdrObserver{ctx: viewCtx, cancel: cancel, frames: make(chan HerdrFrame, herdrObserverBuffer)},
 			address: address, expected: expected}
 		m.inboxShells[req.WatchID] = w
 		w.expiry = time.AfterFunc(idle, cancel)

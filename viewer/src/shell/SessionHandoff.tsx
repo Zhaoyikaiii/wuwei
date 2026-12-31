@@ -12,6 +12,7 @@ import {useSessionApproval} from '../useSessionApproval'
 import {sessionState} from '../PersonalSessions'
 import {useProjects} from '../ProjectControls'
 import {Button, IconButton, PathLabel, SegmentedControl} from '../ui'
+import {ModelPopover, useModelDisplayName, useWarmAgentModels} from '../ModelPopover'
 import type {AgentController} from '../useAgentCards'
 import {useSessionDrafts} from '../WorkspaceDrafts'
 import {isShellSession} from '../workspaceTerminal'
@@ -131,6 +132,8 @@ export function SessionHandoff({
   }, [])
 
   const targetHost = availableHosts.find(h => h.id === targetMachine) ?? {id: targetMachine, online: false}
+  useWarmAgentModels(targetHost.online)
+  const modelLabel = useModelDisplayName(provider, model)
   const sourceHost = availableHosts.find(h => h.id === initialMachine)
   const sourceSnapshot = useMemo(() => inboxSnapshot(row), [row])
   const canAskSource = isLiveTerminal(t) && row.exit_code == null && !isShellSession(t) &&
@@ -460,12 +463,33 @@ export function SessionHandoff({
             </option>)}
           </select>
         </label>
-        <label className="sh-field">
-          <span>{tr('目标 CLI')}</span>
-          <select className="ui-meta" value={provider} disabled={busy || summarizing} onChange={e => setProvider(e.target.value as Engine['provider'])}>
-            {cliProviders.map(item => <option key={item} value={item}>{cliNames[item]}</option>)}
-          </select>
-        </label>
+        <div className="sh-field">
+          <span>{tr('目标 Agent')}</span>
+          <ModelPopover
+            label={tr('选择 Agent 与模型')}
+            agent={provider}
+            model={model}
+            agents={cliProviders.map(item => ({
+              id: item,
+              label: item,
+              installed: detectedCLI(targetHost, config.data, item),
+            }))}
+            machineLabel={hostLabel(targetHost)}
+            trigger={{
+              className: 'agent-model-button sh-model-trigger',
+              'aria-label': tr('选择 Agent'),
+              disabled: busy || summarizing,
+              children: <>
+                <span>{cliNames[provider]}{modelLabel ? ' · ' + modelLabel : ''}</span>
+                <Icon name="down"/>
+              </>,
+            }}
+            onSelect={(nextProvider, nextModel) => {
+              setProvider(nextProvider as Engine['provider'])
+              setModel(nextModel)
+            }}
+          />
+        </div>
       </div>
       {approval.picker}
       {installed === false && <p className="sh-warn" role="status">{tr('未检测到 {0} CLI', cliNames[provider])}</p>}
@@ -728,6 +752,11 @@ const styles = `
   flex-wrap: wrap;
   gap: 6px;
   color: var(--aui-muted);
+}
+.sh-model-trigger {
+  width: 100%;
+  max-width: none;
+  justify-content: space-between;
 }
 .sh-auto-box {
   display: flex;
