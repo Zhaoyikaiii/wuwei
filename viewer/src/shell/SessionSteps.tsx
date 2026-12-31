@@ -150,16 +150,24 @@ export function SessionBackgroundTasks({tasks, onInspect}: {tasks: RunningBackgr
       <li key={task.id} className="si-bg-task">
         {onInspect ? <button type="button" className="si-bg-row" onClick={onInspect}>
           <i className="agent-running si-step-dot" aria-hidden="true"/>
-          <time className="ui-meta">[{taskClock(task.startedMs)}]</time>
-          <span className="si-bg-label">{task.label}</span>
-          <span className="si-bg-state ui-meta">{tr('运行中')}</span>
-          <TaskElapsed startedMs={task.startedMs}/>
+          <span className="si-bg-body">
+            <span className="si-bg-label">{task.label}</span>
+            <span className="si-bg-meta ui-meta">
+              <time>{taskClock(task.startedMs)}</time>
+              <span className="si-bg-state">{tr('运行中')}</span>
+              <TaskElapsed startedMs={task.startedMs}/>
+            </span>
+          </span>
         </button> : <div className="si-bg-row">
           <i className="agent-running si-step-dot" aria-hidden="true"/>
-          <time className="ui-meta">[{taskClock(task.startedMs)}]</time>
-          <span className="si-bg-label">{task.label}</span>
-          <span className="si-bg-state ui-meta">{tr('运行中')}</span>
-          <TaskElapsed startedMs={task.startedMs}/>
+          <span className="si-bg-body">
+            <span className="si-bg-label">{task.label}</span>
+            <span className="si-bg-meta ui-meta">
+              <time>{taskClock(task.startedMs)}</time>
+              <span className="si-bg-state">{tr('运行中')}</span>
+              <TaskElapsed startedMs={task.startedMs}/>
+            </span>
+          </span>
         </div>}
       </li>
     ))}
@@ -196,29 +204,31 @@ export function SessionSteps({plan, live}: {plan: SessionPlanState; live?: boole
 
 const styles = `
 .si-steps { display:flex; flex-direction:column; gap:4px; border-inline-start:2px solid var(--ui-si-rail); padding-inline-start:12px; min-width:0 }
-.si-steps-head { display:flex; align-items:center; gap:8px; width:100%; min-height:28px; padding:2px 4px; margin-inline-start:-4px; border-radius:var(--aui-radius-sm); text-align:left; color:var(--aui-ink) }
+.si-steps-head { display:flex; align-items:flex-start; gap:8px; width:100%; min-height:28px; padding:2px 4px; margin-inline-start:-4px; border-radius:var(--aui-radius-sm); text-align:left; color:var(--aui-ink) }
 .si-steps-head:hover { background:var(--aui-row-hover) }
-.si-steps-count { flex:none; font-weight:500; font-variant-numeric:tabular-nums; color:var(--aui-nav) }
-.si-steps-current { flex:1; min-width:0; font-size:var(--aui-text-xs); font-weight:500; color:var(--aui-ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.si-steps-toggle { flex:none; color:var(--aui-muted) }
-.si-steps-list { list-style:none; margin:0; padding:2px 0 4px; display:flex; flex-direction:column; gap:4px }
-.si-step-row { display:flex; align-items:center; gap:8px; min-height:22px; font-size:var(--aui-text-xs); color:var(--aui-muted); min-width:0 }
+.si-steps-count { flex:none; font-weight:500; font-variant-numeric:tabular-nums; color:var(--aui-nav); line-height:1.4 }
+.si-steps-current { flex:1; min-width:0; font-size:var(--aui-text-xs); font-weight:500; color:var(--aui-ink); line-height:1.4; white-space:normal; overflow-wrap:anywhere }
+.si-steps-toggle { flex:none; color:var(--aui-muted); line-height:1.4 }
+.si-steps-list { list-style:none; margin:0; padding:2px 0 4px; display:flex; flex-direction:column; gap:5px }
+.si-step-row { display:flex; align-items:flex-start; gap:8px; min-height:22px; font-size:var(--aui-text-xs); color:var(--aui-muted); min-width:0; line-height:1.4 }
 .si-step-row[data-status=in_progress] { color:var(--aui-ink); font-weight:500 }
 .si-step-row[data-status=failed] { color:var(--aui-danger) }
 .si-step-row[data-status=skipped] .si-step-title { text-decoration:line-through }
 .si-step-mark { width:14px; text-align:center; flex:none; color:var(--aui-muted) }
 .si-step-row[data-status=done] .si-step-mark { color:var(--aui-success) }
 .si-step-row[data-status=failed] .si-step-mark { color:var(--aui-danger) }
-.si-step-dot { flex:none; margin:0 3px }
-.si-step-title { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.si-step-dot { flex:none; margin:5px 3px 0 }
+.si-step-title { flex:1; min-width:0; white-space:normal; overflow-wrap:anywhere }
 .si-step-state { flex:none; color:var(--aui-muted) }
 .si-step-row[data-status=failed] .si-step-state { color:var(--aui-danger) }
-.si-bg-tasks { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:3px; min-width:0 }
+.si-bg-tasks { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; min-width:0 }
 .si-bg-task { min-width:0 }
-.si-bg-row { display:flex; align-items:center; gap:8px; width:100%; min-height:26px; padding:2px 6px; margin-inline:-6px; border-radius:var(--aui-radius-sm); text-align:left; font-size:var(--aui-text-xs); color:var(--aui-ink) }
+.si-bg-row { display:flex; align-items:flex-start; gap:8px; width:100%; min-height:28px; padding:4px 6px; margin-inline:-6px; border-radius:var(--aui-radius-sm); text-align:left; font-size:var(--aui-text-xs); color:var(--aui-ink) }
 button.si-bg-row:hover { background:var(--aui-row-hover) }
-.si-bg-row time { flex:none; color:var(--aui-muted); font-variant-numeric:tabular-nums }
-.si-bg-label { flex:1; min-width:0; font:var(--aui-text-xs)/1.4 var(--font-mono); color:var(--aui-nav); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.si-bg-body { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px }
+.si-bg-label { font:var(--aui-text-xs)/1.4 var(--font-mono); color:var(--aui-nav); white-space:normal; overflow-wrap:anywhere }
+.si-bg-meta { display:flex; flex-wrap:wrap; align-items:center; gap:8px; color:var(--aui-muted) }
+.si-bg-meta time { flex:none; font-variant-numeric:tabular-nums }
 .si-bg-state { flex:none; color:var(--aui-warning) }
 .si-bg-elapsed { flex:none; font:12px/1.4 var(--font-mono); font-variant-numeric:tabular-nums; color:var(--aui-muted) }
 `

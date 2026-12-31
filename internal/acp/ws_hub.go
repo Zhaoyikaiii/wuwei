@@ -57,12 +57,13 @@ type WSFrame struct {
 
 // WSHub belongs to the server, not a vault. The zero value is ready to use.
 type WSHub struct {
-	mu       sync.RWMutex
-	peers    map[string]*wsPeer
-	events   wsEvents
-	history  wsMetricHistory
-	devices  wsDevices
-	registry deviceRegistry
+	mu           sync.RWMutex
+	peers        map[string]*wsPeer
+	events       wsEvents
+	history      wsMetricHistory
+	devices      wsDevices
+	registry     deviceRegistry
+	onPeerModels func(string)
 }
 
 type wsPeer struct {
@@ -70,6 +71,7 @@ type wsPeer struct {
 	eventsV2          bool
 	metricsV2         bool
 	canSuggestDirs    bool
+	canListModels     bool
 	rolledBack        string
 	ctx               context.Context
 	stop              context.CancelFunc
@@ -209,6 +211,7 @@ func (h *WSHub) ServeWS(parent context.Context, w http.ResponseWriter, r *http.R
 	p := &wsPeer{machine: machine, rolledBack: hello.RolledBack, eventsV2: slices.Contains(hello.Capabilities, wsEventV2),
 		metricsV2:      slices.Contains(hello.Capabilities, wsMetricsV2),
 		canSuggestDirs: !collectOnly && slices.Contains(hello.Capabilities, "host.directories"),
+		canListModels:  !collectOnly && slices.Contains(hello.Capabilities, "host.models"),
 		ctx:            ctx, stop: stop, queue: make(chan []byte, 32), pong: make(chan time.Time, 1), pending: make(map[uint64]*wsRequest), inbound: make(map[uint64]context.CancelFunc)}
 	p.lastSeen.Store(machine.ConnectedMS)
 	h.mu.Lock()
@@ -256,6 +259,14 @@ func (h *WSHub) ServeWS(parent context.Context, w http.ResponseWriter, r *http.R
 	}
 	if changed != nil {
 		changed()
+	}
+	if p.canListModels {
+		h.mu.RLock()
+		onModels := h.onPeerModels
+		h.mu.RUnlock()
+		if onModels != nil {
+			go onModels(hello.Name)
+		}
 	}
 	for ctx.Err() == nil {
 		f, err := readWS(ctx, conn)
@@ -645,6 +656,67 @@ func (h *WSHub) Files(name string) (HerdrMachine, func(context.Context, any) (js
 		return HerdrMachine{}, nil, errWSOffline
 	}
 	return p.status(), func(ctx context.Context, op any) (json.RawMessage, error) { return p.call(ctx, "host.files", op) }, nil
+}
+
+// SetOnPeerModels registers a callback invoked asynchronously when a hostd
+// peer with the host.models capability connects, enabling model pre-warming.
+func (h *WSHub) SetOnPeerModels(fn func(machine string)) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	h.onPeerModels = fn
+	h.mu.Unlock()
+}
+
+// ModelCapableMachines returns connected execution peers advertising host.models.
+func (h *WSHub) ModelCapableMachines() []string {
+	if h == nil {
+		return nil
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	out := make([]string, 0, len(h.peers))
+	for name, p := range h.peers {
+		if !p.machine.CollectOnly && p.canListModels {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// Models queries the installed CLI model catalog on a remote hostd peer.
+func (h *WSHub) Models(ctx context.Context, name, provider string, refresh bool) ([]ModelChoice, string, error) {
+	p := h.executionPeer(name)
+	if p == nil {
+		return nil, "", errors.New("目标机器未连接")
+	}
+	if !p.canListModels {
+		return nil, "", errors.New("请更新目标机器的 hostd 后读取模型列表")
+	}
+	raw, err := p.call(ctx, "host.models", map[string]any{"provider": provider, "refresh": refresh})
+	if err != nil {
+		return nil, "", err
+	}
+	var reply struct {
+		Models []ModelChoice `json:"models"`
+		Source string        `json:"source"`
+	}
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		return nil, "", errors.New("模型列表格式无效")
+	}
+	valid := make([]ModelChoice, 0, len(reply.Models))
+	for _, item := range reply.Models {
+		id := strings.TrimSpace(item.ID)
+		if !herdrModelID.MatchString(id) {
+			continue
+		}
+		valid = append(valid, ModelChoice{ID: id, Name: firstNonEmpty(strings.TrimSpace(item.Name), id)})
+	}
+	if len(valid) == 0 {
+		return nil, "", errors.New("目标机器未返回可用模型")
+	}
+	return valid, firstNonEmpty(strings.TrimSpace(reply.Source), "cli"), nil
 }
 
 // A path belongs to the connection selected in the session form.

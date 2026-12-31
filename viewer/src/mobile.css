@@ -1243,9 +1243,9 @@
 }
 
 .mobile-session .mobile-header {
-  gap: 2px;
+  gap: 0;
   min-height: 48px;
-  padding: 4px 8px;
+  padding: 4px 4px;
   background: var(--aui-surface);
   border-bottom: 1px solid var(--aui-border);
 }
@@ -1281,9 +1281,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   flex: none;
-  padding: 0 6px;
+  padding: 0 4px;
   border-radius: var(--aui-radius);
   color: var(--aui-muted);
   white-space: nowrap;
@@ -1430,10 +1430,10 @@
 .mobile-session .mobile-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
   flex: 1;
-  padding-right: 4px;
+  padding-right: 2px;
 }
 
 .mdeck-session-head {
@@ -2216,9 +2216,9 @@
   background: var(--aui-surface);
 }
 
-.mobile-controls .si-steps,
-.mobile-controls .si-bg-tasks {
-  margin: 6px var(--ui-session-gutter) 0;
+.mobile-scroll .si-steps,
+.mobile-scroll .si-bg-tasks {
+  margin: 10px 0 0;
 }
 
 .mdeck-delivery-tag {
@@ -2291,9 +2291,13 @@
 .mdeck-delivery-text {
   flex: 1;
   min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
   color: var(--aui-ink);
 }
 
@@ -2491,6 +2495,8 @@
 }
 
 .mobile-pty .herdr-screen {
+  min-width: 0;
+  overflow: hidden;
   padding-bottom: env(safe-area-inset-bottom);
 }
 
@@ -2721,7 +2727,7 @@
 .mdeck-find button { min-width:44px; height:40px; color:var(--aui-highlight) }
 .mdeck-header .mdeck-brand { gap:4px }
 .mdeck-drop span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-@container (width < 354px) {
+@container (width < 380px) {
   .mobile-title code .mdeck-address { display:none }
 }
 @container (width < 370px) {

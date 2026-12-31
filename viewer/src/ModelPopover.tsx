@@ -2,7 +2,7 @@ import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExt
 import {useQuery} from '@tanstack/react-query'
 import {
   catalogCommandLabel, getModelCatalog, groupModelOptions, loadAgentModels,
-  normalizeAgentKey, presetsForAgent, subscribeModelCatalog, supportsModelCatalog, validModelId,
+  normalizeAgentKey, normalizeModelMachine, subscribeModelCatalog, supportsModelCatalog, validModelId,
 } from './agentModels'
 import {agentApi} from './api'
 import {Icon} from './Icon'
@@ -20,16 +20,16 @@ export function useWarmAgentModels(enabled = true) {
   })
 }
 
-export function useModelDisplayName(agent: string, model: string) {
+export function useModelDisplayName(agent: string, model: string, machine = '') {
   const key = normalizeAgentKey(agent)
+  const targetMachine = normalizeModelMachine(machine)
   const catalog = useSyncExternalStore(
     subscribeModelCatalog,
-    () => getModelCatalog(key),
-    () => getModelCatalog(key),
+    () => getModelCatalog(key, targetMachine),
+    () => getModelCatalog(key, targetMachine),
   )
   if (!model) return ''
   const hit = catalog.models?.find(m => m.id === model)?.name
-    ?? presetsForAgent(key).find(m => m.value === model)?.label
   return hit || model
 }
 
@@ -45,12 +45,13 @@ export type ModelPopoverProps = {
   agent: string
   model: string
   agents?: readonly ModelPopoverAgent[]
+  machine?: string
   machineLabel?: string
   hint?: string
   crossAgentNotice?: string
   extraAction?: {label: string; run: () => void}
   onSelect: (agent: string, model: string) => void
-  fetchModels?: (provider: string, refresh: boolean) => Promise<ModelChoice[]>
+  fetchModels?: (provider: string, refresh: boolean, machine?: string) => Promise<ModelChoice[]>
 }
 
 export function ModelPopover({
@@ -59,6 +60,7 @@ export function ModelPopover({
   agent,
   model,
   agents,
+  machine,
   machineLabel,
   hint,
   crossAgentNotice,
@@ -75,6 +77,7 @@ export function ModelPopover({
   const listRef = useRef<HTMLDivElement>(null)
 
   const currentAgent = normalizeAgentKey(agent)
+  const targetMachine = normalizeModelMachine(machine)
   const [open, setOpen] = useState(false)
   const [browsing, setBrowsing] = useState(currentAgent)
   const [query, setQuery] = useState('')
@@ -86,15 +89,15 @@ export function ModelPopover({
   const activeAgent = open ? browsing : currentAgent
   const catalog = useSyncExternalStore(
     subscribeModelCatalog,
-    () => getModelCatalog(activeAgent),
-    () => getModelCatalog(activeAgent),
+    () => getModelCatalog(activeAgent, targetMachine),
+    () => getModelCatalog(activeAgent, targetMachine),
   )
 
   const supportsCli = supportsModelCatalog(activeAgent)
-  const rawModels = useMemo(() => {
-    if (catalog.models?.length) return catalog.models.map(m => ({value: m.id, label: m.name || m.id}))
-    return presetsForAgent(activeAgent)
-  }, [catalog.models, activeAgent])
+  const rawModels = useMemo(
+    () => catalog.models?.length ? catalog.models.map(m => ({value: m.id, label: m.name || m.id})) : [],
+    [catalog.models],
+  )
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -107,16 +110,16 @@ export function ModelPopover({
   const isSameAgent = activeAgent === currentAgent
   const activeModel = isSameAgent ? model : ''
   const showSkeleton = supportsCli && catalog.loading && !catalog.models?.length
-  const showCustom = customOpen || !supportsCli
+  const showCustom = customOpen || !supportsCli || (!!catalog.error && !rawModels.length)
   const commandText = catalogCommandLabel(activeAgent)
   const countText = catalog.models?.length ? String(catalog.models.length) : ''
 
   useEffect(() => {
     if (!open) return
     if (supportsModelCatalog(activeAgent)) {
-      void loadAgentModels(activeAgent, fetchModels, false)
+      void loadAgentModels(activeAgent, fetchModels, false, targetMachine)
     }
-  }, [open, activeAgent, fetchModels])
+  }, [open, activeAgent, targetMachine, fetchModels])
 
   useLayoutEffect(() => {
     if (!open) return
@@ -164,7 +167,7 @@ export function ModelPopover({
     setInvalid(false)
     setCustomOpen(!supportsModelCatalog(startAgent))
     if (supportsModelCatalog(startAgent)) {
-      void loadAgentModels(startAgent, fetchModels, false)
+      void loadAgentModels(startAgent, fetchModels, false, targetMachine)
     }
   }
 
@@ -271,8 +274,8 @@ export function ModelPopover({
       aria-label={trigger['aria-label'] ?? label}
       onPointerEnter={event => {
         trigger.onPointerEnter?.(event)
-        if (!open && !trigger.disabled && supportsModelCatalog(currentAgent) && !getModelCatalog(currentAgent).models?.length) {
-          void loadAgentModels(currentAgent, fetchModels, false)
+        if (!open && !trigger.disabled && supportsModelCatalog(currentAgent) && !getModelCatalog(currentAgent, targetMachine).models?.length) {
+          void loadAgentModels(currentAgent, fetchModels, false, targetMachine)
         }
       }}
       onClick={event => {
@@ -315,7 +318,7 @@ export function ModelPopover({
               const key = normalizeAgentKey(item.id)
               const selected = key === activeAgent
               const isCurrent = key === currentAgent
-              const entry = getModelCatalog(key)
+              const entry = getModelCatalog(key, targetMachine)
               const missing = item.installed === false
               const count = missing
                 ? tr('未装')
@@ -323,7 +326,7 @@ export function ModelPopover({
                   ? '…'
                   : entry.models?.length
                     ? String(entry.models.length)
-                    : supportsModelCatalog(key) ? '' : tr('别名')
+                    : ''
               return (
                 <button
                   key={item.id}
@@ -375,16 +378,18 @@ export function ModelPopover({
                 aria-label={tr('刷新模型列表')}
                 title={tr('刷新模型列表')}
                 disabled={catalog.loading}
-                onClick={() => void loadAgentModels(activeAgent, fetchModels, true)}
+                onClick={() => void loadAgentModels(activeAgent, fetchModels, true, targetMachine)}
               >
                 <Icon name="refresh" />
               </button>
-            </> : <div className="ui-mp-fallback-note">{tr('CLI 无列表指令 · 显示常用别名')}</div>}
+            </> : <div className="ui-mp-fallback-note">{tr('不支持列出模型 · 可输入模型 ID')}</div>}
           </div>
 
           {catalog.error && <div className="ui-mp-alert" role="status">
-            <span>{catalog.models?.length ? tr('刷新失败，已保留上次列表') : tr('未能读取模型列表，已显示预设')}</span>
-            <button type="button" onClick={() => void loadAgentModels(activeAgent, fetchModels, true)}>{tr('重试')}</button>
+            <span>{catalog.models?.length
+              ? tr('刷新失败，已保留上次列表')
+              : catalog.error !== 'empty' ? catalog.error : tr('未能读取模型列表')}</span>
+            <button type="button" onClick={() => void loadAgentModels(activeAgent, fetchModels, true, targetMachine)}>{tr('重试')}</button>
           </div>}
 
           <div ref={listRef} className="ui-mp-list" role="listbox" aria-label={tr('可用模型')}>

@@ -609,12 +609,12 @@ export function MobileSession({origin, session, workspace, space, agents, onSele
             </div>}
             {detail && !changed && (!serverMessages?.length || waiting) && <div className="mobile-step"><ConsoleMarkdown text={detail} vaultRoot={root} cwd={t.cwd} zedTarget={zed.target} onOpenNote={openVaultNote} /></div>}
             {notice && <p role="status">{notice}</p>}
+            {sessionPlan && <SessionSteps plan={sessionPlan} live={working}/>}
+            {runningTasks.length > 0 && <SessionBackgroundTasks tasks={runningTasks} onInspect={available ? showTerminal : undefined}/>}
           </div>
         </div>}
 
       <footer className="mobile-controls">
-        {activeTab === 'chat' && sessionPlan && <SessionSteps plan={sessionPlan} live={working}/>}
-        {activeTab === 'chat' && runningTasks.length > 0 && <SessionBackgroundTasks tasks={runningTasks} onInspect={available ? showTerminal : undefined}/>}
         {activeTab === 'chat' && latest && <button className="console-latest" type="button" onClick={jump} disabled={pinned} title={tr('回到最新消息')}>
           <span>{displayIdentity(latest)}</span>{activeId && <small>{tr('运行中')}</small>}<Icon name="down" />
         </button>}

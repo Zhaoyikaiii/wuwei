@@ -108,11 +108,11 @@ func (a *Agent) Providers() []acp.ProviderInfo { return a.manager.Providers() }
 func (a *Agent) Usage(ctx context.Context) acp.AgentUsageSnapshot {
 	return a.manager.Usage(ctx)
 }
-func (a *Agent) HerdrModels(ctx context.Context, provider string) ([]acp.ModelChoice, error) {
-	return a.manager.HerdrModels(ctx, provider)
+func (a *Agent) HerdrModels(ctx context.Context, provider, machine string) ([]acp.ModelChoice, error) {
+	return a.manager.HerdrModelsForMachine(ctx, machine, provider, false)
 }
-func (a *Agent) RefreshHerdrModels(ctx context.Context, provider string) ([]acp.ModelChoice, error) {
-	return a.manager.RefreshHerdrModels(ctx, provider)
+func (a *Agent) RefreshHerdrModels(ctx context.Context, provider, machine string) ([]acp.ModelChoice, error) {
+	return a.manager.HerdrModelsForMachine(ctx, machine, provider, true)
 }
 func (a *Agent) Proxy() acp.ProxyInfo { return a.manager.Proxy() }
 func (a *Agent) Config() acp.Config   { return acp.CleanConfig(a.desktop.Preferences().ACP) }

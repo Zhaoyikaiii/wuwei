@@ -133,7 +133,7 @@ export function SessionHandoff({
 
   const targetHost = availableHosts.find(h => h.id === targetMachine) ?? {id: targetMachine, online: false}
   useWarmAgentModels(targetHost.online)
-  const modelLabel = useModelDisplayName(provider, model)
+  const modelLabel = useModelDisplayName(provider, model, targetMachine)
   const sourceHost = availableHosts.find(h => h.id === initialMachine)
   const sourceSnapshot = useMemo(() => inboxSnapshot(row), [row])
   const canAskSource = isLiveTerminal(t) && row.exit_code == null && !isShellSession(t) &&
@@ -474,6 +474,7 @@ export function SessionHandoff({
               label: item,
               installed: detectedCLI(targetHost, config.data, item),
             }))}
+            machine={targetMachine}
             machineLabel={hostLabel(targetHost)}
             trigger={{
               className: 'agent-model-button sh-model-trigger',

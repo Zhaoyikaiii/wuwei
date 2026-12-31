@@ -440,6 +440,7 @@ export function PersonalComposer({images, onImages, composer, voice, text, chang
           agent={engine.provider}
           model={engine.model}
           agents={agentChoices}
+          machine={host.id === 'local' ? '' : host.id}
           machineLabel={hostLabel(host)}
           trigger={{
             className: 'bot-engine',

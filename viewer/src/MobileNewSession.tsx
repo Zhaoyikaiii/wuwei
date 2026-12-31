@@ -36,7 +36,7 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
   const [modelOverride, setModelOverride] = useState<string>()
   const baseEngine = sessionEngine(modelsFor(config.data?.config, machine || 'local').agent, provider)
   const engine: Engine = modelOverride === undefined ? baseEngine : {...baseEngine, model: modelOverride}
-  const modelDisplay = useModelDisplayName(engine.provider, engine.model)
+  const modelDisplay = useModelDisplayName(engine.provider, engine.model, machine)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [created, setCreated] = useState<HerdrTerminal>()
@@ -143,6 +143,7 @@ export function MobileNewSession({initial, group, agents, mcp, inbox, close, ope
                 label: id,
                 installed: detectedCLI(host, config.data, id),
               }))}
+              machine={machine}
               machineLabel={hostLabel(host)}
               extraAction={target ? {label: tr('机器模型'), run: () => setEditing(true)} : undefined}
               trigger={{

@@ -3,6 +3,7 @@
 mod bot;
 mod delivery;
 mod hooks;
+mod models;
 pub(crate) use hooks::Hook;
 pub use hooks::collector_hook;
 
@@ -68,6 +69,7 @@ const METHODS: &[&str] = &[
     "host.files",
     "host.directories",
     "host.catalog",
+    "host.models",
     "herdr.signal",
 ];
 
@@ -909,6 +911,7 @@ async fn handle(
             return Ok(json!({"version":result?}));
         }
         "host.bot" => return bot::run(params).await,
+        "host.models" => return models::run(params).await,
         "host.tools" => return tools(params).await,
         "host.directories" => return crate::directories::suggest(params).await,
         "host.files" => return helper(FILES, params, 30).await,

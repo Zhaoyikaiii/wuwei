@@ -766,7 +766,7 @@ export function ObservedHerdrScreen({session, snapshot, draft, dismissDraft, onS
   const terminal = useRef<Terminal | null>(null)
   const submitRef = useRef(onSubmit); submitRef.current = onSubmit
   const snapshotRef = useRef(snapshot); snapshotRef.current = snapshot
-  const [fit, setFit] = useState(true)
+  const [fit, setFit] = useState(false)
   const fitRef = useRef(fit); fitRef.current = fit
   const [size, setSize] = useState('')
   const [issue, setIssue] = useState('')
@@ -820,7 +820,7 @@ export function ObservedHerdrScreen({session, snapshot, draft, dismissDraft, onS
       if (disposed) return
       const t = new Terminal({
         disableStdin: true, scrollback: 3000, scrollOnUserInput: false, cursorInactiveStyle: 'none',
-        fontSize: 13, lineHeight: 1.25, fontWeight: '400', fontWeightBold: '600', customGlyphs: true,
+        fontSize: 14, lineHeight: 1.25, fontWeight: '400', fontWeightBold: '600', customGlyphs: true,
         fontFamily: TERMINAL_FONT_FAMILY,
         theme: terminalTheme(grid),
       })
@@ -843,7 +843,7 @@ export function ObservedHerdrScreen({session, snapshot, draft, dismissDraft, onS
           if (follow) { unread = false; setPending(false) }
         })
         view.current.layout(fitRef.current)
-        void document.fonts?.load('13px "Symbols Nerd Font Mono"', '\uE0A0').then(() => {
+        void document.fonts?.load('14px "Symbols Nerd Font Mono"', '\uE0A0').then(() => {
           if (!disposed && t.rows > 0) t.refresh(0, t.rows - 1)
         }).catch(() => {})
       }
@@ -967,7 +967,7 @@ export function ObservedHerdrScreen({session, snapshot, draft, dismissDraft, onS
             disabled={sending}
             onPointerDown={e => e.preventDefault()}
             onClick={() => void sendKey(key)}>{label}</button>)}
-          <button type="button" className="mpty-mode" aria-pressed={!fit}
+          <button type="button" className="mpty-mode" aria-pressed={fit}
             title={size ? tr('终端尺寸 {0}', size) : undefined}
             onPointerDown={e => e.preventDefault()}
             onClick={() => setFit(v => !v)}>{tr(fit ? '原宽' : '适配')}</button>

@@ -460,6 +460,9 @@ func (h *libraryHost) ensureAgentLocked() *acp.Manager {
 	defer h.agentMu.Unlock()
 	if h.agent == nil {
 		h.agent = acp.NewManager(h.agentOptions(h.current))
+		h.hostdHub.SetOnPeerModels(func(machine string) {
+			h.ensureAgent().WarmupMachineModels(machine)
+		})
 		h.agent.WarmupModels()
 	}
 	return h.agent
@@ -1146,34 +1149,27 @@ func (h *libraryHost) handler(port, viewer string) http.Handler {
 	})
 	mux.HandleFunc("GET /api/agent/herdr/models", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		provider := q.Get("provider")
+		provider := strings.TrimSpace(q.Get("provider"))
+		machine := strings.TrimSpace(q.Get("machine"))
 		refresh := q.Get("refresh") == "1" || q.Get("refresh") == "true"
 		if err := r.Context().Err(); err != nil {
 			reportError(w, err)
 			return
 		}
 		mgr := h.ensureAgent()
-		var (
-			models []acp.ModelChoice
-			err    error
-		)
-		if refresh {
-			models, err = mgr.RefreshHerdrModels(r.Context(), provider)
-		} else {
-			models, err = mgr.HerdrModels(r.Context(), provider)
-		}
+		models, err := mgr.HerdrModelsForMachine(r.Context(), machine, provider, refresh)
 		if err != nil {
 			switch {
 			case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), r.Context().Err() != nil:
 				apiError(w, http.StatusRequestTimeout, err)
-			case provider != "herdr:agy" && provider != "herdr:codex":
+			case provider != "herdr:agy" && provider != "herdr:codex" && provider != "agy" && provider != "codex":
 				apiError(w, http.StatusBadRequest, err)
 			default:
 				apiError(w, http.StatusBadGateway, err)
 			}
 			return
 		}
-		if _, syncedAt, source, ok := mgr.HerdrModelsMeta(provider); ok {
+		if _, syncedAt, source, ok := mgr.HerdrModelsMetaForMachine(machine, provider); ok {
 			if syncedAt > 0 {
 				w.Header().Set("X-Wuwei-Models-Synced-At", strconv.FormatInt(syncedAt, 10))
 			}

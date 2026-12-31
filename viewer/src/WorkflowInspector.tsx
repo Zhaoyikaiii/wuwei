@@ -8,7 +8,7 @@ import {tr} from './i18n.ts'
 import {propertyRuleFor} from './queryBuilder'
 import {blockIcon, blockLabel, type Selection} from './WorkflowCanvas'
 import {usePromptAssistant, WorkflowPromptAI} from './WorkflowPromptAI'
-import {presetsForAgent, validModelId} from './agentModels'
+import {validModelId} from './agentModels'
 import {templateVars} from './promptRevision'
 import {buildCron, connect, copyPositions, describeCron, formatUpcomingRun, ids, nextCronRuns, nodeIssues, parseSchedule, placeBlock, type Action, type Block, type Flow, type ScheduleSpec} from './workflows'
 import type {Schema} from './vault'
@@ -714,12 +714,7 @@ export function WorkflowInspector({flow, change, selected, remove, duplicate, ma
               )}
             </label>
             <Field mono label={tr('执行智能体')} value={a.agent} options={agentOptions}
-              set={v => {
-                const nextAgent = optional(v)
-                const oldPresets = presetsForAgent(a.agent)
-                const clearOldPreset = a.model && oldPresets.some(p => p.value === a.model) && !presetsForAgent(nextAgent).some(p => p.value === a.model)
-                action({agent: nextAgent, ...(clearOldPreset ? {model: undefined} : {})})
-              }} />
+              set={v => action({agent: optional(v)})} />
             <div className="wf-field">
               <span>{tr('指定模型（可选）')}</span>
               <input className="ui-meta"
@@ -728,19 +723,6 @@ export function WorkflowInspector({flow, change, selected, remove, duplicate, ma
                 placeholder={tr('模型名')}
                 onChange={e => action({model: optional(e.target.value)})}
               />
-              {presetsForAgent(a.agent).length > 0 && (
-                <div className="wf-sched-presets" role="group" aria-label={tr('常用模型')}>
-                  <button type="button" className="wf-chip-btn" aria-pressed={!a.model}
-                    onClick={() => action({model: undefined})}>{tr('默认')}</button>
-                  {presetsForAgent(a.agent).map(m => (
-                    <button key={m.value} type="button" className="wf-chip-btn"
-                      aria-pressed={a.model === m.value} title={m.value}
-                      onClick={() => action({model: a.model === m.value ? undefined : m.value})}>
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
             <Field mono label={tr('工作目录（可选）')} value={a.cwd} placeholder="/data/workspace" set={v => action({cwd: optional(v)})} />
             <NodeCapabilities key={JSON.stringify([root, flow.id, a.id, a.agent])} root={root || ''} workflow={flow.id} node={a.id} agent={a.agent} />

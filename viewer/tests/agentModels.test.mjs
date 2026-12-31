@@ -78,6 +78,18 @@ test('pre-warmed provider models hydrate immediately and avoid redundant fetches
   assert.equal(fallback[0].id, 'gpt-6.2-sol')
   assert.equal(getModelCatalog('codex').error, 'timeout')
   assert.equal(getModelCatalog('codex').models?.[0]?.id, 'gpt-6.2-sol')
+
+  // Machine-scoped catalogs stay isolated from local and from each other.
+  let seenMachine = ''
+  const remote = await loadAgentModels('codex', async (_provider, _force, machine) => {
+    seenMachine = machine || ''
+    return [{id: 'gpt-remote-1', name: 'GPT Remote 1'}]
+  }, false, 'workspace')
+  assert.equal(seenMachine, 'workspace')
+  assert.equal(remote[0].id, 'gpt-remote-1')
+  assert.equal(getModelCatalog('codex', 'workspace').models?.[0]?.id, 'gpt-remote-1')
+  assert.equal(getModelCatalog('codex', 'windows').models, undefined)
+  assert.equal(getModelCatalog('codex').models?.[0]?.id, 'gpt-6.2-sol')
   resetModelCatalog()
 })
 
@@ -179,6 +191,18 @@ test('pre-warmed provider models hydrate immediately and avoid redundant fetches
   }, true)
   assert.equal(fallback[0].id, 'gpt-6.2-sol')
   assert.equal(getModelCatalog('codex').error, 'timeout')
+  assert.equal(getModelCatalog('codex').models?.[0]?.id, 'gpt-6.2-sol')
+
+  // Machine-scoped catalogs stay isolated from local and from each other.
+  let seenMachine = ''
+  const remote = await loadAgentModels('codex', async (_provider, _force, machine) => {
+    seenMachine = machine || ''
+    return [{id: 'gpt-remote-1', name: 'GPT Remote 1'}]
+  }, false, 'workspace')
+  assert.equal(seenMachine, 'workspace')
+  assert.equal(remote[0].id, 'gpt-remote-1')
+  assert.equal(getModelCatalog('codex', 'workspace').models?.[0]?.id, 'gpt-remote-1')
+  assert.equal(getModelCatalog('codex', 'windows').models, undefined)
   assert.equal(getModelCatalog('codex').models?.[0]?.id, 'gpt-6.2-sol')
   resetModelCatalog()
 })

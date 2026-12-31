@@ -1,45 +1,18 @@
 import type {AgentProvider} from './api'
 import type {ModelChoice} from './mygo'
 
-const modelPresets: Record<string, {value: string; label: string}[]> = {
-  agy: [
-    {value: 'gemini-4-neon-high', label: 'Gemini Neon (High)'},
-    {value: 'gemini-4-neon-medium', label: 'Gemini Neon (Medium)'},
-    {value: 'gemini-4-carbon-high', label: 'Gemini Carbon (High)'},
-    {value: 'claude-sonnet-5-5-high', label: 'Claude Sonnet 5.5 (High)'},
-    {value: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)'},
-  ],
-  antigravity: [
-    {value: 'gemini-4-neon-high', label: 'Gemini Neon (High)'},
-    {value: 'gemini-4-neon-medium', label: 'Gemini Neon (Medium)'},
-    {value: 'claude-sonnet-5-5-high', label: 'Claude Sonnet 5.5 (High)'},
-    {value: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)'},
-  ],
-  codex: [
-    {value: 'gpt-5.4', label: 'GPT-5.4'},
-    {value: 'gpt-5.3-codex', label: '5.3 Codex'},
-    {value: 'gpt-5.2-codex', label: '5.2 Codex'},
-    {value: 'o3', label: 'o3'},
-  ],
-  claude: [
-    {value: 'sonnet', label: 'Sonnet'},
-    {value: 'opus', label: 'Opus'},
-    {value: 'haiku', label: 'Haiku'},
-  ],
-  gemini: [
-    {value: 'gemini-2.5-pro', label: '2.5 Pro'},
-    {value: 'gemini-2.5-flash', label: '2.5 Flash'},
-  ],
-}
-
 export function normalizeAgentKey(agent?: string) {
   const key = (agent || '').trim().toLowerCase().replace(/^herdr:/, '').replace(/\.exe$/, '')
   return key === 'antigravity' ? 'agy' : key
 }
 
-export function presetsForAgent(agent?: string) {
-  const key = normalizeAgentKey(agent)
-  return modelPresets[key] || []
+export function normalizeModelMachine(machine?: string) {
+  const m = (machine || '').trim()
+  return !m || m === 'local' || m === '__local__' || m === '*' ? '' : m
+}
+
+function catalogCacheKey(agent?: string, machine?: string) {
+  return `${normalizeModelMachine(machine) || 'local'}:${normalizeAgentKey(agent)}`
 }
 
 export function supportsModelCatalog(agent?: string) {
@@ -97,21 +70,21 @@ export function subscribeModelCatalog(listener: () => void) {
   return () => { catalogListeners.delete(listener) }
 }
 
-export function getModelCatalog(agent?: string): ModelCatalogEntry {
-  const key = normalizeAgentKey(agent)
-  return catalogs.get(key) ?? emptyCatalog
+export function getModelCatalog(agent?: string, machine = ''): ModelCatalogEntry {
+  return catalogs.get(catalogCacheKey(agent, machine)) ?? emptyCatalog
 }
 
-export function hydrateProviderModels(providers: readonly AgentProvider[]) {
+export function hydrateProviderModels(providers: readonly AgentProvider[], machine = '') {
   let changed = false
   for (const p of providers || []) {
     if (!p?.available || !p.models?.length) continue
     const key = normalizeAgentKey(p.id)
     if (!supportsModelCatalog(key)) continue
-    const prev = catalogs.get(key)
+    const cacheKey = catalogCacheKey(key, machine)
+    const prev = catalogs.get(cacheKey)
     const syncedAt = p.models_synced_at || Date.now()
     if (prev?.models?.length && (prev.syncedAt ?? 0) >= syncedAt && prev.source === 'cli') continue
-    catalogs.set(key, {
+    catalogs.set(cacheKey, {
       models: p.models,
       syncedAt,
       loading: prev?.loading ?? false,
@@ -125,18 +98,21 @@ export function hydrateProviderModels(providers: readonly AgentProvider[]) {
 
 export async function loadAgentModels(
   agent: string,
-  fetcher: (provider: string, refresh: boolean) => Promise<ModelChoice[]>,
+  fetcher: (provider: string, refresh: boolean, machine?: string) => Promise<ModelChoice[]>,
   force = false,
+  machine = '',
 ): Promise<ModelChoice[]> {
   const key = normalizeAgentKey(agent)
   if (!supportsModelCatalog(key)) return []
-  const existing = catalogs.get(key)
+  const targetMachine = normalizeModelMachine(machine)
+  const cacheKey = catalogCacheKey(key, targetMachine)
+  const existing = catalogs.get(cacheKey)
   if (!force && existing?.models?.length) return existing.models
-  const pending = inflight.get(key)
+  const pending = inflight.get(cacheKey)
   if (pending && !force) return pending
 
   const provider = 'herdr:' + key
-  catalogs.set(key, {
+  catalogs.set(cacheKey, {
     ...existing,
     loading: true,
     error: undefined,
@@ -145,10 +121,10 @@ export async function loadAgentModels(
 
   const request = (async () => {
     try {
-      const list = await fetcher(provider, force)
+      const list = await fetcher(provider, force, targetMachine)
       const valid = Array.isArray(list) ? list.filter(m => m && validModelId(m.id)) : []
       if (valid.length > 0) {
-        catalogs.set(key, {
+        catalogs.set(cacheKey, {
           models: valid,
           syncedAt: Date.now(),
           loading: false,
@@ -156,8 +132,8 @@ export async function loadAgentModels(
           source: 'cli',
         })
       } else {
-        catalogs.set(key, {
-          ...catalogs.get(key),
+        catalogs.set(cacheKey, {
+          ...catalogs.get(cacheKey),
           models: existing?.models,
           loading: false,
           error: 'empty',
@@ -166,8 +142,8 @@ export async function loadAgentModels(
       emitCatalog()
       return valid
     } catch (err) {
-      catalogs.set(key, {
-        ...catalogs.get(key),
+      catalogs.set(cacheKey, {
+        ...catalogs.get(cacheKey),
         models: existing?.models,
         loading: false,
         error: err instanceof Error ? err.message : String(err),
@@ -177,9 +153,9 @@ export async function loadAgentModels(
     }
   })()
 
-  inflight.set(key, request)
+  inflight.set(cacheKey, request)
   void request.finally(() => {
-    if (inflight.get(key) === request) inflight.delete(key)
+    if (inflight.get(cacheKey) === request) inflight.delete(cacheKey)
   })
   return request
 }

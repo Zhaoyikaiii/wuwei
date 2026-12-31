@@ -293,10 +293,12 @@ export const agentApi = {
     if (machine) query.set('machine', machine)
     return request<Record<string, CapabilityCatalog>>('/api/agent/capabilities?' + query)
   },
-  herdrModels: (provider: string, refresh = false) => {
-    if (native) return refresh ? Agent.refreshHerdrModels(provider) : Agent.herdrModels(provider)
+  herdrModels: (provider: string, refresh = false, machine = '') => {
+    const target = machine && machine !== 'local' && machine !== '*' ? machine : ''
+    if (native) return refresh ? Agent.refreshHerdrModels(provider, target) : Agent.herdrModels(provider, target)
     const params = new URLSearchParams({provider})
     if (refresh) params.set('refresh', '1')
+    if (target) params.set('machine', target)
     return request<ModelChoice[]>('/api/agent/herdr/models?' + params)
   },
   providers: async () => {

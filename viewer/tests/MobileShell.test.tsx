@@ -1975,9 +1975,9 @@ test('mobile shell defaults to Herdr-synced view with command bar, extra keys, k
     instance: expect.objectContaining({pid:34, created_ms:1000, status:'idle', group_id:'default', vault:'/work'}),
   }))
   // Toggle fit mode and switch to direct PTY mode and back.
-  expect(el('.mpty-observed').getAttribute('data-fit')).toBe('true')
-  await click('.mpty-keys button', '原宽')
   expect(el('.mpty-observed').getAttribute('data-fit')).toBe('false')
+  await click('.mpty-keys button', '适配')
+  expect(el('.mpty-observed').getAttribute('data-fit')).toBe('true')
   await click('.mpty-keys button', '直输')
   expect(el('.mpty-observed')).toBeNull()
   expect(el('.mobile-pty .herdr-screen[data-control=true]')).toBeTruthy()

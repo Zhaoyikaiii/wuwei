@@ -37,6 +37,34 @@ type modelSnapshotDisk struct {
 	Entries map[string]cachedModelCatalog `json:"entries"`
 }
 
+func normalizeModelProvider(provider string) (id, cli string, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "herdr:agy", "agy", "antigravity":
+		return "herdr:agy", "agy", true
+	case "herdr:codex", "codex":
+		return "herdr:codex", "codex", true
+	default:
+		return "", "", false
+	}
+}
+
+func normalizeModelMachine(machine string) string {
+	m := strings.TrimSpace(machine)
+	switch m {
+	case "", "local", "__local__", "*":
+		return ""
+	default:
+		return m
+	}
+}
+
+func modelCacheKey(machine, providerID string) string {
+	if machine == "" {
+		return providerID
+	}
+	return machine + "/" + providerID
+}
+
 func modelCatalogArgs(provider string) ([]string, bool) {
 	switch provider {
 	case "herdr:agy":
@@ -49,24 +77,52 @@ func modelCatalogArgs(provider string) ([]string, bool) {
 }
 
 // HerdrModels returns the pre-warmed or freshly queried model list for a
-// supported Herdr CLI agent without starting a conversation or sending vault
-// prompts or MCP credentials.
+// supported local Herdr CLI agent without starting a conversation or sending
+// vault prompts or MCP credentials.
 func (m *Manager) HerdrModels(ctx context.Context, provider string) ([]ModelChoice, error) {
-	return m.herdrModels(ctx, provider, false)
+	return m.HerdrModelsForMachine(ctx, "", provider, false)
 }
 
-// RefreshHerdrModels forces a fresh catalog read from the agent's model command
-// (bypassing the warm TTL) and updates both memory and disk snapshots.
+// RefreshHerdrModels forces a fresh local catalog read from the agent's model
+// command (bypassing the warm TTL) and updates both memory and disk snapshots.
 func (m *Manager) RefreshHerdrModels(ctx context.Context, provider string) ([]ModelChoice, error) {
-	return m.herdrModels(ctx, provider, true)
+	return m.HerdrModelsForMachine(ctx, "", provider, true)
 }
 
-// HerdrModelsMeta inspects the cached catalog metadata without spawning a CLI.
+// HerdrModelsForMachine returns the pre-warmed or freshly queried model list
+// for either the local host (machine == "" / "local") or a connected remote
+// wuwei-hostd peer machine.
+func (m *Manager) HerdrModelsForMachine(ctx context.Context, machine, provider string, force bool) ([]ModelChoice, error) {
+	providerID, cli, ok := normalizeModelProvider(provider)
+	if !ok {
+		return nil, errors.New("该智能体不支持列出模型")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	machine = normalizeModelMachine(machine)
+	if machine == "" {
+		return m.herdrModels(ctx, providerID, force)
+	}
+	return m.herdrModelsForRemoteMachine(ctx, machine, providerID, cli, force)
+}
+
+// HerdrModelsMeta inspects the cached local catalog metadata without spawning a CLI.
 func (m *Manager) HerdrModelsMeta(provider string) (models []ModelChoice, syncedAt int64, source string, ok bool) {
+	return m.HerdrModelsMetaForMachine("", provider)
+}
+
+// HerdrModelsMetaForMachine inspects cached catalog metadata for a local or remote machine.
+func (m *Manager) HerdrModelsMetaForMachine(machine, provider string) (models []ModelChoice, syncedAt int64, source string, ok bool) {
+	providerID, _, valid := normalizeModelProvider(provider)
+	if !valid {
+		return nil, 0, "", false
+	}
+	key := modelCacheKey(normalizeModelMachine(machine), providerID)
 	m.modelsMu.Lock()
 	defer m.modelsMu.Unlock()
 	m.loadModelDiskLocked()
-	entry, found := m.modelCache[provider]
+	entry, found := m.modelCache[key]
 	if !found || len(entry.Models) == 0 {
 		return nil, 0, "", false
 	}
@@ -74,8 +130,7 @@ func (m *Manager) HerdrModelsMeta(provider string) (models []ModelChoice, synced
 }
 
 // WarmupModels hydrates the local disk snapshot and asynchronously refreshes
-// available CLI model catalogs in the background so opening a model picker or
-// creating a new session does not wait on subprocess startup.
+// available local and connected remote CLI model catalogs in the background.
 func (m *Manager) WarmupModels() {
 	if m.isRetired() || strings.TrimSpace(m.opts.ModelCacheDir) == "" {
 		return
@@ -109,7 +164,29 @@ func (m *Manager) WarmupModels() {
 				_, _ = m.herdrModelsForProvider(ctx, provider, false)
 			}()
 		}
+		if m.opts.Hub != nil {
+			for _, machine := range m.opts.Hub.ModelCapableMachines() {
+				m.WarmupMachineModels(machine)
+			}
+		}
 	}()
+}
+
+// WarmupMachineModels asynchronously pre-warms codex and agy model catalogs
+// for a connected remote hostd peer machine.
+func (m *Manager) WarmupMachineModels(machine string) {
+	machine = normalizeModelMachine(machine)
+	if machine == "" || m.isRetired() || m.opts.Hub == nil {
+		return
+	}
+	for _, providerID := range []string{"herdr:codex", "herdr:agy"} {
+		pid := providerID
+		go func() {
+			ctx, cancel := context.WithTimeout(m.lifetime, 20*time.Second)
+			defer cancel()
+			_, _ = m.HerdrModelsForMachine(ctx, machine, pid, false)
+		}()
+	}
 }
 
 func (m *Manager) listHerdrProviders() []ProviderInfo {
@@ -156,6 +233,66 @@ func (m *Manager) herdrModels(ctx context.Context, provider string, force bool) 
 		return m.herdrModelsForProvider(ctx, p, force)
 	}
 	return nil, errors.New("Herdr 智能体不可用")
+}
+
+func (m *Manager) herdrModelsForRemoteMachine(ctx context.Context, machine, providerID, cli string, force bool) ([]ModelChoice, error) {
+	if m.opts.Hub == nil {
+		return nil, errors.New("远端主机连接不可用")
+	}
+	key := modelCacheKey(machine, providerID)
+	now := time.Now()
+	m.modelsMu.Lock()
+	m.loadModelDiskLocked()
+	if !force {
+		if entry, hit := m.modelCache[key]; hit && len(entry.Models) > 0 &&
+			entry.Source != "snapshot" &&
+			now.Sub(time.UnixMilli(entry.SyncedAt)) < modelCatalogTTL {
+			models := slices.Clone(entry.Models)
+			m.modelsMu.Unlock()
+			return models, nil
+		}
+	}
+	if flight, busy := m.modelFlights[key]; busy && !force {
+		m.modelsMu.Unlock()
+		select {
+		case <-flight.done:
+			return slices.Clone(flight.models), flight.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	flight := &modelFlight{done: make(chan struct{})}
+	if m.modelFlights == nil {
+		m.modelFlights = make(map[string]*modelFlight)
+	}
+	m.modelFlights[key] = flight
+	m.modelsMu.Unlock()
+
+	execCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	models, source, err := m.opts.Hub.Models(execCtx, machine, cli, force)
+	cancel()
+
+	m.modelsMu.Lock()
+	if err == nil && len(models) > 0 {
+		if m.modelCache == nil {
+			m.modelCache = make(map[string]cachedModelCatalog)
+		}
+		m.modelCache[key] = cachedModelCatalog{
+			Provider: key,
+			Models:   slices.Clone(models),
+			SyncedAt: time.Now().UnixMilli(),
+			Source:   source,
+		}
+		m.saveModelDiskLocked()
+	}
+	flight.models, flight.err = slices.Clone(models), err
+	if m.modelFlights[key] == flight {
+		delete(m.modelFlights, key)
+	}
+	close(flight.done)
+	m.modelsMu.Unlock()
+
+	return models, err
 }
 
 func (m *Manager) herdrModelsForProvider(ctx context.Context, p ProviderInfo, force bool) ([]ModelChoice, error) {
