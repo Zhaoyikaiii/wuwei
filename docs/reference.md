@@ -392,6 +392,36 @@ Serve the viewer and API from the same HTTPS origin on a private network with ac
 
 The window loads the server's web viewer. The server manages the notes and index. The window starts no local services and needs no hostd credentials. Each machine runs `hostd` independently, so closing the window leaves the WebSocket connection and the local MCP endpoint available.
 
+#### Sign in through Tailscale Serve
+
+On a personal server, [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve#identity-headers) can identify the device owner so the browser and desktop window open Wuwei without a second login. **Every untagged device owned by the configured account can access the workspace**, including old and future devices allowed by your tailnet policy. Tagged devices and other accounts receive HTTP 403.
+
+The [Caddy configuration](../examples/wuwei-tailnet-web.Caddyfile) trusts identity headers from Serve over a private Unix socket. Keep the socket private and use Serve only. The [systemd service](../examples/wuwei-tailnet-web.service) runs separately from public HTTPS, hostd and MCP.
+
+For a first installation on Linux, check that Serve port 8443 is free and the built viewer is readable at `/var/www/wuwei`. Tested with Tailscale 1.106.6, Caddy 2.11.9 and systemd 255. Run from the repository root.
+
+```sh
+sudo tailscale serve status
+sudo install -Dm600 examples/wuwei-tailnet-web.Caddyfile /etc/caddy/wuwei-tailnet-web.Caddyfile
+sudo install -m644 examples/wuwei-tailnet-web.service /etc/systemd/system/
+sudoedit /etc/caddy/wuwei-tailnet-web.Caddyfile /etc/systemd/system/wuwei-tailnet-web.service
+```
+
+In the installed Caddyfile, replace `owner@example.invalid` with the exact Tailscale login and both occurrences of `notes.example.invalid` with the server's full Serve hostname. Keep `:8443`. In the unit, check both paths to `/usr/bin/caddy`. If the Wuwei HTTP API uses a different loopback port from 4317, add `Environment=WUWEI_PORT=…` under `[Service]` with the API port.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now wuwei-tailnet-web.service
+sudo tailscale serve --bg --https=8443 unix:/run/wuwei-tailnet-web/http.sock
+```
+
+From an eligible device, open the printed HTTPS URL and check that `/api/status` returns HTTP 200. Back up `server.txt`, put the new origin in it and reopen the client. To remove this entry, restore the previous address and run the following commands on the server.
+
+```sh
+sudo tailscale serve --https=8443 off
+sudo systemctl disable --now wuwei-tailnet-web.service
+```
+
 ### Connect an AI client
 
 Open a vault and go to **Settings → Agent → MCP**. Select the server or an online WS client, choose Codex, Claude Code, Antigravity or Cursor, then click **Connect Wuwei**. See [manual MCP configuration](#mcp) for other clients. The local app built with `just desktop` accepts the `mcp` subcommand and shares the `Wuwei/desktop` cache.

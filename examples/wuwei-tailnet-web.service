@@ -1,0 +1,26 @@
+[Unit]
+Description=Wuwei private viewer for Tailscale Serve
+After=network.target wuwei.service
+
+[Service]
+DynamicUser=yes
+RuntimeDirectory=wuwei-tailnet-web
+RuntimeDirectoryMode=0700
+UMask=0077
+LoadCredential=Caddyfile:/etc/caddy/wuwei-tailnet-web.Caddyfile
+Environment=HOME=/run/wuwei-tailnet-web
+ExecStartPre=/usr/bin/caddy validate --config %d/Caddyfile --adapter caddyfile
+ExecStart=/usr/bin/caddy run --config %d/Caddyfile --adapter caddyfile
+Restart=on-failure
+RestartSec=4
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

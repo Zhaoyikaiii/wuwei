@@ -382,6 +382,36 @@ go run ./cmd/hostd-release -key ~/.config/wuwei/hostd-release.key -dir ./dist-ho
 
 窗口加载服务端发布的网页，笔记和索引均由服务端管理。窗口不启动本地服务，也不读取令牌。执行机器上的 `hostd` 独立运行，关闭窗口不会中断 WS 连接。AI 客户端可使用其回环 MCP 地址。
 
+#### 通过 Tailscale Serve 免登录
+
+个人服务器可以用 [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve#identity-headers) 识别设备所属账号。浏览器和桌面窗口都能直接打开 Wuwei。**指定账号下所有未打标签且获私网策略放行的设备都能访问工作区**，包括旧设备和今后新增的设备。其他账号和带标签的设备会收到 HTTP 403。
+
+[Caddy 配置](../examples/wuwei-tailnet-web.Caddyfile) 通过专用 Unix 套接字接收 Serve 提供的身份信息。请保持套接字私有，只允许 Serve 转发请求。[systemd 服务](../examples/wuwei-tailnet-web.service) 独立运行，保留原有公网登录、hostd 和 MCP 入口。
+
+首次在 Linux 安装时，确认 Serve 的 8443 端口空闲，构建好的网页位于服务可读的 `/var/www/wuwei`。以下配置已在 Tailscale 1.106.6、Caddy 2.11.9 和 systemd 255 上验证。从仓库根目录执行。
+
+```sh
+sudo tailscale serve status
+sudo install -Dm600 examples/wuwei-tailnet-web.Caddyfile /etc/caddy/wuwei-tailnet-web.Caddyfile
+sudo install -m644 examples/wuwei-tailnet-web.service /etc/systemd/system/
+sudoedit /etc/caddy/wuwei-tailnet-web.Caddyfile /etc/systemd/system/wuwei-tailnet-web.service
+```
+
+在安装后的 Caddyfile 里，把 `owner@example.invalid` 替换成完整的 Tailscale 登录名，把两处 `notes.example.invalid` 替换成服务器的 Serve 完整域名，保留 `:8443`。检查服务文件中两处 `/usr/bin/caddy` 路径。如果 Wuwei HTTP API 的回环端口与默认的 4317 不同，在 `[Service]` 下添加 `Environment=WUWEI_PORT=…`，填入实际 API 端口。
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now wuwei-tailnet-web.service
+sudo tailscale serve --bg --https=8443 unix:/run/wuwei-tailnet-web/http.sock
+```
+
+在已授权的设备上打开命令输出的 HTTPS 地址，确认 `/api/status` 返回 HTTP 200。备份 `server.txt`，将新地址单独写入文件，重新打开客户端。如需停用该入口，恢复原地址，并在服务器执行以下命令。
+
+```sh
+sudo tailscale serve --https=8443 off
+sudo systemctl disable --now wuwei-tailnet-web.service
+```
+
 ### 接入 AI 客户端
 
 打开知识库，进入「设置 → Agent → MCP」。选择服务端或在线的 WS 客户端，再选择 Codex、Claude Code、Antigravity 或 Cursor，点击「接入 Wuwei」。其他客户端可参考[手动配置](#mcp)。用 `just desktop` 构建的本地桌面版支持 `mcp` 子命令，与应用共用 `Wuwei/desktop` 缓存。

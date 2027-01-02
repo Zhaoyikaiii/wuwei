@@ -1,0 +1,66 @@
+{
+	admin off
+	persist_config off
+	auto_https off
+	servers {
+		timeouts {
+			read_header 10s
+			idle 90s
+		}
+	}
+}
+
+# Replace both example.invalid names in the installed copy. Use the exact
+# Tailscale login and Serve hostname. Keep the socket private to the service
+# and tailscaled. Only Serve may supply the identity and forwarded headers.
+:80 {
+	bind unix//run/wuwei-tailnet-web/http.sock|0600
+	@owner {
+		header Tailscale-User-Login "owner@example.invalid"
+		header X-Forwarded-Host notes.example.invalid:8443
+		header X-Forwarded-Proto https
+	}
+	@bad_origin {
+		header Origin *
+		not header Origin https://notes.example.invalid:8443
+	}
+	@foreign_api {
+		path /api/*
+		header_regexp Sec-Fetch-Site "^(cross-site|same-site)$"
+	}
+	@private path /mcp* /api/hostd/ws
+	route {
+		header {
+			X-Content-Type-Options nosniff
+			X-Frame-Options SAMEORIGIN
+			Referrer-Policy no-referrer
+			Content-Security-Policy "frame-ancestors 'self'"
+			Cache-Control "private, no-store"
+		}
+		handle @owner {
+			route {
+				respond @bad_origin 403
+				respond @foreign_api 403
+				respond @private 404
+				reverse_proxy /api/* 127.0.0.1:{$WUWEI_PORT:4317} {
+					header_up Host 127.0.0.1:{$WUWEI_PORT:4317}
+					header_up Origin http://127.0.0.1:{$WUWEI_PORT:4317}
+					header_up -Tailscale-*
+					header_up -Authorization
+					header_up -Proxy-Authorization
+					header_up -Cookie
+					flush_interval -1
+				}
+				encode zstd gzip
+				root * /var/www/wuwei
+				try_files {path} /index.html
+				file_server {
+					precompressed zstd gzip
+				}
+			}
+		}
+		handle {
+			respond 403
+		}
+	}
+}
